@@ -96,15 +96,17 @@
                     -->
                     <Border Margin="{StaticResource CompactCardGapMargin}" Padding="12,10"
                             CornerRadius="{StaticResource CardCornerRadius}"
-                            Background="{StaticResource WarningBackgroundBrush}"
-                            BorderBrush="{StaticResource WarningBrush}" BorderThickness="1"
-                            Visibility="{Binding IsEmergencyHandoff, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            Background="{Binding EmergencyTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Background}"
+                            BorderBrush="{Binding EmergencyTone, Converter={StaticResource StatusToneBrushConverter}}" BorderThickness="1"
+                            Visibility="{Binding HasEmergency, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <StackPanel>
                             <TextBlock Text="{Binding EmergencyTitle}" FontWeight="SemiBold"
-                                       Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
+                                       Foreground="{Binding EmergencyTone, Converter={StaticResource StatusToneBrushConverter}}" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding EmergencyDetail}" Margin="0,4,0,0"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
                                        Style="{StaticResource CompactCaptionTextStyle}" />
-                            <TextBlock Text="{Binding EmergencyAction}" Margin="0,6,0,0"
+                            <TextBlock Text="{Binding EmergencyAction}" Margin="0,4,0,0"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
                                        Style="{StaticResource CompactCaptionTextStyle}" />
                         </StackPanel>
                     </Border>
@@ -208,10 +210,30 @@
                                              Command="{Binding SelectDynamicCommand}" />
                             </UniformGrid>
 
-                            <TextBlock Text="{Binding FirmwareCurveLabel, StringFormat=Firmware owns cooling · following the {0}.}"
+                            <TextBlock Text="{Binding FirmwareDetail}"
                                        Margin="{StaticResource CompactSectionGapMargin}"
                                        Style="{StaticResource CompactCaptionTextStyle}"
-                                       Visibility="{Binding IsFirmwareSelected, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                       Visibility="{Binding HasFirmwareDetail, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+                            <Border Margin="{StaticResource CompactSectionGapMargin}"
+                                    Padding="10,7"
+                                    CornerRadius="{StaticResource ControlCornerRadius}"
+                                    BorderThickness="1"
+                                    Background="{StaticResource WarningBackgroundBrush}"
+                                    BorderBrush="{StaticResource WarningBrush}"
+                                    Visibility="{Binding Fans.HasFixedNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Fans.FixedNoticeTitle}"
+                                               Foreground="{StaticResource WarningBrush}"
+                                               FontWeight="SemiBold"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Fans.FixedNoticeDetail}"
+                                               Margin="{StaticResource ValueCaptionMargin}"
+                                               Style="{StaticResource CompactCaptionTextStyle}"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
 
                             <StackPanel Margin="{StaticResource CompactSectionGapMargin}"
                                         Visibility="{Binding IsFixedSelected, Converter={StaticResource BooleanToVisibilityConverter}}">

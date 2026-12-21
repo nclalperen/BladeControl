@@ -78,7 +78,7 @@ The GUI applies these preconditions before sending a request:
 | Action | Required Runtime Core state and health |
 | --- | --- |
 | Apply Balanced, Silent, Custom, Firmware Auto, or Fixed fan targets | Online, no command pending, state exactly `Stopped` |
-| Start Dynamic Cooling | Online, no command pending, state exactly `Stopped`, and the latest doctor report says `ThermalOwnershipReady` |
+| Start Dynamic Cooling | Online, no command pending, state exactly `Stopped`, no Fixed profile in force, and the latest doctor report says `ThermalOwnershipReady` |
 | Stop Dynamic Cooling | Online, no command pending, state `Running`, `Faulted`, or `EmergencyHandoff` |
 | Reconnect | Read-only; available while Offline |
 | Exit UI | No runtime command is sent |
@@ -90,6 +90,20 @@ does not offer those writes during `Starting`, `Running`, `Stopping`,
 Runtime Core performs the authoritative qualification again before entering Manual mode.
 Fault and emergency status, stale sensors, blocked reasons, and backend errors remain
 visible rather than being hidden.
+
+### What the messages promise
+
+- **Fixed ignores temperature.** While Fixed is chosen or in force, the compact panel and Fans &
+  Thermal say that it does not watch temperature and that the laptop's own slowdown and shutdown
+  protection still works. The Dashboard says so while Fixed is in force.
+- **After an emergency, the only advice is to restart Windows.** The runtime refuses fan and
+  performance changes until its service restarts. The message says "Too hot" only when the runtime
+  reported heat; lost readings and other safety stops are named as such. When the runtime could not
+  verify the return to firmware Auto, the message says BladeControl cannot confirm who controls the
+  fans.
+- **A failed command says what did not happen, what the laptop is on, and the runtime's reason word
+  for word.** It is red on every page. The cooling choice returns to what the runtime reports.
+- **Without a connection, BladeControl says it cannot tell who controls the fans.**
 
 ## Pages
 
@@ -121,7 +135,10 @@ genuinely live reading and stays presented as such.
 
 The page shows current and pending policy, initializes pending state from the first actual
 Runtime report, and supports explicit refresh and restore-from-current. Synchronization is
-read-only and never applies a profile. The page offers only these hardware-validated
+read-only and never applies a profile. A mode or level changed by a shortcut or other
+software while Dynamic runs is read again, and the selection follows it unless a choice is
+waiting to be applied. After an emergency, when the runtime refuses reads, the page shows
+the mode named in the emergency status. The page offers only these hardware-validated
 choices:
 
 - modes: Balanced, Silent, and Custom;
@@ -141,7 +158,7 @@ The page separates three cooling concepts:
 - **Firmware Auto** sends the typed Auto fan profile while the runtime is stopped.
 - **Fixed** sends explicit Fan 1 and Fan 2 targets from 2000 through 5000 RPM in 100-RPM
   increments. Linking both controls is a UI convenience; both values remain explicit in
-  the typed request.
+  the typed request. The sliders start from the speeds in force, if any.
 - **Dynamic Curve** starts and stops Runtime Core's closed-loop controller and displays
   session state, active curve, effective target, and telemetry health.
 

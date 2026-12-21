@@ -49,12 +49,21 @@ internal sealed record Scenario(
                     "(age 3.2 s, limit 3.0 s)."),
             ["Dashboard", "Fans"]),
         new(
+            "emergency-silent",
+            SetDynamic,
+            (fake, _) => SetEmergency(
+                fake,
+                "EmergencyHandoff",
+                "Emergency handoff to Silent + Auto completed: GPU core temperature reached " +
+                    "78.5 C, within 2 C of the 80 C hardware shutdown limit."),
+            ["Dashboard", "Performance"]),
+        new(
             "emergency-unconfirmed",
             SetDynamic,
             (fake, _) => SetEmergency(
                 fake,
                 "Faulted",
-                "Emergency Balanced + Auto handoff failed: the watchdog could not confirm Auto."),
+                "Emergency handoff to firmware Auto failed: the watchdog could not confirm Auto."),
             ["Dashboard", "Fans"]),
         new(
             "performance-failed",

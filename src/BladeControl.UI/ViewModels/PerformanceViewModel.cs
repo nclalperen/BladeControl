@@ -53,6 +53,7 @@ public sealed class PerformanceViewModel : PageViewModel
         "offer it. There is no bypass.";
 
     private string _selectedMode = "Balanced";
+    private PerformanceStateDto? _lastState;
     private string _selectedCpuLevel = "Medium";
     private string _selectedGpuLevel = "Low";
     private string _currentMode = Display.Unavailable;
@@ -294,12 +295,18 @@ public sealed class PerformanceViewModel : PageViewModel
         PerformanceStateDto? state = Connection.Performance;
         if (state is not null)
         {
+            // Something else changed the mode. The selection follows it, unless it is a choice
+            // the person has made and not yet applied.
+            bool followsChange = _hasCurrentState &&
+                state != _lastState &&
+                (!HasPendingChanges || !_modeSelectionConfirmed);
+            _lastState = state;
             _hasCurrentState = true;
             CurrentMode = state.Mode.Zone1PerformanceMode;
             _currentZone2Mode = state.Mode.Zone2PerformanceMode;
             CurrentCpuLevel = state.CpuLevel;
             CurrentGpuLevel = state.GpuLevel;
-            if (Connection.IsOnline && !_pendingInitialized)
+            if (Connection.IsOnline && (!_pendingInitialized || followsChange))
             {
                 SynchronizePendingFromCurrent(state);
             }
@@ -346,7 +353,7 @@ public sealed class PerformanceViewModel : PageViewModel
         string mode = _selectedMode;
         string? cpu = IsCustomSelected ? _selectedCpuLevel : null;
         string? gpu = IsCustomSelected ? _selectedGpuLevel : null;
-        await RunCommandAsync(async (client, token) =>
+        await RunPerformanceCommandAsync(mode, async (client, token) =>
         {
             RuntimeCommandResultDto result = await client.ApplyPerformanceProfileAsync(
                 new ApplyPerformanceProfileRequest(mode, cpu, gpu),

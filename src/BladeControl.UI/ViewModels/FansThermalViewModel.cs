@@ -24,6 +24,7 @@ public sealed class FansThermalViewModel : PageViewModel
     private bool _linkFans = true;
     private bool _curveLoaded;
     private bool _modeInitialized;
+    private (int Fan1, int Fan2)? _shownFixedInForce;
 
     public FansThermalViewModel(
         RuntimeConnection connection,
@@ -80,10 +81,18 @@ public sealed class FansThermalViewModel : PageViewModel
         {
             if (Set(ref _mode, value))
             {
+                if (value == CoolingMode.Fixed)
+                {
+                    // Opening Fixed starts from the speed in force, not from an old edit.
+                    _shownFixedInForce = null;
+                    ShowFixedInForce();
+                }
+
                 RaiseAll(
                     nameof(IsFirmwareAutoSelected),
                     nameof(IsFixedSelected),
-                    nameof(IsDynamicSelected));
+                    nameof(IsDynamicSelected),
+                    nameof(HasFixedNotice));
             }
         }
     }
@@ -177,6 +186,13 @@ public sealed class FansThermalViewModel : PageViewModel
 
     public string FixedSummary => $"Fan 1 {_fan1Target:N0} RPM · Fan 2 {_fan2Target:N0} RPM";
 
+    /// <summary>Fixed ignores heat, so say so while it is being chosen and while it is on.</summary>
+    public bool HasFixedNotice => IsFixedSelected || Connection.IsFixedInForce;
+
+    public string FixedNoticeTitle => FixedMessage.Title(Connection);
+
+    public string FixedNoticeDetail => FixedMessage.Detail;
+
     // Live state ------------------------------------------------------------
     public string EffectiveFanTarget => Display.HasCurrentFanTarget(
         Connection.IsOnline,
@@ -233,12 +249,7 @@ public sealed class FansThermalViewModel : PageViewModel
 
     public bool HasProfileBlockedReason => !string.IsNullOrEmpty(ProfileBlockedReason);
 
-    public string? StartBlockedReason => Connection.CanStartThermalControl
-        ? null
-        : Connection.IsThermalOwnershipReady
-            ? Connection.StaticProfileBlockedReason ??
-                $"Runtime Core is {Display.Text(Connection.RuntimeStateName)}."
-            : Connection.ThermalReadinessReason;
+    public string? StartBlockedReason => Connection.ThermalStartBlockedReason;
 
     public bool HasStartBlockedReason => !string.IsNullOrEmpty(StartBlockedReason);
 
@@ -256,13 +267,16 @@ public sealed class FansThermalViewModel : PageViewModel
                     : CoolingMode.Fixed;
         }
 
+        ShowFixedInForce();
+
         RaiseAll(
             nameof(EffectiveFanTarget), nameof(ActiveCurve),
             nameof(ThermalSession), nameof(ThermalSessionTone),
             nameof(TelemetryHealth), nameof(TelemetryHealthDetail), nameof(TelemetryHealthTone),
             nameof(FirmwareFan1Value), nameof(FirmwareFan2Value), nameof(FirmwareFanMode),
             nameof(ProfileBlockedReason), nameof(HasProfileBlockedReason),
-            nameof(StartBlockedReason), nameof(HasStartBlockedReason));
+            nameof(StartBlockedReason), nameof(HasStartBlockedReason),
+            nameof(HasFixedNotice), nameof(FixedNoticeTitle));
         ApplyFirmwareAutoCommand.RaiseCanExecuteChanged();
         ApplyFixedCommand.RaiseCanExecuteChanged();
         StartDynamicCommand.RaiseCanExecuteChanged();
@@ -305,8 +319,64 @@ public sealed class FansThermalViewModel : PageViewModel
         }
     }
 
+    /// <summary>
+    /// Moves the sliders to the Fixed speeds in force, once each time those change, so that a
+    /// poll never fights someone who is moving a slider.
+    /// </summary>
+    private void ShowFixedInForce()
+    {
+        (int Fan1, int Fan2)? inForce = Connection.FixedTargetsInForce;
+        if (inForce == _shownFixedInForce)
+        {
+            return;
+        }
+
+        _shownFixedInForce = inForce;
+        if (inForce is not { } targets)
+        {
+            return;
+        }
+
+        if (targets.Fan1 != targets.Fan2)
+        {
+            LinkFans = false;
+        }
+
+        Fan1Target = targets.Fan1;
+        Fan2Target = targets.Fan2;
+    }
+
+    /// <summary>
+    /// Runs a cooling command and, when it fails, puts the choice back on what the runtime
+    /// reports. When the runtime cannot say, the choice stays where it was.
+    /// </summary>
+    private async Task RunAndFollowAsync(
+        string failure,
+        Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command)
+    {
+        await RunCoolingCommandAsync(failure, command).ConfigureAwait(true);
+        if (!StatusIsError || !Connection.IsOnline)
+        {
+            return;
+        }
+
+        if (Display.IsDynamicSessionEngaged(true, Connection.RuntimeStateName))
+        {
+            Mode = CoolingMode.DynamicCurve;
+        }
+        else if (Connection.IsFixedInForce)
+        {
+            Mode = CoolingMode.Fixed;
+        }
+        else if (Connection.RuntimeStateName is "Stopped" &&
+            Connection.Fan?.Mode.Zone1FanMode is "Auto")
+        {
+            Mode = CoolingMode.FirmwareAuto;
+        }
+    }
+
     private async Task ApplyFirmwareAutoAsync() =>
-        await RunCommandAsync(async (client, token) =>
+        await RunAndFollowAsync("Firmware was not applied.", async (client, token) =>
         {
             RuntimeCommandResultDto result = await client.ApplyFanProfileAsync(
                 new ApplyFanProfileRequest("Auto", null, null),
@@ -318,7 +388,7 @@ public sealed class FansThermalViewModel : PageViewModel
     {
         int fan1 = _fan1Target;
         int fan2 = _fan2Target;
-        await RunCommandAsync(async (client, token) =>
+        await RunAndFollowAsync("Fixed was not applied.", async (client, token) =>
         {
             RuntimeCommandResultDto result = await client.ApplyFanProfileAsync(
                 new ApplyFanProfileRequest("Fixed", fan1, fan2),
@@ -328,7 +398,7 @@ public sealed class FansThermalViewModel : PageViewModel
     }
 
     private async Task StartDynamicAsync() =>
-        await RunCommandAsync(async (client, token) =>
+        await RunAndFollowAsync("Dynamic did not start.", async (client, token) =>
         {
             RuntimeStatusDto status = await client
                 .StartThermalControlAsync("default", token).ConfigureAwait(false);
@@ -341,7 +411,7 @@ public sealed class FansThermalViewModel : PageViewModel
         }).ConfigureAwait(true);
 
     private async Task StopDynamicAsync() =>
-        await RunCommandAsync(async (client, token) =>
+        await RunAndFollowAsync("Dynamic did not stop.", async (client, token) =>
         {
             StopThermalControlResultDto result = await client
                 .StopThermalControlAsync(token).ConfigureAwait(false);

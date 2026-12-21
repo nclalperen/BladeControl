@@ -25,9 +25,11 @@ public sealed class RuntimeConnectionTests
         await connection.PollOnceAsync(CancellationToken.None);
 
         Assert.AreEqual(RuntimeConnectionState.Offline, connection.State);
-        Assert.AreEqual("Runtime Core offline", shell.ConnectionNoticeTitle);
+        Assert.AreEqual(
+            "Not connected to the BladeControl service",
+            shell.ConnectionNoticeTitle);
         Assert.IsTrue(shell.CanReconnect);
-        StringAssert.Contains(shell.ConnectionNoticeDetail, "not reachable");
+        StringAssert.Contains(connection.TransportError!, "not reachable");
         Assert.IsFalse(connection.CanApplyStaticProfile);
 
         client.IsOnline = true;
@@ -48,11 +50,11 @@ public sealed class RuntimeConnectionTests
     }
 
     [DataTestMethod]
-    [DataRow("Starting", false, "Starting")]
-    [DataRow("Running", true, "owns cooling")]
-    [DataRow("Stopping", false, "Stopping")]
-    [DataRow("Faulted", true, "Faulted")]
-    [DataRow("EmergencyHandoff", true, "EmergencyHandoff")]
+    [DataRow("Starting", false, "Dynamic is starting")]
+    [DataRow("Running", true, "Stop Dynamic")]
+    [DataRow("Stopping", false, "Dynamic is stopping")]
+    [DataRow("Faulted", true, "Locked by a fault")]
+    [DataRow("EmergencyHandoff", true, "Restart Windows")]
     public async Task EveryNonStoppedStateGatesStaticWrites(
         string state,
         bool canStop,
@@ -90,7 +92,7 @@ public sealed class RuntimeConnectionTests
 
         Assert.IsFalse(connection.IsThermalOwnershipReady);
         Assert.IsFalse(connection.CanStartThermalControl);
-        StringAssert.Contains(connection.ThermalReadinessReason, "offline");
+        StringAssert.Contains(connection.ThermalReadinessReason, "Not connected");
 
         await connection.PollOnceAsync(CancellationToken.None);
         var performance = new PerformanceViewModel(connection, CancellationToken.None);
@@ -185,7 +187,7 @@ public sealed class RuntimeConnectionTests
         await UiTestWait.UntilAsync(() => client.PerformanceRequests.Count == 1);
         await UiTestWait.UntilAsync(() => !performance.ApplyCommand.IsRunning);
 
-        Assert.AreEqual(rejection, performance.StatusMessage);
+        StringAssert.EndsWith(performance.StatusMessage, rejection);
         Assert.IsTrue(performance.StatusIsError);
         Assert.AreEqual(RuntimeConnectionState.Online, connection.State);
         Assert.IsNull(connection.TransportError);
@@ -207,7 +209,7 @@ public sealed class RuntimeConnectionTests
     /// </remarks>
     [DataTestMethod]
     [DataRow("Faulted", "CPU sensor failed", null, "CPU sensor failed", StatusTone.Danger)]
-    [DataRow("EmergencyHandoff", null, "Firmware Auto handoff verified", "Emergency handoff", StatusTone.Warning)]
+    [DataRow("EmergencyHandoff", null, "Firmware Auto handoff verified", "The laptop now controls the fans.", StatusTone.Warning)]
     public async Task FaultAndEmergencyStatesRenderProminentAlertsAndPermitStop(
         string state,
         string? failure,
@@ -476,7 +478,7 @@ public sealed class RuntimeConnectionTests
 
         dashboard.Refresh();
 
-        Assert.AreEqual("Runtime Core is offline.", dashboard.ProfileBlockedReason);
+        StringAssert.StartsWith(dashboard.ProfileBlockedReason!, "Not connected");
         Assert.IsNull(dashboard.StartBlockedReason);
     }
 }

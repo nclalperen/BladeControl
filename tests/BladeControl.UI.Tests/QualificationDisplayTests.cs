@@ -225,7 +225,7 @@ public sealed class QualificationDisplayTests
         {
             Status = RuntimeUiSampleData.Status(
                 state: "EmergencyHandoff",
-                emergencyStatus: "Emergency Balanced + Auto handoff completed.")
+                emergencyStatus: "Emergency handoff to Balanced + Auto completed: Razer watchdog read failed.")
         };
         using var connection = new RuntimeConnection(client, new ImmediateUiDispatcher());
         await connection.PollOnceAsync(CancellationToken.None);

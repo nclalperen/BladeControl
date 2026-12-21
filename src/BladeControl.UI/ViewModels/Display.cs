@@ -219,7 +219,8 @@ public static class Display
             // verified. Describing a completed, successful safety action as ongoing reads like the
             // machine is still in trouble when it is already safe.
             "EmergencyHandoff" =>
-                "Firmware Auto owns cooling after a thermal emergency. Restart to resume.",
+                "The laptop controls the fans after an emergency. Restart Windows to use Fixed " +
+                "or Dynamic again.",
             "Faulted" => "Runtime Core faulted; check Diagnostics.",
             _ => "Unknown runtime state."
         };

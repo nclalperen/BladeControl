@@ -9,6 +9,16 @@
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+            <!-- The stock template paints a disabled list light grey, whatever Background says. -->
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBox">
+                        <Border Background="{TemplateBinding Background}">
+                            <ItemsPresenter />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         <Style x:Key="PolicyItemStyle" TargetType="ListBoxItem">
             <Setter Property="Margin" Value="0,0,9,0" />
@@ -38,9 +48,13 @@
                                 <Setter TargetName="OptionBorder" Property="Background" Value="{StaticResource AccentSoftBrush}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="OptionBorder" Property="Opacity" Value="0.42" />
                                 <Setter Property="Cursor" Value="Arrow" />
                             </Trigger>
+                            <!-- Not IsEnabled: a card that is switched off fades itself, and
+                                 fading each option again on top left them unreadable. -->
+                            <DataTrigger Binding="{Binding IsAvailable}" Value="False">
+                                <Setter TargetName="OptionBorder" Property="Opacity" Value="0.42" />
+                            </DataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -86,7 +100,7 @@
                         <TextBlock Margin="{StaticResource LabelValueMargin}" FontSize="11.5">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock" BasedOn="{StaticResource CaptionTextStyle}">
-                                    <Setter Property="Text" Value="Reported live by Runtime Core" />
+                                    <Setter Property="Text" Value="As last read from the laptop" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding Connection.IsOnline}" Value="False">
                                             <Setter Property="Text" Value="Last known state · Runtime Core offline" />
@@ -130,7 +144,7 @@
                     <Style TargetType="Border" BasedOn="{StaticResource CardStyle}">
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding IsCustomSelected}" Value="False">
-                                <Setter Property="Opacity" Value="0.55" />
+                                <Setter Property="Opacity" Value="0.7" />
                                 <Setter Property="IsEnabled" Value="False" />
                             </DataTrigger>
                         </Style.Triggers>
@@ -188,10 +202,15 @@
                                    FontSize="11.5"
                                    TextWrapping="Wrap"
                                    Visibility="{Binding HasApplyBlockedReason, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                        <TextBlock Text="{Binding StatusMessage}"
-                                   Margin="0,5,18,0"
-                                   TextWrapping="Wrap"
-                                   Visibility="{Binding HasStatusMessage, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <Border Margin="0,9,18,0"
+                                Padding="14,10"
+                                CornerRadius="{StaticResource PanelCornerRadius}"
+                                BorderThickness="1"
+                                Background="{Binding StatusIsError, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Background}"
+                                BorderBrush="{Binding StatusIsError, Converter={StaticResource StatusToneBrushConverter}}"
+                                Visibility="{Binding HasStatusMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" />
+                        </Border>
                     </StackPanel>
                     <Button Grid.Column="1"
                             Content="Apply performance policy"

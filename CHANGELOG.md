@@ -6,6 +6,11 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 ## [Unreleased]
 
+### Added
+
+- **The app says that Fixed does not watch temperature**, while you are choosing it and for as
+  long as it is on.
+
 ### Changed
 
 - **Dynamic keeps running when the performance mode or Custom levels change.** The stricter of
@@ -31,6 +36,17 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 - A GPU temperature that changes by a degree while its limits are being read no longer makes them
   look unrecognised.
 - Status messages name the performance mode in force instead of always saying Balanced.
+- **After an emergency, the app no longer advises starting Dynamic again**, which the service
+  refuses until it restarts. It says what happened, who controls the fans when that is confirmed,
+  and to restart Windows.
+- Start Dynamic is no longer offered while Fixed is on, because it always failed.
+- A change that fails is shown in red on every page, with the service's own reason and, when it is
+  known, what the laptop is on instead.
+- The app shows a performance mode or level that a keyboard shortcut or other software changed
+  while Dynamic runs. It used to keep showing the old one.
+- The Fixed sliders start from the speed in force.
+- The CPU and GPU levels stay readable when Custom is not selected.
+- Without a connection to the service, the app says it cannot tell who controls the fans.
 
 ## [0.1.6] — 2026-08-25
 
