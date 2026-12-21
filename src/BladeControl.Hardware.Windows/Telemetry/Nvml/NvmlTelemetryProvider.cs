@@ -41,7 +41,7 @@ internal interface INvmlApi
 
     /// <summary>
     /// Reads the three core T.Limit <b>specifications</b> through nvmlDeviceGetFieldValues.
-    /// Called once at qualification, never per sample.
+    /// Called at each qualification, never per sample.
     /// </summary>
     /// <remarks>
     /// Each output carries its own per-field <c>nvmlReturn</c> and declared value type, so a
@@ -690,7 +690,8 @@ internal sealed class NvmlTelemetryProvider : IDisposable
     }
 
     /// <summary>
-    /// Discovers the device's absolute thermal limits once, at qualification.
+    /// Discovers the device's absolute thermal limits as they stand now. Called at each
+    /// qualification, because the anchor follows the performance mode.
     /// </summary>
     /// <remarks>
     /// <para>The three T.Limit fields are <b>specifications</b>: signed offsets from the device

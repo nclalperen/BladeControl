@@ -89,15 +89,26 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
     /// Reference RTX 4090 Laptop limits by default: max operating 75 C, hardware slowdown
     /// 77 C, hardware shutdown 80 C. Set to null to model a GPU that cannot report limits.
     /// </summary>
+    /// <remarks>
+    /// What the driver would answer if asked now. As in production, setting it changes nothing
+    /// the runtime can see until something qualifies: exposing it live is what once hid a
+    /// session that never asked again.
+    /// </remarks>
     internal GpuThermalLimits? GpuThermalLimits { get; set; } = ReferenceGpuLimits;
 
     /// <summary>What discovery concluded, carried alongside the result in either direction.</summary>
     internal string GpuThermalLimitDiagnostic { get; set; } =
         "max operating 75 C, hardware slowdown 77 C, hardware shutdown 80 C";
 
+    private GpuThermalLimits? _discoveredLimits;
+    private string _discoveredDiagnostic = "not discovered yet";
+
     internal static GpuThermalLimits ReferenceGpuLimits { get; } = Build(75, 77, 80);
 
-    private static GpuThermalLimits Build(double maxOperating, double slowdown, double shutdown)
+    /// <summary>What the same part derives in Balanced.</summary>
+    internal static GpuThermalLimits BalancedGpuLimits { get; } = Build(87, 89, 92);
+
+    internal static GpuThermalLimits Build(double maxOperating, double slowdown, double shutdown)
     {
         _ = GpuThermalLimits.TryCreate(
             maxOperating,
@@ -152,6 +163,8 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
     {
         QualificationReads++;
         ThermalTelemetrySample sample = GetControlSample();
+        _discoveredLimits = GpuThermalLimits;
+        _discoveredDiagnostic = GpuThermalLimitDiagnostic;
         return ThermalOwnershipQualifier.Evaluate(
             _clock.UtcNow,
             CpuProviderProvenanceSafe,
@@ -171,8 +184,8 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
             ? new TelemetryGpuIdentity("Fake GPU", "GPU-fake", "00000000:01:00.0")
             : null,
         GpuTemperatureSupported = !MissingGpu,
-        GpuThermalLimits = GpuThermalLimits,
-        GpuThermalLimitDiagnostic = GpuThermalLimitDiagnostic,
+        GpuThermalLimits = _discoveredLimits,
+        GpuThermalLimitDiagnostic = _discoveredDiagnostic,
         PawnIoAvailable = CpuProviderProvenanceSafe,
         CpuPackageTemperatureAvailable = !MissingCpu,
         GpuSelectionAmbiguous = false

@@ -62,8 +62,11 @@ public enum GpuThermalLimitSource
 /// shutdown point as the ordinary software handoff threshold means never acting until the part
 /// is already at its limit — no cooling response, no margin, and a handoff that arrives at the
 /// worst possible moment. That is what fired in the field.</para>
-/// <para>These limits are per-device and effectively immutable, so they are discovered once at
-/// device qualification and cached. Nothing on the 500 ms telemetry path re-reads them.</para>
+/// <para>Only the offsets between the three limits are fixed for a device. The temperature they
+/// are measured from is the thermal target the driver is enforcing at that moment, which follows
+/// the performance mode: 75/77/80 above is Silent, and the same part gives 87/89/92 in Balanced.
+/// A set of limits therefore describes one mode, and every qualification discovers it afresh.
+/// Nothing on the 500 ms telemetry path reads them.</para>
 /// </remarks>
 public sealed record GpuThermalLimits
 {

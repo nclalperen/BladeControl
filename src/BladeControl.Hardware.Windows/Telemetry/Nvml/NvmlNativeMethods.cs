@@ -415,8 +415,9 @@ internal static class NvmlNativeMethods
         out uint temperature);
 
     /// <summary>
-    /// nvmlDeviceGetFieldValues. Used only at device qualification: the T.Limit
-    /// specifications are per-device constants, so nothing on the telemetry path calls this.
+    /// nvmlDeviceGetFieldValues. Used only at qualification. The T.Limit specifications it
+    /// returns are per-device constants, unlike the live margin that anchors them, and nothing
+    /// on the telemetry path calls this.
     /// </summary>
     /// <remarks>
     /// The outer return code covers the call as a whole; each element additionally carries its

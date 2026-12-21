@@ -80,6 +80,10 @@ observed to produce on real hardware.
 A GPU with no validated signature, or one whose derived limits no longer reproduce it, yields
 **no limits at all**. Dynamic refuses to start and sends zero writes.
 
+Limits are discovered afresh at **every** qualification, because the anchor follows the
+performance mode. A discovery that fails leaves no limits; the previous numbers are never kept as
+a substitute, since they may describe a mode the machine has already left.
+
 There is deliberately no generic fallback. BladeControl previously handed off at a hard-coded
 80 °C; on the reference RTX 4090 Laptop GPU that turned out to be the temperature at which the
 hardware *shuts itself down*. A wrong assumed threshold is worse than no threshold, because it
