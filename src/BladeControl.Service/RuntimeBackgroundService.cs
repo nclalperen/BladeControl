@@ -42,6 +42,22 @@ public sealed class RuntimeBackgroundService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        try
+        {
+            await RunHostAsync(stoppingToken).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            // Left to escape, this would end the process with exit code 0: the host logs it,
+            // stops cleanly and returns from Run as if nothing were wrong.
+            _logger.LogCritical(exception, "BladeControl Runtime host failed unexpectedly.");
+            ExitCode = RuntimeHostExitCode.HostFailure;
+            _lifetime.StopApplication();
+        }
+    }
+
+    private async Task RunHostAsync(CancellationToken stoppingToken)
+    {
         using RuntimeHostSingleton singleton = _singletonFactory();
         if (!singleton.IsOwner)
         {

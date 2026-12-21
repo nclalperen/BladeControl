@@ -143,6 +143,68 @@ public sealed class ServiceHostTests
             "A refused initialisation must surface as a non-zero service exit code.");
     }
 
+    // --- An unexpected failure is never reported as success -------------------------------
+
+    /// <summary>
+    /// The host lock is taken before anything is opened, so a failure there is the earliest one
+    /// possible. The host must stop, not throw or idle, and must not report success.
+    /// </summary>
+    [TestMethod]
+    public void AnUnexpectedFailureTakingTheHostLockIsReportedAsAHostFailure()
+    {
+        bool bodyRan = false;
+
+        using IHost host = RuntimeHostBuilder.BuildServiceHost(
+            run: _ =>
+            {
+                bodyRan = true;
+                return Task.FromResult(0);
+            },
+            singletonFactory: () => throw new InvalidOperationException("lock failure"));
+        RuntimeBackgroundService runtime =
+            host.Services.GetRequiredService<RuntimeBackgroundService>();
+
+        // As the service entry point does it: Run, then the exit code.
+        Assert.IsTrue(
+            Task.Run(host.Run).Wait(TimeSpan.FromSeconds(10)),
+            "The host must stop when its body cannot run.");
+
+        Assert.AreEqual(RuntimeHostExitCode.HostFailure, runtime.ExitCode);
+        Assert.IsFalse(bodyRan, "Nothing may be opened without the host lock.");
+    }
+
+    [DataTestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task AnUnexpectedFailureOfTheRuntimeIsReportedAsAHostFailure(bool afterAnAwait)
+    {
+        var failure = new InvalidOperationException("runtime failure");
+        var lifetime = new RecordingLifetime();
+        var logger = new RecordingLogger();
+        using var service = new RuntimeBackgroundService(
+            lifetime,
+            logger,
+            run: async _ =>
+            {
+                if (afterAnAwait)
+                {
+                    await Task.Yield();
+                }
+
+                throw failure;
+            },
+            singletonFactory: FakeSingleton.Owned);
+
+        await service.StartAsync(CancellationToken.None);
+        await lifetime.StopRequested.WaitAsync(TimeSpan.FromSeconds(10));
+        await service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.AreEqual(RuntimeHostExitCode.HostFailure, service.ExitCode);
+        Assert.AreSame(
+            failure,
+            logger.Entries.Single(entry => entry.Level == LogLevel.Critical).Exception);
+    }
+
     // --- No duplicate runtime -------------------------------------------------------------
 
     [TestMethod]
@@ -246,6 +308,38 @@ public sealed class ServiceHostTests
         Assert.AreEqual("BladeControl Runtime", RuntimeServiceIdentity.DisplayName);
         Assert.AreEqual(RuntimeServiceIdentity.ServiceName, RuntimeWindowsHost.ServiceName);
         Assert.IsFalse(string.IsNullOrWhiteSpace(RuntimeServiceIdentity.Description));
+    }
+
+    private sealed class RecordingLifetime : IHostApplicationLifetime
+    {
+        private readonly TaskCompletionSource _stopRequested =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal Task StopRequested => _stopRequested.Task;
+
+        public CancellationToken ApplicationStarted => CancellationToken.None;
+
+        public CancellationToken ApplicationStopping => CancellationToken.None;
+
+        public CancellationToken ApplicationStopped => CancellationToken.None;
+
+        public void StopApplication() => _stopRequested.TrySetResult();
+    }
+
+    private sealed class RecordingLogger : ILogger<RuntimeBackgroundService>
+    {
+        internal List<(LogLevel Level, Exception? Exception)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter) => Entries.Add((logLevel, exception));
     }
 
     private static class FakeSingleton
