@@ -106,7 +106,7 @@ public sealed class CoolingMessageSourceTests
             // The runtime puts its own words in front of the engine's when it reports the result.
             Status = RuntimeUiSampleData.Status(
                 state: "EmergencyHandoff",
-                emergencyStatus: $"Emergency Balanced + Auto handoff completed: {reason}")
+                emergencyStatus: $"Emergency handoff to Balanced + Auto completed: {reason}")
         };
         using var connection = new RuntimeConnection(client, new ImmediateUiDispatcher());
         await connection.PollOnceAsync(CancellationToken.None);
