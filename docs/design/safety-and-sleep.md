@@ -63,7 +63,8 @@ still reported 87/89/92 after one limit read; a fresh discovery returned 75/77/8
 The dangerous direction is a service started in Balanced and a machine then moved to Silent or
 Custom. The first GPU rung sits at 87 °C, above the 80 °C derived hardware shutdown point, so **the
 GPU ladder can never act before the hardware does**. The CPU ladder is unaffected. The runtime
-tests miss this because `FakeRuntimeTelemetry` exposes its limits as a live property.
+tests miss this because `FakeRuntimeTelemetry` exposes its limits as a live property. The profiles chat
+found and reproduced the same defect independently.
 
 **B. A Fixed profile can survive a service stop.** (Code, Test)
 
@@ -133,7 +134,9 @@ what it claims:
 4. When the change came through BladeControl, re-derive straight away rather than at the next 5 s
    watchdog. This includes Custom level changes, which the watchdog cannot see because it compares
    only the mode.
-5. A deliberate or observed change becomes the new restoration baseline, so stopping no longer
+5. Requalify on a change between battery and mains as well. Whether the limits move is unknown; the
+   profiles design asks for this too.
+6. A deliberate or observed change becomes the new restoration baseline, so stopping no longer
    undoes it.
 
 **Alternative: go back to ending the session, as the documents say.** It is simpler and safe. It
@@ -182,6 +185,20 @@ shown. Auto and performance modes stay available.
 
 This removes something that works today: Fixed without PawnIO, or on a GPU with no validated
 signature. That is the cost, and it needs your agreement.
+
+**This conflicts with the hardware design, and you need to choose.** Section 3.3 of
+`claude/design-hardware-community` recommends keeping Fixed on 2023 Blade 16s with other GPUs, which
+probably share USB ID `029F` (inferred there, not proven). They have no validated GPU limits, so D4
+would remove Fixed from them. Your own RTX 4090 machine is unaffected by this choice.
+
+| Option | Those laptops get | Cost |
+|---|---|---|
+| **A. Refuse Fixed (recommended)** | Auto and performance modes | Removes a feature they may be using today |
+| B. Supervise only what can be judged | Fixed with the CPU ladder, watchdog and telemetry-loss rules. Status says the GPU limits are unknown and only its own protection applies | The user can hold low fans while nothing in BladeControl reacts to a hot GPU |
+
+A is recommended because it is the only option where "supervised" is true for both chips. B is still
+safer than today, and is the reasonable choice if keeping those owners matters more. Both options
+still need PawnIO and a readable CPU temperature. Neither invents a GPU threshold.
 
 **Alternative: allow it above a minimum speed, with a warning.** It lost because no measurement
 supports any particular minimum. The project has already rejected assumed thresholds because they
@@ -274,7 +291,7 @@ least certain.
 | Modern Standby | Events may not arrive. The gap check catches the first throttled cycle, so Manual could last up to about 30 s after entry. Brief maintenance wakes stay in Auto |
 | S3 | Suspend and resume events expected |
 | Hibernate | Memory, including any latch, is restored. Firmware has lost power, so Auto is likely (Assumed) |
-| Shutdown with Fast Startup | May hibernate the service instead of stopping it (Assumed). Treated as hibernate |
+| Shutdown with Fast Startup | Windows hibernates the system session (Docs, cited in the profiles design), so the service probably wakes instead of starting (Assumed). Treated as hibernate; see section 6 |
 | Battery dies asleep | A normal boot. Existing startup recovery applies |
 
 **Alternative: a separate path for each.** It lost because the safe action is the same in all of them,
@@ -326,9 +343,9 @@ separately once D6 and D7 have been seen working.
 
 `Recovering` that cannot verify Auto goes to `Faulted`.
 
-One component, the **ownership coordinator** inside the runtime, makes every transition while holding
-the operation gate. The service only forwards power events to it. The service handler and any
-automation never write to hardware themselves.
+The runtime makes every safety transition itself while holding the operation gate: handing back, waking
+and recovering. Starting a session is separate, and belongs to the `SessionCoordinator` in the profiles
+design. The service only forwards power events; neither it nor automation writes to hardware.
 
 ---
 
@@ -351,26 +368,51 @@ The interface chat owns placement and style. The meaning should be:
 
 ## 6. Contract with profiles and automation
 
-`claude/design-profiles-automation` was not on origin when this was written, so **nothing here has
-been reconciled with it**. This is the proposed contract:
+Reconciled with `docs/design/profiles-and-automation.md` on `claude/design-profiles-automation`
+(commit eb3ea5d). Both are proposals.
 
-1. **The runtime's ownership coordinator is the only owner of restoring fan state**, at startup and on
-   wake. Profiles and automation supply a *desired state*; they never apply one directly.
-2. **Order at startup:** recover to verified Auto, then accept the desired state, then run the full
-   start gates. **On wake:** D7, then the same.
-3. **The coordinator announces when it is ready.** Until then, requests are held and only the newest is
-   kept. A request made while suspended replaces what was running before the sleep.
-4. **Which state wins on wake:** the newest user action, then an automation rule that matches now,
-   then what was running before the sleep.
-5. **Safety outranks automation.** Automation cannot clear a latch, retry a refused start in a loop, or
-   turn Fixed back on after a repeated-override shutdown. Only a user action can.
-6. **An emergency must survive a restart for automation.** The latch lives in memory, so automatic
-   restore at startup would turn "restart to recover" into a loop. Store a marker when an emergency
-   happens. While it is set, startup restores nothing until the user starts a mode themselves.
-7. **Applying a profile updates the restoration baseline** (D2), so stopping does not undo it.
-8. **A profile's Fixed target gets the same supervision and refusals** as one set by hand.
+**Principle, taken from that design:** safety decides whether control is allowed; automation decides
+what the user wants. Handing back to Auto never waits for the coordinator.
 
-Point 6 matters most: automatic restore without it would weaken an existing protection.
+### Agreed
+
+| Matter | Owner |
+|---|---|
+| Latch, ladder, watchdog, qualification, current GPU limits | Safety |
+| Handing back before sleep; verifying Auto at startup and on wake | Safety |
+| Saying when hardware is ready: `Ready`, `NotReady` or `Blocked(reason)` | Safety |
+| **Starting any session**, at startup, on wake or by hand | `SessionCoordinator` only |
+| Which profile is wanted | Automation |
+| Windows power events | One shared source; whoever ships first builds it |
+
+- **Startup:** safety verifies Auto and signals `Ready`; the coordinator checks its guard, then applies
+  the startup setting through the full start gates.
+- **Wake:** safety verifies Auto and signals `Ready`. If the power source changed and automation is on,
+  its profile applies. Otherwise the paused session resumes. A manual request made meanwhile wins.
+- **Its four questions:** yes to one readiness signal, yes to the coordinator being the only thing that
+  starts sessions, yes to resuming after sleep, and the limits fix should be one change (below).
+- **Its crash guard replaces my emergency marker.** Blocking automation after every unclean end is
+  stricter and simpler. Automation can never clear the latch.
+- **The guard must be marked clean after a verified handoff before sleep.** Otherwise a battery that
+  dies asleep looks like a crash. If Auto was not verified it stays "active", which correctly blocks.
+- **Supervised Fixed targets** get the same rules whether set by hand or by a profile.
+
+### Differences for you to settle
+
+| Point | Profiles design | This design | My recommendation |
+|---|---|---|---|
+| When to resume after wake | `Ready` plus 5 s | `Ready`, 5 s, **and** a person present | Wait for a person. Modern Standby can wake a closed laptop in a bag |
+| Fixed in startup and battery slots | Never, because it is unsupervised | Supervision removes that reason | Keep it out at first; revisit after supervision is proven |
+| Who fixes the GPU limits | Its step 1a | D1 | One pull request, made here, with the Fixed stop defect. It is a prerequisite for both |
+
+**Fast Startup.** The profiles design wants the *startup* setting to apply here, because the user
+thinks of it as switching the laptop on. I agree, but safety may not be able to tell it from an
+ordinary hibernate. Until the checklist shows otherwise, it is treated as a wake.
+
+### Hardware support
+
+On a laptop model that is not cleared for fan control, wake and startup recovery **read and report
+only, and write nothing**, as the hardware design proposes. An unknown model gets no reads either.
 
 ---
 
@@ -413,7 +455,7 @@ read, and limits must be cached or discovered the way production does it.
 | Wake | Each row of the D7 table; HID reopens on try 1, on try 5 and never; no user-present signal; hot on wake; a latch set before sleep |
 | Gap rules | Each row of the D6 table, including sleep inside a sensor read |
 | Scheduler | 10 min, 60 min and 8 h gaps; lateness just below and above 2 s; existing catch-up unchanged |
-| Contract | Held requests keep the newest; the emergency marker blocks restore at startup |
+| Contract | Nothing starts before `Ready`; the guard is clean only after a verified handoff; a manual request beats a resume; uncleared models get no recovery write |
 
 These need three small seams: a clock that reports both kinds of time, a power-event source, and a
 transport that can be reopened. All three can be faked, and the state logic runs on Linux.
