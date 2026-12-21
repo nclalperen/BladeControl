@@ -184,6 +184,10 @@ internal static partial class Program
         Console.WriteLine("  BladeControl.Cli runtime doctor [--verbose]");
         Console.WriteLine("  BladeControl.Cli runtime stop-thermal");
         Console.WriteLine("  BladeControl.Cli runtime perf balanced|silent");
+        Console.WriteLine(
+            "  BladeControl.Cli runtime perf custom " +
+            $"--cpu {Choices(PerformanceLevelPolicy.CpuLevels)} " +
+            $"--gpu {Choices(PerformanceLevelPolicy.GpuLevels)}");
         Console.WriteLine("  BladeControl.Cli service console [--verbose]");
         Console.WriteLine();
         Console.WriteLine(

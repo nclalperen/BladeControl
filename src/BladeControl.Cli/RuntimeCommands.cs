@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BladeControl.Razer;
 using BladeControl.Runtime;
 using BladeControl.Service;
 
@@ -66,7 +67,12 @@ internal static partial class Program
         // changing a power ceiling without giving up cooling.
         if (args.Length >= 2 && args[0].Equals("perf", StringComparison.OrdinalIgnoreCase))
         {
-            return RunRuntimePerformanceCommand(args[1]);
+            return RunRuntimePerformanceAsync(
+                    args.Skip(1).ToArray(),
+                    new NamedPipeRuntimeIpcClient(),
+                    Console.Out,
+                    Console.Error)
+                .GetAwaiter().GetResult();
         }
 
         bool verbose = args.Length == 2 &&
@@ -77,7 +83,7 @@ internal static partial class Program
         {
             Console.Error.WriteLine(
                 "Expected: runtime status [--verbose] OR runtime doctor [--verbose] " +
-                "OR runtime stop-thermal OR runtime perf balanced|silent");
+                $"OR runtime stop-thermal OR {RuntimePerformanceUsage}");
             return 2;
         }
 
@@ -147,38 +153,88 @@ internal static partial class Program
     /// the captured performance state.
     /// </remarks>
     /// <summary>Applies a performance mode over IPC, session running or not.</summary>
-    private static int RunRuntimePerformanceCommand(string mode)
+    internal static async Task<int> RunRuntimePerformanceAsync(
+        string[] args,
+        IRuntimeIpcClient ipc,
+        TextWriter output,
+        TextWriter error)
     {
-        if (!mode.Equals("balanced", StringComparison.OrdinalIgnoreCase) &&
-            !mode.Equals("silent", StringComparison.OrdinalIgnoreCase))
+        if (!TryParsePerformanceProfile(args, out PerformanceProfile? profile, out _))
         {
-            Console.Error.WriteLine("Expected: runtime perf balanced|silent");
+            error.WriteLine($"Expected: {RuntimePerformanceUsage}");
             return 2;
         }
 
-        string normalized = char.ToUpperInvariant(mode[0]) + mode[1..].ToLowerInvariant();
+        string mode = profile!.PerformanceMode.ToString();
         try
         {
-            RuntimeIpcResponse response = RuntimePipeClient.SendAsync(
-                    RuntimeIpcOperation.ApplyPerformanceProfile,
-                    new ApplyPerformanceProfileRequest(normalized, null, null))
-                .GetAwaiter().GetResult();
-            if (!response.Succeeded)
+            RuntimeIpcResponse applied = await ipc.SendAsync(
+                RuntimeIpcOperation.ApplyPerformanceProfile,
+                new ApplyPerformanceProfileRequest(
+                    mode,
+                    profile.CpuLevel?.ToString(),
+                    profile.GpuLevel?.ToString())).ConfigureAwait(false);
+            if (!applied.Succeeded)
             {
-                Console.Error.WriteLine($"Performance apply failed: {response.Error}");
+                error.WriteLine($"Performance apply failed: {applied.Error}");
                 return 1;
             }
 
-            Console.WriteLine($"Performance mode {normalized} applied.");
+            // The request succeeding only means the service answered. Whether the firmware took
+            // the change is in the answer.
+            RuntimePerformanceResult result =
+                ReadRuntimeData<RuntimePerformanceResult>(applied);
+            if (!result.Succeeded)
+            {
+                error.WriteLine($"Performance apply failed: {result.Message}");
+                return 1;
+            }
+
+            RuntimeIpcResponse read = await ipc.SendAsync(
+                RuntimeIpcOperation.GetPerformanceState).ConfigureAwait(false);
+            if (!read.Succeeded)
+            {
+                error.WriteLine($"Performance state could not be read back: {read.Error}");
+                return 1;
+            }
+
+            PerformanceStateDto state = ReadRuntimeData<PerformanceStateDto>(read);
+            string zone1 = state.Mode.Zone1PerformanceMode;
+            string zone2 = state.Mode.Zone2PerformanceMode;
+            output.WriteLine(
+                $"Read back: {(zone1 == zone2 ? zone1 : $"{zone1}/{zone2} (zones differ)")}, " +
+                $"CPU {state.CpuLevel}, GPU {state.GpuLevel}");
+
+            // Outside Custom the levels are left over from the last time it was used.
+            bool matches = zone1 == mode && zone2 == mode &&
+                (!profile.IsCustom ||
+                 (state.CpuLevel == profile.CpuLevel.ToString() &&
+                  state.GpuLevel == profile.GpuLevel.ToString()));
+            if (!matches)
+            {
+                error.WriteLine("That is not what was asked for.");
+                return 1;
+            }
+
             return 0;
         }
         catch (Exception exception) when (exception is IOException or TimeoutException)
         {
-            Console.Error.WriteLine(
+            error.WriteLine(
                 $"BladeControl runtime service is unavailable: {exception.Message}");
             return 1;
         }
     }
+
+    private static string RuntimePerformanceUsage =>
+        "runtime perf balanced|silent OR runtime perf custom " +
+        $"--cpu {Choices(PerformanceLevelPolicy.CpuLevels)} " +
+        $"--gpu {Choices(PerformanceLevelPolicy.GpuLevels)}";
+
+    private sealed record RuntimePerformanceResult(
+        bool Succeeded,
+        string? Outcome,
+        string? Message);
 
     private static int RunThermalStopCommand()
     {
