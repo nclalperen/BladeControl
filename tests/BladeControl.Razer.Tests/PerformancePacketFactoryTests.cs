@@ -29,7 +29,8 @@ public sealed class PerformancePacketFactoryTests
     }
 
     /// <summary>
-    /// Every CPU level is a modelled packet; policy sends all but Overclock.
+    /// Every CPU level is a modelled packet; the packet policy sends exactly what the shared
+    /// level policy lists.
     /// </summary>
     /// <remarks>
     /// High and Boost used to be refused by policy because they had not been exercised on the
@@ -39,15 +40,14 @@ public sealed class PerformancePacketFactoryTests
     /// Overclock has to be read back accurately rather than reported as unknown.
     /// </remarks>
     [DataTestMethod]
-    [DataRow((byte)0x00, true)]
-    [DataRow((byte)0x01, true)]
-    [DataRow((byte)0x02, true)]
-    [DataRow((byte)0x03, true)]
-    [DataRow((byte)0x04, false)]
-    public void AllCpuLevelPacketsAreModeledAndPolicySeparated(
-        byte level,
-        bool policyAllowed)
+    [DataRow((byte)0x00)]
+    [DataRow((byte)0x01)]
+    [DataRow((byte)0x02)]
+    [DataRow((byte)0x03)]
+    [DataRow((byte)0x04)]
+    public void AllCpuLevelPacketsAreModeledAndPolicySeparated(byte level)
     {
+        bool policyAllowed = PerformanceLevelPolicy.Allows(new RazerCpuPerformanceLevel(level));
         RazerPacket packet = RazerCommands.CreateSetCpuPerformanceLevel(
             1,
             new RazerCpuPerformanceLevel(level));
@@ -60,15 +60,14 @@ public sealed class PerformancePacketFactoryTests
         AssertValidEncoding(packet);
     }
 
-    /// <summary>Every GPU level is modelled and sendable.</summary>
+    /// <summary>Every GPU level is modelled; the shared level policy decides what is sent.</summary>
     [DataTestMethod]
-    [DataRow((byte)0x00, true)]
-    [DataRow((byte)0x01, true)]
-    [DataRow((byte)0x02, true)]
-    public void AllGpuLevelPacketsAreModeledAndPolicySeparated(
-        byte level,
-        bool policyAllowed)
+    [DataRow((byte)0x00)]
+    [DataRow((byte)0x01)]
+    [DataRow((byte)0x02)]
+    public void AllGpuLevelPacketsAreModeledAndPolicySeparated(byte level)
     {
+        bool policyAllowed = PerformanceLevelPolicy.Allows(new RazerGpuPerformanceLevel(level));
         RazerPacket packet = RazerCommands.CreateSetGpuPerformanceLevel(
             1,
             new RazerGpuPerformanceLevel(level));

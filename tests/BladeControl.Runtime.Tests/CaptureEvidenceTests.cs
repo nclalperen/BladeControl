@@ -182,12 +182,14 @@ public sealed class CaptureEvidenceTests
             RazerFanMode.Auto,
             RazerPerformanceMode.Custom,
             RazerFanMode.Auto);
-        rig.Hardware.SetPerformanceLevels(RazerCpuPerformanceLevel.High, RazerGpuPerformanceLevel.Low);
+        rig.Hardware.SetPerformanceLevels(
+            RazerCpuPerformanceLevel.Overclock,
+            RazerGpuPerformanceLevel.Low);
 
         ThermalPreflightException rejection =
             Assert.ThrowsException<ThermalPreflightException>(runtime.StartThermalControl);
 
-        StringAssert.Contains(rejection.Message, "CPU level = High");
+        StringAssert.Contains(rejection.Message, "CPU level = Overclock");
         StringAssert.Contains(rejection.Message, "No SET was sent.");
     }
 }
