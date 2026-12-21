@@ -16,11 +16,11 @@ BladeControl.UI
 ```
 
 Production startup always selects `NamedPipeRuntimeUiClient`. The client connects only to
-the local machine, uses the current-user pipe option, validates protocol version and
-request ID, enforces the 64-KiB response limit, and serializes all exchanges because the
-V1 server exposes one pipe instance and handles one request per connection. The explicit
-`--design` launch mode may use synthetic data for development preview; production never
-falls back to it.
+the local machine, refuses a pipe that was not published by a privileged account (see
+[ipc-security.md](ipc-security.md)), validates protocol version and request ID, enforces
+the 64-KiB response limit, and serializes all exchanges because the V1 server exposes one
+pipe instance and handles one request per connection. The explicit `--design`
+launch mode may use synthetic data for development preview; production never falls back to it.
 
 The GUI does not open HID, EC, PawnIO, LibreHardwareMonitor, or NVML; acquire the runtime
 ownership semaphore; instantiate `BladeRuntime`; send raw Razer packets; or reproduce
@@ -203,7 +203,7 @@ and offline/stale data pauses with an explicit label.
 Diagnostics is a read-only health and provenance surface with these groups:
 
 - **Runtime:** connection, pipe, state, session, active profile, protocol, event count,
-  failure, and emergency status. Runtime build version is unavailable in V1.
+  failure, emergency status, and the runtime version, as the runtime itself reports it.
 - **Razer:** HID availability, watchdog zones, zone agreement, known Auto/Manual state,
   and explicitly qualified firmware-reported fan values.
 - **Telemetry:** CPU Package health/provenance, GPU/NVML health, deterministic GPU
@@ -293,9 +293,9 @@ saves a PNG of each state: every cooling mode, the emergencies, a refused comman
 connection. It uses the in-memory client, so it needs no service and cannot reach hardware.
 
 CI runs it on every push and keeps the result for 14 days as the `interface-pictures` artifact.
-Nothing compares the pictures. The job fails if a window does not draw, or if a screen reader would
-announce a control with no name, a bare symbol, or an internal type name. The same artifact lists
-those in `names.md`, and has the full text of each window as a screen reader finds it.
+Nothing compares the pictures; the job fails only if a window does not draw. The same artifact has
+`names.md`, which lists every control a screen reader would announce with no name, a bare symbol,
+or an internal type name.
 
 To run it on a Windows PC:
 

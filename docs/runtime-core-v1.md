@@ -12,10 +12,11 @@ watchdog reads only `0x0D82` for zones 1 and 2 every five seconds.
 
 The runtime publishes typed, bounded events and observes every exchange at the single
 `RazerClient` boundary. Its named pipe accepts strict, versioned JSON requests for the
-documented typed operations only. The pipe uses `PipeOptions.CurrentUserOnly`, one server
-instance, a 64-KiB message limit, and a fail-closed client-computer check that rejects
-remote named-pipe connections. There is no network/HTTP listener and no raw HID,
-packet, PawnIO, NVML, file-command, shell, or arbitrary execution operation.
+documented typed operations only. The pipe has an explicit access list (described in
+[ipc-security.md](ipc-security.md)), one server instance, a 64-KiB message limit, and a
+fail-closed client-computer check that rejects remote named-pipe connections. There is no
+network/HTTP listener and no raw HID, packet, PawnIO, NVML, file-command,
+shell, or arbitrary execution operation.
 
 ## Development console host
 
@@ -68,36 +69,16 @@ extra hardware read is performed for presentation. Stopping a thermal session do
 stop the service host; Ctrl+C in the service-console terminal remains the separate
 host-shutdown action.
 
-## Windows Service (manual, later operation only)
+## Windows Service
 
-Runtime Core V1 does not install or mutate a service. After publishing the service
-executable, an administrator may later install it explicitly. Because the V1 pipe is
-restricted to the creating identity and, on Windows, the same elevation level, configure
-the service and its administrative GUI/CLI client to run under the same dedicated local
-account and elevation context.
+The MSI installer registers the service, starts it, and removes it on uninstall. The service is
+named `BladeControl.Runtime`, runs as LocalSystem, starts automatically with a delay, and has
+Windows recovery set to restart it after the first and second failure. Do not
+register it by hand: a second service under another name would compete with the installed one for the same hardware.
 
-Example commands for a later, explicit administrative deployment (do not run during
-preflight):
-
-```powershell
-sc.exe create BladeControlRuntime binPath= '"C:\Program Files\BladeControl\BladeControl.Service.exe" --service' start= auto
-sc.exe description BladeControlRuntime "BladeControl Runtime Core V1"
-```
-
-Before starting the service, set its Log On identity through an approved secure Windows
-service-management workflow; do not put an account password in repository scripts. After
-the identity is configured, an administrator may explicitly run:
-
-```powershell
-sc.exe start BladeControlRuntime
-```
-
-Removal is likewise a separate explicit administrative action:
-
-```powershell
-sc.exe stop BladeControlRuntime
-sc.exe delete BladeControlRuntime
-```
+The interface runs as the signed-in user, without elevation. The pipe's access list lets
+interactive users connect to the LocalSystem service; [ipc-security.md](ipc-security.md)
+explains how.
 
 No install, start, stop, or delete API exists in the BladeControl binaries.
 
