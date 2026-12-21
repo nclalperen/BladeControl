@@ -1119,7 +1119,9 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
+                        <!-- The toggle is what a screen reader lands on, so it takes the name. -->
                         <ToggleButton x:Name="HeaderToggle"
+                                      AutomationProperties.Name="{TemplateBinding AutomationProperties.Name}"
                                       Background="{StaticResource TransparentBrush}"
                                       BorderBrush="{StaticResource TransparentBrush}"
                                       BorderThickness="0"

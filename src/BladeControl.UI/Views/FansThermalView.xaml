@@ -133,6 +133,7 @@
                                 Maximum="{Binding MaximumFanRpm}"
                                 TickFrequency="{Binding FanRpmIncrement}"
                                 IsSnapToTickEnabled="True"
+                                AutomationProperties.Name="Fan 1 target in RPM"
                                 Value="{Binding Fan1Target, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                         <TextBlock Grid.Column="2" Text="{Binding Fan1Target, StringFormat={}{0:N0} RPM}" HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold" />
                     </Grid>
@@ -148,6 +149,7 @@
                                 Maximum="{Binding MaximumFanRpm}"
                                 TickFrequency="{Binding FanRpmIncrement}"
                                 IsSnapToTickEnabled="True"
+                                AutomationProperties.Name="Fan 2 target in RPM"
                                 Value="{Binding Fan2Target, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                         <TextBlock Grid.Column="2" Text="{Binding Fan2Target, StringFormat={}{0:N0} RPM}" HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold" />
                     </Grid>
@@ -223,6 +225,7 @@
                         </Border>
 
                         <DataGrid ItemsSource="{Binding CurveEditor.ActivePoints}"
+                                  AutomationProperties.Name="Curve points"
                                   SelectedItem="{Binding CurveEditor.SelectedPoint, Mode=TwoWay}"
                                   AutoGenerateColumns="False"
                                   Height="250">
@@ -249,7 +252,7 @@
                                     HorizontalAlignment="Right" />
                         </Grid>
 
-                        <ItemsControl ItemsSource="{Binding CurveEditor.Errors}" Margin="0,11,0,0">
+                        <ItemsControl ItemsSource="{Binding CurveEditor.Errors}" AutomationProperties.Name="Curve problems" Margin="0,11,0,0">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <TextBlock Text="{Binding}" Foreground="{StaticResource DangerBrush}" FontSize="11.5" Margin="0,2" />
@@ -275,7 +278,8 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="{Binding Chart.Title}" Style="{StaticResource SectionTitleTextStyle}" />
-                        <ItemsControl Grid.Column="1" ItemsSource="{Binding Chart.Series}">
+                        <ItemsControl Grid.Column="1" ItemsSource="{Binding Chart.Series}"
+                                      AutomationProperties.Name="Latest readings">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>

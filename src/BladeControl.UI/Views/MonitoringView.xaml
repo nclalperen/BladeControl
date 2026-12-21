@@ -37,7 +37,7 @@
                 </Grid>
             </Border>
 
-            <ItemsControl ItemsSource="{Binding Charts}">
+            <ItemsControl ItemsSource="{Binding Charts}" AutomationProperties.Name="Charts">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
                         <UniformGrid Columns="2" />
@@ -53,7 +53,8 @@
                         <Border Style="{StaticResource CardStyle}" Padding="14">
                             <StackPanel>
                                 <controls:TelemetryChart Chart="{Binding}" Height="215" />
-                                <ItemsControl ItemsSource="{Binding Series}" Margin="2,9,0,0">
+                                <ItemsControl ItemsSource="{Binding Series}" Margin="2,9,0,0"
+                                              AutomationProperties.Name="Lines shown">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
                                             <WrapPanel />
@@ -62,6 +63,7 @@
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <CheckBox IsChecked="{Binding IsVisible}"
+                                                      AutomationProperties.Name="{Binding Label}"
                                                       Margin="0,0,14,5"
                                                       Style="{StaticResource SubtleCheckBoxStyle}">
                                                 <StackPanel Orientation="Horizontal">

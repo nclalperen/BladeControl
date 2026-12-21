@@ -7,8 +7,8 @@ using BladeControl.UI.ViewModels;
 namespace BladeControl.UI.Screenshots;
 
 /// <summary>
-/// Opens the real windows on sample data, saves a picture of each state, and lists the controls
-/// a screen reader could not name. It never opens the runtime pipe.
+/// Opens the real windows on sample data, saves a picture of each state, and fails if a
+/// window does not draw or a screen reader could not name one of its controls. It never opens the runtime pipe.
 /// </summary>
 internal static class Program
 {
@@ -45,7 +45,7 @@ internal static class Program
 
         Console.WriteLine($"{camera.Count} pictures in {output}");
         Console.WriteLine(names.WriteReport());
-        return failures == 0 ? 0 : 1;
+        return failures == 0 && names.ProblemCount == 0 ? 0 : 1;
     }
 
     /// <summary>

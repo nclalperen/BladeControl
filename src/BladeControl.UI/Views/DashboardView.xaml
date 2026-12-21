@@ -225,7 +225,8 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="{Binding Chart.Title}" Style="{StaticResource SectionTitleTextStyle}" />
-                        <ItemsControl Grid.Column="1" ItemsSource="{Binding Chart.Series}">
+                        <ItemsControl Grid.Column="1" ItemsSource="{Binding Chart.Series}"
+                                      AutomationProperties.Name="Latest readings">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>

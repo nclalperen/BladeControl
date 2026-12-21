@@ -19,6 +19,7 @@ internal sealed partial class NameCheck(string output)
         AutomationControlType.DataGrid,
         AutomationControlType.DataItem,
         AutomationControlType.Edit,
+        AutomationControlType.Image,
         AutomationControlType.List,
         AutomationControlType.ListItem,
         AutomationControlType.RadioButton,
@@ -27,6 +28,8 @@ internal sealed partial class NameCheck(string output)
     ];
 
     private readonly Dictionary<Problem, SortedSet<string>> _problems = [];
+
+    public int ProblemCount => _problems.Count;
 
     public void Inspect(Window window, string place, string state)
     {
@@ -95,7 +98,10 @@ internal sealed partial class NameCheck(string output)
             tree.Append(' ', depth * 2).AppendLine($"{type} \"{name ?? "(not generated)"}\"");
         }
 
-        if (shown && name is not null && Interactive.Contains(type) && Judge(name) is { } reason)
+        // Any element can lack a name honestly, except one people act on. None may be a type name.
+        if (shown && name is not null &&
+            (Interactive.Contains(type) || TypeName().IsMatch(name)) &&
+            Judge(name) is { } reason)
         {
             Add(new Problem(place, type.ToString(), Shorten(name), reason), state);
         }

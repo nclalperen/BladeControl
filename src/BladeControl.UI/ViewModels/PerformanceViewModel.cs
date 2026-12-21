@@ -37,6 +37,9 @@ public sealed class PolicyOptionViewModel : ObservableObject
 
     public string? BlockedReason { get; }
 
+    // Screen readers read a listed item by its text.
+    public override string ToString() => Label;
+
     public string Tooltip => IsAvailable ? Description : BlockedReason ?? Description;
 
     public bool IsSelected
