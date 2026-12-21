@@ -429,7 +429,7 @@ return to Auto.
 
 1. Run `powercfg /a` and note the sleep states listed.
 2. Start the service in Balanced, then switch to Silent. Compare the limits in Diagnostics with a
-   fresh `BladeControl.Cli` GPU thermal probe. Finding A predicts 87/89/92 against 75/77/80.
+   fresh `BladeControl.Cli telemetry gpu-thermal-probe`. Finding A predicts 87/89/92 against 75/77/80.
 
 **After D1 and D2**
 
