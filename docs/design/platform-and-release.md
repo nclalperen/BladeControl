@@ -16,6 +16,7 @@ or releases. Based on `main` at `7c324d1`; sources and versions checked on 21 De
 | D7 | CI | Keep Windows only; add a separate screenshot job when the interface work needs it | Add a Linux job |
 | D8 | Tests | MSTest 4 as its own change after v0.1.7 | Stay on 3.1.1 |
 | D9 | Installer tool | Stay on WiX 5.0.2 for now | WiX 7 |
+| D10 | Name clash | Settle the product name, then migrate in v0.1.8, before winget or signing | Migrate in v0.1.7, or keep the names |
 
 ## 2. .NET 10
 
@@ -180,6 +181,34 @@ alternative is winget only, which keeps the app free of network code but reaches
 The interface chat should decide where the setting and notice appear. `THIRD-PARTY-NOTICES.md` says
 BladeControl opens no network connection, so it must change in the same pull request.
 
+### Name clash and migration
+
+The hardware and community design (section 6.1, branch `claude/design-hardware-community`) reports
+that another project, `jdsgnrinfo/blade-control`, uses the same `%LocalAppData%\BladeControl` folder
+and the same sign-in entry, `HKCU\...\Run\BladeControl`. Our side is confirmed in the code; their side
+is that chat's reading and was not re-checked here.
+
+**Timing.** Do not put this in v0.1.7, which should change only the platform. Do it in v0.1.8, and
+**before** winget and signing: a winget identifier and a signing application both fix the name in
+public, and changing either later is awkward. If the owner keeps the product name, only the folder
+and sign-in entry change.
+
+**Effects on the installer:**
+
+- Keep the `UpgradeCode` whatever the name, so Windows still treats the new version as an upgrade.
+  A changed `UpgradeCode` could leave two products and two services competing for the hardware.
+- Upgrading removes the old product first, and that deletes `Run\BladeControl` even if the other
+  project wrote it last. The v0.1.6 package already does this, so we can only document it.
+- The installer writes the sign-in entry on every upgrade, so it probably re-enables startup for
+  someone who turned it off. Test this, and let the migration preserve the user's choice.
+- The app must migrate for other Windows users, whom the installer cannot reach. It should copy only
+  our own `ui-settings.json`, never move or delete the shared folder, and remove the old sign-in entry
+  only when it points to our own executable.
+- Keep the service name `BladeControl.Runtime`, the pipe name and the hardware lock name. They are not
+  part of the reported clash, and changing the lock could let an old and a new host run together.
+- If the product is renamed, the program folder, file names, publisher text and SignPath product name
+  change too. That is a larger, separate change.
+
 ## 5. Supply chain
 
 1. **Pin every action to a full commit**, with the version in a comment, as
@@ -258,9 +287,10 @@ Each row is one pull request unless marked as an owner action.
 | 5 | Validate the MSI in a VM, then on the reference laptop | Checklist passes, plus the checks below |
 | 6 | *Owner:* tag and publish **v0.1.7** | Release is public. **Other designs start here** |
 | 7 | MSTest 4 | Same test count, all passing |
-| 8 | *Owner:* submit to winget | Package is accepted |
-| 9 | Signing policy page; *owner:* apply to SignPath | Accepted, or move to Certum |
-| 10 | Opt-in update notice, with the interface work | Architecture and privacy tests pass |
+| 8 | *Owner:* settle the product name; then folder and sign-in migration as **v0.1.8** | Upgrade keeps settings and the startup choice |
+| 9 | *Owner:* submit to winget | Package is accepted |
+| 10 | Signing policy page; *owner:* apply to SignPath | Accepted, or move to Certum |
+| 11 | Opt-in update notice, with the interface work | Architecture and privacy tests pass |
 
 Extra checks for step 5:
 
