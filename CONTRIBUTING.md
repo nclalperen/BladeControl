@@ -3,10 +3,10 @@
 BladeControl drives cooling hardware on a laptop. A bug here can mean sustained high
 temperatures, not a wrong pixel. That single fact shapes every rule below.
 
-Note before you start: **no open-source licence has been applied yet**
-([why](docs/license-recommendation.md)). Until one is, the project cannot properly accept
-contributions of copyrighted work. Issues, hardware reports and review comments are welcome now;
-please hold code contributions until a licence lands, or open an issue to discuss.
+BladeControl is licensed under the **GNU General Public License, version 3 or later**
+([LICENSE](LICENSE)). There is no contributor agreement to sign. Under
+[GitHub's terms](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#6-contributions-under-repository-license),
+what you contribute to this repository is licensed under the same terms as the repository.
 
 ## Ground rules
 
@@ -48,7 +48,9 @@ service, or install the MSI. Use the existing fakes and test doubles.
 
 ## Working on the code
 
-Requires the .NET 8 SDK on Windows x64. For installer work, `dotnet tool install --global wix
+Requires Microsoft's .NET 8 SDK on Windows x64, in a recent version.
+SDK 8.0.318 and 8.0.428 are known to build it; 8.0.134 and 8.0.206 stop with a compiler error.
+CI uses the newest 8.0 release. For installer work, `dotnet tool install --global wix
 --version 5.0.2`.
 
 ```bash

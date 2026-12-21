@@ -8,26 +8,27 @@ registered, started, and exercised through live thermal sessions. Firmware was l
 Auto after uninstall, and user settings survived it. Results are recorded in
 [engineering-log.md](engineering-log.md).
 
-Two things below remain unexercised: a cold-boot autostart, and a run on a clean machine that
-has never had BladeControl installed. Both are called out in
-[known-limitations.md](known-limitations.md).
+Cold-boot autostart has been run there too. What remains unexercised is a run on a clean machine
+that has never had BladeControl installed.
 
 ## Where to run this
 
-**Steps 1–9 (packaging and lifecycle): a disposable Windows 11 x64 VM.** A VM has no Razer
+**Steps 1–5 and 8–10 (packaging and lifecycle): a disposable Windows 11 x64 VM.** A VM has no Razer
 hardware, so the runtime will initialise, find no controller, and report that. That is enough to
 validate installation, service registration, autostart, sign-in launch, upgrade and uninstall
 without risking hardware.
 
-**Step 10 (hardware acceptance): the RZ09-0483 reference machine, and only after 1–9 pass.**
-This is the first time the installed product drives real hardware.
+**Steps 6 and 7 (hardware acceptance): the RZ09-0483 reference machine, and only after the others
+pass.** This is the first time the installed product drives real hardware.
 
 Take a VM snapshot before starting. Several steps are only meaningful from a clean state.
 
 ## Preparation
 
+Replace `<version>` throughout with the version under test.
+
 ```powershell
-Get-FileHash -Algorithm SHA256 .\BladeControl-0.1.6-win-x64.msi
+Get-FileHash -Algorithm SHA256 .\BladeControl-<version>-win-x64.msi
 # compare against SHA256SUMS.txt
 ```
 
@@ -44,7 +45,7 @@ Test-Path "$env:LOCALAPPDATA\BladeControl"
 Install with logging throughout, so a failure is diagnosable:
 
 ```powershell
-msiexec /i BladeControl-0.1.6-win-x64.msi /l*v install.log
+msiexec /i BladeControl-<version>-win-x64.msi /l*v install.log
 ```
 
 ---
@@ -52,7 +53,7 @@ msiexec /i BladeControl-0.1.6-win-x64.msi /l*v install.log
 ## 1. Clean install
 
 - [ ] Exactly **one** UAC prompt for the whole install.
-- [ ] Pre-release terms page appears and states no licence is chosen and the build is unsigned.
+- [ ] The licence page appears and shows the GNU General Public License, version 3.
 - [ ] Final page reports PawnIO state — "detected" or "not detected" with the explanation.
       On a bare VM expect **not detected**.
 - [ ] Installs to `C:\Program Files\BladeControl\`, with `Runtime\` and `Diagnostics\`
@@ -61,11 +62,11 @@ msiexec /i BladeControl-0.1.6-win-x64.msi /l*v install.log
       `Diagnostics\BladeControl.Cli.exe` present.
 - [ ] The diagnostic CLI is **not** on the machine-wide `PATH`: open a new shell and confirm
       `BladeControl.Cli` is not found without its full path.
-- [ ] `THIRD-PARTY-NOTICES.md` installed alongside.
+- [ ] `LICENSE.txt` and `THIRD-PARTY-NOTICES.md` installed alongside.
 - [ ] **No `.pdb` files** anywhere under the install directory.
 - [ ] Start Menu shortcut **BladeControl** exists and launches the compact panel.
 - [ ] Appears in Settings → Apps → Installed apps with publisher *BladeControl Project*,
-      version *0.1.6*, and a working help link.
+      the version under test, and a working help link.
 - [ ] `install.log` contains no `return value 3`.
 
 ```powershell
@@ -169,7 +170,7 @@ Build a second MSI with a bumped `BladeControlVersionPrefix`, then install it ov
 ## 9. Uninstall
 
 ```powershell
-msiexec /x BladeControl-0.1.6-win-x64.msi /l*v uninstall.log
+msiexec /x BladeControl-<version>-win-x64.msi /l*v uninstall.log
 ```
 
 - [ ] On the reference machine with Dynamic running, uninstall stops the runtime through its

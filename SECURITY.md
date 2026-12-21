@@ -4,11 +4,11 @@
 
 **Do not open a public issue for a security vulnerability.**
 
-Use GitHub's private vulnerability reporting on this repository (Security → Report a
-vulnerability). If that is unavailable, contact the maintainer through the address on their
-GitHub profile and mention that the report is security-sensitive.
+GitHub's private vulnerability reporting is not switched on for this repository, so there is no
+**Report a vulnerability** button. Open an issue that only asks for a private way to send a
+security report, with no details about the problem, and wait for the maintainer to reply with one.
 
-Please include: what an attacker gains, the privilege level they need to start, affected
+In the private report, please include: what an attacker gains, the privilege level they need to start, affected
 version, and a reproduction if you have one. A rough report of a real problem is far more
 useful than a polished report of a theoretical one.
 
@@ -43,10 +43,12 @@ performance and embedded-controller hardware. Reports that matter most:
   the "who may ask" boundary, not the thermal-safety boundary.
 - **An administrator doing administrator things.** Anyone who is already an administrator can
   stop the service, replace the binaries, or load their own driver.
-- **PawnIO, LibreHardwareMonitor, NVML and the NVIDIA driver.** BladeControl redistributes none
-  of these; report vulnerabilities in them upstream. A flaw in *how BladeControl uses* them —
-  for example accepting an unverified PawnIO driver image — is in scope here.
-- **Unsigned pre-release builds triggering SmartScreen.** Known and documented; see
+- **PawnIO, NVML and the NVIDIA driver.** BladeControl redistributes none of these; report
+  vulnerabilities in them upstream. A flaw in *how BladeControl uses* them — for example accepting
+  an unverified PawnIO driver image — is in scope here.
+- **Flaws in LibreHardwareMonitor's own code.** BladeControl does ship its library, so report the
+  flaw upstream, and tell us as well if a BladeControl release needs the fixed version.
+- **Unsigned builds triggering SmartScreen.** Known and documented; see
   [docs/code-signing.md](docs/code-signing.md).
 - **Missing hardening that has no reachable impact**, absent a concrete attack path.
 
