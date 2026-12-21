@@ -1,5 +1,5 @@
-# Throwaway design experiment: does the real UI render on a hosted Windows runner?
-# Runs only on the design branch. Remove before merging; see docs/design/interface.md.
+# Kept for reference: the workflow that proved the real UI renders on a hosted Windows runner.
+# It is not active here. See docs/design/interface.md, section 8.
 name: Design screenshot probe
 on:
   push:

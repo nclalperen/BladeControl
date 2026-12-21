@@ -1,0 +1,194 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>BladeControl interface mockups</title>
+<!-- Mockups only: nothing here is a screenshot and every value is a sample.
+     Colours come from src/BladeControl.UI/Themes/DarkTheme.xaml, except --muted, --line and --focus (see interface.md, section 4). -->
+<style>
+:root{--win:#0D100E;--side:#090C0A;--card:#131815;--raised:#18201B;--hover:#1E2922;--border:#273129;--strong:#354239;
+--t1:#F1F5F2;--t2:#A7B0AA;--muted:#95A29A;--line:#6B7A70;--focus:#F1F5F2;--acc:#46D27B;--soft:#193A27;--ok-bg:#173222;
+--bad:#FF6B6B;--bad-bg:#30191B;--bad-line:#694044;--warn:#E6B450;--warn-bg:#302819;--cpu:#3FB950;--gpu:#58A6FF;--fan:#D9A441;--plot:#0B100D;--plotline:#2B362E}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#2a2d2b;color:var(--t1);font:13px/1.4 "Segoe UI",Selawik,Inter,sans-serif;padding:24px}
+body>h1{font-size:22px;margin:0 0 4px}body>p{margin:0 0 20px;color:#d5dbd7;max-width:80ch}
+.board{display:inline-block;background:#2a2d2b;padding:16px;margin:0 0 24px;vertical-align:top}
+.rib{display:flex;gap:10px;align-items:center;margin:0 0 12px;font-size:13px;color:#fff}
+.rib b{background:#fff;color:#111;padding:2px 9px;border-radius:4px;font-size:12px;white-space:nowrap}
+.row{display:flex;gap:22px;align-items:flex-start}
+figure{margin:0}figcaption{color:#e4e9e6;font-size:13px;margin:0 0 8px;font-weight:600}
+svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.cap{color:var(--muted);font-size:12px}.sec{color:var(--t2)}
+/* compact */
+.cp{width:400px;background:var(--win);border:1px solid var(--strong);border-radius:15px;overflow:hidden}
+.cp header{display:flex;align-items:center;padding:14px 14px 10px 18px;font-size:15px;font-weight:600}
+.cp header span{flex:1}
+.ib{width:32px;height:32px;display:grid;place-items:center;border-radius:8px;color:var(--t2)}
+.cp main{padding:0 14px 12px;display:grid;gap:10px}
+.st{display:flex;gap:11px;padding:11px 13px;border-radius:10px;border:1px solid var(--strong);background:var(--card)}
+.st svg{width:20px;height:20px;margin-top:1px}.st h3{margin:0;font-size:14px;font-weight:600}.st p{margin:3px 0 0;font-size:12.5px;color:var(--t2)}
+.st.ok{background:var(--ok-bg);border-color:#2f6a48}.st.ok svg{color:var(--acc)}
+.st.warn{background:var(--warn-bg);border-color:#7d6532}.st.warn svg{color:var(--warn)}.st.warn p,.st.bad p,.st.ok p{color:#d3dad5}
+.st.bad{background:var(--bad-bg);border-color:#a3494c}.st.bad svg{color:var(--bad)}
+.met{display:grid;grid-template-columns:1fr 1fr 1.35fr;padding:2px 4px}
+.met div>b{display:block;font-size:21px;font-weight:600;line-height:1.25}.met em{font-style:normal;font-size:15px;line-height:26px;display:block;color:var(--t2)}.met span{font-size:12px;color:var(--muted);display:block}
+.cd{background:var(--card);border:1px solid var(--border);border-radius:13px;padding:12px}
+.cd h4{margin:0 0 8px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px}.cd h4 i{flex:1}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;background:var(--win);border:1px solid var(--line);border-radius:9px;padding:3px}
+.seg span{padding:7px 4px;text-align:center;border-radius:6px;display:flex;justify-content:center;align-items:center;gap:5px;border:1px solid transparent;color:var(--t1)}
+.seg .on{background:var(--soft);border-color:var(--acc);font-weight:600}.seg .on svg{color:var(--acc);width:13px;height:13px;stroke-width:2.6}
+.seg .ed{border:1px dashed var(--t2)}.seg .off{color:var(--muted)}.seg .off svg{width:12px;height:12px}
+.fo{outline:2px solid var(--focus);outline-offset:2px}
+.btn{display:inline-flex;gap:7px;align-items:center;justify-content:center;min-height:34px;padding:0 15px;border-radius:8px;border:1px solid var(--line);background:var(--raised);font-size:13px;font-weight:600;color:var(--t1);white-space:nowrap}
+.btn.p{background:var(--acc);border-color:var(--acc);color:#07140C}.btn.q{background:none;border-color:transparent;color:var(--t1)}
+.btn.d{color:var(--muted);border-style:dashed;background:none}
+.note{display:flex;gap:7px;font-size:12px;color:var(--t2);margin-top:8px}.note svg{width:14px;height:14px;margin-top:1px}
+.note.w svg{color:var(--warn)}.note.e svg{color:var(--bad)}
+.sel{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;background:var(--raised);padding:7px 11px;flex:1}.sel>span:not(.tag){flex:1}.sel .tag{flex:none}
+.sl{display:flex;align-items:center;gap:12px;margin:8px 0 2px}.sl u{flex:1;height:6px;border-radius:3px;background:var(--line);position:relative}
+.sl u::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--v);background:var(--acc);border-radius:3px}.sl u::after{content:"";position:absolute;left:calc(var(--v) - 9px);top:50%;transform:translateY(-50%);width:18px;height:18px;border-radius:50%;background:var(--t1);border:3px solid var(--acc)}
+.sl b{font-size:15px;white-space:nowrap}
+.cp footer{display:flex;align-items:center;border-top:1px solid var(--border);padding:7px 10px 7px 16px;font-size:12px;color:var(--t2)}.cp footer span{flex:1}
+.act{display:flex;gap:8px;justify-content:flex-end;margin-top:10px;align-items:center}
+/* full */
+.fa{width:1100px;min-height:720px;background:var(--win);border:1px solid var(--strong);display:grid;grid-template-columns:220px 1fr}
+.fa nav{background:var(--side);border-right:1px solid var(--border);padding:18px 14px;display:flex;flex-direction:column;gap:4px}
+.lg{display:flex;gap:10px;align-items:center;font-size:15px;font-weight:600;padding:0 4px 16px}.lg b{width:32px;height:32px;border-radius:9px;background:var(--acc);color:#07140C;display:grid;place-items:center}
+.nv{display:flex;gap:12px;align-items:center;padding:10px 12px;border-radius:8px;border-left:3px solid transparent;color:var(--t1)}.nv svg{color:var(--t2)}
+.nv.on{background:var(--soft);border-left-color:var(--acc);font-weight:600}.nv.on svg{color:var(--acc)}.nv em{margin-left:auto;font-style:normal}.nv em svg{width:14px;height:14px;color:var(--warn)}
+.pg{padding:22px 28px;display:grid;gap:14px;align-content:start}.pg h2{font-size:25px;margin:0;font-weight:600;line-height:1.2}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:14px}.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
+.k{background:var(--card);border:1px solid var(--border);border-radius:13px;padding:16px 18px}.k h3{margin:0 0 3px;font-size:15px;font-weight:600;display:flex;gap:9px;align-items:center}.k h3 i{flex:1}
+.big{font-size:30px;font-weight:600;line-height:1.25}
+.tag{display:inline-flex;gap:5px;align-items:center;font-size:12px;font-weight:600;border:1px solid var(--line);border-radius:6px;padding:1px 8px;color:var(--t2);white-space:nowrap}.tag svg{width:12px;height:12px;stroke-width:2.4}
+.tag.g{border-color:var(--acc);color:var(--acc)}.tag.w{border-color:var(--warn);color:var(--warn)}.tag.r{border-color:var(--bad);color:var(--bad)}
+.opt{border:1px solid var(--line);background:var(--raised);border-radius:10px;padding:11px 13px}.opt b{display:flex;gap:7px;align-items:center;font-size:13.5px}.opt b i{flex:1}
+.opt.on{background:var(--soft);border:2px solid var(--acc);padding:10px 12px}.opt.no{background:none;border-style:dashed;color:var(--muted)}.opt.no b{color:var(--t2)}.opt small{font-size:12px;color:var(--t2)}.opt.on small{color:#c3cdc7}
+table{border-collapse:collapse;width:100%;font-size:13px}th{font-weight:600;text-align:left;color:var(--t2);font-size:12px}td,th{padding:7px 8px;border-bottom:1px solid var(--border)}td.f span{border:1px solid var(--line);border-radius:6px;padding:3px 9px;background:var(--raised);display:inline-block;min-width:62px}
+.set{display:grid;grid-template-columns:1fr 250px;gap:16px;align-items:center;padding:11px 0;border-top:1px solid var(--border)}.set:first-of-type{border-top:0}
+.ck{display:flex;gap:10px;align-items:center}.ck>u{width:18px;height:18px;border:1px solid var(--line);border-radius:5px;display:grid;place-items:center;flex:none}.ck>u.y{background:var(--acc);border-color:var(--acc);color:#07140C}.ck>u svg{width:12px;height:12px;stroke-width:3}
+.lgd{display:flex;gap:18px;font-size:12px;color:var(--t2)}.lgd span{display:flex;gap:6px;align-items:center}
+.ch text{fill:#A7B0AA;font:12px "Segoe UI",Selawik,Inter,sans-serif}
+.foot{margin-top:auto;font-size:12px;color:var(--t2);display:grid;gap:9px}
+</style></head><body>
+<h1>BladeControl interface mockups</h1><p>These are design mockups, not screenshots. Every value is a sample. The design they belong to is docs/design/interface.md.</p>
+<div id="all"></div>
+<script>
+const P={check:'M3 8.5l3.2 3L13 4.5',auto:'M2.5 4h11v7h-11zM1 13.5h14',curve:'M2 13C6 13 7 4 14 3',fixed:'M2 8h12M9 5v6',up:'M8 14V3M3.5 7.5L8 3l4.5 4.5',warn:'M8 2l6.5 11.5h-13zM8 6.5v3.2M8 11.7v.1',stop:'M5.3 1.5h5.4l3.8 3.8v5.4l-3.8 3.8H5.3l-3.8-3.8V5.3zM8 4.8v4M8 11v.1',moon:'M13 9.5A5.5 5.5 0 016.5 3 5.5 5.5 0 1013 9.5z',plug:'M2 2l12 12M5 5v3a3 3 0 004.5 2.6M11 9V5H8M6 2v2M10 2v3M8 11v3',info:'M8 1.5a6.5 6.5 0 100 13 6.5 6.5 0 000-13zM8 7.5v3.7M8 4.8v.1',lock:'M4 7h8v6.5H4zM5.5 7V5a2.5 2.5 0 015 0v2',open:'M9 3h4v4M13 3L7.5 8.5M11 9.5V13H3V5h3.5',x:'M4 4l8 8M12 4l-8 8',down:'M4 6l4 4 4-4',dash:'M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z',perf:'M3 13V8M8 13V3M13 13V6',cool:'M8 1.5v13M2.4 4.7l11.2 6.6M13.6 4.7L2.4 11.3',prof:'M3 2.5h10v11H3zM5.5 6h5M5.5 9h5',mon:'M2 13h12M2 9l4-4 3 3 5-5',diag:'M1 8h3l2-5 3 10 2-5h4',gear:'M8 5.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M12.6 3.4l-1.4 1.4M4.8 11.2l-1.4 1.4',q:'M8 1.5a6.5 6.5 0 100 13 6.5 6.5 0 000-13zM6.2 6.2a1.8 1.8 0 113 1.4c-.8.6-1.2.9-1.2 1.7M8 11.4v.1',edit:'M3 13l1-3 7-7 2 2-7 7z'};
+const I=n=>`<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="${P[n]}"/></svg>`;
+const st=(c,i,h,p,b='')=>`<div class="st ${c}">${I(i)}<div><h3>${h}</h3><p>${p}</p>${b?`<div class="act" style="justify-content:flex-start">${b}</div>`:''}</div></div>`;
+const seg=(items)=>`<div class="seg">${items.map(([t,s,x=''])=>`<span class="${s||''} ${x}">${s=='on'?I('check'):s=='ed'?I('edit').replace('class="i"','class="i" style="width:12px"'):s=='off'?I('lock'):''}${t}</span>`).join('')}</div>`;
+const w=v=>/\d/.test(v)?v:`<em>${v}</em>`;
+const met=(c,g,f,s,fl='Fan target')=>`<div class="met"><div><span>CPU</span><b>${w(c)}</b></div><div><span>GPU</span><b>${w(g)}</b></div><div><span>${fl}</span><b>${w(f)}</b><span>${s}</span></div></div>`;
+const prof=(n,s)=>`<div class="ck" style="padding:0 2px"><span class="sec">Profile</span><div class="sel"><span>${n}</span>${s||''}${I('down')}</div></div>`;
+const cp=(cap,body,foot='Plugged in')=>`<figure><figcaption>${cap}</figcaption><div class="cp"><header><span>BladeControl</span><div class="ib">${I('open')}</div><div class="ib">${I('x')}</div></header><main>${body}</main><footer><span>${foot}</span><div class="btn q">Open full app</div></footer></div></figure>`;
+const card=(h,b,t='')=>`<div class="cd"><h4>${h}<i></i>${t}</h4>${b}</div>`;
+const note=(t,c='',i='info')=>`<div class="note ${c}">${I(i)}<span>${t}</span></div>`;
+const T=(t,c='',i)=>`<span class="tag ${c}">${i?I(i):''}${t}</span>`;
+const inuse=T('In use','g','check');
+const perfB=a=>card('Performance',seg(['Balanced','Silent','Custom'].map(x=>[x,x==a?'on':''])));
+const coolA=a=>seg(['Auto','Fixed','Curve'].map(x=>[x,x==a?'on':'']));
+const C={
+auto:cp('Auto (nothing to worry about)',st('','auto','The laptop controls the fans','Normal. BladeControl is only watching.')+met('61 °C','52 °C','None','The laptop decides')+prof('Choose a profile')+perfB('Balanced')+card('Cooling',coolA('Auto'))),
+curve:cp('Curve running from a profile',st('ok','curve','Curve “Default” controls the fans','Speed follows temperature. It hands back to the laptop if something goes wrong.')+met('71 °C','60 °C','3,900 RPM','Requested, not measured')+prof('Work',inuse)+perfB('Silent')+card('Cooling',coolA('Curve')+`<div class="act"><div class="btn">Return to Auto</div></div>`)),
+edit:cp('Choosing Fixed: not applied yet',st('','auto','The laptop controls the fans','Normal. BladeControl is only watching.')+met('61 °C','52 °C','None','The laptop decides')+prof('Choose a profile')+perfB('Balanced')+card('Cooling',seg([['Auto','on'],['Fixed','ed','fo'],['Curve','']])+`<div class="sl"><u style="--v:33%"></u><b>3,000 RPM</b></div>`+note('Not applied yet. Both fans get this speed. If the CPU or GPU gets too hot, BladeControl raises it.')+`<div class="act"><div class="btn q">Cancel</div><div class="btn p">Apply Fixed</div></div>`)),
+over:cp('Fixed, raised because it is hot',st('warn','up','Fans raised to maximum: CPU 91 °C','Your 3,000 RPM setting returns when it cools.')+met('91 °C','68 °C','5,000 RPM','Requested, not measured')+prof('Choose a profile')+perfB('Balanced')+card('Cooling',coolA('Fixed')+`<div class="sl"><u style="--v:33%"></u><b>3,000 RPM</b></div>`+note('Your setting. Both fans.')+`<div class="act"><div class="btn">Return to Auto</div></div>`)),
+now:cp('Fixed today, before supervision ships',st('warn','warn','Fixed 3,000 RPM. Not watching temperature','The fans will not speed up if the laptop gets hot. Its own slowdown and shutdown protection still works.',`<div class="btn">Return to Auto</div>`)+met('74 °C','66 °C','3,000 RPM','Requested, not measured')+perfB('Balanced')+card('Cooling',coolA('Fixed')+`<div class="sl"><u style="--v:33%"></u><b>3,000 RPM</b></div>`)),
+emer:cp('Emergency',st('bad','stop','Too hot. The laptop now controls the fans','CPU reached 100 °C. BladeControl gave up fan control and has locked it for safety.')+met('88 °C','71 °C','None','The laptop decides')+card('To use fan control again',`<ol style="margin:0;padding-left:18px" class="sec"><li>Let the laptop cool. Check that the vents are clear.</li><li>Restart Windows. Choose <b style="color:var(--t1)">Restart</b>, not Shut down.</li></ol><div class="act" style="justify-content:flex-start"><div class="btn">What happened</div></div>`)+card('Cooling',seg([['Auto','on'],['Fixed','off'],['Curve','off']])+note('Fixed and Curve are locked until you restart.','','lock'))),
+wake:cp('After sleep',st('','moon','Woke from sleep. Checking the sensors','The laptop controls the fans until the checks finish. Then your curve “Default” starts again.')+met('Waiting','Waiting','None','The laptop decides')+prof('Work')+card('Cooling',seg([['Auto','on'],['Fixed','off'],['Curve','off']])+note('Available when the checks finish.','','lock')+`<div class="act"><div class="btn">Stay on Auto</div></div>`)),
+blk:cp('Blocked: temperature readings missing',st('','auto','The laptop controls the fans','BladeControl can’t take over the fans right now.')+met('No reading','52 °C','None','The laptop decides')+prof('Choose a profile')+perfB('Balanced')+card('Cooling',seg([['Auto','on'],['Fixed','off'],['Curve','off']])+note('Fixed and Curve need the CPU temperature. The PawnIO sensor driver is not available.','w','warn')+`<div class="act"><div class="btn">How to fix this</div></div>`)),
+off:cp('Service not running',st('bad','plug','Not connected to the BladeControl service','BladeControl can’t see or change anything right now. It can’t tell you who controls the fans.',`<div class="btn">Try again</div><div class="btn q">Help</div>`)+met('Unknown','Unknown','Unknown','Last seen 14:32')+card('Performance and cooling',note('Available when the service is back.','','lock')),'Not connected')
+};
+const NAV=[['Dashboard','dash'],['Performance','perf'],['Cooling','cool'],['Profiles','prof'],['Monitoring','mon'],['Diagnostics','diag']];
+const fa=(on,body,flag)=>`<div class="fa"><nav><div class="lg"><b>B</b>BladeControl</div>${NAV.map(([n,i])=>`<div class="nv ${n==on?'on':''}">${I(i)}${n}${flag==n?`<em>${I('warn')}</em>`:''}</div>`).join('')}<div class="foot"><div class="nv" style="font-size:13px">${I('gear')}Settings</div><div class="btn">Compact panel</div><div style="padding-left:4px">Connected to the service</div></div></nav><div class="pg">${body}</div></div>`;
+const head=(t,s)=>`<div><h2>${t}</h2><div class="sec">${s}</div></div>`;
+const live=st('ok','curve','Curve “Default” controls the fans','Requested 3,900 RPM. Speed follows temperature. It hands back to the laptop if something goes wrong.');
+const opt=(t,s,c='',x='')=>`<div class="opt ${c}"><b>${c=='on'?I('check'):c=='no'?I('lock'):''}${t}<i></i>${x}</b><small>${s}</small></div>`;
+// charts
+const cpu=[[50,3000],[60,3300],[70,3800],[80,4400],[88,5000]],gpu=[[45,3000],[55,3300],[65,3800],[72,4400],[78,5000]];
+function curveChart(){const W=500,H=290,l=52,r=14,t=14,b=38,x=v=>l+(v-40)/(104-40)*(W-l-r),y=v=>t+(5000-v)/2000*(H-t-b);
+const ln=(p,c,d)=>`<path d="M${[[40,3000],...p,[104,5000]].map(q=>x(q[0]).toFixed(1)+' '+y(q[1]).toFixed(1)).join('L')}" fill="none" stroke="${c}" stroke-width="2" ${d?'stroke-dasharray="7 4"':''}/>`;
+return `<svg class="ch" width="100%" viewBox="0 0 ${W} ${H}"><rect x="${l}" y="${t}" width="${W-l-r}" height="${H-t-b}" fill="#0B100D" stroke="#2B362E"/>
+<rect x="${x(90)}" y="${t}" width="${x(104)-x(90)}" height="${H-t-b}" fill="#302819"/>
+${[3000,3500,4000,4500,5000].map(v=>`<path d="M${l} ${y(v)}H${W-r}" stroke="#273129"/><text x="${l-7}" y="${y(v)+4}" text-anchor="end">${v.toLocaleString('en')}</text>`).join('')}
+${[40,50,60,70,80,90,100].map(v=>`<text x="${x(v)}" y="${H-b+16}" text-anchor="middle">${v}</text>`).join('')}
+<text x="${(l+W-r)/2}" y="${H-3}" text-anchor="middle">Temperature, °C (left axis: requested RPM, starts at 3,000)</text>
+${ln(gpu,'#58A6FF',1)}${ln(cpu,'#3FB950')}
+${cpu.map(p=>`<circle cx="${x(p[0])}" cy="${y(p[1])}" r="5" fill="#3FB950" stroke="#0B100D" stroke-width="2"/>`).join('')}
+${gpu.map(p=>`<rect x="${x(p[0])-4.5}" y="${y(p[1])-4.5}" width="9" height="9" fill="#58A6FF" stroke="#0B100D" stroke-width="2"/>`).join('')}
+<circle cx="${x(70)}" cy="${y(3800)}" r="9" fill="none" stroke="#F1F5F2" stroke-width="2"/>
+<text x="${x(83.4)+8}" y="${y(4350)}" style="fill:#F1F5F2">CPU</text><text x="${x(68)-34}" y="${y(4380)}" style="fill:#F1F5F2">GPU</text>
+<text x="${x(97)}" y="${t+150}" text-anchor="middle" style="fill:#F1F5F2">CPU: always</text><text x="${x(97)}" y="${t+165}" text-anchor="middle" style="fill:#F1F5F2">full speed</text></svg>`}
+function lines(series,min,max,step,unit,gap){const W=812,H=165,l=52,r=84,t=8,b=22,N=120,x=i=>l+i/N*(W-l-r),y=v=>t+(max-v)/(max-min)*(H-t-b);let g='';for(let v=min;v<=max;v+=step)g+=`<path d="M${l} ${y(v)}H${W-r}" stroke="#273129"/><text x="${l-7}" y="${y(v)+4}" text-anchor="end">${v.toLocaleString('en')}</text>`;
+return `<svg class="ch" width="100%" viewBox="0 0 ${W} ${H}"><rect x="${l}" y="${t}" width="${W-l-r}" height="${H-t-b}" fill="#0B100D" stroke="#2B362E"/>${g}
+${gap?`<rect x="${x(gap[0])}" y="${t}" width="${x(gap[1])-x(gap[0])}" height="${H-t-b}" fill="#1E2922"/><text x="${x((gap[0]+gap[1])/2)}" y="${t+H*.62}" text-anchor="middle">No reading</text>`:''}
+${series.map(([n,c,f,d])=>{let p='',on=0;for(let i=0;i<=N;i++){if(gap&&i>=gap[0]&&i<=gap[1]){on=0;continue}p+=(on?'L':'M')+x(i).toFixed(1)+' '+y(f(i)).toFixed(1);on=1}return `<path d="${p}" fill="none" stroke="${c}" stroke-width="2" ${d?'stroke-dasharray="7 4"':''}/><text x="${W-r+7}" y="${y(f(N))+4}" style="fill:#F1F5F2">${n} ${Math.round(f(N)).toLocaleString('en')}</text>`}).join('')}
+${[['2 min ago',0,'start'],['1 min ago',60,'middle'],['Now',120,'end']].map(([s,i,a])=>`<text x="${x(i)}" y="${H-5}" text-anchor="${a}">${s}</text>`).join('')}</svg>`}
+const fanAt=i=>Math.max(3000,Math.min(5000,Math.round((3000+i*7.5)/100)*100));
+const F={
+dashboard:fa('Dashboard',head('Dashboard','What the laptop is doing now')+live+
+`<div class="g3">${[['CPU','71 °C','34 W · 41 % busy'],['GPU','60 °C','62 W · 55 % busy'],['Fan target','3,900 RPM','Requested, both fans. Not a measured speed.']].map(([a,b,c])=>`<div class="k"><h3>${a}</h3><div class="big">${b}</div><div class="sec">${c}</div></div>`).join('')}</div>
+<div class="k"><h3>Profile<i></i>${T('Matches what is running','g','check')}</h3><div class="sec" style="margin-bottom:10px">A profile sets performance and cooling together.</div><div class="g3">${opt('Work','Silent · Curve “Default”','on',inuse)}${opt('Gaming','Balanced · Curve “Loud and cool”')}${opt('Everything Auto','Balanced · Auto','',T('Built in'))}</div></div>
+<div class="g2"><div class="k"><h3>Performance<i></i></h3>${seg([['Balanced',''],['Silent','on'],['Custom','']])}${note('Balanced and Silent apply when you click. Custom opens its settings.')}</div><div class="k"><h3>Cooling</h3>${seg([['Auto',''],['Fixed',''],['Curve','on']])}${note('Auto applies when you click and gives the fans back to the laptop.')}</div></div>
+<div class="k" style="padding:12px 18px"><h3 style="margin:0">Switch with battery and mains<i></i><span class="sec" style="font-weight:400;font-size:13px">On · plugged in · using “Work”</span><div class="btn q">Change</div></h3></div>`),
+performance:fa('Performance',head('Performance','How much power the processor and graphics may use')+
+`<div class="k"><h3>Mode</h3><div class="sec" style="margin-bottom:10px">Balanced and Silent apply when you click.</div><div class="g3">${opt('Balanced','The laptop’s normal setting.','on',inuse)}${opt('Silent','Less power and less noise.')}${opt('Custom','Choose CPU and GPU levels.','',T('Editing','','edit'))}</div></div>
+<div class="k"><h3>Custom levels<i></i>${T('Not applied yet','w','edit')}</h3><div class="sec">Higher levels make more heat and noise.</div>
+<h3 style="font-size:13px;margin:12px 0 7px">CPU</h3><div class="g3" style="grid-template-columns:repeat(4,1fr);gap:10px">${opt('Low','Least power')}${opt('Medium','','on').replace('<small></small>','<small>Chosen</small>')}${opt('High','Not available yet','no')}${opt('Boost','Not available yet','no')}</div>
+<h3 style="font-size:13px;margin:14px 0 7px">GPU</h3><div class="g3" style="grid-template-columns:repeat(4,1fr);gap:10px">${opt('Low','Chosen','on')}${opt('Medium','Not available yet','no')}${opt('High','Not available yet','no')}</div>
+${note('The BladeControl service does not accept the locked levels yet. They will unlock after they are tested on a real laptop.','','lock')}
+<div class="act"><div class="btn q">Cancel</div><div class="btn p">Apply CPU Medium, GPU Low</div></div></div>
+${st('bad','stop','Example of an error: Custom was not applied','The laptop is still on Balanced. Reason: the service did not confirm the change. You can try again.',`<div class="btn">Try again</div><div class="btn q">Show details</div>`)}`),
+curve:fa('Cooling',head('Cooling','Who controls the fans, and how')+live+
+`<div class="k" style="padding:12px 18px">${seg([['Auto',''],['Fixed',''],['Curve','on']])}</div>
+<div style="display:grid;grid-template-columns:216px 1fr;gap:14px"><div class="k" style="padding:14px"><h3 style="margin-bottom:9px">Saved curves</h3><div style="display:grid;gap:8px">${opt('Default','Built in','on',inuse)}${opt('Loud and cool','Used by “Gaming”')}${opt('Evening','Has unsaved changes','',T('Open','','edit')).replace('class="opt','style="outline:1px dashed var(--t2)" class="opt')}</div><div class="btn" style="width:100%;margin-top:12px">Copy as new curve</div></div>
+<div class="k"><h3>Evening<i></i>${T('Not saved','w','edit')}</h3><div style="display:grid;grid-template-columns:1fr 168px;gap:14px"><div>${curveChart()}<div class="lgd"><span><svg width="26" height="10"><path d="M0 5h26" stroke="#3FB950" stroke-width="2"/><circle cx="13" cy="5" r="4" fill="#3FB950"/></svg>CPU, solid</span><span><svg width="26" height="10"><path d="M0 5h26" stroke="#58A6FF" stroke-width="2" stroke-dasharray="7 4"/><rect x="9" y="1" width="8" height="8" fill="#58A6FF"/></svg>GPU, dashed</span><span>The faster request wins.</span></div></div>
+<div>${seg([['CPU','on'],['GPU','']])}<table style="margin-top:6px"><tr><th>°C</th><th>RPM</th></tr>${cpu.map((p,i)=>`<tr><td class="f"><span class="${i==2?'fo':''}" style="min-width:44px">${p[0]}</span></td><td class="f"><span>${p[1].toLocaleString('en')}</span></td></tr>`).join('')}</table></div></div>
+${note('Type numbers in the table or drag points. At 90 °C on the CPU, or at the GPU’s own limit, the fans always go to 5,000 RPM, whatever the curve says.')}
+<div class="act"><div class="btn q">Discard changes</div><div class="btn">Save</div><div class="btn p">Save and use now</div></div></div></div>`),
+fixed:fa('Cooling',head('Cooling','Who controls the fans, and how')+st('warn','up','Fans raised to maximum: CPU 91 °C','Your 3,000 RPM setting returns when it cools. This is raise 1 of 2. A third within 10 minutes turns Fixed off.',`<div class="btn">Return to Auto</div>`)+
+`<div class="k" style="padding:12px 18px">${seg([['Auto',''],['Fixed','on'],['Curve','']])}</div>
+<div class="k"><h3>Fixed speed<i></i>${inuse}</h3><div class="sec">Both fans get the same speed. Low speeds are quieter and hotter.</div><div class="sl" style="margin:18px 0 6px"><span class="sec">2,000</span><u style="--v:33%"></u><span class="sec">5,000</span><div class="sel" style="flex:0 0 130px"><span>3,000 RPM</span></div></div>
+<div class="act"><div class="btn d">${I('lock')}Apply Fixed</div></div>${note('Nothing to apply: 3,000 RPM is already your setting.')}</div>
+<div class="k"><h3>What BladeControl does if it gets hot</h3><table style="margin-top:6px"><tr><th>When</th><th>What happens</th></tr>
+<tr><td>CPU reaches 90 °C, or the GPU reaches its limit</td><td>Both fans go to 5,000 RPM. Your setting returns when it cools.</td></tr>
+<tr><td>That happens a third time within 10 minutes</td><td>Fixed turns off. The laptop controls the fans.</td></tr>
+<tr><td>It keeps getting hotter, or temperature readings stop</td><td>The laptop controls the fans. Fan control is locked until you restart.</td></tr></table>
+${note('Follows the proposal in the safety design. It must not appear in the app until that behaviour ships.','w','warn')}</div>`),
+profiles:fa('Profiles',head('Profiles','Save performance and cooling together, and choose when they are used')+
+`<div class="g3">${opt('Work','Silent · Curve “Default”','on',inuse)}${opt('Gaming','Balanced · Curve “Loud and cool”')}${opt('Quiet desk','Silent · Fixed 2,500 RPM')}</div><div class="act" style="margin:0;justify-content:flex-start"><div class="btn p">New profile</div><div class="btn">Edit</div><div class="btn">Delete</div><span class="cap">Profiles are shared by everyone who uses this laptop.</span></div>
+<div class="k"><h3>When Windows starts</h3>
+<div class="set"><div><b>Use a profile at startup</b><div class="cap">Off means the laptop controls the fans until you choose something.</div></div><div class="sel"><span>Nothing (off)</span>${I('down')}</div></div></div>
+<div class="k"><h3>Battery and mains<i></i>${T('Plugged in','','info')}</h3>
+<div class="set"><div class="ck"><u class="y">${I('check')}</u><div><b>Switch profile when the power source changes</b><div class="cap">Waits 5 seconds first. If you change something by hand, that wins until the power source changes again.</div></div></div><span></span></div>
+<div class="set"><div><b>Plugged in</b></div><div class="sel"><span>Work</span>${I('down')}</div></div>
+<div class="set"><div><b>On battery</b></div><div class="sel"><span>Everything Auto</span>${I('down')}</div></div>
+${note('“Quiet desk” is not in these lists. A profile with a Fixed speed can only be started by you.')}</div>
+<div class="k"><h3>Now</h3><div class="ck">${T('Working','g','check')}<span>Last change: “Work” at 14:02, because the laptop was plugged in.</span></div></div>`),
+blocked:fa('Profiles',head('Profiles','Save performance and cooling together, and choose when they are used')+
+st('warn','warn','Automatic switching is paused','Last time, BladeControl did not shut down normally while it controlled the fans. Nothing will start by itself until you turn it back on. Starting a profile by hand still works.',`<div class="btn p">Turn automatic switching back on</div><div class="btn q">What happened</div>`)+
+`<div class="g3">${opt('Work','Silent · Curve “Default”')}${opt('Gaming','Balanced · Curve “Loud and cool”')}${opt('Quiet desk','Silent · Fixed 2,500 RPM')}</div>
+<div class="k"><h3>The four states people must be able to tell apart</h3><table style="margin-top:6px"><tr><th style="width:170px">Label</th><th>Text beside it</th></tr>
+<tr><td>${T('Off')}</td><td>Profiles change only when you change them.</td></tr>
+<tr><td>${T('Set by you','','edit')}</td><td>You chose “Gaming” by hand. Automatic switching continues when you plug in or unplug.</td></tr>
+<tr><td>${T('Did not work','r','stop')}</td><td>“Work” could not start fully: the GPU temperature was not available. Silent is on. The laptop controls the fans.</td></tr>
+<tr><td>${T('Paused','w','warn')}</td><td>Needs you. See the message at the top of this page.</td></tr></table></div>`,'Profiles'),
+monitoring:fa('Monitoring',head('Monitoring','Gaps mean there was no reading.')+`<div style="display:flex;gap:14px;align-items:center"><div style="width:230px">${seg([['1 minute',''],['2 minutes','on']])}</div><span class="cap" style="flex:1">Kept in memory only. Nothing is saved to disk.</span><div class="btn q">Clear</div></div>
+<div class="k"><h3>Temperature, °C<i></i><div class="lgd" style="font-weight:400"><span><svg width="24" height="6"><path d="M0 3h24" stroke="#3FB950" stroke-width="2"/></svg>CPU</span><span><svg width="24" height="6"><path d="M0 3h24" stroke="#58A6FF" stroke-width="2" stroke-dasharray="7 4"/></svg>GPU</span></div></h3>${lines([['CPU','#3FB950',i=>58+i/120*13+2*Math.sin(i/6)*(1-i/120)],['GPU','#58A6FF',i=>49+i/120*11+Math.sin(i/9)*(1-i/120),1]],40,100,20,'°C',[42,52])}</div>
+<div class="k"><h3>Power, W</h3>${lines([['CPU','#3FB950',i=>28+i/120*6+4*Math.sin(i/8)*(1-i/120)],['GPU','#58A6FF',i=>42+i/120*20+3*Math.sin(i/11)*(1-i/120),1]],0,100,25,'W',[42,52])}</div>
+<div class="k"><h3>Fan target, RPM<i></i>${T('Requested, not measured','','info')}</h3>${lines([['Both','#D9A441',fanAt]],2000,5000,1000,'RPM')}<div class="cap">The laptop does not tell BladeControl how fast the fans really turn.</div></div>
+<div class="k" style="padding:12px 18px"><h3 style="margin:0">Load, %<i></i><span class="cap" style="font-weight:400">CPU 41, GPU 55. Same chart style, next on this page.</span>${I('down')}</h3></div>`),
+diagnostics:fa('Diagnostics',head('Diagnostics','For finding problems and asking for help')+
+`<div class="k"><h3>Health check<i></i><div class="btn">Copy report</div></h3><div class="cap">Read the report before you share it. It includes raw event and error text.</div><table style="margin-top:8px">
+${[['BladeControl service','Running','g','check','Version 0.1.6'],['CPU temperature','Working','g','check','PawnIO · read 0.4 s ago'],['GPU temperature','Working','g','check','NVIDIA driver · read 0.4 s ago'],['GPU temperature limits','Known','g','check','75 / 77 / 80 °C for Silent'],['Fan control','Curve running','g','check','Since 14:02'],['Laptop model','Supported','g','check','Razer Blade 16, RZ09-0483']].map(([a,b,c,i,d])=>`<tr><td style="width:210px">${a}</td><td style="width:150px">${T(b,c,i)}</td><td class="sec">${d}</td></tr>`).join('')}</table></div>
+<div class="k"><h3>What happened<i></i><div class="sel" style="flex:0 0 190px;font-weight:400;font-size:13px"><span>Important only</span>${I('down')}</div></h3><table style="margin-top:6px"><tr><th style="width:80px">Time</th><th style="width:140px">Kind</th><th>Event</th></tr>
+${[['14:02',T('Started','g','check'),'Curve “Default” started because the laptop was plugged in.'],['14:01',T('Changed','','edit'),'Performance changed from Balanced to Silent.'],['13:47',T('Sleep','','moon'),'Woke from sleep. The laptop controlled the fans while it slept.'],['11:20',T('Refused','w','warn'),'Curve could not start: the GPU temperature was not available.']].map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>
+<div class="k" style="padding:12px 18px"><h3 style="margin:0">Technical details<i></i><span class="cap" style="font-weight:400">Session, timing, sensor providers, raw events</span>${I('down')}</h3></div>`)
+};
+const states=[['','auto','The laptop controls the fans','Normal. BladeControl is only watching.'],['','auto','The laptop controls the fans at 58 °C','If this is a surprise: Curve was stopped at 14:20 by you.'],['ok','curve','Curve “Default” controls the fans','Requested 3,900 RPM.'],['ok','fixed','Fixed 3,000 RPM','BladeControl raises the fans if the CPU or GPU gets too hot.'],['warn','up','Fans raised to maximum: CPU 91 °C','Your 3,000 RPM setting returns when it cools.'],['warn','warn','Fixed was turned off','2,000 RPM was too low for this work. The laptop controls the fans.'],['','moon','Woke from sleep. Checking the sensors','The laptop controls the fans until the checks finish.'],['warn','moon','Your curve did not start again after sleep','The GPU temperature was not available. The laptop controls the fans.'],['bad','stop','Too hot. The laptop now controls the fans','CPU reached 100 °C. Fan control is locked until you restart Windows.'],['bad','q','BladeControl can’t confirm who controls the fans','Restart Windows. Choose Restart, not Shut down.'],['bad','plug','Not connected to the BladeControl service','It can’t tell you who controls the fans.']].filter((_,i)=>i!=1);
+const board=(id,t,h)=>`<section class="board" id="${id}"><div class="rib"><b>MOCKUP, not a screenshot</b>${t} · sample values</div>${h}</section><br>`;
+const pick=(...k)=>`<div class="row">${k.map(x=>C[x]).join('')}</div>`;
+document.getElementById('all').innerHTML=[
+board('compact-1-everyday','Compact panel, everyday use',pick('auto','edit','curve')),
+board('compact-2-heat','Compact panel, Fixed and emergency',pick('now','over','emer')),
+board('compact-3-interrupted','Compact panel, blocked, waking and offline',pick('blk','wake','off')),
+board('status-line','The status line in every state',`<div style="width:860px;background:var(--win);padding:18px;display:grid;grid-template-columns:1fr 1fr;gap:10px">${states.map(s=>st(...s)).join('')}</div>`),
+...[['dashboard','Dashboard'],['performance','Performance'],['curve','Cooling, editing a saved curve'],['fixed','Cooling, Fixed'],['profiles','Profiles'],['blocked','Profiles, automatic switching paused'],['monitoring','Monitoring'],['diagnostics','Diagnostics']].map(([k,t],i)=>board(`full-${i+1}-${k}`,'Full app, '+t,F[k]))].join('');
+</script></body></html>
