@@ -239,7 +239,7 @@ public sealed class DesignSystemTests
                 Assert.AreEqual(
                     3,
                     menu.Items.Count,
-                    ".NET 8's stock plain-TextBox menu is exactly Cut, Copy and Paste, with no " +
+                    "WPF's stock plain-TextBox menu is exactly Cut, Copy and Paste, with no " +
                     "additional commands or separators.");
                 CollectionAssert.AreEqual(
                     new object[] { ApplicationCommands.Cut, ApplicationCommands.Copy, ApplicationCommands.Paste },
