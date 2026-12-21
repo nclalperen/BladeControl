@@ -43,7 +43,7 @@ what it does not, and which licence best fits BladeControl specifically.
 |---|---|---|
 | LibreHardwareMonitorLib, BlackSharp.Core, DiskInfoToolkit, RAMSPDToolkit-NDD | MPL-2.0 | None. MPL-2.0 §3.3 explicitly permits combining covered files into a "Larger Work" under any licence, provided the covered files' source stays available and notices are preserved. |
 | HidSharp | Apache-2.0 | **Rules out GPL-2.0-only.** Apache-2.0's patent-termination and indemnity terms are additional restrictions the FSF treats as incompatible with GPL-2.0. Apache-2.0 *is* compatible with GPL-3.0. |
-| .NET 8 runtime, Microsoft.Extensions.* | MIT | None. |
+| .NET 10 runtime, Microsoft.Extensions.* | MIT | None. |
 | PawnIO | GPL-2.0-or-later | **None, because it is not redistributed.** This is the single most consequential finding: not bundling PawnIO is what keeps BladeControl's licence choice open. |
 
 So the feasible set is: MIT, BSD, Apache-2.0, MPL-2.0, LGPL, GPL-3.0, AGPL-3.0 — but **not**

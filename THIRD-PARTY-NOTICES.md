@@ -6,8 +6,8 @@ its licence, and — importantly — whether BladeControl **redistributes** it o
 obligations attach to a BladeControl release.
 
 Last checked in December 2026, against the self-contained publish output of the three programs.
-Package versions are the exact resolved ones. The .NET runtime's patch version is not pinned: it
-comes from the SDK that builds the release.
+Package versions are the exact resolved ones. The .NET runtime's patch version
+comes from the SDK that builds the release, which `global.json` chooses.
 
 ---
 
@@ -25,24 +25,22 @@ BladeControl publishes self-contained.
 | [HidSharp](https://software.seekye.com/hidsharp) | 2.6.4 | Apache-2.0 | Transitive dependency of LibreHardwareMonitorLib |
 | Mono.Posix.NETStandard (+ `MonoPosixHelper.dll`, `libMonoPosixHelper.dll`) | 1.0.0 | MIT (Mono project) | Transitive dependency of LibreHardwareMonitorLib |
 | System.CodeDom, System.Management | 10.0.2 | MIT | Transitive dependencies of LibreHardwareMonitorLib |
-| System.IO.Ports, System.Threading.AccessControl | 10.0.3 | MIT | System.IO.Ports: transitive dependency of LibreHardwareMonitorLib. System.Threading.AccessControl: also referenced by BladeControl directly |
-| .NET 8 runtime and libraries — the managed assemblies (`System.*`, `Microsoft.Extensions.*`, WPF) and **every native component the self-contained publish carries with them**, including the host, the runtime, the JIT, the GC, the debugger and diagnostic shims, and the resource binaries | 8.0.x | MIT, except the six files below | Self-contained publish; the user does not install a runtime by hand |
-| `coreclr.dll`, `Microsoft.DiaSymReader.Native.amd64.dll` | as shipped with .NET 8 | .NET Library License | The .NET runtime itself and its debug-symbol reader, in all three programs |
-| `vcruntime140_cor3.dll`, `wpfgfx_cor3.dll`, `PresentationNative_cor3.dll` | as shipped with .NET 8 | .NET Library License | Native parts of WPF, in the user interface only |
-| `D3DCompiler_47_cor3.dll` | as shipped with .NET 8 | Windows SDK License | Native part of WPF, in the user interface only |
-| [msquic](https://github.com/microsoft/msquic) (`msquic.dll`) | as vendored by .NET 8 | MIT | Ships inside the .NET runtime for HTTP/3. BladeControl opens no network connection and does not use it; it is present because a self-contained publish carries the whole runtime |
+| System.IO.Ports | 10.0.3 | MIT | Transitive dependency of LibreHardwareMonitorLib |
+| .NET 10 runtime and libraries — the managed assemblies (`System.*`, `Microsoft.Extensions.*`, WPF) and **every native component the self-contained publish carries with them**, including the host, the runtime, the JIT, the GC, the debugger and diagnostic shims, and the resource binaries | 10.0.x | MIT, except the six files below | Self-contained publish; the user does not install a runtime by hand |
+| `coreclr.dll`, `Microsoft.DiaSymReader.Native.amd64.dll` | as shipped with .NET 10 | .NET Library License | The .NET runtime itself and its debug-symbol reader, in all three programs |
+| `vcruntime140_cor3.dll`, `wpfgfx_cor3.dll`, `PresentationNative_cor3.dll` | as shipped with .NET 10 | .NET Library License | Native parts of WPF, in the user interface only |
+| `D3DCompiler_47_cor3.dll` | as shipped with .NET 10 | Windows SDK License | Native part of WPF, in the user interface only |
+| [msquic](https://github.com/microsoft/msquic) (`msquic.dll`) | as vendored by .NET 10 | MIT | Ships inside the .NET runtime for HTTP/3. BladeControl opens no network connection and does not use it; it is present because a self-contained publish carries the whole runtime |
 
 ### Notes on the redistributed set
 
 **Why the runtime row describes rather than enumerates.** It used to name four native binaries —
 `hostfxr`, `coreclr`, `mscordaccore`, `createdump` — which read as a complete list and was not
-one. Checked against the actual publish output, nine more ship unnamed: `clretwrc`, `clrgc`,
-`clrjit`, `hostpolicy`, `mscordbi`, `mscorlib`, `mscorrc`, a versioned `mscordaccore_*`, and
-`msquic`. Those nine are MIT. That check missed a tenth, `Microsoft.DiaSymReader.Native.amd64.dll`,
-which is not, and neither is `coreclr`; both now have their own row. A partial list in a file whose
-first line claims an audit is worse than no list, and it would drift again with every servicing
-update, so only the exceptions are named. `msquic` is broken out separately because it is a distinct upstream project with its own repository rather than a piece of the
-runtime's own source, which is what someone auditing licences would want to see named.
+one. A partial list in a file whose first line claims an audit is worse than no list, and it would
+drift again with every servicing update, so only the exceptions are named: the files that are not
+MIT have their own rows. `msquic` is broken out separately because it is a distinct upstream
+project with its own repository rather than a piece of the runtime's own source, which is what
+someone auditing licences would want to see named.
 
 **Six files in .NET are not MIT.** Microsoft
 [lists the exceptions](https://github.com/dotnet/core/blob/main/license-information-windows.md) for
