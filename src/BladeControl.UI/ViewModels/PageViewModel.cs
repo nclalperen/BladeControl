@@ -10,6 +10,7 @@ public abstract class PageViewModel : ObservableObject
     private long _statusMessageRevision;
     private bool _statusIsError;
     private bool _isSelected;
+    private bool _commandRunning;
 
     protected PageViewModel(
         RuntimeConnection connection,
@@ -77,9 +78,16 @@ public abstract class PageViewModel : ObservableObject
                 AdvanceStatusRevision();
                 Raise();
                 Raise(nameof(HasStatusMessage));
+                Raise(nameof(ResultAnnouncement));
             }
         }
     }
+
+    /// <summary>
+    /// The operation result a screen reader has to say. Null while a command runs: a refusal gets
+    /// its full wording only after the laptop's state has been read again, and must be said once.
+    /// </summary>
+    public string? ResultAnnouncement => _commandRunning ? null : _statusMessage;
 
     /// <summary>
     /// Application-wide presentation order for page operation messages. Compact mode projects
@@ -117,6 +125,7 @@ public abstract class PageViewModel : ObservableObject
         {
             Raise(nameof(StatusMessage));
             Raise(nameof(HasStatusMessage));
+            Raise(nameof(ResultAnnouncement));
         }
 
         StatusIsError = false;
@@ -160,6 +169,23 @@ public abstract class PageViewModel : ObservableObject
     /// What the laptop is on instead, read after the failure, or null when that is not known.
     /// </param>
     protected async Task RunCommandAsync(
+        Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
+        string failure,
+        Func<string?> describeCurrent)
+    {
+        _commandRunning = true;
+        try
+        {
+            await RunAndReportAsync(command, failure, describeCurrent).ConfigureAwait(true);
+        }
+        finally
+        {
+            _commandRunning = false;
+            Raise(nameof(ResultAnnouncement));
+        }
+    }
+
+    private async Task RunAndReportAsync(
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
         string failure,
         Func<string?> describeCurrent)

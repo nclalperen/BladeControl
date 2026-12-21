@@ -1,4 +1,9 @@
 using System.IO;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
@@ -25,6 +30,7 @@ internal static class Program
         Directory.CreateDirectory(output);
 
         LoadAppResources();
+        AlwaysShowFocus();
         var camera = new Camera(output);
         var names = new NameCheck(output);
         int failures = 0;
@@ -41,6 +47,12 @@ internal static class Program
                 failures++;
                 Console.Error.WriteLine($"FAILED  {scenario.Name}: {exception}");
             }
+        }
+
+        foreach (string problem in FocusCheck.Run())
+        {
+            failures++;
+            Console.Error.WriteLine($"FAILED  focus: {problem}");
         }
 
         Console.WriteLine($"{camera.Count} pictures in {output}");
@@ -84,6 +96,19 @@ internal static class Program
         app.InitializeComponent();
     }
 
+    /// <summary>
+    /// WPF draws the focus mark only after a key was pressed on a real keyboard, which this program
+    /// has none of, so it uses WPF's own switch for the Windows setting that shows it always.
+    /// </summary>
+    private static void AlwaysShowFocus()
+    {
+        PropertyInfo setting = typeof(KeyboardNavigation).GetProperty(
+            "AlwaysShowFocusVisual",
+            BindingFlags.NonPublic | BindingFlags.Static) ??
+            throw new InvalidOperationException("WPF no longer has the switch for the focus mark.");
+        setting.SetValue(null, true);
+    }
+
     private static void Capture(Scenario scenario, Camera camera, NameCheck names)
     {
         var fake = new FakeRuntimeUiClient();
@@ -116,6 +141,17 @@ internal static class Program
             Pump.UntilIdle();
             camera.Save(compact, $"compact-{scenario.Name}");
             names.Inspect(compact, "Compact", scenario.Name);
+            SaveFocused(compact, "Compact");
+            if (scenario.Name == "firmware")
+            {
+                // Closed everywhere else, and what is in it cannot be checked while it is closed.
+                compact.Descendants().OfType<Expander>().Single().IsExpanded = true;
+                Pump.UntilIdle();
+                camera.Save(compact, "compact-settings");
+                names.Inspect(compact, "Compact", "settings");
+                Focus(compact, "Launch mode");
+                camera.SaveAsIs(compact, "focus-compact-settings-launch-mode");
+            }
         }
         finally
         {
@@ -139,11 +175,36 @@ internal static class Program
                 Pump.UntilIdle();
                 camera.Save(full, $"full-{scenario.Name}-{key.ToLowerInvariant()}");
                 names.Inspect(full, key, scenario.Name);
+                SaveFocused(full, key);
+                if (full.Descendants().OfType<DataGrid>().FirstOrDefault(grid => grid.IsVisible) is
+                    { Items.Count: > 0 } grid)
+                {
+                    // The box for typing a value exists only while a cell is being edited.
+                    grid.CurrentCell = new DataGridCellInfo(grid.Items[0], grid.Columns[0]);
+                    grid.BeginEdit();
+                    Pump.UntilIdle();
+                    names.Inspect(full, key, $"{scenario.Name}-editing");
+                    grid.CancelEdit(DataGridEditingUnit.Row);
+                }
             }
         }
         finally
         {
             full.CloseExplicitly();
+        }
+
+        void SaveFocused(Window window, string place)
+        {
+            foreach ((_, string control) in scenario.Focused.Where(item => item.Page == place))
+            {
+                Focus(window, control);
+                string words = string.Concat(control.ToLowerInvariant()
+                    .Select(letter => char.IsAsciiLetterOrDigit(letter) ? letter : '-'));
+                camera.SaveAsIs(window, $"focus-{place.ToLowerInvariant()}-{words}");
+            }
+
+            // Keeps the mark out of the ordinary pictures that follow.
+            Keyboard.Focus(window);
         }
 
         // Readings go stale after three seconds, which would put a warning in every picture.
@@ -153,6 +214,21 @@ internal static class Program
             fake.Status = fake.Status with { LatestAuthoritativeTelemetry = fake.TelemetrySample };
             Pump.Wait(connection.PollOnceAsync(CancellationToken.None));
         }
+    }
+
+    /// <summary>Puts the keyboard focus on the control a screen reader calls this.</summary>
+    internal static void Focus(Window window, string control)
+    {
+        window.Activate();
+        Control target = window.Descendants().OfType<Control>().First(item =>
+            item is { IsVisible: true, IsEnabled: true, Focusable: true, IsTabStop: true } &&
+            UIElementAutomationPeer.CreatePeerForElement(item)?.GetName() == control);
+        if (Keyboard.Focus(target) != target)
+        {
+            throw new InvalidOperationException($"\"{control}\" did not take the keyboard focus.");
+        }
+
+        Pump.UntilIdle();
     }
 
     private static void SeedHistory(ShellViewModel shell)

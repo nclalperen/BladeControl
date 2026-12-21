@@ -1,6 +1,7 @@
 ﻿<UserControl x:Class="BladeControl.UI.Views.PerformanceView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             AutomationProperties.Name="{Binding Title}"
              Background="Transparent"
              xmlns:controls="clr-namespace:BladeControl.UI.Controls">
     <UserControl.Resources>
@@ -21,6 +22,7 @@
             </Setter>
         </Style>
         <Style x:Key="PolicyItemStyle" TargetType="ListBoxItem">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource InnerFocusMarkStyle}" />
             <Setter Property="Margin" Value="0,0,9,0" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />

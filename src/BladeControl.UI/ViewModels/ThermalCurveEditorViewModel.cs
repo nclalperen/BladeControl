@@ -35,6 +35,7 @@ public sealed class ThermalCurvePointViewModel : ObservableObject
         {
             if (Set(ref _temperatureCelsius, value))
             {
+                Raise(nameof(TemperatureName));
                 Edited?.Invoke();
             }
         }
@@ -47,6 +48,7 @@ public sealed class ThermalCurvePointViewModel : ObservableObject
         {
             if (Set(ref _rpm, value))
             {
+                Raise(nameof(TargetName));
                 Edited?.Invoke();
             }
         }
@@ -59,12 +61,19 @@ public sealed class ThermalCurvePointViewModel : ObservableObject
         {
             if (Set(ref _error, value))
             {
-                Raise(nameof(HasError));
+                RaiseAll(nameof(HasError), nameof(ValidationName));
             }
         }
     }
 
     public bool HasError => !string.IsNullOrEmpty(_error);
+
+    // What a screen reader calls the three cells of this row in the table.
+    public string TemperatureName => $"Temperature, {TemperatureCelsius:0.#} °C";
+
+    public string TargetName => $"Target, {Display.Rpm(Rpm)}";
+
+    public string ValidationName => $"Validation, {(HasError ? Error : "no problem")}";
 
     public StoredThermalCurvePoint ToPoint() => new(_temperatureCelsius, _rpm);
 }

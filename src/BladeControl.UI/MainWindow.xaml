@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:BladeControl.UI.Controls"
         xmlns:vm="clr-namespace:BladeControl.UI.ViewModels"
+        controls:FocusKeeper.IsOn="True"
         Title="BladeControl"
         Width="1100"
         Height="720"
@@ -19,6 +20,8 @@
             <ColumnDefinition Width="238" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
+
+        <controls:Announcer Text="{Binding ResultAnnouncement}" />
 
         <Border Grid.Column="0"
                 Background="{StaticResource SidebarBackgroundBrush}"
@@ -162,6 +165,7 @@
             </Border>
 
             <ContentControl Grid.Row="2"
+                            Focusable="False"
                             Content="{Binding SelectedPage}"
                             Margin="0" />
         </Grid>

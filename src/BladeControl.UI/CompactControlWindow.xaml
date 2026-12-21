@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:BladeControl.UI.Controls"
+        controls:FocusKeeper.IsOn="True"
         Title="BladeControl"
         Width="400"
         MaxHeight="596"
@@ -30,6 +31,8 @@
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
+
+            <controls:Announcer Text="{Binding ResultAnnouncement}" />
 
             <Grid Margin="18,14,12,10" MouseLeftButtonDown="OnHeaderMouseLeftButtonDown">
                 <Grid.ColumnDefinitions>
@@ -124,7 +127,7 @@
                                                        Style="{StaticResource SegmentToggleStyle}"
                                                        IsChecked="{Binding IsSilentSelected, Mode=OneWay}"
                                                        Command="{Binding SelectSilentCommand}" />
-                                <controls:ChoiceButton Content="Custom" GroupName="PerformanceMode"
+                                <controls:ChoiceButton x:Name="CustomChoice" Content="Custom" GroupName="PerformanceMode"
                                                        Style="{StaticResource SegmentToggleStyle}"
                                                        IsChecked="{Binding IsCustomSelected, Mode=OneWay}"
                                                        Command="{Binding SelectCustomCommand}" />
@@ -138,6 +141,7 @@
                                 tooltip carries the reason.
                             -->
                             <StackPanel Margin="0,10,0,0"
+                                        controls:FocusKeeper.Home="{Binding ElementName=CustomChoice}"
                                         Visibility="{Binding IsCustomSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <Grid Margin="0,0,0,5">
                                     <Grid.ColumnDefinitions>
@@ -203,11 +207,11 @@
                                                        Style="{StaticResource SegmentToggleStyle}"
                                                        IsChecked="{Binding IsFirmwareSelected, Mode=OneWay}"
                                                        Command="{Binding SelectFirmwareCommand}" />
-                                <controls:ChoiceButton Content="Fixed" GroupName="CoolingMode"
+                                <controls:ChoiceButton x:Name="FixedChoice" Content="Fixed" GroupName="CoolingMode"
                                                        Style="{StaticResource SegmentToggleStyle}"
                                                        IsChecked="{Binding IsFixedSelected, Mode=OneWay}"
                                                        Command="{Binding SelectFixedCommand}" />
-                                <controls:ChoiceButton Content="Dynamic" GroupName="CoolingMode"
+                                <controls:ChoiceButton x:Name="DynamicChoice" Content="Dynamic" GroupName="CoolingMode"
                                                        Style="{StaticResource SegmentToggleStyle}"
                                                        IsChecked="{Binding IsDynamicSelected, Mode=OneWay}"
                                                        Command="{Binding SelectDynamicCommand}" />
@@ -239,6 +243,7 @@
                             </Border>
 
                             <StackPanel Margin="{StaticResource CompactSectionGapMargin}"
+                                        controls:FocusKeeper.Home="{Binding ElementName=FixedChoice}"
                                         Visibility="{Binding IsFixedSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <!--
                                     One fan control. The machine has two fans and the protocol
@@ -265,6 +270,7 @@
                             </StackPanel>
 
                             <StackPanel Margin="{StaticResource CompactSectionGapMargin}"
+                                        controls:FocusKeeper.Home="{Binding ElementName=DynamicChoice}"
                                         Visibility="{Binding IsDynamicSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -273,10 +279,12 @@
                                 </Grid>
                                 <TextBlock Text="{Binding DynamicTarget, StringFormat=Current target: {0}}"
                                            Margin="0,3,0,7" Style="{StaticResource CaptionTextStyle}" />
-                                <Button Content="Start Dynamic Cooling" Command="{Binding StartDynamicCommand}"
+                                <Button x:Name="StartDynamic" Content="Start Dynamic Cooling" Command="{Binding StartDynamicCommand}"
+                                        controls:FocusKeeper.Counterpart="{Binding ElementName=StopDynamic}"
                                         Style="{StaticResource PrimaryButtonStyle}"
                                         Visibility="{Binding IsDynamicStopped, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                <Button Content="Stop Dynamic Cooling" Command="{Binding StopDynamicCommand}"
+                                <Button x:Name="StopDynamic" Content="Stop Dynamic Cooling" Command="{Binding StopDynamicCommand}"
+                                        controls:FocusKeeper.Counterpart="{Binding ElementName=StartDynamic}"
                                         Style="{StaticResource DangerButtonStyle}"
                                         Visibility="{Binding IsDynamicRunning, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                 <TextBlock Text="{Binding DynamicBlockedReason}" Margin="0,6,0,0"

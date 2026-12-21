@@ -23,7 +23,13 @@ public sealed class ChoiceButton : RadioButton
         if (e.Key == Key.Enter)
         {
             e.Handled = true;
-            OnClick();
+
+            // Holding the key down must not send the same change to the laptop again and again.
+            if (!e.IsRepeat)
+            {
+                OnClick();
+            }
+
             return;
         }
 

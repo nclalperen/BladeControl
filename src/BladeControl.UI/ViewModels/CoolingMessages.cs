@@ -54,6 +54,27 @@ public sealed partial record EmergencyMessage(
             : null;
     }
 
+    /// <summary>
+    /// The emergency that was in force when the connection was lost, or null when there was none.
+    /// It is history, so unlike <see cref="For"/> it never says who has the fans.
+    /// </summary>
+    public static EmergencyMessage? LastReported(RuntimeConnection connection)
+    {
+        if (connection.IsOnline ||
+            connection.Status is not { State: "EmergencyHandoff" or "Faulted" } status ||
+            (status.State is "Faulted" && string.IsNullOrWhiteSpace(status.EmergencyStatus)))
+        {
+            return null;
+        }
+
+        (string cause, string detail) = Explain(status.EmergencyStatus);
+        return new EmergencyMessage(
+            $"Last reported emergency: {cause}",
+            detail,
+            "Restart Windows. Choose Restart, not Shut down.",
+            StatusTone.Warning);
+    }
+
     // The runtime reports the cause only as a sentence. Anything not recognised here is called a
     // safety stop: saying "too hot" when a sensor failed would send someone after the wrong thing.
     private static (string Cause, string Detail) Explain(string? reason)

@@ -83,7 +83,7 @@ public sealed class ScreenReaderTextTests
     [DataTestMethod]
     [DataRow("EmergencyHandoff")]
     [DataRow("Faulted")]
-    public async Task AnEmergencyIsAnnouncedOnceAndOnlyWhileItIsCurrent(string state)
+    public async Task AnEmergencyIsAnnouncedOnceAndStaysKnownWhenTheServiceIsLost(string state)
     {
         var client = new FakeRuntimeUiClient();
         using ShellViewModel shell = await OpenAsync(client);
@@ -111,7 +111,83 @@ public sealed class ScreenReaderTextTests
 
         client.IsOnline = false;
         await shell.Connection.PollOnceAsync(CancellationToken.None);
+        string lost = shell.EmergencyAnnouncement!;
+        StringAssert.StartsWith(lost, "Not connected to the BladeControl service.");
+        Assert.AreEqual(lost, compact.EmergencyAnnouncement);
+
+        // Both windows keep the emergency on screen, as history: nobody knows who has the fans.
+        foreach (string text in new[] { lost, shell.ConnectionNoticeDetail })
+        {
+            StringAssert.Contains(text, "Last reported emergency: Too hot. CPU reached 100 °C.");
+            Assert.IsFalse(text.Contains("now controls the fans", StringComparison.Ordinal), text);
+        }
+
+        Assert.IsTrue(compact.HasEmergency);
+        Assert.AreEqual("Last reported emergency: Too hot.", compact.EmergencyTitle);
+
+        // Back again, after the restart it asked for.
+        client.Status = RuntimeUiSampleData.Status();
+        client.IsOnline = true;
+        await shell.Connection.PollOnceAsync(CancellationToken.None);
         Assert.IsNull(shell.EmergencyAnnouncement);
+        Assert.IsFalse(compact.HasEmergency);
+    }
+
+    [TestMethod]
+    public async Task LosingTheServiceIsAnnouncedButNeverHavingHadItIsNot()
+    {
+        var client = new FakeRuntimeUiClient();
+        using ShellViewModel shell = await OpenAsync(client);
+        client.IsOnline = false;
+        await shell.Connection.PollOnceAsync(CancellationToken.None);
+        Assert.AreEqual(
+            $"{shell.ConnectionNoticeTitle}. {shell.ConnectionNoticeDetail}",
+            shell.EmergencyAnnouncement);
+        Assert.IsFalse(shell.EmergencyAnnouncement!.Contains("emergency", StringComparison.Ordinal));
+
+        using ShellViewModel never = await OpenAsync(new FakeRuntimeUiClient { IsOnline = false });
+        Assert.IsNull(never.EmergencyAnnouncement);
+    }
+
+    [TestMethod]
+    public async Task ARefusalIsAnnouncedOnceWithItsFinalWording()
+    {
+        var client = new FakeRuntimeUiClient();
+        using ShellViewModel shell = await OpenAsync(client);
+        using var compact = new CompactControlViewModel(shell);
+        client.RejectCommandsWith = "The firmware did not confirm the change.";
+        var said = new List<string>();
+        compact.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(CompactControlViewModel.ResultAnnouncement) &&
+                compact.ResultAnnouncement is { } text)
+            {
+                said.Add(text);
+            }
+        };
+
+        compact.SelectSilentCommand.Execute(null);
+        await UiTestWait.UntilAsync(() => said.Count > 0);
+
+        Assert.AreEqual(1, said.Count, string.Join(" | ", said));
+        StringAssert.StartsWith(said[0], "Silent was not applied. The laptop is still on");
+        Assert.AreEqual(shell.Performance.StatusMessage, said[0]);
+    }
+
+    [TestMethod]
+    public void EveryCellOfTheCurveTableHasAName()
+    {
+        var point = new ThermalCurvePointViewModel(60, 3300);
+        var raised = new List<string?>();
+        point.PropertyChanged += (_, args) => raised.Add(args.PropertyName);
+        Assert.AreEqual("Temperature, 60 °C", point.TemperatureName);
+        Assert.AreEqual($"Target, {Display.Rpm(3300)}", point.TargetName);
+        Assert.AreEqual("Validation, no problem", point.ValidationName);
+
+        point.TemperatureCelsius = 61;
+        point.Rpm = 3400;
+        CollectionAssert.Contains(raised, nameof(point.TemperatureName));
+        CollectionAssert.Contains(raised, nameof(point.TargetName));
     }
 
     private static async Task<ShellViewModel> OpenAsync(FakeRuntimeUiClient client)

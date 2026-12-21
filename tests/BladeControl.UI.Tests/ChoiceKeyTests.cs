@@ -106,6 +106,74 @@ public sealed class ChoiceKeyTests
         Assert.AreEqual(1, list.SelectedIndex);
         Press(items[2], Key.Space);
         Assert.AreEqual(2, list.SelectedIndex);
+
+        // A stock list selects on all of these.
+        Press(items[2], Key.PageUp);
+        Press(items[2], Key.PageDown);
+        items[2].RaiseEvent(new TextCompositionEventArgs(
+            Keyboard.PrimaryDevice,
+            new TextComposition(InputManager.Current, items[2], "B"))
+        {
+            RoutedEvent = TextCompositionManager.TextInputEvent
+        });
+        Assert.AreEqual(2, list.SelectedIndex, "Only Space or Enter may select.");
+
+        // The list has the focus instead of an item after it was locked and unlocked.
+        list.Focus();
+        Press(list, Key.Home);
+        Assert.AreEqual(2, list.SelectedIndex);
+        Assert.IsTrue(items[2].IsFocused);
+    });
+
+    [TestMethod]
+    public void TheFocusReturnsToTheControlThatWasUsedOrToWhatReplacedIt() => OnWindow(window =>
+    {
+        FocusKeeper.SetIsOn(window, true);
+        var home = new Button { Content = "Dynamic" };
+        var start = new Button { Content = "Start" };
+        var stop = new Button { Content = "Stop", IsEnabled = false };
+        var other = new Button { Content = "Other" };
+        FocusKeeper.SetCounterpart(start, stop);
+        var section = new StackPanel { Children = { start, stop } };
+        FocusKeeper.SetHome(section, home);
+        window.Content = new StackPanel { Children = { other, home, section } };
+        window.Activate();
+        window.UpdateLayout();
+
+        // Locked while the change is applied, then open again.
+        Lock(start);
+        start.IsEnabled = true;
+        Settle();
+        Assert.AreSame(start, Keyboard.FocusedElement);
+
+        // Someone who moved on meanwhile is left alone.
+        Lock(start);
+        other.Focus();
+        start.IsEnabled = true;
+        Settle();
+        Assert.AreSame(other, Keyboard.FocusedElement);
+
+        // Start stays locked once it has worked, and Stop opens.
+        Lock(start);
+        stop.IsEnabled = true;
+        Settle();
+        Assert.AreSame(stop, Keyboard.FocusedElement);
+
+        // The whole section is gone.
+        section.Visibility = Visibility.Collapsed;
+        Settle();
+        Assert.AreSame(home, Keyboard.FocusedElement);
+
+        void Lock(Button button)
+        {
+            button.IsEnabled = true;
+            Assert.IsTrue(button.Focus());
+            button.IsEnabled = false;
+            Settle();
+            Assert.AreNotSame(button, Keyboard.FocusedElement, "WPF kept the focus by itself.");
+        }
+
+        void Settle() => window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
     });
 
     [TestMethod]

@@ -65,6 +65,45 @@
     <Thickness x:Key="CompactSectionGapMargin">0,9,0,0</Thickness>
     <Thickness x:Key="CompactEyebrowMargin">0,0,0,8</Thickness>
 
+    <!--
+    Where the keyboard is. The stock mark is a thin black dotted line, which cannot be seen on
+    these surfaces. WPF draws it only for someone using the keyboard. It is the light text colour
+    and not the accent, because half of what it goes around is already green.
+
+    List items and table cells sit against an edge that clips, so theirs is drawn inside.
+    -->
+    <Style x:Key="FocusMarkStyle" TargetType="Control">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Control">
+                    <Border Margin="-3"
+                            BorderBrush="{StaticResource TextPrimaryBrush}"
+                            BorderThickness="2"
+                            CornerRadius="{StaticResource PanelCornerRadius}"
+                            SnapsToDevicePixels="True" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="InnerFocusMarkStyle" TargetType="Control">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Control">
+                    <Border BorderBrush="{StaticResource TextPrimaryBrush}"
+                            BorderThickness="2"
+                            CornerRadius="{StaticResource ControlCornerRadius}"
+                            SnapsToDevicePixels="True" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Holds other controls and does nothing itself, so Tab must not stop on it. -->
+    <Style TargetType="ItemsControl">
+        <Setter Property="Focusable" Value="False" />
+    </Style>
+
     <Style TargetType="TextBlock">
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
         <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
@@ -134,6 +173,7 @@
     </Style>
 
     <Style x:Key="ActionButtonStyle" TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusMarkStyle}" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
         <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource BorderStrongBrush}" />
@@ -202,6 +242,7 @@
     </Style>
 
     <Style x:Key="NavigationItemStyle" TargetType="ListBoxItem">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InnerFocusMarkStyle}" />
         <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
         <Setter Property="Padding" Value="12,2" />
         <Setter Property="Margin" Value="0,2" />
@@ -238,6 +279,7 @@
     that shows chrome carries its own template for the same reason.
     -->
     <Style TargetType="CheckBox">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusMarkStyle}" />
         <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Cursor" Value="Hand" />
@@ -305,6 +347,7 @@
     controls cannot be made dark by styling only their outer control.
     -->
     <Style TargetType="ToggleButton">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusMarkStyle}" />
         <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
         <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource BorderStrongBrush}" />
@@ -369,6 +412,7 @@
     </ControlTemplate>
 
     <Style TargetType="TextBox">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InnerFocusMarkStyle}" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
         <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource BorderStrongBrush}" />
@@ -442,6 +486,9 @@
            TargetType="TextBox"
            BasedOn="{StaticResource {x:Type TextBox}}">
         <Setter Property="Padding" Value="6,2" />
+        <!-- The editor takes the name of the cell it opens in. -->
+        <Setter Property="AutomationProperties.Name"
+                Value="{Binding Path=(AutomationProperties.Name), RelativeSource={RelativeSource AncestorType={x:Type DataGridCell}}}" />
     </Style>
 
     <!--
@@ -452,6 +499,7 @@
     in this template pretending that unsupported behaviour works.
     -->
     <Style TargetType="ComboBox">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusMarkStyle}" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
         <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource BorderStrongBrush}" />
@@ -534,6 +582,7 @@
     </Style>
 
     <Style TargetType="ComboBoxItem">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InnerFocusMarkStyle}" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
         <Setter Property="Background" Value="{StaticResource SurfaceRaisedBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource TransparentBrush}" />
@@ -619,6 +668,7 @@
     </Style>
 
     <Style TargetType="Slider">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusMarkStyle}" />
         <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
         <Setter Property="Margin" Value="0,6" />
         <Setter Property="MinHeight" Value="24" />
@@ -785,6 +835,7 @@
     </Style>
 
     <Style TargetType="DataGridCell">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InnerFocusMarkStyle}" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
         <Setter Property="Background" Value="{StaticResource TransparentBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource TransparentBrush}" />
@@ -989,6 +1040,7 @@
     </Style>
 
     <Style TargetType="MenuItem">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InnerFocusMarkStyle}" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
         <Setter Property="Background" Value="{StaticResource TransparentBrush}" />
         <Setter Property="Padding" Value="8,6" />
@@ -1178,6 +1230,7 @@
     </Style>
 
     <Style x:Key="SegmentToggleStyle" TargetType="RadioButton">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusMarkStyle}" />
         <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
         <Setter Property="Background" Value="{StaticResource TransparentBrush}" />
         <Setter Property="Padding" Value="14,9" />
@@ -1242,6 +1295,7 @@
     </Style>
 
     <Style x:Key="CompactPolicyItemStyle" TargetType="ListBoxItem">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InnerFocusMarkStyle}" />
         <Setter Property="Margin" Value="0,0,4,0" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />

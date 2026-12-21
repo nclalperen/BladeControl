@@ -61,9 +61,17 @@ public static class LiveRegion
         Announce((UIElement)sender);
 
     private static void Announce(UIElement element) =>
-        _ = element.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        AnnounceWhenIdle(element, () => GetAnnouncement(element));
+
+    /// <summary>
+    /// Asks screen readers to read <paramref name="element"/>, if it is still on screen and still
+    /// has something to say once everything else is done. That includes focus moving back to a
+    /// control, which would otherwise talk over the announcement.
+    /// </summary>
+    internal static void AnnounceWhenIdle(UIElement element, Func<string?> text) =>
+        _ = element.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () =>
         {
-            if (element.IsVisible && !string.IsNullOrWhiteSpace(GetAnnouncement(element)))
+            if (element.IsVisible && !string.IsNullOrWhiteSpace(text()))
             {
                 UIElementAutomationPeer.CreatePeerForElement(element)?
                     .RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
