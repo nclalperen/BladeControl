@@ -1,0 +1,26 @@
+# Throwaway design experiment: does the real UI render on a hosted Windows runner?
+# Runs only on the design branch. Remove before merging; see docs/design/interface.md.
+name: Design screenshot probe
+on:
+  push:
+    branches: ['claude/design-interface']
+    paths: ['docs/design/interface/screenshot-probe/**', '.github/workflows/design-screenshot-probe.yml']
+permissions:
+  contents: read
+jobs:
+  screenshots:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet run --project docs/design/interface/screenshot-probe -c Release -- screens --design
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: design-screenshots
+          path: screens
+          retention-days: 7
+          if-no-files-found: error
