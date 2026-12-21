@@ -80,5 +80,6 @@ next to the executables.
 
 BladeControl does not bundle PawnIO. Without it, static performance and fan control work
 normally; closed-loop thermal control is refused because the authoritative CPU package
-temperature it depends on is unavailable. See [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)
-for the full reasoning and the provenance requirements.
+temperature it depends on is unavailable. See
+[THIRD-PARTY-NOTICES.md](https://github.com/nclalperen/BladeControl/blob/main/THIRD-PARTY-NOTICES.md),
+which is also included in this archive, for the full reasoning and the provenance requirements.

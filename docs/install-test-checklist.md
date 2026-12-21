@@ -13,13 +13,18 @@ that has never had BladeControl installed.
 
 ## Where to run this
 
-**Steps 1–5 and 8–10 (packaging and lifecycle): a disposable Windows 11 x64 VM.** A VM has no Razer
-hardware, so the runtime will initialise, find no controller, and report that. That is enough to
-validate installation, service registration, autostart, sign-in launch, upgrade and uninstall
-without risking hardware.
+**Steps 1–4 and 8–10 (packaging and lifecycle): a disposable Windows 11 x64 VM.** That is enough to
+check the files, the service registration, sign-in launch, upgrade and uninstall without risking
+hardware.
 
-**Steps 6 and 7 (hardware acceptance): the RZ09-0483 reference machine, and only after the others
-pass.** This is the first time the installed product drives real hardware.
+A VM has no Razer controller. The runtime stops when it finds none: it logs an error, the service
+does not stay running, and the interface shows **Offline**. So on a VM, do not expect the boxes in
+steps 1, 2, 3 and 8 that need a running service or an Event Log without errors to pass; tick those
+on the reference machine. This follows from the code and has not been tried on a VM, including
+whether the installer finishes when the service stops right after its start.
+
+**Steps 5, 6 and 7 (connection and hardware acceptance): the RZ09-0483 reference machine, and only
+after the others have been run.** These steps need the real controller, and steps 6 and 7 drive the fans.
 
 Take a VM snapshot before starting. Several steps are only meaningful from a clean state.
 

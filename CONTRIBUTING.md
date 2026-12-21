@@ -4,7 +4,7 @@ BladeControl drives cooling hardware on a laptop. A bug here can mean sustained 
 temperatures, not a wrong pixel. That single fact shapes every rule below.
 
 BladeControl is licensed under the **GNU General Public License, version 3 or later**
-([LICENSE](LICENSE)). There is no contributor agreement to sign. Under
+([LICENSE](LICENSE)). There is no contributor agreement today. Under
 [GitHub's terms](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#6-contributions-under-repository-license),
 what you contribute to this repository is licensed under the same terms as the repository.
 

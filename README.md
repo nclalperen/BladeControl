@@ -276,7 +276,7 @@ see the [warning](#warning) below and sections 15 and 16 of the licence.
 
 The shipped dependencies are under MPL-2.0 (LibreHardwareMonitorLib and friends), Apache-2.0
 (HidSharp, one-way compatible with GPL-3.0) and MIT (.NET, `Microsoft.Extensions.*`), except for
-four native Windows files inside .NET that carry Microsoft's own licences.
+six native Windows files inside .NET that carry Microsoft's own licences.
 See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the audit
 and [docs/license-recommendation.md](docs/license-recommendation.md) for why GPL-3.0 was chosen
 over the alternatives.
