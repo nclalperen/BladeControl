@@ -211,6 +211,7 @@ Put technical text under **Show details** and in Diagnostics.
 | Not resumed after sleep | **Your curve did not start again after sleep.** *Reason.* The laptop controls the fans. |
 | Control interrupted, no sleep proven | **Fan control was interrupted.** The laptop controls the fans. Start your curve again when ready. |
 | Not connected | **Not connected to the BladeControl service.** It can't tell you who controls the fans. |
+| Laptop model not supported | **This laptop model is not supported yet. Monitoring only.** The laptop controls the fans. BladeControl has not been tested on this model, so it changes nothing. |
 | Sensor driver missing | Fixed and Curve need the CPU temperature. The PawnIO sensor driver is not available. |
 | Level refused | Not available yet. The service does not accept this level. |
 | Curve chosen while Fixed is active | Return to Auto first. *(Until the service can do it in one step.)* |
@@ -248,8 +249,12 @@ Dependencies:
   Both designs put that fix first. The Dashboard mockup shows it unblocked.
 - The mockups lock Fixed when temperature readings are missing. That is the safety design's decision D4, which
   you have not approved yet. Today the service allows it.
-- Read-only laptops from the hardware design use the same padlock and reason: "BladeControl can only
-  read this model."
+- A read-only laptop from the hardware design shows the "not supported yet" status line and hides nothing:
+  the controls stay visible with the padlock and reason.
+- If the battery charge limit (Off or 80%) ships, it goes in Settings, worded "Limit accepted by firmware".
+  It is not part of a profile. No mockup, because it still needs hardware tests.
+- The product name is still an open decision. Step 5 puts it in the text resource file, so a rename is one
+  edit there. In the mockups it is plain text.
 
 The service would need to report: who controls the fans and which curve; the user's own target as well as
 the raised one; why control ended; sleep phase; accepted levels; feature list; automation state and reason.
