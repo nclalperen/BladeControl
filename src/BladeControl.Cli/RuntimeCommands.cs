@@ -385,7 +385,7 @@ internal static partial class Program
             $"{status.Scheduler.MaximumDeadlineLateness.TotalMilliseconds:F1} ms");
         output.WriteLine(
             $"  Skipped deadlines      {status.Scheduler.SkippedDeadlines} " +
-            "(the loop never skips an iteration)");
+            "(dropped after falling more than two seconds behind)");
         output.WriteLine($"  Telemetry acquisition  {Describe(status.TelemetryAcquisition)}");
         output.WriteLine($"  Actuator duration      {Describe(status.ActuatorDuration)}");
         // Split the acquisition figure by provider. The aggregate says the cycle is tight; only
