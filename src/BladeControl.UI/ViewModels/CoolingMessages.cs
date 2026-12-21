@@ -71,6 +71,12 @@ public sealed partial record EmergencyMessage(
                 $"{held.Groups["part"].Value} stayed at {Degrees(held)} or more.");
         }
 
+        if (reason.Contains("Telemetry provider failure", StringComparison.Ordinal))
+        {
+            return ("Temperature readings stopped.",
+                "BladeControl could not read the temperatures.");
+        }
+
         return ReadingLost().Match(reason) is { Success: true } lost
             ? ("Temperature readings stopped.",
                 $"{lost.Groups["part"].Value} temperature was missing or out of date.")
