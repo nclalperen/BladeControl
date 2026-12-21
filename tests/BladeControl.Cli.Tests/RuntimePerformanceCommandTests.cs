@@ -50,7 +50,9 @@ public sealed class RuntimePerformanceCommandTests
         Assert.AreEqual(
             new ApplyPerformanceProfileRequest(mode, null, null),
             service.Applied.Single());
-        StringAssert.Contains(outcome.Output, $"Read back: {mode}");
+
+        // The levels the laptop still reports are left over from Custom.
+        Assert.AreEqual($"Read back: {mode}", outcome.Output.Trim());
     }
 
     [DataTestMethod]
@@ -85,6 +87,71 @@ public sealed class RuntimePerformanceCommandTests
         Assert.IsFalse(outcome.Output.Contains("applied", StringComparison.Ordinal));
     }
 
+    [DataTestMethod]
+    [DataRow("Restored", "The state from before was put back.")]
+    [DataRow("RestorationFailed", "The state from before could not be put back.")]
+    public async Task AFailureSaysWhatBecameOfTheOldStateAndWhatIsInForce(
+        string result,
+        string expected)
+    {
+        var service = new FakeService
+        {
+            Verified = false,
+            FailedOutcome = result,
+            ReportedCpu = "High"
+        };
+
+        Outcome outcome = await Run(service, "custom", "--cpu", "low", "--gpu", "low");
+
+        Assert.AreEqual(1, outcome.ExitCode);
+        StringAssert.Contains(outcome.Error, expected);
+        StringAssert.Contains(outcome.Output, "Read back: Custom, CPU High, GPU Low");
+    }
+
+    /// <summary>
+    /// A level with unknown limits ends Dynamic and stays in force. Reads are refused by then,
+    /// so the command used to say only that it could not read back.
+    /// </summary>
+    [TestMethod]
+    public async Task AChangeThatEndsDynamicSaysSoAndNamesTheLevelInForce()
+    {
+        var service = new FakeService
+        {
+            Status = ThermalIpcCommandTests.Status("EmergencyHandoff") with
+            {
+                EmergencyStatus = "the new state does not qualify",
+                PerformanceAfterEmergency = new PerformanceStateDto(
+                    new RuntimeModeDto("Custom", "Auto", "Custom", "Auto"),
+                    "Medium",
+                    "Low",
+                    0,
+                    0)
+            }
+        };
+
+        Outcome outcome = await Run(service, "custom", "--cpu", "medium", "--gpu", "low");
+
+        Assert.AreEqual(1, outcome.ExitCode);
+        StringAssert.Contains(outcome.Error, "applied the change, and then stopped for safety");
+        StringAssert.Contains(outcome.Error, "The laptop now controls the fans.");
+        StringAssert.Contains(outcome.Error, "the new state does not qualify");
+        StringAssert.Contains(outcome.Output, "Read back: Custom, CPU Medium, GPU Low");
+    }
+
+    /// <summary>The level matches here, which must not hide that the fans are unaccounted for.</summary>
+    [TestMethod]
+    public async Task AFaultAfterTheChangeIsAFailureThatNamesNoOwner()
+    {
+        var service = new FakeService { Status = ThermalIpcCommandTests.Status("Faulted") };
+
+        Outcome outcome = await Run(service, "custom", "--cpu", "medium", "--gpu", "low");
+
+        Assert.AreEqual(1, outcome.ExitCode);
+        StringAssert.Contains(outcome.Error, "cannot confirm who controls the fans");
+        Assert.IsFalse(outcome.Error.Contains("The laptop now controls", StringComparison.Ordinal));
+        StringAssert.Contains(outcome.Output, "Read back: Custom, CPU Medium, GPU Low");
+    }
+
     [TestMethod]
     public async Task AReadBackThatDiffersIsAFailure()
     {
@@ -114,7 +181,11 @@ public sealed class RuntimePerformanceCommandTests
 
         internal bool Verified { get; init; } = true;
 
+        internal string FailedOutcome { get; init; } = "Failed";
+
         internal string? ReportedCpu { get; init; }
+
+        internal RuntimeStatusDto Status { get; init; } = ThermalIpcCommandTests.Status("Stopped");
 
         public Task<RuntimeIpcResponse> SendAsync(
             RuntimeIpcOperation operation,
@@ -127,9 +198,14 @@ public sealed class RuntimePerformanceCommandTests
                 return Answer(new
                 {
                     Succeeded = Verified,
-                    Outcome = Verified ? "Applied" : "Failed",
+                    Outcome = Verified ? "Applied" : FailedOutcome,
                     Message = Verified ? "Target state verified." : "verification mismatch"
                 });
+            }
+
+            if (operation == RuntimeIpcOperation.GetRuntimeStatus)
+            {
+                return Answer(Status);
             }
 
             Assert.AreEqual(RuntimeIpcOperation.GetPerformanceState, operation);

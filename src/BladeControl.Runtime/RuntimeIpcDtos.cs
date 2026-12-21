@@ -165,7 +165,16 @@ public sealed record RuntimeStatusDto(
     long TotalEventCount,
     int RetainedThermalDecisionCount,
     int RetainedThermalTraceCount,
-    IReadOnlyList<RuntimeEventDto> RecentEvents);
+    IReadOnlyList<RuntimeEventDto> RecentEvents)
+{
+    /// <inheritdoc cref="RuntimeStatus.PerformanceApplyCount"/>
+    public long PerformanceApplyCount { get; init; }
+
+    /// <summary>
+    /// What an emergency handoff left the laptop on, or null when there was none.
+    /// </summary>
+    public PerformanceStateDto? PerformanceAfterEmergency { get; init; }
+}
 
 internal static class RuntimeIpcDtoMapper
 {
@@ -235,7 +244,22 @@ internal static class RuntimeIpcDtoMapper
         RetainedThermalTraceCount: status.RetainedThermalTraceCount,
         RecentEvents: includeEvents
             ? status.RecentEvents.Select(item => ToDto(item, includeProtocolHex: false)).ToArray()
-            : []);
+            : [])
+    {
+        PerformanceApplyCount = status.PerformanceApplyCount,
+        PerformanceAfterEmergency = status.StateAfterEmergency is { } left
+            ? new PerformanceStateDto(
+                new RuntimeModeDto(
+                    left.Zone1PerformanceMode.ToString(),
+                    left.Zone1FanMode.ToString(),
+                    left.Zone2PerformanceMode.ToString(),
+                    left.Zone2FanMode.ToString()),
+                left.CpuLevel.ToString(),
+                left.GpuLevel.ToString(),
+                left.FirmwareReportedFan1Rpm,
+                left.FirmwareReportedFan2Rpm)
+            : null
+    };
 
     internal static PerformanceStateDto ToDto(PerformanceState state) => new(
         ToDto(state.Zone1Mode, state.Zone2Mode),

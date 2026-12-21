@@ -113,6 +113,30 @@ public sealed class PerformanceLevelPathTests
         Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
         Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone1FanMode);
         Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone2FanMode);
+
+        // Reads are refused now, so the status has to name the level that stayed in force.
+        Assert.IsFalse(
+            (await rig.Send(RuntimeIpcOperation.GetPerformanceState, null)).Succeeded);
+        RuntimeStatusDto status = await rig.Status();
+        Assert.AreEqual("Custom", status.PerformanceAfterEmergency!.Mode.Zone1PerformanceMode);
+        Assert.AreEqual("Auto", status.PerformanceAfterEmergency.Mode.Zone1FanMode);
+        Assert.AreEqual(cpu, status.PerformanceAfterEmergency.CpuLevel);
+        Assert.AreEqual(gpu, status.PerformanceAfterEmergency.GpuLevel);
+    }
+
+    /// <summary>Without a session this count is the only sign of a change for other clients.</summary>
+    [TestMethod]
+    public async Task EveryAttemptedChangeIsCountedInTheStatus()
+    {
+        await using Rig rig = new(RazerPerformanceMode.Balanced);
+        Assert.AreEqual(0, (await rig.Status()).PerformanceApplyCount);
+        Assert.IsNull((await rig.Status()).PerformanceAfterEmergency);
+
+        Assert.IsTrue((await rig.Apply("Silent", null, null)).Succeeded);
+        Assert.AreEqual(1, (await rig.Status()).PerformanceApplyCount);
+
+        Assert.IsFalse((await rig.Apply("Custom", "Overclock", "Low")).Succeeded);
+        Assert.AreEqual(1, (await rig.Status()).PerformanceApplyCount, "Nothing was attempted.");
     }
 
     [DataTestMethod]
@@ -198,6 +222,9 @@ public sealed class PerformanceLevelPathTests
                 Guid.NewGuid(),
                 operation,
                 payload is null ? null : JsonSerializer.SerializeToElement(payload)));
+
+        internal async Task<RuntimeStatusDto> Status() =>
+            (RuntimeStatusDto)(await Send(RuntimeIpcOperation.GetRuntimeStatus, null)).Data!;
 
         internal string[] LevelWrites() => Transport.Requests
             .Where(packet =>

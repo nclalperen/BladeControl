@@ -57,7 +57,11 @@ internal static partial class Program
         // a headless machine could be diagnosed but not returned to firmware control.
         if (args.Length >= 1 && args[0].Equals("stop-thermal", StringComparison.OrdinalIgnoreCase))
         {
-            return RunThermalStopCommand();
+            return RunThermalStopAsync(
+                    new NamedPipeRuntimeIpcClient(),
+                    Console.Out,
+                    Console.Error)
+                .GetAwaiter().GetResult();
         }
 
         // perf goes through the same IPC operation the interface uses, so a performance mode can
@@ -143,15 +147,6 @@ internal static partial class Program
         }
     }
 
-    /// <summary>
-    /// Ends a running thermal session, handing the fans back to firmware.
-    /// </summary>
-    /// <remarks>
-    /// A thin wrapper over the existing <see cref="RuntimeIpcOperation.StopThermalControl"/>
-    /// operation — the same one the GUI issues. It introduces no new protocol and changes no
-    /// safety behaviour: the runtime still establishes firmware Auto first and then restores
-    /// the captured performance state.
-    /// </remarks>
     /// <summary>Applies a performance mode over IPC, session running or not.</summary>
     internal static async Task<int> RunRuntimePerformanceAsync(
         string[] args,
@@ -174,38 +169,62 @@ internal static partial class Program
                     mode,
                     profile.CpuLevel?.ToString(),
                     profile.GpuLevel?.ToString())).ConfigureAwait(false);
-            if (!applied.Succeeded)
-            {
-                error.WriteLine($"Performance apply failed: {applied.Error}");
-                return 1;
-            }
 
             // The request succeeding only means the service answered. Whether the firmware took
             // the change is in the answer.
-            RuntimePerformanceResult result =
-                ReadRuntimeData<RuntimePerformanceResult>(applied);
-            if (!result.Succeeded)
+            string? failure = applied.Succeeded
+                ? DescribeFailure(ReadRuntimeData<RuntimePerformanceResult>(applied))
+                : applied.Error ?? "The service gave no reason.";
+            if (failure is not null)
             {
-                error.WriteLine($"Performance apply failed: {result.Message}");
+                error.WriteLine($"Performance apply failed: {failure}");
+            }
+
+            // A change made while Dynamic runs can be taken and still end it, when the GPU's
+            // limits in the new state are not known.
+            RuntimeIpcResponse answer = await ipc.SendAsync(
+                RuntimeIpcOperation.GetRuntimeStatus).ConfigureAwait(false);
+            RuntimeStatusDto? status = answer.Succeeded
+                ? ReadRuntimeData<RuntimeStatusDto>(answer)
+                : null;
+            bool stopped = status?.State is "EmergencyHandoff" or "Faulted";
+            if (stopped)
+            {
+                if (failure is null)
+                {
+                    error.WriteLine("The service applied the change, and then stopped for safety.");
+                }
+
+                error.WriteLine(status!.State is "EmergencyHandoff"
+                    ? "The laptop now controls the fans."
+                    : "The service cannot confirm who controls the fans.");
+                error.WriteLine($"Reason: {status.EmergencyStatus ?? status.LastFailureReason}");
+                error.WriteLine("Restart Windows. Choose Restart, not Shut down.");
+            }
+
+            PerformanceStateDto? state = status?.PerformanceAfterEmergency;
+            if (state is null)
+            {
+                RuntimeIpcResponse read = await ipc.SendAsync(
+                    RuntimeIpcOperation.GetPerformanceState).ConfigureAwait(false);
+                if (!read.Succeeded)
+                {
+                    error.WriteLine(
+                        $"What the laptop is on now could not be read: {read.Error}");
+                    return 1;
+                }
+
+                state = ReadRuntimeData<PerformanceStateDto>(read);
+            }
+
+            output.WriteLine($"Read back: {DescribePerformance(state)}");
+            if (failure is not null || stopped)
+            {
                 return 1;
             }
 
-            RuntimeIpcResponse read = await ipc.SendAsync(
-                RuntimeIpcOperation.GetPerformanceState).ConfigureAwait(false);
-            if (!read.Succeeded)
-            {
-                error.WriteLine($"Performance state could not be read back: {read.Error}");
-                return 1;
-            }
-
-            PerformanceStateDto state = ReadRuntimeData<PerformanceStateDto>(read);
             string zone1 = state.Mode.Zone1PerformanceMode;
             string zone2 = state.Mode.Zone2PerformanceMode;
-            output.WriteLine(
-                $"Read back: {(zone1 == zone2 ? zone1 : $"{zone1}/{zone2} (zones differ)")}, " +
-                $"CPU {state.CpuLevel}, GPU {state.GpuLevel}");
-
-            // Outside Custom the levels are left over from the last time it was used.
             bool matches = zone1 == mode && zone2 == mode &&
                 (!profile.IsCustom ||
                  (state.CpuLevel == profile.CpuLevel.ToString() &&
@@ -226,6 +245,32 @@ internal static partial class Program
         }
     }
 
+    /// <summary>Null when the change was taken.</summary>
+    private static string? DescribeFailure(RuntimePerformanceResult result) =>
+        result.Succeeded
+            ? null
+            : result.Outcome switch
+            {
+                "Restored" => $"{result.Message} The state from before was put back.",
+                "RestorationFailed" =>
+                    $"{result.Message} The state from before could not be put back.",
+                _ => result.Message ?? "The service gave no reason."
+            };
+
+    /// <summary>
+    /// Names the levels only in Custom. Outside it they are left over from the last time it was
+    /// used, and say nothing about the laptop.
+    /// </summary>
+    private static string DescribePerformance(PerformanceStateDto state)
+    {
+        string zone1 = state.Mode.Zone1PerformanceMode;
+        string zone2 = state.Mode.Zone2PerformanceMode;
+        string mode = zone1 == zone2 ? zone1 : $"{zone1}/{zone2} (zones differ)";
+        return zone1 is "Custom" || zone2 is "Custom"
+            ? $"{mode}, CPU {state.CpuLevel}, GPU {state.GpuLevel}"
+            : mode;
+    }
+
     private static string RuntimePerformanceUsage =>
         "runtime perf balanced|silent OR runtime perf custom " +
         $"--cpu {Choices(PerformanceLevelPolicy.CpuLevels)} " +
@@ -236,25 +281,59 @@ internal static partial class Program
         string? Outcome,
         string? Message);
 
-    private static int RunThermalStopCommand()
+    /// <summary>
+    /// Ends whatever holds the fans, and says who has them afterwards.
+    /// </summary>
+    /// <remarks>
+    /// The same operation the interface issues. The service answering proves nothing about the
+    /// fans: there may have been nothing to stop, or the stop may have failed. The laptop is
+    /// named only after a completed emergency handoff, which verified it, or a fresh read.
+    /// </remarks>
+    internal static async Task<int> RunThermalStopAsync(
+        IRuntimeIpcClient ipc,
+        TextWriter output,
+        TextWriter error)
     {
         try
         {
-            RuntimeIpcResponse response =
-                RuntimePipeClient.SendAsync(RuntimeIpcOperation.StopThermalControl)
-                    .GetAwaiter().GetResult();
-            if (!response.Succeeded)
+            RuntimeIpcResponse response = await ipc.SendAsync(
+                RuntimeIpcOperation.StopThermalControl).ConfigureAwait(false);
+            StopThermalControlResultDto? result = response.Succeeded
+                ? ReadRuntimeData<StopThermalControlResultDto>(response)
+                : null;
+            if (result is null)
             {
-                Console.Error.WriteLine($"Stop request failed: {response.Error}");
+                error.WriteLine($"Stop request failed: {response.Error}");
+            }
+            else
+            {
+                (result.Succeeded ? output : error).WriteLine(result.Message);
+            }
+
+            bool confirmed = result?.FinalStatus.State is "EmergencyHandoff";
+            if (!confirmed)
+            {
+                RuntimeIpcResponse read = await ipc.SendAsync(
+                    RuntimeIpcOperation.GetFanState).ConfigureAwait(false);
+                confirmed = read.Succeeded &&
+                    ReadRuntimeData<FanStateDto>(read).Mode is
+                    { Zone1FanMode: "Auto", Zone2FanMode: "Auto" };
+            }
+
+            if (!confirmed)
+            {
+                error.WriteLine(
+                    "The service did not confirm that the laptop controls the fans. " +
+                    "Restart Windows. Choose Restart, not Shut down.");
                 return 1;
             }
 
-            Console.WriteLine("Thermal control stop requested; firmware Auto handoff performed.");
-            return 0;
+            output.WriteLine("The laptop controls the fans.");
+            return result?.Succeeded == true ? 0 : 1;
         }
         catch (Exception exception) when (exception is IOException or TimeoutException)
         {
-            Console.Error.WriteLine(
+            error.WriteLine(
                 $"BladeControl runtime service is unavailable: {exception.Message}");
             return 1;
         }
