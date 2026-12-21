@@ -69,7 +69,12 @@ can be verified.
 Consequences, measured rather than assumed:
 
 - The schedule self-corrects. Deadlines advance absolutely, a late loop runs back-to-back until
-  it catches up, and no period was ever skipped.
+  it catches up, and no period was skipped in the session above.
+- **A loop more than two seconds behind does not catch up.** It drops the missed deadlines, counts
+  them as skipped, and runs its next cycle one period later. This is meant for sleep, where the
+  loop used to replay every missed cycle on waking. Slow cycles that add up to more than two
+  seconds are treated the same way. Tested against a simulated clock only; not yet observed
+  across a real sleep.
 - **Worst-case detection delay for a newly critical temperature is roughly one control period
   plus one cycle execution — about 1.1–1.25 s** depending on session. For the three-sample
   emergency ladders (1.5 s minimum by construction) this is comfortable. For the single-sample
