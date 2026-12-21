@@ -20,6 +20,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!--
+      The simulated HID device, shared so the runtime can be tested over the production Razer
+      client. Linked rather than copied: two simulations of one protocol would drift apart.
+    -->
+    <Compile Include="..\BladeControl.Razer.Tests\TestDoubles.cs"
+             Link="Razer\TestDoubles.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
   </ItemGroup>
 

@@ -278,8 +278,8 @@ public sealed class TelemetryCapabilities
     /// <summary>
     /// Thermal limits discovered from the GPU itself. Null when the device could not report
     /// them, which disqualifies it for thermal ownership rather than falling back to a guess.
-    /// Discovered once at qualification: these are per-device constants, and nothing on the
-    /// 500 ms telemetry path re-reads them.
+    /// As of the most recent qualification, which always discovers them afresh because they
+    /// follow the performance mode. Nothing on the 500 ms telemetry path re-reads them.
     /// </summary>
     public GpuThermalLimits? GpuThermalLimits { get; init; }
 

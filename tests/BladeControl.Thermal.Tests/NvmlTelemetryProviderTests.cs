@@ -549,7 +549,7 @@ public sealed class NvmlTelemetryProviderTests
             new IntPtr(handle),
             new TelemetryGpuIdentity(name, uuid, pci));
 
-    private sealed class FakeNvmlApi : INvmlApi
+    internal sealed class FakeNvmlApi : INvmlApi
     {
         /// <summary>
         /// Reference RTX 4090 Laptop T.Limit specifications unless a test overrides them,
@@ -583,7 +583,13 @@ public sealed class NvmlTelemetryProviderTests
         /// </summary>
         internal int MarginCelsius { get; set; } = 20;
 
+        /// <summary>Answers given once each before <see cref="MarginCelsius"/> applies.</summary>
+        internal Queue<int> NextMargins { get; } = [];
+
         internal NvmlResult MarginResult { get; set; } = NvmlResult.Success;
+
+        /// <summary>Models a driver that does not export the margin API at all.</summary>
+        internal Exception? MarginException { get; set; }
 
         internal int MarginReads { get; private set; }
 
@@ -677,7 +683,13 @@ public sealed class NvmlTelemetryProviderTests
         public NvmlResult GetMarginTemperature(NvmlDevice device, out int marginCelsius)
         {
             MarginReads++;
-            marginCelsius = MarginResult == NvmlResult.Success ? MarginCelsius : 0;
+            if (MarginException is not null)
+            {
+                throw MarginException;
+            }
+
+            int answer = NextMargins.TryDequeue(out int next) ? next : MarginCelsius;
+            marginCelsius = MarginResult == NvmlResult.Success ? answer : 0;
             return MarginResult;
         }
 

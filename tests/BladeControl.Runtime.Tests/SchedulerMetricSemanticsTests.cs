@@ -12,8 +12,8 @@ namespace BladeControl.Runtime.Tests;
 /// several faults, and its own catch-up tail — 376.9, 254.9, 129.9, 4.7 ms — was counted as
 /// four more.</para>
 /// <para>The counts are now separated at the source: a cause is a slow cycle, a consequence is
-/// a catch-up cycle. <c>SkippedDeadlines</c> was never computed at all and is now explicitly
-/// defined as always zero, because the loop genuinely never skips an iteration.</para>
+/// a catch-up cycle. <c>SkippedDeadlines</c> counts only what the loop gave up on after a gap too
+/// long to catch up, which <see cref="SchedulerLongGapTests"/> covers.</para>
 /// </remarks>
 [TestClass]
 public sealed class SchedulerMetricSemanticsTests
@@ -97,8 +97,8 @@ public sealed class SchedulerMetricSemanticsTests
     }
 
     /// <summary>
-    /// The loop never skips an iteration: deadlines advance absolutely and a late loop runs
-    /// back to back until it catches up. The field is a defined zero, not an unmeasured one.
+    /// Up to two seconds late the loop skips nothing: deadlines advance absolutely and it runs
+    /// back to back until it catches up. The fourth cycle here ends exactly two seconds behind.
     /// </summary>
     [TestMethod]
     public async Task EveryDeadlineRunsAndNoneIsSkipped()
@@ -111,7 +111,7 @@ public sealed class SchedulerMetricSemanticsTests
             (cycle, _) =>
             {
                 starts.Add(cycle.Start);
-                clock.Advance(TimeSpan.FromMilliseconds(1200));
+                clock.Advance(TimeSpan.FromMilliseconds(1000));
                 return ValueTask.FromResult(true);
             },
             CancellationToken.None,

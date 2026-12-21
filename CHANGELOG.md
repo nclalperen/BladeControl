@@ -6,7 +6,31 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+
+- **Dynamic keeps running when the performance mode or Custom levels change.** The stricter of
+  the old and new GPU limits applies at once. Higher limits apply only after a second reading, at
+  least five seconds later, confirms them. A session that has just started waits for the same
+  confirmation. This covers changes made with a keyboard shortcut, other software or
+  `BladeControl.Cli`; the app itself still asks you to stop Dynamic first.
+
+### Fixed
+
+- **GPU thermal limits follow the performance mode.** They were read once, when the service
+  started, so changing mode afterwards could leave Dynamic on the previous mode's limits, up to
+  12 °C too high. They are now read again every time Dynamic qualifies, and a failed read
+  refuses rather than keeping the old numbers.
+- **Stopping the service always returns a Fixed fan profile to firmware Auto.** After a Dynamic
+  session or a refused start, the fans could be left in Manual at the last fixed speed.
+- Stopping after a refused start no longer reports a failed Auto restoration when nothing had
+  been written.
+- **Stopping Dynamic or Fixed keeps a performance change made while it was running.** It used to
+  put back the mode from before the session.
+- **After sleep, the control loop no longer runs every missed cycle back to back.** A loop more
+  than two seconds behind drops the missed cycles and reports them as skipped deadlines.
+- A GPU temperature that changes by a degree while its limits are being read no longer makes them
+  look unrecognised.
+- Status messages name the performance mode in force instead of always saying Balanced.
 
 ## [0.1.6] — 2026-08-25
 

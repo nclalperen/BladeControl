@@ -54,10 +54,6 @@ public sealed class ThermalRuntimeController
     private readonly IThermalClock _clock;
     private readonly ThermalDecisionEngine _engine;
 
-    /// <summary>Adopts GPU limits re-derived after a performance-mode change.</summary>
-    public void AdoptGpuThermalLimits(GpuThermalLimits limits) =>
-        _engine.AdoptGpuThermalLimits(limits);
-
     private readonly List<ThermalMachineState> _restorationCaptures = [];
     private readonly Queue<ThermalDecision> _decisions = [];
     private readonly Queue<ThermalTraceEntry> _trace = [];
@@ -90,6 +86,11 @@ public sealed class ThermalRuntimeController
     public ThermalControllerStateKind State { get; private set; } =
         ThermalControllerStateKind.Created;
 
+    /// <summary>What stopping the session puts back.</summary>
+    /// <remarks>
+    /// The state captured at the start, until the performance state is changed during the
+    /// session; see <see cref="TryAdoptRestorationState"/>.
+    /// </remarks>
     public ThermalMachineState? OriginalState { get; private set; }
 
     /// <summary>
@@ -337,7 +338,8 @@ public sealed class ThermalRuntimeController
             ThermalTraceKind.State,
             1,
             _clock.UtcNow,
-            "Balanced + Manual active; both fans have a 3000 RPM firmware target."));
+            $"{FinalState.Zone1PerformanceMode} + Manual active; both fans have a 3000 RPM " +
+            "firmware target."));
     }
 
     public ThermalDecision RunCycle()
@@ -450,9 +452,10 @@ public sealed class ThermalRuntimeController
             State,
             restored,
             restored
-                ? "Thermal session stopped; Balanced + Auto was established before the original performance state was restored."
+                ? "Thermal session stopped; firmware Auto was established before the performance " +
+                    $"state was restored to {OriginalState!.Zone1PerformanceMode}."
                 : FinalState?.IsAuto == true
-                    ? "Thermal session stopped in Auto, but original performance restoration was incomplete."
+                    ? "Thermal session stopped in Auto, but performance restoration was incomplete."
                     : "FAN AUTO RESTORATION FAILED",
             OriginalState,
             FinalState,
@@ -486,6 +489,45 @@ public sealed class ThermalRuntimeController
             0,
             _clock.UtcNow,
             $"Manual ownership lost: {reason}. No further firmware write was attempted."));
+    }
+
+    /// <summary>Adopts GPU limits re-derived after a performance change.</summary>
+    public void AdoptGpuThermalLimits(GpuThermalLimits limits) =>
+        _engine.AdoptGpuThermalLimits(limits);
+
+    /// <summary>
+    /// Makes a performance state chosen during the session the one that stopping puts back.
+    /// </summary>
+    /// <remarks>
+    /// <para>The session promises to leave the machine as the user had it, and a user who picks
+    /// another mode halfway through has changed what that is. Restoring the state from the start
+    /// undid their choice without saying so.</para>
+    /// <para>Refused for a state restoration cannot write back, by the same rule that refuses a
+    /// start in one. The earlier state then stands: a promise that throws when it is kept is
+    /// worse than an old one.</para>
+    /// </remarks>
+    /// <returns>False with a reason when the state cannot be restored.</returns>
+    public bool TryAdoptRestorationState(ThermalMachineState state, out string? rejection)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (State != ThermalControllerStateKind.Manual)
+        {
+            rejection = "no session holds the fans";
+            return false;
+        }
+
+        if (!RazerThermalControlDevice.TryCreateRestorationProfile(state, out _, out rejection))
+        {
+            return false;
+        }
+
+        // Read while this session holds Manual, which is never something to put back.
+        OriginalState = state with
+        {
+            Zone1FanMode = RazerFanMode.Auto,
+            Zone2FanMode = RazerFanMode.Auto
+        };
+        return true;
     }
 
     private TelemetrySnapshot CollectTelemetry()

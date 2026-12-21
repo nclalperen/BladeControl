@@ -62,8 +62,11 @@ public enum GpuThermalLimitSource
 /// shutdown point as the ordinary software handoff threshold means never acting until the part
 /// is already at its limit — no cooling response, no margin, and a handoff that arrives at the
 /// worst possible moment. That is what fired in the field.</para>
-/// <para>These limits are per-device and effectively immutable, so they are discovered once at
-/// device qualification and cached. Nothing on the 500 ms telemetry path re-reads them.</para>
+/// <para>Only the offsets between the three limits are fixed for a device. The temperature they
+/// are measured from is the thermal target the driver is enforcing at that moment, which follows
+/// the performance mode: 75/77/80 above is Silent, and the same part gives 87/89/92 in Balanced.
+/// A set of limits therefore describes one mode, and every qualification discovers it afresh.
+/// Nothing on the 500 ms telemetry path reads them.</para>
 /// </remarks>
 public sealed record GpuThermalLimits
 {
@@ -441,6 +444,27 @@ public sealed record GpuThermalLimits
             source);
         rejection = null;
         return true;
+    }
+
+    /// <summary>
+    /// The lower of two sets at every rung, for the moment when either might describe the
+    /// device.
+    /// </summary>
+    /// <remarks>
+    /// Taken rung by rung rather than by choosing one set, so the answer never depends on the
+    /// sets being ordered the same way throughout. Two valid sets always combine into a valid
+    /// one: each lower bound is still at or below the bound above it. The source is the less
+    /// established of the two, because the result can rest on either.
+    /// </remarks>
+    public static GpuThermalLimits Stricter(GpuThermalLimits first, GpuThermalLimits second)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+        return new GpuThermalLimits(
+            Math.Min(first.MaxOperatingCelsius, second.MaxOperatingCelsius),
+            Math.Min(first.HardwareSlowdownCelsius, second.HardwareSlowdownCelsius),
+            Math.Min(first.HardwareShutdownCelsius, second.HardwareShutdownCelsius),
+            first.Source < second.Source ? first.Source : second.Source);
     }
 
     /// <summary>Human-readable summary for diagnostics, with provenance.</summary>

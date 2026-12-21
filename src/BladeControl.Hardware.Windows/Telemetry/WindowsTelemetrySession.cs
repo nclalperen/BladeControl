@@ -12,24 +12,42 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
     private readonly RazerClient? _razerClient;
     private readonly LibreHardwareMonitorCpuProvider? _cpu;
     private readonly NvmlTelemetryProvider? _gpu;
-    private readonly List<string> _diagnostics;
+    private readonly string[] _openingDiagnostics;
+
+    /// <summary>
+    /// The opening diagnostics plus one line for the latest discovery. Rebuilt with each
+    /// discovery rather than appended to, because a session qualifies many times.
+    /// </summary>
+    private IReadOnlyList<string> _diagnostics = [];
     private readonly bool _gpuAmbiguous;
     private readonly IReadOnlyList<TelemetryGpuIdentity> _enumeratedGpus;
 
     /// <summary>
-    /// Discovered once when the session opens. These are per-device constants, so re-reading
-    /// them on the 500 ms telemetry path would cost NVML calls for values that never change.
+    /// What the most recent discovery established, or null when it established nothing.
     /// </summary>
-    private readonly GpuThermalLimits? _gpuThermalLimits;
+    /// <remarks>
+    /// Replaced by every qualification. Only the T.Limit offsets are constants of the device;
+    /// the anchor they are measured from is the thermal target the driver is enforcing now, and
+    /// it follows the performance mode. This was once read when the session opened and kept, so
+    /// a service started in Balanced went on using 87/89/92 after the machine moved to Silent,
+    /// where the part shuts itself down at 80. Ordinary samples still never read it.
+    /// </remarks>
+    private GpuThermalLimits? _gpuThermalLimits;
 
     /// <summary>
     /// What that discovery concluded, kept whether it succeeded or failed, so the reason
     /// travels with the capabilities instead of only reaching a verbose diagnostic list.
     /// </summary>
-    private readonly string _gpuThermalLimitDiagnostic;
+    private string _gpuThermalLimitDiagnostic = "GPU thermal limit discovery was not attempted.";
+    private CpuTelemetryReading? _latestCpu;
+    private NvmlGpuReading? _latestGpu;
     private bool _disposed;
 
-    private WindowsTelemetrySession(
+    /// <summary>
+    /// Assembles a session from providers that are already open. Production goes through
+    /// <see cref="Open"/>; tests come here so this class can be exercised over fake drivers.
+    /// </summary>
+    internal WindowsTelemetrySession(
         RazerClient? razerClient,
         LibreHardwareMonitorCpuProvider? cpu,
         NvmlTelemetryProvider? gpu,
@@ -44,32 +62,13 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
         _gpuAmbiguous = gpuAmbiguous;
         _enumeratedGpus = enumeratedGpus.ToArray();
         PawnIoProvenance = pawnIoProvenance;
-        _diagnostics = diagnostics.ToList();
+        _openingDiagnostics = diagnostics.ToArray();
 
-        if (_gpu is null)
-        {
-            _gpuThermalLimitDiagnostic =
-                "NVML did not initialize, so GPU thermal limits could not be read.";
-            _diagnostics.Add(_gpuThermalLimitDiagnostic);
-        }
-        else if (_gpu.TryDiscoverThermalLimits(
-            out GpuThermalLimits? limits,
-            out string diagnostic))
-        {
-            _gpuThermalLimits = limits;
-            _gpuThermalLimitDiagnostic = diagnostic;
-            _diagnostics.Add($"GPU thermal limits: {diagnostic}");
-        }
-        else
-        {
-            // Recorded, not fatal here: closed-loop thermal control refuses to qualify
-            // without limits, while every other feature is unaffected. The reason is kept on
-            // the capabilities so the refusal can explain itself wherever it surfaces.
-            _gpuThermalLimitDiagnostic = diagnostic;
-            _diagnostics.Add($"GPU thermal limits unavailable: {diagnostic}");
-        }
-
-        Capabilities = CreateCapabilities(null, null);
+        // Recorded, not fatal here: closed-loop thermal control refuses to qualify without
+        // limits, while every other feature is unaffected. This first discovery only lets the
+        // capabilities describe the machine before anything has asked to qualify.
+        DiscoverGpuThermalLimits();
+        Capabilities = CreateCapabilities();
     }
 
     public string Name => "Windows telemetry providers";
@@ -196,7 +195,9 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
         long gpuStarted = Stopwatch.GetTimestamp();
         NvmlGpuReading gpu = _gpu?.Read(timestamp) ?? UnavailableGpuReading(timestamp);
         LastGpuAcquisitionDuration = Stopwatch.GetElapsedTime(gpuStarted);
-        Capabilities = CreateCapabilities(cpu, gpu);
+        _latestCpu = cpu;
+        _latestGpu = gpu;
+        Capabilities = CreateCapabilities();
         return new ThermalTelemetrySample(
             timestamp,
             cpu.PackageTemperatureCelsius,
@@ -217,10 +218,20 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
         };
     }
 
+    /// <summary>
+    /// Judges whether thermal ownership may be taken, from readings and GPU limits taken now.
+    /// </summary>
+    /// <remarks>
+    /// The limits are discovered last, after the slow CPU read, so they are the freshest thing
+    /// in the answer. That costs a few NVML calls, a fraction of a millisecond against several
+    /// hundred for the sample.
+    /// </remarks>
     public ThermalOwnershipQualification QualifyThermalOwnership()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ThermalTelemetrySample sample = GetControlSample();
+        DiscoverGpuThermalLimits();
+        Capabilities = CreateCapabilities();
         return ThermalOwnershipQualifier.Evaluate(
             DateTimeOffset.UtcNow,
             PawnIoProvenance.IsSafeForThermalOwnership,
@@ -240,35 +251,78 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
         _disposed = true;
     }
 
-    private TelemetryCapabilities CreateCapabilities(
-        CpuTelemetryReading? cpu,
-        NvmlGpuReading? gpu) => new()
+    /// <summary>
+    /// Replaces the known GPU limits with what the driver reports now, or with nothing.
+    /// </summary>
+    /// <remarks>
+    /// A failed discovery must not leave the previous numbers behind. They describe the mode the
+    /// machine was in at the time, and the failure is exactly the case where nobody can say
+    /// whether it still is. A driver without one of the entry points throws instead of
+    /// returning a status, and that is a failed discovery too.
+    /// </remarks>
+    private void DiscoverGpuThermalLimits()
+    {
+        _gpuThermalLimits = null;
+        string summary;
+        if (_gpu is null)
         {
-            RazerHidAvailable = _razerClient is not null,
-            NvmlAvailable = _gpu is not null,
-            SelectedGpu = _gpu?.SelectedGpu,
-            GpuTemperatureSupported = gpu?.TemperatureCelsius.IsSupported == true,
-            GpuThermalLimits = _gpuThermalLimits,
-            GpuThermalLimitDiagnostic = _gpuThermalLimitDiagnostic,
-            // Matches the CPU power test below rather than asking only whether the driver
-            // declined with NotSupported. NVML can answer a power query with a generic failure
-            // — observed as Unknown (999) from the LocalSystem service on this hardware while
-            // temperature and clocks answer normally — and IsSupported stays true through that,
-            // so Diagnostics reported "Power: Yes" for a value that never arrives. A capability
-            // flag has to mean "a reading is available", not "the driver did not rule it out".
-            GpuPowerSupported = gpu?.PowerWatts is { IsValid: true, HasValue: true },
-            LibreHardwareMonitorVersion = _cpu?.LibraryVersion ??
-            $"{PinnedLibreHardwareMonitorVersion} (provider unavailable)",
-            PawnIoAvailable = _cpu?.PawnIoInstalled == true,
-            CpuPackageTemperatureAvailable =
-            cpu?.PackageTemperatureCelsius is { IsValid: true, HasValue: true },
-            CpuPackagePowerAvailable =
-            cpu?.PackagePowerWatts is { IsValid: true, HasValue: true },
-            AcpiZonesAvailable = false,
-            GpuSelectionAmbiguous = _gpuAmbiguous,
-            EnumeratedGpus = _enumeratedGpus,
-            Diagnostics = _diagnostics
-        };
+            _gpuThermalLimitDiagnostic =
+                "NVML did not initialize, so GPU thermal limits could not be read.";
+            summary = _gpuThermalLimitDiagnostic;
+        }
+        else
+        {
+            try
+            {
+                _ = _gpu.TryDiscoverThermalLimits(
+                    out _gpuThermalLimits,
+                    out _gpuThermalLimitDiagnostic);
+            }
+            catch (Exception exception) when (exception is
+                DllNotFoundException or
+                BadImageFormatException or
+                EntryPointNotFoundException)
+            {
+                _gpuThermalLimits = null;
+                _gpuThermalLimitDiagnostic =
+                    $"GPU thermal limit discovery failed: {exception.Message}";
+            }
+
+            summary = _gpuThermalLimits is null
+                ? $"GPU thermal limits unavailable: {_gpuThermalLimitDiagnostic}"
+                : $"GPU thermal limits: {_gpuThermalLimitDiagnostic}";
+        }
+
+        _diagnostics = [.. _openingDiagnostics, summary];
+    }
+
+    private TelemetryCapabilities CreateCapabilities() => new()
+    {
+        RazerHidAvailable = _razerClient is not null,
+        NvmlAvailable = _gpu is not null,
+        SelectedGpu = _gpu?.SelectedGpu,
+        GpuTemperatureSupported = _latestGpu?.TemperatureCelsius.IsSupported == true,
+        GpuThermalLimits = _gpuThermalLimits,
+        GpuThermalLimitDiagnostic = _gpuThermalLimitDiagnostic,
+        // Matches the CPU power test below rather than asking only whether the driver
+        // declined with NotSupported. NVML can answer a power query with a generic failure
+        // — observed as Unknown (999) from the LocalSystem service on this hardware while
+        // temperature and clocks answer normally — and IsSupported stays true through that,
+        // so Diagnostics reported "Power: Yes" for a value that never arrives. A capability
+        // flag has to mean "a reading is available", not "the driver did not rule it out".
+        GpuPowerSupported = _latestGpu?.PowerWatts is { IsValid: true, HasValue: true },
+        LibreHardwareMonitorVersion = _cpu?.LibraryVersion ??
+        $"{PinnedLibreHardwareMonitorVersion} (provider unavailable)",
+        PawnIoAvailable = _cpu?.PawnIoInstalled == true,
+        CpuPackageTemperatureAvailable =
+        _latestCpu?.PackageTemperatureCelsius is { IsValid: true, HasValue: true },
+        CpuPackagePowerAvailable =
+        _latestCpu?.PackagePowerWatts is { IsValid: true, HasValue: true },
+        AcpiZonesAvailable = false,
+        GpuSelectionAmbiguous = _gpuAmbiguous,
+        EnumeratedGpus = _enumeratedGpus,
+        Diagnostics = _diagnostics
+    };
 
     private static NvmlGpuReading UnavailableGpuReading(DateTimeOffset timestamp)
     {

@@ -34,7 +34,8 @@ public sealed class FastPathAndSoakTests
 
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 100);
 
-        Assert.AreEqual(100, rig.Telemetry.ControlReads - controlBefore);
+        // One sample per cycle, and one for the single check that confirms the GPU limits.
+        Assert.AreEqual(100 + 1, rig.Telemetry.ControlReads - controlBefore);
         Assert.AreEqual(diagnosticBefore, rig.Telemetry.DiagnosticReads);
         Assert.AreEqual(10, rig.Hardware.ModeReads);
     }
