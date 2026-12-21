@@ -483,8 +483,15 @@ public sealed class BladeRuntime : IAsyncDisposable
         await _operationGate.WaitAsync().ConfigureAwait(false);
         try
         {
+            // The controller outlives its session so that diagnostics can still describe it, so
+            // its existence says nothing about who holds the fans. Only one in Manual does. A
+            // Fixed profile applied after a finished or refused session used to be skipped here,
+            // which left the fans in Manual with nothing driving them once the service exited.
             ThermalRuntimeController? controller = _controller;
-            if (controller is null)
+            bool sessionHoldsFans = controller?.State == ThermalControllerStateKind.Manual;
+            if (controller is null ||
+                controller.State == ThermalControllerStateKind.Created ||
+                (!sessionHoldsFans && _standaloneManualOriginal is not null))
             {
                 return StopStandaloneManual();
             }
@@ -544,7 +551,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                     _sessionId,
                     _startTimestamp,
                     _currentProfile,
-                    _controller?.OriginalState ?? _standaloneManualOriginal,
+                    _standaloneManualOriginal ?? _controller?.OriginalState,
                     _currentTarget,
                     _telemetryAdapter.Latest,
                     _telemetryAdapter.Latest is null

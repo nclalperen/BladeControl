@@ -175,6 +175,9 @@ always the same:
 2. restore the captured performance state
 3. only then report the session finished
 
+A **Fixed** fan profile holds Manual too, and stopping the service returns it the same way,
+whatever ran before it.
+
 The captured *fan mode* is never restored. If a session began while the machine happened to be
 in Manual, it does not put it back into Manual — it leaves firmware in control.
 
