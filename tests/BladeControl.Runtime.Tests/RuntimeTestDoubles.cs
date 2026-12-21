@@ -100,6 +100,9 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
     internal string GpuThermalLimitDiagnostic { get; set; } =
         "max operating 75 C, hardware slowdown 77 C, hardware shutdown 80 C";
 
+    /// <summary>A name with a validated signature lets the runtime know the part's modes.</summary>
+    internal string GpuName { get; set; } = "Fake GPU";
+
     private GpuThermalLimits? _discoveredLimits;
     private string _discoveredDiagnostic = "not discovered yet";
 
@@ -181,7 +184,7 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
         RazerHidAvailable = RazerHidAvailable,
         NvmlAvailable = GpuSelectionDeterministic,
         SelectedGpu = GpuSelectionDeterministic
-            ? new TelemetryGpuIdentity("Fake GPU", "GPU-fake", "00000000:01:00.0")
+            ? new TelemetryGpuIdentity(GpuName, "GPU-fake", "00000000:01:00.0")
             : null,
         GpuTemperatureSupported = !MissingGpu,
         GpuThermalLimits = _discoveredLimits,

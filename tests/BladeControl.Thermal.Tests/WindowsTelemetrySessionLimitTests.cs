@@ -56,6 +56,43 @@ public sealed class WindowsTelemetrySessionLimitTests
         StringAssert.Contains(refused.GpuThermalLimitDiagnostic, "GPU thermal margin");
     }
 
+    /// <summary>
+    /// The margin and the temperature are separate calls. A core that warms by a degree between
+    /// them gives an anchor of 86 or 88, which describes no mode. During a session that one
+    /// unlucky read would hand the fans back and latch.
+    /// </summary>
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
+    public void ATemperatureTickBetweenTheTwoReadsIsReadAgain(int ticks)
+    {
+        FakeNvmlApi api = Balanced();
+        using WindowsTelemetrySession session = Open(api);
+        for (int tick = 0; tick < ticks; tick++)
+        {
+            api.NextMargins.Enqueue(BalancedMargin + 1);
+        }
+
+        AssertLimits(session.QualifyThermalOwnership().GpuThermalLimits, 87, 89, 92);
+    }
+
+    /// <summary>Retrying is for a value that settles. One that does not is still refused.</summary>
+    [TestMethod]
+    public void AnAnchorThatStaysUnrecognisedIsRefusedAfterThreeAttempts()
+    {
+        FakeNvmlApi api = Balanced();
+        using WindowsTelemetrySession session = Open(api);
+        api.MarginCelsius = BalancedMargin + 1;
+        int reads = api.MarginReads;
+
+        ThermalOwnershipQualification refused = session.QualifyThermalOwnership();
+
+        Assert.IsNull(refused.GpuThermalLimits);
+        Assert.IsFalse(refused.ThermalOwnershipReady);
+        Assert.AreEqual(3, api.MarginReads - reads);
+        StringAssert.Contains(refused.GpuThermalLimitDiagnostic, "88 C");
+    }
+
     /// <summary>An older driver can lack the entry point altogether, which throws.</summary>
     [TestMethod]
     public void RediscoveryThatThrowsIsAFailedDiscovery()

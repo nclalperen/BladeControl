@@ -38,6 +38,31 @@ public sealed class StricterGpuLimitsTests
         Assert.AreEqual(Lesser, GpuThermalLimits.Stricter(derived, validated).Source);
     }
 
+    [TestMethod]
+    public void TheStrictestKnownSetOfTheReferencePartIsSilents()
+    {
+        Assert.AreEqual(
+            Limits(75, 77, 80),
+            ValidatedGpuThermalSignatures.StrictestFor(
+                ValidatedGpuThermalSignatures.Rtx4090Laptop.DeviceName));
+    }
+
+    /// <summary>A null here would silently leave a session on its unconfirmed limits.</summary>
+    [TestMethod]
+    public void EveryValidatedPartHasAStrictestSet()
+    {
+        foreach (ValidatedGpuThermalSignature signature in ValidatedGpuThermalSignatures.All)
+        {
+            Assert.IsNotNull(
+                ValidatedGpuThermalSignatures.StrictestFor(signature.DeviceName),
+                signature.DeviceName);
+        }
+    }
+
+    [TestMethod]
+    public void AnUnknownPartHasNoStrictestSet() =>
+        Assert.IsNull(ValidatedGpuThermalSignatures.StrictestFor("Some other GPU"));
+
     private static GpuThermalLimits Limits(
         double maximum,
         double slowdown,

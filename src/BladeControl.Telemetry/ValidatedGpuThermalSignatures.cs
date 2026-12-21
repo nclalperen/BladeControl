@@ -147,6 +147,38 @@ public static class ValidatedGpuThermalSignatures
     public static IReadOnlyList<ValidatedGpuThermalSignature> All { get; } = [Rtx4090Laptop];
 
     /// <summary>
+    /// The lowest limits a part has been observed to run under in any performance mode, or null
+    /// for a part with no validated signature.
+    /// </summary>
+    /// <remarks>
+    /// For holding a session to while it is not yet known which mode's limits are in force. Not
+    /// a fallback: a device that reports no limits of its own still does not qualify.
+    /// </remarks>
+    public static GpuThermalLimits? StrictestFor(string? deviceName)
+    {
+        ValidatedGpuThermalSignature? signature = All.FirstOrDefault(
+            entry => entry.DeviceName.Equals(deviceName, StringComparison.Ordinal));
+        if (signature is null)
+        {
+            return null;
+        }
+
+        // A core sitting exactly at the anchor has no margin left, so this goes through the same
+        // derivation and the same match as a live reading.
+        _ = GpuThermalLimits.TryFromValidatedSignature(
+            signature.DeviceName,
+            currentTemperatureCelsius: signature.ValidatedAnchorsCelsius.Min(),
+            liveMarginCelsius: 0,
+            signature.MaxOperatingSpecification,
+            signature.SlowdownSpecification,
+            signature.ShutdownSpecification,
+            hardwareShutdownCelsius: null,
+            out GpuThermalLimits? limits,
+            out _);
+        return limits;
+    }
+
+    /// <summary>
     /// Confirms that a derived limit set matches a signature whose T.Limit interpretation has
     /// been validated.
     /// </summary>

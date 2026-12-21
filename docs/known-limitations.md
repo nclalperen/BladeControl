@@ -234,8 +234,8 @@ rule. What it does not cover:
   watchdog reads the mode, not the levels.
 - **How long the driver takes to move its thermal target is not measured.** If it took longer
   than the five seconds between the two discoveries, both would report the old limits and the
-  session would settle on them. A session *started* immediately after a mode change has only its
-  one discovery.
+  session would settle on them. The same applies to a session started immediately after a mode
+  change.
 - **The new mode has to qualify like a new session**, which includes the CPU being below 90 °C and
   the GPU below 80 °C. Changing mode while hotter than that hands the fans back to firmware and
   latches.

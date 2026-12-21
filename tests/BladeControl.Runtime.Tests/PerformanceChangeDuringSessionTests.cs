@@ -30,6 +30,84 @@ public sealed class PerformanceChangeDuringSessionTests
     private static readonly GpuThermalLimits Balanced = FakeRuntimeTelemetry.BalancedGpuLimits;
     private static readonly GpuThermalLimits Silent = FakeRuntimeTelemetry.ReferenceGpuLimits;
 
+    // --- A session started just after a change ------------------------------------------------
+
+    /// <summary>
+    /// Started right after leaving Balanced, the driver may still answer with Balanced's limits.
+    /// </summary>
+    [TestMethod]
+    [DataRow(true, DisplayName = "Silent")]
+    [DataRow(false, DisplayName = "Custom")]
+    public async Task StartOutsideBalancedHoldsTheStrictestKnownLimitsAtFirst(bool silent)
+    {
+        await using Rig rig = Rig.Running(
+            silent ? RazerPerformanceMode.Silent : RazerPerformanceMode.Custom,
+            Balanced);
+
+        await rig.AssertLimitsInForceAre(Silent);
+    }
+
+    [TestMethod]
+    public async Task StaleLimitsAtTheStartAreReplacedWhenTheDriverCatchesUp()
+    {
+        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Balanced);
+        await rig.RunFor(2);
+        rig.Telemetry.GpuThermalLimits = Silent;
+        await rig.RunFor(20);
+
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        await rig.AssertLimitsInForceAre(Silent);
+    }
+
+    /// <summary>Higher limits are not wrong outside Balanced, only unproven.</summary>
+    [TestMethod]
+    public async Task HigherLimitsOutsideBalancedApplyOnceConfirmed()
+    {
+        await using Rig rig = Rig.Running(RazerPerformanceMode.Custom, Balanced);
+        await rig.RunFor(5.5);
+
+        await rig.AssertLimitsInForceAre(Balanced);
+    }
+
+    /// <summary>
+    /// Nothing can be left over from a mode with higher limits than Balanced's own, and holding
+    /// Silent's here would latch an emergency on a GPU that is merely warm from a game.
+    /// </summary>
+    [TestMethod]
+    public async Task StartInBalancedUsesBalancedLimitsAtOnce()
+    {
+        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+
+        await rig.AssertLimitsInForceAre(Balanced);
+    }
+
+    [TestMethod]
+    public async Task StartInBalancedWithLimitsLeftOverFromSilentRelaxesOnceConfirmed()
+    {
+        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Silent);
+        rig.Telemetry.GpuThermalLimits = Balanced;
+        await rig.RunFor(5.5);
+        Assert.AreEqual(2, rig.Telemetry.QualificationReads);
+        await rig.RunFor(5);
+
+        await rig.AssertLimitsInForceAre(Balanced);
+    }
+
+    /// <summary>
+    /// A hot CPU does not make matching limits less true. With nothing to relax there is
+    /// nothing to wait for, and each repeat costs a full sample while the machine is hot.
+    /// </summary>
+    [TestMethod]
+    public async Task HotCpuDoesNotRepeatAConfirmationThatWouldChangeNothing()
+    {
+        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        rig.Telemetry.FixedCpuTemperature = 92;
+        await rig.RunFor(30);
+
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(2, rig.Telemetry.QualificationReads);
+    }
+
     // --- Changes seen by the watchdog --------------------------------------------------------
 
     [TestMethod]
@@ -102,14 +180,14 @@ public sealed class PerformanceChangeDuringSessionTests
         await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
         await rig.RunFor(20);
         Assert.AreEqual(
-            1,
+            2,
             rig.Telemetry.QualificationReads,
-            "An undisturbed session never re-reads its limits.");
+            "One to start and one to confirm; an undisturbed session then never asks again.");
 
         rig.ChangeOutside(RazerPerformanceMode.Silent, Silent);
         await rig.RunFor(60);
 
-        Assert.AreEqual(3, rig.Telemetry.QualificationReads, "One on the change, one to confirm.");
+        Assert.AreEqual(4, rig.Telemetry.QualificationReads, "One on the change, one to confirm.");
     }
 
     // --- Changes made through BladeControl ----------------------------------------------------
@@ -391,6 +469,7 @@ public sealed class PerformanceChangeDuringSessionTests
             Telemetry = new FakeRuntimeTelemetry(_clock)
             {
                 GpuThermalLimits = limits,
+                GpuName = ValidatedGpuThermalSignatures.Rtx4090Laptop.DeviceName,
                 FixedCpuTemperature = 50,
                 FixedGpuTemperature = 45
             };

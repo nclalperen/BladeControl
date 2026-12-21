@@ -158,7 +158,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     private GpuThermalLimits? _sessionGpuLimits;
 
     /// <summary>
-    /// What the last discovery after a performance change reported, until a later one agrees.
+    /// What the last discovery reported, at the start of a session or after a performance
+    /// change, until a later one agrees.
     /// Null when nothing is waiting to be confirmed.
     /// </summary>
     private GpuThermalLimits? _unconfirmedGpuLimits;
@@ -417,6 +418,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                 // mode changes underneath the session those limits stop describing the machine.
                 _sessionPerformanceMode =
                     _controller.OriginalState?.Zone1PerformanceMode;
+                HoldStartingLimitsUntilConfirmed(qualification.GpuThermalLimits!);
                 _currentTarget = ThermalCurve.MinimumDynamicRpm;
                 _currentProfile = "Thermal/default";
                 _nextWatchdog = _clock.MonotonicNow + _watchdogInterval;
@@ -434,7 +436,8 @@ public sealed class BladeRuntime : IAsyncDisposable
                     sequence,
                     timestamp,
                     "Thermal session started with fast telemetry and deadline scheduling. " +
-                    $"GPU thermal limits: {gpuLimits?.Describe() ?? "unavailable"}.",
+                    $"GPU thermal limits: {gpuLimits?.Describe() ?? "unavailable"}, until the " +
+                    $"reported {_unconfirmedGpuLimits!.Describe()} are confirmed.",
                     _sessionId!.Value));
             }
             catch (ThermalPreflightException exception)
@@ -1225,11 +1228,12 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <remarks>
     /// A discovery that finds no limits hands off like any other. One that finds limits while the
     /// machine is too hot to <i>start</i> a session does not: the running ladder is already
-    /// answering that heat, under the stricter limits, and confirmation simply waits.
+    /// answering that heat, under the stricter limits, and confirmation simply waits. If the
+    /// ladder already uses the limits that were found, there is nothing to wait for.
     /// </remarks>
     private bool ConfirmGpuLimits()
     {
-        const string Confirmation = "GPU thermal limits were being confirmed after a performance change";
+        const string Confirmation = "GPU thermal limits were being confirmed";
         if (!TryDiscoverGpuLimits(
                 Confirmation,
                 out GpuThermalLimits? discovered,
@@ -1243,7 +1247,8 @@ public sealed class BladeRuntime : IAsyncDisposable
             return EmergencyHandoff($"{Confirmation} and are no longer available: {reasons}");
         }
 
-        if (reasons.Length > 0 || discovered != _unconfirmedGpuLimits)
+        bool mayAdopt = reasons.Length == 0 || discovered == _sessionGpuLimits;
+        if (!mayAdopt || discovered != _unconfirmedGpuLimits)
         {
             TightenGpuLimits(discovered);
             return true;
@@ -1283,6 +1288,31 @@ public sealed class BladeRuntime : IAsyncDisposable
             limits = null;
             reasons = exception.Message;
             return EmergencyHandoff($"{context}, and discovery failed: {exception.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Treats the discovery a session started from as unconfirmed, like one after a change.
+    /// </summary>
+    /// <remarks>
+    /// <para>The mode may have been changed a moment before the start, and then the driver may
+    /// still have reported the limits of the mode that was left. Outside Balanced that can put
+    /// the ladder about twelve degrees too high, so the strictest limits known for the part
+    /// apply until a second discovery agrees.</para>
+    /// <para>Not in Balanced, whose limits are the highest of any mode: whatever is left over
+    /// from another one is lower and therefore already safe. Holding the strictest set there
+    /// would latch an emergency within two seconds on a GPU at 77 C, which is a normal
+    /// temperature for that mode.</para>
+    /// </remarks>
+    private void HoldStartingLimitsUntilConfirmed(GpuThermalLimits discovered)
+    {
+        TightenGpuLimits(discovered);
+        if (_sessionPerformanceMode != RazerPerformanceMode.Balanced &&
+            ValidatedGpuThermalSignatures.StrictestFor(
+                _controlTelemetry.Capabilities.SelectedGpu?.Name) is { } strictest)
+        {
+            _sessionGpuLimits = GpuThermalLimits.Stricter(discovered, strictest);
+            _controller!.AdoptGpuThermalLimits(_sessionGpuLimits);
         }
     }
 
