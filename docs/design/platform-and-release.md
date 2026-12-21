@@ -7,16 +7,16 @@ or releases. Based on `main` at `7c324d1`; sources and versions checked on 21 De
 
 | # | Decision | Recommendation | Main alternative |
 |---|---|---|---|
-| D1 | Runtime | .NET 10, shipped as v0.1.7 before any feature work | Bundle it with the next feature release |
+| D1 | Runtime | A small safety release first (v0.1.7), then .NET 10 alone (v0.1.8), then features | .NET 10 first |
 | D2 | Host failure on .NET 10 | Fix in the same release; the move is unsafe without it | None acceptable |
 | D3 | SDK | `global.json` at 10.0.405, `rollForward: latestPatch` | `latestFeature`, or no pin |
-| D4 | Signing | Stay unsigned for v0.1.7, then apply to SignPath Foundation | Certum certificate, €49 |
+| D4 | Signing | Stay unsigned through v0.1.8, then apply to SignPath Foundation | Certum certificate, €49 |
 | D5 | Updates | winget first, then an opt-in in-app notice that is off by default | winget only |
 | D6 | Supply chain | Pin actions to commits, Dependabot, build attestations, immutable releases | Pinning only |
 | D7 | CI | Keep Windows only; add a separate screenshot job when the interface work needs it | Add a Linux job |
-| D8 | Tests | MSTest 4 as its own change after v0.1.7 | Stay on 3.1.1 |
+| D8 | Tests | MSTest 4 as its own change after v0.1.8 | Stay on 3.1.1 |
 | D9 | Installer tool | Stay on WiX 5.0.2 for now | WiX 7 |
-| D10 | Name clash | Settle the product name, then migrate in v0.1.8, before winget or signing | Migrate in v0.1.7, or keep the names |
+| D10 | Name clash | Settle the product name, then migrate in v0.1.9, before winget or signing | Migrate in v0.1.8, or keep the names |
 
 ## 2. .NET 10
 
@@ -74,7 +74,7 @@ Still to check on Windows:
 `LibreHardwareMonitorLib` stays at 0.9.6, but the package holds one build per framework. The
 published `LibreHardwareMonitorLib.dll`, `BlackSharp.Core.dll`, `DiskInfoToolkit.dll` and
 `RAMSPDToolkit-NDD.dll` all differ from the net8.0 ones. This library supplies the temperature that
-thermal control depends on. **v0.1.7 therefore needs a run on the reference laptop**, not only CI.
+thermal control depends on. **v0.1.8 therefore needs a run on the reference laptop**, not only CI.
 
 ### Other risks
 
@@ -84,11 +84,11 @@ thermal control depends on. **v0.1.7 therefore needs a run on the reference lapt
 | Editor menu test | `DesignSystemTests` asserts the stock .NET 8 text menu. It may need new wording or values |
 | Native loading | The [`AssemblyDirectory` change][native] does not apply; the code uses `System32` and explicit paths |
 | Console close | .NET 10 [drops the default close handler][sigterm]. No code here uses `ProcessExit`, so behaviour should not change. Closing a console window already skips safe shutdown; noted for the safety chat |
-| Installer upgrade | Major upgrades remove the old product first, so added and removed runtime files should be handled. Test 0.1.6 to 0.1.7, including during a Dynamic session |
+| Installer upgrade | Major upgrades remove the old product first, so added and removed runtime files should be handled. Test 0.1.7 to 0.1.8, and 0.1.6 to 0.1.8, including during a Dynamic session |
 | Windows version | .NET 10 [supports][os] current Windows 11 and only enterprise/IoT Windows 10. Our documents say Windows 11, but the MSI accepts older systems. Correct its message; do not block installation in a patch |
 | New advisories | .NET 10 [audits transitive packages][audit] at restore. With warnings as errors, a new advisory can break an unchanged build. Keep that, since it is a useful stop before release |
 
-Rollback is to uninstall 0.1.7 and install 0.1.6, because the MSI blocks downgrades. Settings survive.
+Rollback is to uninstall 0.1.8 and install 0.1.7, because the MSI blocks downgrades. Settings survive.
 
 ### SDK pinning
 
@@ -112,13 +112,32 @@ release notes should state it.
 
 `latestFeature` is easier for contributors but lets compiler behaviour vary between machines.
 
-### Why v0.1.7 ships alone
+### Release order
 
-If fan or temperature behaviour changes, there should be one suspect. It also lets the other four
-designs start on the new platform, avoiding a retarget and a second hardware validation later.
+**Recommended: safety fixes as v0.1.7, .NET 10 alone as v0.1.8, then features.** This replaces the
+first version of this design, which put .NET 10 first. The owner has not decided.
 
-**Landing point:** v0.1.7 merges before implementation starts on safety and sleep, profiles and
-automation, the interface, or hardware support. Their design work can continue meanwhile.
+The reason is a fault in the shipped version, found by the safety and profiles chats and confirmed here
+in `WindowsTelemetrySession`: GPU limits are read once, when the service starts. If it starts in
+Balanced and the laptop later moves to Silent or Custom, Dynamic uses limits about 12 °C too high. Its
+first GPU step, 87 °C, is then above that mode's 80 °C hardware shutdown point. The hardware chat also
+reports that fans can stay in Manual after a service stop, when a Fixed profile followed a Dynamic
+session; that was not re-checked here.
+
+That matters more than a runtime that went out of support six weeks ago, in an app with no network
+code. v0.1.7 would carry the last .NET 8 patch, 8.0.34, for one more short release.
+
+- **v0.1.7 contains only those fixes.** The safety chat owns them. If they grow or slip by more than
+  about two weeks, ship .NET 10 first instead.
+- **v0.1.8 contains only the platform move.** If fan or temperature behaviour then changes, there is
+  one suspect.
+- **Do not combine them.** It saves one laptop check, but a problem could come from either change.
+
+**Alternative: .NET 10 first.** Users leave the unsupported runtime sooner, and the safety fixes are
+written once on the new platform, but the limits fault stays in users' hands for longer.
+
+**Landing point:** feature work from the other chats starts after v0.1.8. Only the v0.1.7 safety fixes
+come before it.
 
 After it ships, release a runtime update when a .NET 10 patch fixes something that affects
 BladeControl, and otherwise at least quarterly.
@@ -137,7 +156,7 @@ Microsoft now says [EV certificates no longer bypass SmartScreen][smartscreen]. 
 earn reputation, but a signed publisher keeps it across releases, while each unsigned file starts at
 zero. `docs/code-signing.md` still recommends EV for immediate reputation; that is out of date.
 
-**Recommendation:** ship v0.1.7 unsigned, prepare the policy page, then apply to SignPath. It is free,
+**Recommendation:** ship v0.1.7 and v0.1.8 unsigned, prepare the policy page, then apply to SignPath. It is free,
 fits CI builds and needs no stored private key. Two cautions:
 
 - The repository is about four months old, has no stars, and v0.1.6 shows 5 MSI downloads. SignPath may
@@ -188,7 +207,7 @@ that another project, `jdsgnrinfo/blade-control`, uses the same `%LocalAppData%\
 and the same sign-in entry, `HKCU\...\Run\BladeControl`. Our side is confirmed in the code; their side
 is that chat's reading and was not re-checked here.
 
-**Timing.** Do not put this in v0.1.7, which should change only the platform. Do it in v0.1.8, and
+**Timing.** Do not put this in v0.1.8, which should change only the platform. Do it in v0.1.9, and
 **before** winget and signing: a winget identifier and a signing application both fix the name in
 public, and changing either later is awkward. If the owner keeps the product name, only the folder
 and sign-in entry change.
@@ -268,7 +287,9 @@ so go straight to version 4, in a separate change that touches only tests.
 | `README.md` | ".NET 8 SDK" is imprecise; calls builds "pre-release" |
 | `THIRD-PARTY-NOTICES.md` | Names .NET 8, `System.Threading.AccessControl` and an audit of `release/v0.1.0`. Update with the move |
 | `docs/license-recommendation.md` | Describes the old installer text as current. Mark as historical |
-| `docs/release-notes-v0.1.6.md`, `docs/safety-model.md` | Give two GPU handoff limits: 91 and 92 °C in Balanced, 79 and 80 °C in Silent/Custom. **The safety chat should confirm which is right** |
+
+An earlier version of this table said the GPU limits were contradictory. They are not: 92 and 80 °C are
+the hardware shutdown points, and 91 and 79 °C are BladeControl's handoff, one degree earlier.
 
 Whether to accept outside code without a contributor agreement is still open. It limits later
 relicensing, and `CONTRIBUTING.md` needs an answer. Recommendation: accept contributions under
@@ -280,22 +301,23 @@ Each row is one pull request unless marked as an owner action.
 
 | Step | Work | Done when |
 |---|---|---|
+| 0 | Safety fixes, led by the safety chat; *owner:* publish **v0.1.7** | Checked on the laptop and released |
 | 1 | .NET 10, hosting packages, `global.json`, host failure fix and test, workflow SDK setup, notices | Windows CI passes, including UI tests and MSI |
 | 2 | Correct the stale documents | Each row in section 7 is resolved or handed over |
 | 3 | Pin actions, replace the release action, add attestations and Dependabot | A dry-run release succeeds |
 | 4 | *Owner:* vulnerability reporting, rulesets, immutable releases | Settings are on |
 | 5 | Validate the MSI in a VM, then on the reference laptop | Checklist passes, plus the checks below |
-| 6 | *Owner:* tag and publish **v0.1.7** | Release is public. **Other designs start here** |
+| 6 | *Owner:* tag and publish **v0.1.8** | Release is public. **Other designs start here** |
 | 7 | MSTest 4 | Same test count, all passing |
-| 8 | *Owner:* settle the product name; then folder and sign-in migration as **v0.1.8** | Upgrade keeps settings and the startup choice |
+| 8 | *Owner:* settle the product name; then folder and sign-in migration as **v0.1.9** | Upgrade keeps settings and the startup choice |
 | 9 | *Owner:* submit to winget | Package is accepted |
 | 10 | Signing policy page; *owner:* apply to SignPath | Accepted, or move to Certum |
 | 11 | Opt-in update notice, with the interface work | Architecture and privacy tests pass |
 
 Extra checks for step 5:
 
-- CPU temperature agrees with v0.1.6 at idle and under load, and acquisition time is no worse.
-- Upgrade from 0.1.6, both idle and during a Dynamic session; fans return to Auto.
+- CPU temperature agrees with v0.1.7 at idle and under load, and acquisition time is no worse.
+- Upgrade from 0.1.7, both idle and during a Dynamic session; fans return to Auto.
 - Cold boot, sign-in start, service stop, and restart after the process is killed.
 - A forced host failure is logged, and its restart behaviour is recorded.
 - Tray menu, text box menu, compact panel and full window look right.
