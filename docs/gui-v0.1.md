@@ -135,7 +135,10 @@ genuinely live reading and stays presented as such.
 
 The page shows current and pending policy, initializes pending state from the first actual
 Runtime report, and supports explicit refresh and restore-from-current. Synchronization is
-read-only and never applies a profile. The page offers only these hardware-validated
+read-only and never applies a profile. A mode or level changed by a shortcut or other
+software while Dynamic runs is read again, and the selection follows it unless a choice is
+waiting to be applied. After an emergency, when the runtime refuses reads, the page shows
+the mode named in the emergency status. The page offers only these hardware-validated
 choices:
 
 - modes: Balanced, Silent, and Custom;
