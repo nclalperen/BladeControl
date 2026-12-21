@@ -272,7 +272,7 @@ connection. It uses the in-memory client, so it needs no service and cannot reac
 CI runs it on every push and keeps the result for 14 days as the `interface-pictures` artifact.
 Nothing compares the pictures; the job fails only if a window does not draw. The same artifact has
 `names.md`, which lists every control a screen reader would announce with no name, a bare symbol,
-or an internal type name, and `bindings.txt`, which lists failed bindings.
+or an internal type name.
 
 To run it on a Windows PC:
 

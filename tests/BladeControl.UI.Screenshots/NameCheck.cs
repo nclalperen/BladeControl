@@ -84,6 +84,9 @@ internal sealed partial class NameCheck(string output)
         int depth,
         StringBuilder tree)
     {
+        // WPF keeps the children it found last time, so without this every page after the first
+        // would be described as the first.
+        peer.ResetChildrenCache();
         AutomationControlType type = peer.GetAutomationControlType();
         string? name = ReadName(peer);
         bool shown = peer.IsControlElement();

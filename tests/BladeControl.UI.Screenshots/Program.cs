@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.Windows.Threading;
 using BladeControl.UI.Ipc;
@@ -25,13 +24,6 @@ internal static class Program
         string output = Path.GetFullPath(args[0]);
         Directory.CreateDirectory(output);
 
-        // A binding that fails leaves an empty space rather than an error, so pictures alone
-        // would not explain it.
-        using var bindingLog = new TextWriterTraceListener(Path.Combine(output, "bindings.txt"));
-        PresentationTraceSources.Refresh();
-        PresentationTraceSources.DataBindingSource.Listeners.Add(bindingLog);
-        PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Error;
-
         LoadAppResources();
         var camera = new Camera(output);
         var names = new NameCheck(output);
@@ -53,7 +45,6 @@ internal static class Program
 
         Console.WriteLine($"{camera.Count} pictures in {output}");
         Console.WriteLine(names.WriteReport());
-        bindingLog.Flush();
         return failures == 0 ? 0 : 1;
     }
 
@@ -104,12 +95,13 @@ internal static class Program
         using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { });
         using var compactModel = new CompactControlViewModel(shell);
 
-        Poll();
-        if (connection.IsOnline)
+        // Before the first poll: the history ignores a sample older than the last one it holds.
+        if (fake.IsOnline)
         {
             SeedHistory(shell);
         }
 
+        Poll();
         if (scenario.Change is { } change)
         {
             change(fake, shell);
