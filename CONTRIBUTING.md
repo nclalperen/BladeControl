@@ -48,8 +48,8 @@ service, or install the MSI. Use the existing fakes and test doubles.
 
 ## Working on the code
 
-Requires the .NET 8 SDK on Windows x64. For installer work, `dotnet tool install --global wix
---version 5.0.2`.
+Requires the .NET 10 SDK on Windows x64, in the version `global.json` names. For installer work,
+`dotnet tool install --global wix --version 5.0.2`.
 
 ```bash
 dotnet test BladeControl.sln -c Release
