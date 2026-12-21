@@ -2,8 +2,8 @@
 
 BladeControl GUI v0.1 is a Windows-only .NET 8 WPF application for observing and
 controlling an already-running BladeControl Runtime Core. It is a thin IPC client, not a
-hardware controller. This document describes the GUI contract against the
-hardware-verified Runtime Core V1 surface; it assumes no newer backend capability.
+hardware controller. This document describes the GUI contract against the Runtime Core V1
+surface; it assumes no newer backend capability.
 
 ## Architecture and ownership
 
@@ -52,7 +52,8 @@ The UI is usable when Runtime Core is absent:
   cadence. Status and provider-only telemetry are refreshed each cycle and events
   approximately every second. Performance/fan state and doctor qualification are read
   once after connection or reconnection, after relevant commands, or by an explicit page
-  refresh; they are not repeated on the monitoring cadence.
+  refresh; performance/fan state also when the runtime reports a performance change or a
+  session ends. They are not repeated on the monitoring cadence.
 - While a thermal session is Running, graphs use the authoritative telemetry embedded in
   runtime status and do not trigger a second provider acquisition. Otherwise telemetry
   comes from Runtime Core's `GetTelemetrySample` operation, which reads only the shared
@@ -83,10 +84,10 @@ The GUI applies these preconditions before sending a request:
 | Reconnect | Read-only; available while Offline |
 | Exit UI | No runtime command is sent |
 
-Runtime Core discovered and enforces the important static-operation rule: performance
-and fan-profile applies are rejected unless runtime state is `Stopped`. The UI therefore
-does not offer those writes during `Starting`, `Running`, `Stopping`,
-`EmergencyHandoff`, or `Faulted`. Thermal readiness in the GUI is only an early gate;
+Runtime Core rejects fan-profile applies unless its state is `Stopped`, and performance applies
+unless it is `Stopped` or `Running`. The UI is stricter: it offers neither during `Starting`,
+`Running`, `Stopping`, `EmergencyHandoff`, or `Faulted`, so a performance change made in the app
+needs Dynamic stopped first. Thermal readiness in the GUI is only an early gate;
 Runtime Core performs the authoritative qualification again before entering Manual mode.
 Fault and emergency status, stale sensors, blocked reasons, and backend errors remain
 visible rather than being hidden.
@@ -138,18 +139,23 @@ Runtime report, and supports explicit refresh and restore-from-current. Synchron
 read-only and never applies a profile. A mode or level changed by a shortcut or other
 software while Dynamic runs is read again, and the selection follows it unless a choice is
 waiting to be applied. After an emergency, when the runtime refuses reads, the page shows
-the mode named in the emergency status. The page offers only these hardware-validated
-choices:
+the mode named in the emergency status.
 
-- modes: Balanced, Silent, and Custom;
-- Custom CPU: Low or Medium;
-- Custom GPU: Low.
+What the page lists and what Runtime Core accepts are not the same:
 
-Modeled CPU High/Boost/Overclock and GPU Medium/High values may be visible for context but
-are disabled as **Not hardware validated**. If Runtime Core reports one of these values,
-or the two zones disagree, the actual state is shown without substituting Balanced and
-Apply remains blocked until the user deliberately chooses a complete validated policy.
-There is no bypass. Apply is available only while Runtime Core is `Stopped`.
+| Choice | Listed and selectable | Accepted by Runtime Core |
+| --- | --- | --- |
+| Mode | Balanced, Silent, Custom | Balanced, Silent, Custom |
+| Custom CPU level | Low, Medium, High, Boost | Low, Medium |
+| Custom GPU level | Low, Medium, High | Low |
+
+Applying any other level is refused before anything is written, and the refusal is shown on the
+page. Dynamic also refuses to start while the laptop is in Custom with a level outside the last
+column.
+
+Overclock is not listed. If Runtime Core reports it, or the two zones disagree, the actual state
+is shown without substituting Balanced and Apply remains blocked until the user deliberately
+chooses a listed mode and levels. Apply is available only while Runtime Core is `Stopped`.
 
 ### Fans & Thermal
 
@@ -229,15 +235,15 @@ It shows the BladeControl identity, Runtime Online/Offline, CPU and GPU temperat
 telemetry caption that distinguishes live monitoring from stale or last-session data.
 
 Performance offers Balanced, Silent, and Custom. Balanced and Silent apply immediately
-through one typed request; Custom exposes CPU Low/Medium with GPU Low and requires an
-explicit Apply. No unsupported performance level is reachable from the compact panel. Every
-apply is single-flight, permitted only while Runtime State is Stopped, never retried
+through one typed request; Custom shows the same CPU and GPU levels as the
+[Performance page](#performance), of which Runtime Core accepts the same few, and requires an
+explicit Apply. Every apply is single-flight, permitted only while Runtime State is Stopped, never retried
 automatically, followed by an authoritative refresh, and — on failure — reverted to the
 state Runtime Core actually reports.
 
-Cooling offers Firmware Auto, Fixed, and Dynamic. Fixed exposes Fan 1 and Fan 2 over
-2000–5000 RPM in 100-RPM increments; dragging the sliders performs no hardware write and
-the explicit Apply sends exactly one typed request. Dynamic exposes readiness-gated
+Cooling offers Firmware, Fixed, and Dynamic. Fixed has one slider for both fans, over
+2000–5000 RPM in 100-RPM increments; dragging it performs no hardware write and the explicit
+Apply sends exactly one typed request. Dynamic exposes readiness-gated
 Start/Stop with the current runtime target and state; the GUI runs no thermal algorithm of
 its own.
 

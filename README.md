@@ -35,9 +35,10 @@ Running on unvalidated hardware is at your own risk. See [Safety architecture](#
 
 ## What it does
 
-- **Performance profiles** — Balanced, Silent, and Custom with hardware-validated CPU/GPU
-  levels. Applied through the firmware, one typed request at a time, never retried
-  automatically.
+- **Performance profiles** — Balanced, Silent, and Custom with a CPU level of Low or Medium and
+  a GPU level of Low. Applied through the firmware, one typed request at a time, never retried
+  automatically. The interface also lists higher levels, which the runtime
+  [refuses](#performance-levels).
 - **Fan control** — firmware Auto, or fixed targets from 2000–5000 RPM in 100 RPM steps.
   Dragging a slider performs no hardware write; only an explicit Apply does.
 - **Closed-loop thermal control** — a runtime-owned curve with hysteresis and rate limiting,
@@ -69,8 +70,6 @@ with `Escape`.
 │ ┌──────────────────────────────────┐ │
 │ │ PERFORMANCE                      │ │
 │ │ [ Balanced ] Silent    Custom    │ │
-│ │ CPU  [Low][Med][High][Bst][OC]   │ │
-│ │ GPU  [Low][Medium][High]         │ │
 │ └──────────────────────────────────┘ │
 │ ┌──────────────────────────────────┐ │
 │ │ COOLING                          │ │
@@ -89,12 +88,6 @@ under firmware Auto it shows nothing at all: there is no BladeControl target the
 one is a leftover from a mode you have already left. The heading changes to `FIRMWARE AUTO` to
 say who is in charge.
 
-The full CPU (Low, Medium, High, Boost) and GPU (Low, Medium, High) range is selectable.
-Overclock is the one level this build will not send — it is withheld so BladeControl cannot
-interfere with tuning done in XTU — and it appears greyed rather than hidden, with the reason
-on its tooltip. An absent control looks like hardware that lacks the feature; a disabled one
-tells the truth. A machine already sitting in Overclock is still read and reported accurately.
-
 One fan control is offered, not two. The machine has two fans and the runtime addresses and
 verifies each zone separately, but setting them independently is a decision with no basis and an
 easy way to desynchronise them.
@@ -102,6 +95,15 @@ easy way to desynchronise them.
 The full sidebar application remains available as the **Advanced / Full App** surface — same
 shell, same connection, created only when asked for. Both share one runtime connection and one
 polling loop.
+
+### Performance levels
+
+Choosing Custom shows a row of CPU levels (Low, Medium, High, Boost) and one of GPU levels (Low,
+Medium, High). **Only CPU Low or Medium with GPU Low can be applied today.** The runtime refuses
+the others before anything is written, and the panel shows the refusal.
+
+Overclock is not listed, so that BladeControl cannot interfere with tuning done in XTU. A machine
+already sitting in a level BladeControl will not set is still read and reported accurately.
 
 ## Installation
 
