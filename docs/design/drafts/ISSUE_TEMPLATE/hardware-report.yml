@@ -1,0 +1,109 @@
+name: Hardware report
+description: Tell us about your Razer Blade so support for it can be assessed.
+title: "[Hardware] "
+labels: ["hardware-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. You do **not** need BladeControl to work, or to be installed, to send this.
+
+        **Please do not experiment.** Do not remove safety checks, send raw commands to the
+        laptop, or force the fans to a speed for this report. Results obtained that way cannot
+        be used.
+
+        **This page is public.** Do not include serial numbers, your name or user name, device
+        paths, or a photo of the label under the laptop. Do not paste the output of
+        `BladeControl.Cli probe`: it contains serial numbers.
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: Only the first part, up to the letter after the four digits. Not the serial number.
+      placeholder: RZ09-0483T
+    validations:
+      required: true
+  - type: input
+    id: marketing-name
+    attributes:
+      label: Name, size and year
+      placeholder: Razer Blade 16 (2023)
+    validations:
+      required: true
+  - type: input
+    id: cpu
+    attributes:
+      label: Processor
+      placeholder: Intel Core i9-13950HX
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card and driver version
+      placeholder: NVIDIA GeForce RTX 4080 Laptop GPU, 610.88
+    validations:
+      required: true
+  - type: textarea
+    id: readonly-output
+    attributes:
+      label: BIOS version and USB product IDs
+      description: |
+        Optional but very helpful. Paste these two lines into PowerShell (no administrator
+        rights needed). They only read information from Windows, and print the BIOS version and
+        the four-character IDs of Razer devices. If you have a Razer mouse or keyboard attached,
+        unplug it first.
+
+        `(Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\BIOS').BIOSVersion`
+
+        `Get-PnpDevice -PresentOnly | ForEach-Object { if ($_.InstanceId -match 'VID_1532&PID_([0-9A-F]{4})') { $Matches[1] } } | Sort-Object -Unique`
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: BladeControl version, if you tried it
+      placeholder: 0.1.6, or "not installed"
+  - type: dropdown
+    id: result
+    attributes:
+      label: What happened?
+      options:
+        - I have not tried BladeControl
+        - It says the runtime is offline
+        - Status is shown, but some controls are refused
+        - Performance and fixed fan control appear to work, Dynamic is refused
+        - Everything appears to work
+        - Something else (describe below)
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What you expected, what you saw, and the exact wording of any message. Remove paths and names.
+  - type: dropdown
+    id: synapse
+    attributes:
+      label: Is Razer Synapse installed?
+      options:
+        - "No"
+        - Yes, but not running
+        - Yes, and running
+        - Not sure
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Before you send
+      options:
+        - label: I removed serial numbers, names, user names and device paths.
+          required: true
+        - label: I did not bypass a safety check to get these results.
+          required: true
+  - type: checkboxes
+    id: follow-up
+    attributes:
+      label: Follow-up
+      options:
+        - label: I am willing to be asked for more read-only information later.

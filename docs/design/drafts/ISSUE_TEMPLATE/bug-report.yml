@@ -1,0 +1,52 @@
+name: Bug report
+description: Something in BladeControl does not work as described, on supported hardware.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **If your laptop is overheating or the fans seem stuck:** choose Auto in BladeControl. If
+        that does not help, shut the laptop down first and report it afterwards.
+
+        For a different Blade model, use the hardware report instead. For a security problem,
+        including a way around a safety check, do not post here: see SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: BladeControl version
+      placeholder: 0.1.6
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Model and graphics card
+      description: Not the serial number.
+      placeholder: RZ09-0483T, RTX 4090
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to repeat it
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: |
+        In the full app, open Diagnostics and choose Copy Diagnostics. Read it before pasting:
+        this page is public. Remove names, user folders and serial numbers.
+      render: text
+  - type: input
+    id: other-tools
+    attributes:
+      label: Other control software running
+      placeholder: Razer Synapse, XTU, another fan tool, or none
