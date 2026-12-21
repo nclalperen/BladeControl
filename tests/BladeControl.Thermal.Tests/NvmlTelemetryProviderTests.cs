@@ -583,6 +583,9 @@ public sealed class NvmlTelemetryProviderTests
         /// </summary>
         internal int MarginCelsius { get; set; } = 20;
 
+        /// <summary>Answers given once each before <see cref="MarginCelsius"/> applies.</summary>
+        internal Queue<int> NextMargins { get; } = [];
+
         internal NvmlResult MarginResult { get; set; } = NvmlResult.Success;
 
         /// <summary>Models a driver that does not export the margin API at all.</summary>
@@ -685,7 +688,8 @@ public sealed class NvmlTelemetryProviderTests
                 throw MarginException;
             }
 
-            marginCelsius = MarginResult == NvmlResult.Success ? MarginCelsius : 0;
+            int answer = NextMargins.TryDequeue(out int next) ? next : MarginCelsius;
+            marginCelsius = MarginResult == NvmlResult.Success ? answer : 0;
             return MarginResult;
         }
 

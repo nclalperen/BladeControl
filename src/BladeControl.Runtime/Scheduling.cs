@@ -211,10 +211,10 @@ public sealed record DurationStatistics(
 /// </param>
 /// <param name="RecentWindowSize">How many cycles the recent counts are drawn from.</param>
 /// <param name="SkippedDeadlines">
-/// Always zero. The loop never skips an iteration: deadlines advance absolutely and a late loop
-/// runs back to back until it catches up. Retained as an explicitly defined zero rather than
-/// removed, because a diagnostics consumer reading a missing field as "unknown" would be worse
-/// than reading a defined "never happens".
+/// Deadlines that passed and were dropped because the loop had fallen more than
+/// <see cref="DeadlineScheduler.MaximumCatchUp"/> behind, summed. Zero in ordinary running: a
+/// loop that is less late than that runs back to back until it catches up and skips nothing. A
+/// large number means the machine slept, or the process was stopped, for about that many periods.
 /// </param>
 public sealed record SchedulerMetrics(
     TimeSpan RequestedPeriod,
@@ -256,6 +256,16 @@ public sealed record SchedulerMetrics(
 
 public sealed class DeadlineScheduler
 {
+    /// <summary>The furthest behind its schedule the loop may be and still catch up.</summary>
+    /// <remarks>
+    /// Catching up keeps the average rate after a slow write, which costs a fraction of a period.
+    /// Two seconds is four periods and far beyond any lateness measured in a live session, so
+    /// past it the machine has almost certainly slept. It is also the age at which a sample is
+    /// too old to act on, so a cycle later than this stands for nothing that can still be
+    /// controlled.
+    /// </remarks>
+    public static readonly TimeSpan MaximumCatchUp = TimeSpan.FromSeconds(2);
+
     private readonly IRuntimeClock _clock;
     private readonly TimeSpan _period;
     private readonly RollingDurationWindow _cycleExecution;
@@ -297,6 +307,7 @@ public sealed class DeadlineScheduler
         long slowCycles = 0;
         long catchUpCycles = 0;
         long missedPeriods = 0;
+        long skippedDeadlines = 0;
         TimeSpan maximumExecution = TimeSpan.Zero;
         TimeSpan maximumLateness = TimeSpan.Zero;
         while (!cancellationToken.IsCancellationRequested &&
@@ -356,6 +367,18 @@ public sealed class DeadlineScheduler
                 maximumLateness = lateness;
             }
 
+            // Absolute advance: the schedule does not rebase to "now", so a late loop catches up
+            // rather than drifting. The exception is a gap no slow cycle explains. The monotonic
+            // clock runs on through sleep, and replaying a night of missed cycles back to back
+            // would hammer the hardware on behalf of moments that have passed.
+            deadline += _period;
+            TimeSpan behind = end - deadline;
+            if (continueRunning && behind > MaximumCatchUp)
+            {
+                skippedDeadlines += (behind.Ticks / _period.Ticks) + 1;
+                deadline = end + _period;
+            }
+
             _metrics = new SchedulerMetrics(
                 _period,
                 sequence,
@@ -369,7 +392,8 @@ public sealed class DeadlineScheduler
                 maximumLateness,
                 DurationStatistics.From(_cycleExecution),
                 _cycleExecution.CountAbove(_period),
-                _cycleExecution.Count);
+                _cycleExecution.Count,
+                skippedDeadlines);
             if (slow)
             {
                 CycleOverrun?.Invoke(context, duration - _period);
@@ -377,10 +401,6 @@ public sealed class DeadlineScheduler
 
             previousStart = start;
             previousEnd = end;
-
-            // Absolute advance: the schedule never rebases to "now", so a late loop catches up
-            // rather than drifting. That is deliberate and unchanged.
-            deadline += _period;
             if (!continueRunning)
             {
                 break;

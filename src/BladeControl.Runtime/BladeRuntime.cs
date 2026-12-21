@@ -58,6 +58,16 @@ public sealed class BladeRuntime : IAsyncDisposable
     public static readonly TimeSpan DefaultWatchdogInterval = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// The least time between two GPU limit discoveries for the second to confirm the first.
+    /// </summary>
+    /// <remarks>
+    /// How quickly the driver's thermal target follows a performance change has not been
+    /// measured. Two reads taken together could both describe the mode that was left, so
+    /// agreement only counts once the driver has had time to move.
+    /// </remarks>
+    public static readonly TimeSpan GpuLimitConfirmationInterval = TimeSpan.FromSeconds(5);
+
+    /// <summary>
     /// How long an on-demand monitoring acquisition may be reused before the hardware is read
     /// again. Applies only when no thermal session is running; a session serves its own
     /// authoritative samples and never reaches the acquisition path.
@@ -133,7 +143,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     private string? _lastRejection;
 
     /// <summary>
-    /// The performance mode the running session qualified in, or null when none is running.
+    /// The performance mode the running session is in, or null when none is running.
     /// </summary>
     /// <remarks>
     /// A session runs in whichever mode the user chose and preserves it, and the GPU thermal
@@ -143,6 +153,23 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// on using limits for a mode the machine had left.
     /// </remarks>
     private RazerPerformanceMode? _sessionPerformanceMode;
+
+    /// <summary>The GPU limits the running session's ladder is using.</summary>
+    private GpuThermalLimits? _sessionGpuLimits;
+
+    /// <summary>
+    /// What the last discovery reported, at the start of a session or after a performance
+    /// change, until a later one agrees.
+    /// Null when nothing is waiting to be confirmed.
+    /// </summary>
+    private GpuThermalLimits? _unconfirmedGpuLimits;
+    private TimeSpan _unconfirmedGpuLimitsAt;
+
+    /// <summary>
+    /// True when a performance change may have taken effect without being read back, so the
+    /// next watchdog must examine the machine even if the mode looks the same.
+    /// </summary>
+    private bool _performanceStateUncertain;
     private Guid? _sessionId;
     private DateTimeOffset? _startTimestamp;
     private TimeSpan _nextWatchdog;
@@ -372,13 +399,16 @@ public sealed class BladeRuntime : IAsyncDisposable
                 // The GPU ladder is built from limits the device reported at qualification.
                 // Passing them per-session keeps the engine free of provider concerns and
                 // keeps discovery off the telemetry path.
+                _sessionGpuLimits = qualification.GpuThermalLimits;
+                _unconfirmedGpuLimits = null;
+                _performanceStateUncertain = false;
                 _controller = new ThermalRuntimeController(
                     _telemetryAdapter,
                     _hardware,
                     _profile,
                     policy: new ThermalPolicy
                     {
-                        GpuLimits = _controlTelemetry.Capabilities.GpuThermalLimits
+                        GpuLimits = _sessionGpuLimits
                     },
                     clock: new ThermalClockAdapter(_clock));
                 _controller.Start();
@@ -388,6 +418,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                 // mode changes underneath the session those limits stop describing the machine.
                 _sessionPerformanceMode =
                     _controller.OriginalState?.Zone1PerformanceMode;
+                HoldStartingLimitsUntilConfirmed(qualification.GpuThermalLimits!);
                 _currentTarget = ThermalCurve.MinimumDynamicRpm;
                 _currentProfile = "Thermal/default";
                 _nextWatchdog = _clock.MonotonicNow + _watchdogInterval;
@@ -399,13 +430,14 @@ public sealed class BladeRuntime : IAsyncDisposable
                 // Record which GPU thermal limits the session is running under. When a handoff
                 // is later reported from the field, the event log says what the thresholds
                 // were rather than leaving them to be inferred.
-                GpuThermalLimits? gpuLimits = _controlTelemetry.Capabilities.GpuThermalLimits;
+                GpuThermalLimits? gpuLimits = _sessionGpuLimits;
                 PublishCapturedRestorationState(accepted: true);
                 AddEvent((sequence, timestamp) => new SessionStartedEvent(
                     sequence,
                     timestamp,
                     "Thermal session started with fast telemetry and deadline scheduling. " +
-                    $"GPU thermal limits: {gpuLimits?.Describe() ?? "unavailable"}.",
+                    $"GPU thermal limits: {gpuLimits?.Describe() ?? "unavailable"}, until the " +
+                    $"reported {_unconfirmedGpuLimits!.Describe()} are confirmed.",
                     _sessionId!.Value));
             }
             catch (ThermalPreflightException exception)
@@ -667,13 +699,40 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
     }
 
+    /// <summary>Applies a performance profile, with or without a session running.</summary>
+    /// <remarks>
+    /// A running session re-derives its GPU limits before this returns, so no control cycle runs
+    /// against limits for the state that was just left. The result reports the profile alone: if
+    /// the new state does not qualify, the profile is still in force and the session has handed
+    /// the fans back, which the runtime status says.
+    /// </remarks>
     public PerformanceApplyResult ApplyPerformanceProfile(PerformanceProfile profile)
     {
         EnsurePerformanceOperationAllowed();
         _operationGate.Wait();
         try
         {
-            return _hardware.ApplyPerformanceProfile(profile);
+            PerformanceApplyResult result;
+            try
+            {
+                result = _hardware.ApplyPerformanceProfile(profile);
+            }
+            catch
+            {
+                ExaminePerformanceStateOnNextCycle();
+                throw;
+            }
+
+            if (result.Succeeded && result.FinalState is { } final)
+            {
+                OnPerformanceApplied(Convert(final));
+            }
+            else
+            {
+                ExaminePerformanceStateOnNextCycle();
+            }
+
+            return result;
         }
         finally
         {
@@ -984,28 +1043,27 @@ public sealed class BladeRuntime : IAsyncDisposable
         // first watchdog tick.
         if (mode.IsOwnedManual)
         {
-            // Owned, but possibly no longer in the mode the session was qualified for. The
-            // GPU thermal limits were derived from that mode's anchor: 87/89/92 in Balanced,
-            // 75/77/80 in Silent and Custom. A mode change from outside leaves the fan mode
-            // untouched, so ownership looks intact while the ladder carries on with limits
-            // that no longer describe the machine.
+            // Owned, but possibly no longer in the mode the limits were derived for: 87/89/92
+            // in Balanced, 75/77/80 in Silent and Custom. A mode change from outside leaves the
+            // fan mode untouched, so ownership looks intact while the ladder carries on with
+            // limits that no longer describe the machine.
             //
             // One direction of that is dangerous rather than merely wrong. Balanced to Silent
             // drops the real target from 87 to 75 while the ladder still holds 87-based
             // thresholds, so every rung fires about twelve degrees late. Firmware slowdown and
             // shutdown still stand, but the entire point of the ladder is to act before them.
             //
-            // Re-qualifying mid-session would mean a fresh NVML discovery inside the control
-            // loop, and this is the wrong place to take that on. Handing back to firmware is
-            // correct, bounded, and consistent with how every other loss of the qualified
-            // state is treated here.
-            if (_sessionPerformanceMode is { } qualified &&
-                mode.Zone1PerformanceMode != qualified)
+            // The limits are therefore discovered again and the session carries on with them.
+            // That belongs here, on a change or its confirmation, and not on the 500 ms path.
+            if (_performanceStateUncertain ||
+                (_sessionPerformanceMode is { } known && mode.Zone1PerformanceMode != known))
             {
-                return AdoptLimitsForNewPerformanceMode(qualified, mode.Zone1PerformanceMode);
+                return OnPerformanceChangeObserved(mode);
             }
 
-            return true;
+            return _unconfirmedGpuLimits is null ||
+                _clock.MonotonicNow - _unconfirmedGpuLimitsAt < GpuLimitConfirmationInterval ||
+                ConfirmGpuLimits();
         }
 
         if (mode.IsKnownAuto)
@@ -1031,56 +1089,246 @@ public sealed class BladeRuntime : IAsyncDisposable
         return EmergencyHandoff($"Razer watchdog found mismatched or unsafe state: {mode}.");
     }
 
+    /// <summary>True while a session holds the fans, as distinct from a finished one.</summary>
+    private bool SessionHoldsFans =>
+        State == RuntimeState.Running &&
+        _controller?.State == ThermalControllerStateKind.Manual;
+
     /// <summary>
-    /// Re-derives GPU thermal limits after the performance mode changed under the session.
+    /// Has the next control cycle read the machine, after a change whose outcome is unknown.
     /// </summary>
+    private void ExaminePerformanceStateOnNextCycle()
+    {
+        if (!SessionHoldsFans)
+        {
+            return;
+        }
+
+        _performanceStateUncertain = true;
+        _nextWatchdog = _clock.MonotonicNow;
+    }
+
+    /// <summary>
+    /// Takes in a performance state that was written through this runtime and read back.
+    /// </summary>
+    /// <remarks>
+    /// Acted on here rather than left to the watchdog for two reasons. The watchdog may be five
+    /// seconds away, and it compares only the mode, so it can never see the levels change inside
+    /// Custom.
+    /// </remarks>
+    private void OnPerformanceApplied(ThermalMachineState applied)
+    {
+        if (_standaloneManualOriginal is not null)
+        {
+            // A Fixed profile restores performance when it ends, so it has the same promise to
+            // update. The verified write came from a profile, so it can be written again.
+            _standaloneManualOriginal = applied;
+        }
+
+        if (!SessionHoldsFans ||
+            (applied.Zone1PerformanceMode == _sessionPerformanceMode &&
+             applied.RestorationFingerprint == _controller!.OriginalState?.RestorationFingerprint))
+        {
+            return;
+        }
+
+        _ = AdoptPerformanceState(applied.Zone1PerformanceMode, applied);
+    }
+
+    /// <summary>Takes in a performance change that something else made.</summary>
+    /// <remarks>
+    /// The watchdog's own read carries the mode but not the CPU and GPU levels, which a stop
+    /// must also put back, so the full state is read once. If the two reads disagree about the
+    /// mode, the machine is still moving: the limits are re-derived anyway, and the next
+    /// watchdog looks again before anything is promised.
+    /// </remarks>
+    private bool OnPerformanceChangeObserved(RuntimeRazerModeState observed)
+    {
+        ThermalMachineState state;
+        try
+        {
+            state = _hardware.CaptureState();
+        }
+        catch (Exception exception)
+        {
+            return EmergencyHandoff(
+                $"Performance state could not be read after a change: {exception.Message}");
+        }
+
+        bool settled = state.ZonesAgree &&
+            state.Zone1PerformanceMode == observed.Zone1PerformanceMode;
+        _performanceStateUncertain = !settled;
+        return AdoptPerformanceState(observed.Zone1PerformanceMode, settled ? state : null);
+    }
+
+    /// <summary>
+    /// Re-derives GPU thermal limits after a performance change, and carries on with them.
+    /// </summary>
+    /// <param name="current">The performance mode now in force.</param>
+    /// <param name="state">
+    /// The full state to restore on stop from now on, or null when it is not established.
+    /// </param>
     /// <remarks>
     /// <para>This used to hand off to firmware and latch an emergency. That was wrong twice
     /// over. Nothing had overheated — the user had deliberately changed a power setting — so
     /// calling it an emergency described a safe, intentional act as a thermal event. And the
     /// handoff restored the captured performance state on the way out, silently undoing the very
-    /// change that triggered it.</para>
-    /// <para>The limits are what went stale, not the session. The anchor those limits are derived
-    /// from follows the performance mode, so the fix is to derive them again for the mode now in
-    /// force and carry on. Ladder counters and hysteresis are preserved, because a GPU sitting at
-    /// its slowdown limit a moment ago is still there under a different ceiling.</para>
+    /// change that triggered it. The state to restore therefore moves with the change, and it
+    /// moves first, so that even a handoff below leaves the machine in the mode that was
+    /// chosen.</para>
+    /// <para>The limits are what went stale, not the session. Until the new ones are confirmed
+    /// the ladder uses the stricter of old and new at every rung, because either set may be the
+    /// one the driver is enforcing. Ladder counters and hysteresis are preserved: a GPU sitting
+    /// at its slowdown limit a moment ago is still there under a different ceiling.</para>
     /// <para>It still fails closed. If the new mode does not qualify — an anchor nobody has
     /// validated, telemetry gone — there are no thresholds to run against and the fans go back to
     /// firmware, which is the one case that genuinely warrants a handoff.</para>
     /// </remarks>
-    private bool AdoptLimitsForNewPerformanceMode(
-        RazerPerformanceMode previous,
-        RazerPerformanceMode current)
+    private bool AdoptPerformanceState(RazerPerformanceMode current, ThermalMachineState? state)
     {
-        ThermalOwnershipQualification qualification;
-        try
-        {
-            qualification = _controlTelemetry.QualifyThermalOwnership();
-        }
-        catch (Exception exception)
-        {
-            return EmergencyHandoff(
-                $"Performance mode changed from {previous} to {current}, and GPU thermal " +
-                $"limits could not be re-derived for it: {exception.Message}");
-        }
-
-        if (!qualification.ThermalOwnershipReady ||
-            _controlTelemetry.Capabilities.GpuThermalLimits is not { } limits)
-        {
-            return EmergencyHandoff(
-                $"Performance mode changed from {previous} to {current}, and the new mode does " +
-                $"not qualify for thermal ownership: {string.Join(" ", qualification.Reasons)}");
-        }
-
-        _controller!.AdoptGpuThermalLimits(limits);
+        string change = _sessionPerformanceMode is { } previous && previous != current
+            ? $"Performance mode changed from {previous} to {current}"
+            : $"Performance state changed within {current}";
         _sessionPerformanceMode = current;
+
+        string restoration = "Stopping will restore the state from before the change until the " +
+            "new one is established.";
+        if (state is not null)
+        {
+            restoration = _controller!.TryAdoptRestorationState(state, out string? rejection)
+                ? $"Stopping will keep {current}."
+                : $"Stopping will restore the state from before the change: {rejection}.";
+        }
+
+        if (!TryDiscoverGpuLimits(change, out GpuThermalLimits? discovered, out string reasons))
+        {
+            return false;
+        }
+
+        if (discovered is null || reasons.Length > 0)
+        {
+            return EmergencyHandoff(
+                $"{change}, and the new state does not qualify for thermal ownership: {reasons}");
+        }
+
+        TightenGpuLimits(discovered);
         AddEvent((sequence, timestamp) => new RecoveryResultEvent(
             sequence,
             timestamp,
-            $"Performance mode changed from {previous} to {current}; GPU thermal limits " +
-            $"re-derived for it ({limits.Describe()}). The session continues.",
+            $"{change}. GPU thermal limits reported for it: {discovered.Describe()}. " +
+            $"In force until confirmed: {_sessionGpuLimits!.Describe()}. " +
+            $"The session continues. {restoration}",
             true));
         return true;
+    }
+
+    /// <summary>
+    /// Asks for the limits a second time, and only then lets the ladder relax to them.
+    /// </summary>
+    /// <remarks>
+    /// A discovery that finds no limits hands off like any other. One that finds limits while the
+    /// machine is too hot to <i>start</i> a session does not: the running ladder is already
+    /// answering that heat, under the stricter limits, and confirmation simply waits. If the
+    /// ladder already uses the limits that were found, there is nothing to wait for.
+    /// </remarks>
+    private bool ConfirmGpuLimits()
+    {
+        const string Confirmation = "GPU thermal limits were being confirmed";
+        if (!TryDiscoverGpuLimits(
+                Confirmation,
+                out GpuThermalLimits? discovered,
+                out string reasons))
+        {
+            return false;
+        }
+
+        if (discovered is null)
+        {
+            return EmergencyHandoff($"{Confirmation} and are no longer available: {reasons}");
+        }
+
+        bool mayAdopt = reasons.Length == 0 || discovered == _sessionGpuLimits;
+        if (!mayAdopt || discovered != _unconfirmedGpuLimits)
+        {
+            TightenGpuLimits(discovered);
+            return true;
+        }
+
+        _unconfirmedGpuLimits = null;
+        _sessionGpuLimits = discovered;
+        _controller!.AdoptGpuThermalLimits(discovered);
+        AddEvent((sequence, timestamp) => new RecoveryResultEvent(
+            sequence,
+            timestamp,
+            $"GPU thermal limits confirmed for {_sessionPerformanceMode}: {discovered.Describe()}.",
+            true));
+        return true;
+    }
+
+    /// <summary>Runs a full qualification and reports the limits it found.</summary>
+    /// <param name="reasons">Why the machine does not qualify, or empty when it does.</param>
+    /// <returns>False when the attempt threw and the fans have been handed back.</returns>
+    private bool TryDiscoverGpuLimits(
+        string context,
+        out GpuThermalLimits? limits,
+        out string reasons)
+    {
+        try
+        {
+            ThermalOwnershipQualification qualification =
+                _controlTelemetry.QualifyThermalOwnership();
+            limits = qualification.GpuThermalLimits;
+            reasons = qualification.ThermalOwnershipReady
+                ? string.Empty
+                : string.Join(" ", qualification.Reasons);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            limits = null;
+            reasons = exception.Message;
+            return EmergencyHandoff($"{context}, and discovery failed: {exception.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Treats the discovery a session started from as unconfirmed, like one after a change.
+    /// </summary>
+    /// <remarks>
+    /// <para>The mode may have been changed a moment before the start, and then the driver may
+    /// still have reported the limits of the mode that was left. Outside Balanced that can put
+    /// the ladder about twelve degrees too high, so the strictest limits known for the part
+    /// apply until a second discovery agrees.</para>
+    /// <para>Not in Balanced, whose limits are the highest of any mode: whatever is left over
+    /// from another one is lower and therefore already safe. Holding the strictest set there
+    /// would latch an emergency within two seconds on a GPU at 77 C, which is a normal
+    /// temperature for that mode.</para>
+    /// </remarks>
+    private void HoldStartingLimitsUntilConfirmed(GpuThermalLimits discovered)
+    {
+        TightenGpuLimits(discovered);
+        if (_sessionPerformanceMode != RazerPerformanceMode.Balanced &&
+            ValidatedGpuThermalSignatures.StrictestFor(
+                _controlTelemetry.Capabilities.SelectedGpu?.Name) is { } strictest)
+        {
+            _sessionGpuLimits = GpuThermalLimits.Stricter(discovered, strictest);
+            _controller!.AdoptGpuThermalLimits(_sessionGpuLimits);
+        }
+    }
+
+    /// <summary>
+    /// Holds the ladder to the stricter of what it has and what was just reported, and starts
+    /// waiting for a second report that agrees.
+    /// </summary>
+    private void TightenGpuLimits(GpuThermalLimits discovered)
+    {
+        GpuThermalLimits stricter = _sessionGpuLimits is { } inForce
+            ? GpuThermalLimits.Stricter(inForce, discovered)
+            : discovered;
+        _sessionGpuLimits = stricter;
+        _controller!.AdoptGpuThermalLimits(stricter);
+        _unconfirmedGpuLimits = discovered;
+        _unconfirmedGpuLimitsAt = _clock.MonotonicNow;
     }
 
     private bool EmergencyHandoff(string reason)
@@ -1094,8 +1342,9 @@ public sealed class BladeRuntime : IAsyncDisposable
         bool auto = _controller.FinalState?.IsAuto == true;
         _emergencyLatched = true;
         _emergencyStatus = auto
-            ? $"Emergency Balanced + Auto handoff completed: {reason}"
-            : $"Emergency Balanced + Auto handoff failed: {reason}";
+            ? $"Emergency handoff to {_controller.FinalState!.Zone1PerformanceMode} + Auto " +
+                $"completed: {reason}"
+            : $"Emergency handoff to firmware Auto failed: {reason}";
         lock (_sync)
         {
             // EmergencyHandoff means firmware verifiably owns cooling again. Faulted means we
@@ -1419,6 +1668,18 @@ public sealed class BladeRuntime : IAsyncDisposable
         state.Fan1.FirmwareReportedRpm,
         state.Fan2.FirmwareReportedRpm,
         state.InitialExchanges);
+
+    private static ThermalMachineState Convert(PerformanceState state) => new(
+        state.Device,
+        state.Zone1Mode.PerformanceMode,
+        state.Zone2Mode.PerformanceMode,
+        state.Zone1Mode.FanMode,
+        state.Zone2Mode.FanMode,
+        state.CpuPerformanceLevel,
+        state.GpuPerformanceLevel,
+        state.Fan1.FirmwareReportedRpm,
+        state.Fan2.FirmwareReportedRpm,
+        state.Exchanges);
 
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
 
