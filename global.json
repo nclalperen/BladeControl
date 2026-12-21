@@ -1,0 +1,7 @@
+{
+  "sdk": {
+    "version": "10.0.405",
+    "rollForward": "latestPatch",
+    "errorMessage": "BladeControl needs .NET SDK 10.0.405 or a later 10.0.4xx patch."
+  }
+}

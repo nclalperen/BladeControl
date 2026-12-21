@@ -18,7 +18,7 @@ permissions:
 jobs:
   build:
     name: Release build and tests
-    # windows-latest is required, not preference: the solution targets net8.0-windows,
+    # windows-latest is required, not preference: the solution targets net10.0-windows,
     # uses WPF, and the tests exercise real WPF visual trees and Win32 security APIs.
     runs-on: windows-latest
 
@@ -26,10 +26,10 @@ jobs:
       - name: Check out
         uses: actions/checkout@v4
 
-      - name: Set up .NET 8
+      - name: Set up .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          global-json-file: global.json
 
       - name: Cache NuGet packages
         uses: actions/cache@v4
@@ -74,10 +74,10 @@ jobs:
       - name: Check out
         uses: actions/checkout@v4
 
-      - name: Set up .NET 8
+      - name: Set up .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          global-json-file: global.json
 
       - name: Draw every window
         run: dotnet run --project tests/BladeControl.UI.Screenshots -c Release -- artifacts/interface-pictures
@@ -107,10 +107,10 @@ jobs:
       - name: Check out
         uses: actions/checkout@v4
 
-      - name: Set up .NET 8
+      - name: Set up .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          global-json-file: global.json
 
       - name: Install WiX
         run: dotnet tool install --global wix --version 5.0.2

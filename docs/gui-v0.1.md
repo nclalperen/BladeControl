@@ -1,6 +1,6 @@
 # BladeControl GUI v0.1
 
-BladeControl GUI v0.1 is a Windows-only .NET 8 WPF application for observing and
+BladeControl GUI v0.1 is a Windows-only .NET 10 WPF application for observing and
 controlling an already-running BladeControl Runtime Core. It is a thin IPC client, not a
 hardware controller. This document describes the GUI contract against the Runtime Core V1
 surface; it assumes no newer backend capability.
