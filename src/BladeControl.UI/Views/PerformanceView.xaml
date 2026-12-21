@@ -100,7 +100,7 @@
                         <TextBlock Margin="{StaticResource LabelValueMargin}" FontSize="11.5">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock" BasedOn="{StaticResource CaptionTextStyle}">
-                                    <Setter Property="Text" Value="Reported live by Runtime Core" />
+                                    <Setter Property="Text" Value="As last read from the laptop" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding Connection.IsOnline}" Value="False">
                                             <Setter Property="Text" Value="Last known state · Runtime Core offline" />
