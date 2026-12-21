@@ -36,6 +36,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{E1721CE5
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BladeControl.Service.Tests", "tests\BladeControl.Service.Tests\BladeControl.Service.Tests.csproj", "{2C96E84D-41CC-43D2-AB2D-DB0C3213D714}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BladeControl.UI.Screenshots", "tests\BladeControl.UI.Screenshots\BladeControl.UI.Screenshots.csproj", "{7E1C9A54-3B0D-4C8E-9F2A-61D5B8E40C37}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -102,6 +104,10 @@ Global
 		{2C96E84D-41CC-43D2-AB2D-DB0C3213D714}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{2C96E84D-41CC-43D2-AB2D-DB0C3213D714}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{2C96E84D-41CC-43D2-AB2D-DB0C3213D714}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7E1C9A54-3B0D-4C8E-9F2A-61D5B8E40C37}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7E1C9A54-3B0D-4C8E-9F2A-61D5B8E40C37}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7E1C9A54-3B0D-4C8E-9F2A-61D5B8E40C37}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7E1C9A54-3B0D-4C8E-9F2A-61D5B8E40C37}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -109,5 +115,6 @@ Global
 	GlobalSection(NestedProjects) = preSolution
 		{D23AAE1B-B067-4271-B1DB-C5BFB0DAC6E6} = {F73CEA13-B0B4-40FB-94F2-FC3D0D7D121C}
 		{2C96E84D-41CC-43D2-AB2D-DB0C3213D714} = {E1721CE5-9525-432C-8DD0-631A3014B5D7}
+		{7E1C9A54-3B0D-4C8E-9F2A-61D5B8E40C37} = {E1721CE5-9525-432C-8DD0-631A3014B5D7}
 	EndGlobalSection
 EndGlobal

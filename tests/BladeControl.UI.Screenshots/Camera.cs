@@ -1,0 +1,90 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace BladeControl.UI.Screenshots;
+
+/// <summary>Saves what a window draws as PNG files, one for each screenful it scrolls through.</summary>
+internal sealed class Camera(string output)
+{
+    private const double Scale = 2;
+
+    /// <summary>A window that drew nothing is one flat colour; any real one has hundreds.</summary>
+    private const int FewestColours = 16;
+
+    public int Count { get; private set; }
+
+    public void Save(Window window, string name)
+    {
+        ScrollViewer? scroller = window.Descendants()
+            .OfType<ScrollViewer>()
+            .Where(item => item.IsVisible && item.ScrollableHeight > 1)
+            .MaxBy(item => item.ViewportHeight * item.ViewportWidth);
+        scroller?.ScrollToTop();
+        Pump.UntilIdle();
+        SavePicture(window, name);
+        for (int part = 2; scroller is not null && !IsAtEnd(scroller); part++)
+        {
+            // Overlap the screenfuls a little so nothing is only ever seen cut in half.
+            scroller.ScrollToVerticalOffset(
+                scroller.VerticalOffset + (scroller.ViewportHeight * 0.9));
+            Pump.UntilIdle();
+            SavePicture(window, $"{name}-{part}");
+        }
+
+        scroller?.ScrollToTop();
+        Pump.UntilIdle();
+    }
+
+    private static bool IsAtEnd(ScrollViewer scroller) =>
+        scroller.VerticalOffset >= scroller.ScrollableHeight - 1;
+
+    private void SavePicture(Window window, string name)
+    {
+        var content = (FrameworkElement)VisualTreeHelper.GetChild(window, 0);
+        int width = (int)Math.Ceiling(content.ActualWidth * Scale);
+        int height = (int)Math.Ceiling(content.ActualHeight * Scale);
+        if (width == 0 || height == 0)
+        {
+            throw new InvalidOperationException($"{name} has no size, so it did not render.");
+        }
+
+        var bitmap = new RenderTargetBitmap(
+            width,
+            height,
+            96 * Scale,
+            96 * Scale,
+            PixelFormats.Pbgra32);
+        bitmap.Render(content);
+        int[] pixels = new int[width * height];
+        bitmap.CopyPixels(pixels, width * sizeof(int), 0);
+        if (pixels.Distinct().Take(FewestColours).Count() < FewestColours)
+        {
+            throw new InvalidOperationException($"{name} is blank, so it did not render.");
+        }
+
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using FileStream stream = File.Create(Path.Combine(output, name + ".png"));
+        encoder.Save(stream);
+        Count++;
+    }
+}
+
+internal static class VisualTree
+{
+    public static IEnumerable<DependencyObject> Descendants(this DependencyObject root)
+    {
+        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, index);
+            yield return child;
+            foreach (DependencyObject nested in child.Descendants())
+            {
+                yield return nested;
+            }
+        }
+    }
+}

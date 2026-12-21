@@ -60,6 +60,42 @@ jobs:
           path: artifacts/test-results
           if-no-files-found: warn
 
+  # Pictures of the real windows on sample data, for looking at rather than for comparing: the
+  # job fails only when a window does not draw. Nothing waits for it, and no service or
+  # hardware is involved.
+  screenshots:
+    name: Interface pictures
+    runs-on: windows-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Draw every window
+        run: dotnet run --project tests/BladeControl.UI.Screenshots -c Release -- artifacts/interface-pictures
+
+      - name: List controls without a name for screen readers
+        if: always()
+        shell: pwsh
+        run: |
+          $report = 'artifacts/interface-pictures/names.md'
+          if (Test-Path $report) { Get-Content $report >> $env:GITHUB_STEP_SUMMARY }
+
+      - name: Upload pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: interface-pictures
+          path: artifacts/interface-pictures
+          retention-days: 14
+          if-no-files-found: error
+
   package:
     name: Installer build (verification only)
     runs-on: windows-latest
