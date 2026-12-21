@@ -62,7 +62,7 @@ public abstract class PageViewModel : ObservableObject
         }
     }
 
-    /// <summary>Last operation result. Errors are never swallowed or rewritten.</summary>
+    /// <summary>Last operation result. The runtime's own reason is always kept, word for word.</summary>
     public string? StatusMessage
     {
         get => _statusMessage;
@@ -126,11 +126,40 @@ public abstract class PageViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Runs a performance change, whose failure message also says what the laptop is on.
+    /// </summary>
+    protected Task RunPerformanceCommandAsync(
+        string mode,
+        Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command)
+    {
+        string? before = CurrentStateMessage.Performance(Connection);
+        return RunCommandAsync(
+            command,
+            $"{mode} was not applied.",
+            () => CurrentStateMessage.Performance(Connection) is { } now
+                ? $"The laptop is {(now == before ? "still" : "now")} on {now}."
+                : null);
+    }
+
+    /// <summary>Runs a cooling change, whose failure message also says who has the fans.</summary>
+    protected Task RunCoolingCommandAsync(
+        string failure,
+        Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command) =>
+        RunCommandAsync(command, failure, () => CurrentStateMessage.Cooling(Connection));
+
+    /// <summary>
     /// Issues one state-changing runtime command, surfaces its result, and re-reads the
     /// resulting hardware state. A failure is reported and never retried automatically.
     /// </summary>
+    /// <param name="command">The one request to send.</param>
+    /// <param name="failure">What did not happen, such as "Silent was not applied."</param>
+    /// <param name="describeCurrent">
+    /// What the laptop is on instead, read after the failure, or null when that is not known.
+    /// </param>
     protected async Task RunCommandAsync(
-        Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command)
+        Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
+        string failure,
+        Func<string?> describeCurrent)
     {
         ClearStatus();
         RuntimeCommandOutcome outcome = await Connection
@@ -139,10 +168,20 @@ public abstract class PageViewModel : ObservableObject
         // each child notification; the opposite order briefly rendered a new failure in the
         // previous success tone until the second notification arrived.
         StatusIsError = !outcome.Succeeded;
-        StatusMessage = outcome.Message;
+        StatusMessage = outcome.Succeeded ? outcome.Message : $"{failure} {outcome.Message}";
         if (Connection.IsOnline)
         {
-            await Connection.RefreshProfilesNowAsync(Lifetime).ConfigureAwait(true);
+            bool known = await Connection.RefreshProfilesNowAsync(Lifetime).ConfigureAwait(true);
+            if (!outcome.Succeeded)
+            {
+                // A refused command can still have changed the runtime's state, so the message
+                // describes a fresh status rather than the one from before the command.
+                await Connection.PollOnceAsync(Lifetime).ConfigureAwait(true);
+                if (known && describeCurrent() is { } current)
+                {
+                    StatusMessage = $"{failure} {current} {outcome.Message}";
+                }
+            }
         }
 
         Refresh();

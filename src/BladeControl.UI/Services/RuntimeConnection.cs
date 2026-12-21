@@ -63,6 +63,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     private const int EventTickDivisor = 2;
 
+    private const string NotConnected =
+        "Not connected to the BladeControl service. It can't tell you who controls the fans.";
+
     private readonly IRuntimeUiClient _client;
     private readonly IUiDispatcher _dispatcher;
     private readonly Func<DateTimeOffset> _now;
@@ -230,32 +233,75 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         {
             if (!IsOnline)
             {
-                return "Runtime Core is offline.";
+                return IsAwaitingRuntimeStartup
+                    ? "Connecting to the BladeControl service."
+                    : NotConnected;
             }
 
             if (IsCommandInFlight)
             {
-                return "Another Runtime Core request is still in flight.";
+                return "Another change is still being applied.";
             }
 
             return RuntimeStateName switch
             {
                 "Stopped" => null,
-                "Running" =>
-                    "Runtime Core owns cooling. Stop dynamic cooling before changing " +
-                    "performance or fan profiles.",
-                null => "Waiting for the first Runtime Core status.",
-                { } state => $"Runtime Core is {state}; profile writes are rejected during " +
-                    "this transition."
+                "Running" => "Stop Dynamic before changing performance or fans.",
+                "Starting" => "Dynamic is starting. Wait a moment.",
+                "Stopping" => "Dynamic is stopping. Wait a moment.",
+                "EmergencyHandoff" => LockedByEmergency,
+                "Faulted" when !string.IsNullOrWhiteSpace(_status?.EmergencyStatus) =>
+                    LockedByEmergency,
+                "Faulted" => "Locked by a fault. Diagnostics has the reason.",
+                null => "Waiting for the BladeControl service.",
+                { } state => $"The BladeControl service is in an unknown state ({state})."
             };
         }
     }
 
-    /// <summary>Start is offered only from a stopped runtime with qualified thermal ownership.</summary>
+    private const string LockedByEmergency =
+        "Locked after an emergency. Restart Windows. Choose Restart, not Shut down.";
+
+    /// <summary>
+    /// True while a standalone Fixed profile holds the fans. Only the runtime's own status can
+    /// say so; the separately read fan state has no timestamp.
+    /// </summary>
+    public bool IsFixedInForce =>
+        IsOnline &&
+        RuntimeStateName is "Stopped" &&
+        string.Equals(_status?.CurrentProfile, "Fan/Fixed", StringComparison.Ordinal);
+
+    /// <summary>The Fixed speeds in force, or null when there are none.</summary>
+    /// <remarks>
+    /// Status carries one number, the higher of the two fans. The fan state has both, so it is
+    /// used whenever it agrees with that number.
+    /// </remarks>
+    public (int Fan1, int Fan2)? FixedTargetsInForce =>
+        !IsFixedInForce || _status?.CurrentEffectiveFanTargetRpm is not { } target
+            ? null
+            : _fan is { Fan1Rpm: > 0, Fan2Rpm: > 0 } fan &&
+                Math.Max(fan.Fan1Rpm, fan.Fan2Rpm) == target
+                ? (fan.Fan1Rpm, fan.Fan2Rpm)
+                : (target, target);
+
+    /// <summary>
+    /// Start is offered only from a stopped runtime with qualified thermal ownership, and not
+    /// while Fixed holds the fans: the runtime refuses to start over it.
+    /// </summary>
     public bool CanStartThermalControl =>
         CanIssueCommand &&
         IsThermalOwnershipReady &&
+        !IsFixedInForce &&
         string.Equals(RuntimeStateName, "Stopped", StringComparison.Ordinal);
+
+    public string? ThermalStartBlockedReason => CanStartThermalControl
+        ? null
+        : IsOnline && RuntimeStateName is "Running"
+            ? "Dynamic is already running."
+            : StaticProfileBlockedReason ??
+                (IsFixedInForce
+                    ? "Fixed is on. Return to Firmware first, then start Dynamic."
+                    : ThermalReadinessReason);
 
     public bool CanStopThermalControl =>
         CanIssueCommand &&
@@ -295,7 +341,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         {
             if (!IsOnline)
             {
-                return "Runtime Core is offline.";
+                return NotConnected;
             }
 
             if (_doctor is null)
@@ -787,7 +833,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     {
         Raise(nameof(CanApplyStaticProfile));
         Raise(nameof(StaticProfileBlockedReason));
+        Raise(nameof(IsFixedInForce));
         Raise(nameof(CanStartThermalControl));
+        Raise(nameof(ThermalStartBlockedReason));
         Raise(nameof(CanStopThermalControl));
     }
 

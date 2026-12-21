@@ -215,7 +215,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
             if (Connection.State == RuntimeConnectionState.Offline)
             {
-                return "Runtime Core offline";
+                return "Not connected to the BladeControl service";
             }
 
             return "Runtime read failed";
@@ -242,7 +242,13 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
                 return "Waiting for the local named-pipe endpoint. No hardware fallback will be used.";
             }
 
-            return Connection.TransportError ?? Connection.LastReadError ??
+            if (Connection.State == RuntimeConnectionState.Offline)
+            {
+                return "It can't tell you who controls the fans. Diagnostics has the technical " +
+                    "reason.";
+            }
+
+            return Connection.LastReadError ??
                 "The most recent Runtime Core read did not complete.";
         }
     }

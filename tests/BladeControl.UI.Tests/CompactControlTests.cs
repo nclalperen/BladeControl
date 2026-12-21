@@ -382,9 +382,8 @@ public sealed class CompactControlTests
             Assert.AreEqual(StatusTone.Warning, handoff.Dashboard.RuntimeAlertTone);
 
             string alert = handoff.Dashboard.RuntimeAlert!;
-            StringAssert.Contains(alert, "firmware owns cooling");
-            StringAssert.Contains(alert, "service is still running");
-            StringAssert.Contains(alert, "will not resume by itself");
+            StringAssert.Contains(alert, "The laptop now controls the fans.");
+            StringAssert.Contains(alert, "until you restart Windows");
         }
         finally
         {
@@ -500,13 +499,13 @@ public sealed class CompactControlTests
         try
         {
             Assert.IsTrue(compact.IsEmergencyHandoff);
-            StringAssert.Contains(compact.EmergencyTitle, "Firmware Auto");
+            StringAssert.Contains(compact.EmergencyTitle, "The laptop now controls the fans.");
 
             // Nothing resolves on its own, and the interface has to say so rather than
             // implying that waiting is the remedy.
             Assert.IsFalse(
                 compact.EmergencyAction.Contains("in progress", StringComparison.OrdinalIgnoreCase));
-            StringAssert.Contains(compact.EmergencyAction, "will not resume");
+            StringAssert.Contains(compact.EmergencyAction, "until you restart Windows");
 
             // And no stale commanded value presented as the current fan state.
             Assert.AreEqual(Display.Unavailable, compact.FanValue);

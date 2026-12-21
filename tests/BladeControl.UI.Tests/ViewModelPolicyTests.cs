@@ -628,7 +628,7 @@ public sealed class ViewModelPolicyTests
             Assert.AreEqual(Display.RuntimeStateTone(state), compact.FooterTone, state);
             if (state == "EmergencyHandoff")
             {
-                StringAssert.Contains(compact.FooterText, "firmware Auto owns cooling");
+                Assert.AreEqual("The laptop controls the fans", compact.FooterText);
             }
             else if (state is "Starting" or "Stopping")
             {

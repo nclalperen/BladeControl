@@ -1,0 +1,144 @@
+using System.Text.RegularExpressions;
+using BladeControl.Runtime;
+using BladeControl.UI.Services;
+
+namespace BladeControl.UI.ViewModels;
+
+/// <summary>
+/// What to tell someone after an emergency: what is true now, what caused it, what to do.
+/// </summary>
+/// <remarks>
+/// The runtime refuses every fan and performance change after an emergency until its service
+/// restarts, so the only advice that can work is to restart Windows. Restart rather than Shut
+/// down because Windows' fast startup can keep the service's session across a shutdown.
+/// </remarks>
+public sealed partial record EmergencyMessage(
+    string Title,
+    string Detail,
+    string Action,
+    StatusTone Tone)
+{
+    private const string LaptopHasControl = "The laptop now controls the fans.";
+
+    public string FullText => $"{Title} {Detail} {Action}";
+
+    /// <summary>The message for the runtime's current state, or null when there is none.</summary>
+    /// <remarks>
+    /// EmergencyHandoff is reported only once firmware Auto has been verified. A Faulted runtime
+    /// that also reports an emergency is one that tried and could not verify it, so that message
+    /// must not claim to know who has the fans.
+    /// </remarks>
+    public static EmergencyMessage? For(RuntimeConnection connection)
+    {
+        if (!connection.IsOnline || connection.Status is not { } status)
+        {
+            return null;
+        }
+
+        if (status.State is "EmergencyHandoff")
+        {
+            (string cause, string detail) = Explain(status.EmergencyStatus);
+            return new EmergencyMessage(
+                $"{cause} {LaptopHasControl}",
+                detail,
+                "Fan control is locked until you restart Windows. Choose Restart, not Shut down.",
+                StatusTone.Warning);
+        }
+
+        return status.State is "Faulted" && !string.IsNullOrWhiteSpace(status.EmergencyStatus)
+            ? new EmergencyMessage(
+                "BladeControl can't confirm who controls the fans.",
+                Explain(status.EmergencyStatus).Detail,
+                "Restart Windows. Choose Restart, not Shut down.",
+                StatusTone.Danger)
+            : null;
+    }
+
+    // The runtime reports the cause only as a sentence. Anything not recognised here is called a
+    // safety stop: saying "too hot" when a sensor failed would send someone after the wrong thing.
+    private static (string Cause, string Detail) Explain(string? reason)
+    {
+        reason ??= string.Empty;
+        if (TemperatureReached().Match(reason) is { Success: true } reached)
+        {
+            return ("Too hot.",
+                $"{reached.Groups["part"].Value} reached {Degrees(reached)}.");
+        }
+
+        if (TemperatureHeld().Match(reason) is { Success: true } held)
+        {
+            return ("Too hot.",
+                $"{held.Groups["part"].Value} stayed at {Degrees(held)} or more.");
+        }
+
+        return ReadingLost().Match(reason) is { Success: true } lost
+            ? ("Temperature readings stopped.",
+                $"{lost.Groups["part"].Value} temperature was missing or out of date.")
+            : ("Dynamic stopped for safety.", "Diagnostics has the reason.");
+    }
+
+    private static string Degrees(Match match) =>
+        $"{WholeDegrees().Replace(match.Groups["value"].Value, string.Empty)} °C";
+
+    [GeneratedRegex(@"\b(?<part>CPU|GPU) (Package|core) temperature reached (?<value>[\d.,]+) C\b")]
+    private static partial Regex TemperatureReached();
+
+    [GeneratedRegex(@"\b(?<part>CPU|GPU) (Package|core) temperature held at or above (the )?(?<value>[\d.,]+) C\b")]
+    private static partial Regex TemperatureHeld();
+
+    [GeneratedRegex(@"\b(?<part>CPU|GPU) (Package|core) temperature is (unavailable|invalid|stale)\b")]
+    private static partial Regex ReadingLost();
+
+    [GeneratedRegex(@"[.,]0$")]
+    private static partial Regex WholeDegrees();
+}
+
+/// <summary>Says plainly that Fixed ignores heat, wherever Fixed is chosen or in force.</summary>
+public static class FixedMessage
+{
+    public const string Detail =
+        "The fans will not speed up if the laptop gets hot. Its own slowdown and shutdown " +
+        "protection still works.";
+
+    public static string Title(RuntimeConnection connection) =>
+        !connection.IsFixedInForce
+            ? "Fixed does not watch temperature."
+            : $"{InForce(connection)}. Not watching temperature.";
+
+    /// <summary>"Fixed 3,500 RPM", or both speeds when they differ.</summary>
+    public static string InForce(RuntimeConnection connection) =>
+        connection.FixedTargetsInForce is not { } targets
+            ? "Fixed is on"
+            : targets.Fan1 == targets.Fan2
+                ? $"Fixed {Display.Rpm(targets.Fan1)}"
+                : $"Fixed {Display.Rpm(targets.Fan1)} and {Display.Rpm(targets.Fan2)}";
+}
+
+/// <summary>What the laptop is on, for the second sentence of a failed command's message.</summary>
+public static class CurrentStateMessage
+{
+    public static string? Performance(RuntimeConnection connection)
+    {
+        if (!connection.IsOnline || connection.Performance is not { } state ||
+            state.Mode.Zone1PerformanceMode != state.Mode.Zone2PerformanceMode)
+        {
+            return null;
+        }
+
+        string mode = state.Mode.Zone1PerformanceMode;
+        return mode == "Custom"
+            ? $"{mode} · CPU {state.CpuLevel} · GPU {state.GpuLevel}"
+            : mode;
+    }
+
+    /// <summary>Null when the runtime cannot vouch for who has the fans.</summary>
+    public static string? Cooling(RuntimeConnection connection) =>
+        !connection.IsOnline ? null
+        : connection.RuntimeStateName is "Running" ? "Dynamic is running."
+        : connection.IsFixedInForce && connection.FixedTargetsInForce is not null
+            ? $"The fans are on {FixedMessage.InForce(connection)}."
+        : connection.RuntimeStateName is "Stopped" &&
+            connection.Fan?.Mode.Zone1FanMode is "Auto"
+            ? "The laptop controls the fans."
+        : null;
+}

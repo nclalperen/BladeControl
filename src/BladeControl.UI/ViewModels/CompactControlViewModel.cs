@@ -208,17 +208,21 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     public bool IsEmergencyHandoff => Connection.IsOnline &&
         string.Equals(Connection.RuntimeStateName, "EmergencyHandoff", StringComparison.Ordinal);
 
-    public string EmergencyTitle => "Firmware Auto owns cooling";
+    /// <summary>
+    /// Wider than <see cref="IsEmergencyHandoff"/>: also covers an emergency whose handoff could
+    /// not be confirmed, which matters more, not less.
+    /// </summary>
+    public bool HasEmergency => EmergencyMessage.For(Connection) is not null;
 
-    public string EmergencyDetail =>
-        Connection.Status?.EmergencyStatus is { Length: > 0 } status
-            ? status
-            : "A thermal emergency ended the session. BladeControl no longer controls the fans.";
+    public string EmergencyTitle => EmergencyMessage.For(Connection)?.Title ?? string.Empty;
+
+    public string EmergencyDetail => EmergencyMessage.For(Connection)?.Detail ?? string.Empty;
 
     /// <summary>Says what the person has to do, because nothing will happen on its own.</summary>
-    public string EmergencyAction =>
-        "The service is still running. Dynamic will not resume by itself — start it again " +
-        "deliberately once the machine has cooled.";
+    public string EmergencyAction => EmergencyMessage.For(Connection)?.Action ?? string.Empty;
+
+    public StatusTone EmergencyTone =>
+        EmergencyMessage.For(Connection)?.Tone ?? StatusTone.Muted;
 
     // --- Performance levels -------------------------------------------------------------
 
@@ -247,6 +251,20 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     public string FirmwareCurveLabel => Performance.SelectedMode is "Silent" or "Balanced"
         ? $"{Performance.SelectedMode} curve"
         : "firmware curve";
+
+    /// <summary>
+    /// The line under a ticked Firmware. The tick alone does not prove the firmware has the
+    /// fans, so the claim is made only when nothing the runtime reports contradicts it.
+    /// </summary>
+    public string? FirmwareDetail => !Connection.IsOnline
+        ? null
+        : Connection.RuntimeStateName is "Stopped" && !Connection.IsFixedInForce
+            ? $"Firmware owns cooling · following the {FirmwareCurveLabel}."
+            : EmergencyMessage.For(Connection) is null
+                ? CurrentStateMessage.Cooling(Connection)
+                : null;
+
+    public bool HasFirmwareDetail => IsFirmwareSelected && FirmwareDetail is not null;
 
     public bool IsFixedSelected => Fans.Mode == CoolingMode.Fixed;
 
@@ -434,7 +452,8 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
             string text = state switch
             {
-                "EmergencyHandoff" => "Emergency handoff · firmware Auto owns cooling",
+                "EmergencyHandoff" => "The laptop controls the fans",
+                "Faulted" when HasEmergency => "Fan control not confirmed",
                 "Faulted" =>
                     $"Runtime fault · {Connection.Status?.LastFailureReason ?? "open Diagnostics"}",
                 "Running" => $"Dynamic · {Fans.EffectiveFanTarget}",
@@ -487,7 +506,9 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             nameof(StartWithWindows),
             nameof(FanValue), nameof(FanCaption), nameof(FanHeading), nameof(FanTone),
             nameof(FanTarget),
-            nameof(IsEmergencyHandoff), nameof(EmergencyDetail));
+            nameof(FirmwareDetail), nameof(HasFirmwareDetail),
+            nameof(IsEmergencyHandoff), nameof(HasEmergency), nameof(EmergencyTitle),
+            nameof(EmergencyDetail), nameof(EmergencyAction), nameof(EmergencyTone));
         SelectBalancedCommand.RaiseCanExecuteChanged();
         SelectSilentCommand.RaiseCanExecuteChanged();
         SelectCustomCommand.RaiseCanExecuteChanged();
