@@ -20,7 +20,7 @@ needs the reference machine or a Windows check, and is listed in
 3. A profile is a performance setting plus a cooling setting. It is applied by ending any session,
    setting performance, then starting cooling through the ordinary qualified start.
 4. Restoring at startup is **opt-in**, names an explicit profile, and is refused after a crash or
-   an emergency until a person re-enables it.
+   an emergency until a person starts cooling control again.
 5. Battery/mains switching uses two profile slots, a 5 s settle time, and "a manual change wins
    until the power source next changes".
 
@@ -64,7 +64,7 @@ so adopts the same stale numbers. It went unnoticed because the test fake can ch
 and `telemetry doctor` opens a new session each time and is therefore always right. The GPU's own
 slowdown and shutdown are unaffected. CPU limits are fixed and unaffected.
 
-This is a present-day defect that any user can reach. Automated mode switching would make it
+The safety chat found the same defect independently (its finding A). It is a present-day defect that any user can reach. Automated mode switching would make it
 routine, so **no automation may ship before it is fixed**.
 
 ### 2.3 Two related gaps
@@ -187,8 +187,7 @@ capabilities proposed in `claude/design-hardware-community`.
 | `StartThermalControl` *(existing)* | Now accepts any stored curve name; same payload |
 | `ListProfiles`, `GetProfile`, `SaveProfile`, `DeleteProfile` | As for curves; deletion is refused while an automation slot uses it |
 | `ApplyProfile` | Apply by name, by hand |
-| `GetAutomation`, `SetAutomation` | Settings and live state |
-| `ClearAutomationBlock` | A person re-enables automation after a crash or emergency |
+| `GetAutomation`, `SetAutomation` | Settings and live state. Neither can clear a block |
 
 `ListBuiltInCurves` stays unchanged for old clients. Add enum members only at the end.
 
@@ -214,8 +213,9 @@ Profile
 - Levels are present exactly when the mode is Custom. Overclock is never valid.
 - There is no "leave as it is" option: a profile that depends on the previous state gives
   different results from the same click. *Alternative: optional fields*; lost for that reason.
-- **Fixed is allowed only when a person applies the profile. It cannot go in a startup or power
-  slot.** Nothing supervises a fixed target, so pinning fans unattended at boot is not acceptable.
+- **Until Fixed is supervised, it is allowed only when a person applies the profile, not in a
+  startup or power slot.** Nothing watches a fixed target today, so pinning fans unattended at boot
+  is not acceptable. The safety design adds that supervision (D3); once it ships, lift this limit.
   *Alternative: allow it above a minimum RPM*; lost because no fixed speed is known to be enough.
 - No refresh rate, lighting, or Windows power plan.
 
@@ -234,8 +234,9 @@ coordinator, which runs one change at a time.
 Doing it in this order means the session captures the *profile's* performance state as the one to
 restore, so stopping it later does not jump back to an older mode, and the limits are derived for
 the mode in force. The cost is a brief spell under firmware control and a restart from 3000 RPM.
-*Alternative: change mode inside the running session*; lost because stopping would then undo the
-profile (section 2.4), and limits would be stale until the next watchdog check, up to 5 s.
+*Alternative: change mode inside the running session*; lost because today stopping
+would then undo the profile (section 2.4) and limits could be stale for up to 5 s. The safety design
+fixes both, so this can return later as an optimisation.
 
 Partial failure is reported, never hidden or rolled forward. If performance fails, cooling stays
 with firmware. If Dynamic is refused, performance stays applied, firmware cools, and the result
@@ -277,7 +278,7 @@ providers are opened once. The refusal then names the cause; reopening providers
 | What happened | Fans | Automation at next start |
 |---|---|---|
 | Clean stop, upgrade, normal reboot | Firmware Auto | Runs |
-| Service crash during a session | Existing recovery to Auto | **Blocked** until a person re-enables it |
+| Service crash during a session | Existing recovery to Auto | **Blocked** until a person starts cooling control |
 | Power loss, blue screen or thermal shutdown during a session | Existing recovery if needed | **Blocked** |
 | Emergency handoff | Firmware Auto, latched as today | **Blocked**, including after restart or reboot |
 | Guard missing or unreadable while automation is on | Unchanged | **Blocked** |
@@ -293,9 +294,10 @@ found at startup is treated as unclean. If the record cannot be written, an *aut
 refused; a *manual* start works as it does today, with a warning. The remaining gap is that a
 crash in that particular manual session might not be recorded.
 
-`ClearAutomationBlock` never clears the runtime's own emergency latch, and is refused while the
-state is `EmergencyHandoff` or `Faulted`. The order for a person stays: restart the runtime, then
-re-enable automation. Manual starts are not made stricter by the guard.
+**Clearing the block.** A successful start made by a person, by hand or by applying a profile that
+uses Dynamic, clears it. Saving settings does not. It never clears the runtime's own emergency
+latch: after an emergency a person must still restart the runtime first. Manual starts are not made
+stricter by the guard.
 
 ---
 
@@ -349,51 +351,57 @@ This is a safety behaviour, not an automation feature.
 
 ## 8. Contract with safety and sleep
 
-`claude/design-safety-sleep` did not exist on origin when this was written, so nothing here is
-reconciled yet. This is the proposed boundary to compare against it.
+Reconciled with `docs/design/safety-and-sleep.md` on `claude/design-safety-sleep` as pushed on
+2026-12-21. References such as D7 are to that document. It was written before this one was pushed,
+so its section 6 has not been updated in return.
 
-**Principle: safety decides whether control is allowed. Automation decides what the user wants.
-Only the coordinator starts anything, and it starts nothing until safety says it may.**
+**Principle, shared by both: safety decides whether control is allowed; automation says what the
+user wants; one coordinator inside the runtime makes every transition.**
 
-| Matter | Owner |
+### Agreed
+
+| Matter | Rule |
 |---|---|
-| Emergency latch, thermal ladder, watchdog, qualification | Safety |
-| GPU limits staying current with mode, levels and power source | Safety; **a prerequisite for this design** |
-| Releasing fans before sleep; reading and recovering state on wake | Safety |
-| Deciding that the hardware is ready after start or wake | Safety, as one signal: `Ready`, `NotReady` or `Blocked(reason)` |
-| Recording clean, unclean and emergency endings | Safety supplies the facts; the coordinator stores the guard |
-| Which profile is wanted | Automation |
-| Asking for a start at boot or on wake | **Coordinator only** |
-| Receiving Windows power events | One shared source in the service host; whoever ships first builds it |
+| Who restores fan state at startup and on wake | The runtime's coordinator only (their section 6.1). Automation gives it a desired state and never applies one itself. This is the `SessionCoordinator` of section 5: **one component, not two** |
+| Order at startup | Recover to verified Auto, accept the desired state, run the full start gates |
+| Before sleep | Hand fans to Auto, remember in memory what was running, cancel pending automation (D5) |
+| On wake | Verified Auto, **wait for a person**, requalify from nothing, start a new session (D7). Adopted here |
+| Requests during sleep or recovery | Held, newest only |
+| Emergencies | Automation never clears a latch. An emergency is recorded on disk so a restart or reboot does not resume automation |
+| GPU limits | Re-derived at every qualification and after our own mode or level change (D1, D2) |
+| Stopping after a mode change | The restoration baseline follows deliberate changes (D2.5) |
+| Fixed | The same supervision and refusals whether set by hand or by profile (D3, D4) |
+| Windows power events | One source in the service host, shared by sleep handling and battery/mains |
 
-**At startup:** safety initialises and recovers, signals `Ready`, then the coordinator checks the
-guard and applies the startup setting.
+### Which state wins on wake
 
-**On sleep:** safety ends the session and establishes firmware Auto. The coordinator remembers, in
-memory only, that a session was paused for sleep, and cancels pending work. This is not a manual
-stop and not a crash.
+Their rule is: newest user action, then a matching automation rule, then what ran before sleep. It
+needs one clarification to fit section 7: **a user action stops counting once the power source has
+changed since it was made.** So a manual choice survives a sleep on the same power source, and the
+battery profile applies if the laptop was unplugged while asleep.
 
-**On wake:** safety reads the hardware afresh and signals `Ready`. The coordinator re-reads the
-power source and waits the 5 s settle time. If the source changed and automation is on, it applies
-that profile; otherwise it resumes the paused setup with full qualification. Nothing resumes
-after an emergency, or if the pre-sleep handoff was not verified.
+### Differences for the owner to settle
 
-I recommend resuming after sleep **by default**, unlike startup: the person started that session
-and closing the lid was not a decision to end it. This is the point most likely to differ from the
-other design.
+| # | This design | Safety design | Recommendation |
+|---|---|---|---|
+| A | **Any** unclean end blocks automation: crash, power loss or emergency | Only an emergency does | This one. A thermal shutdown leaves the same trace as a power cut, so an emergency-only record can miss the case that matters most |
+| B | A person clears the block with a separate "re-enable" action | A person clears it by starting a mode themselves | **Theirs.** It is one fewer thing to explain, and the start still passes every gate. The rest of this document assumes it |
+| C | After Shut down with Fast Startup, the *startup* setting should apply | Treated as hibernate, so the previous session resumes | **Theirs for now**, if it can't be told apart reliably. Consequence: with startup set to `Nothing`, Dynamic may still resume after Shut down and power on. Say so in the interface |
 
-**Fast Startup complicates "reboot".** With it enabled, Windows Shut down hibernates the system
-session instead of ending it
-([Microsoft](https://learn.microsoft.com/en-us/troubleshoot/windows-client/setup-upgrade-and-drivers/fast-startup-causes-system-hibernation-shutdown-fail)).
-The service probably therefore sees a *wake*, not a start **[assumed]**. The user thinks of it as
-turning the laptop on, so where safety can recognise this case, the **startup** setting should
-apply. If it cannot, treat it as a wake and document that.
+A smaller point: they allow three attempts in 60 s after a wake; section 6 allows three retries
+over two minutes at boot, when sensors start more slowly. Both are limited and retry only refusals
+that sent no write.
 
-**Questions for that chat:** can it provide the single readiness signal; does it agree the
-coordinator is the only thing that starts sessions; does it agree with resuming after sleep; and
-which branch implements the limits fix?
+### Requests to the safety design
 
----
+1. Requalify a running session when the **power source** changes. D2 covers modes and levels only.
+2. Record an "active session" marker, not just an emergency marker, if difference A is accepted.
+3. Fix finding B (a Fixed profile after Dynamic survives a service stop) before step 4 here.
+   Applying profiles makes that sequence routine.
+
+**Fast Startup** hibernates the system session instead of ending it
+([Microsoft](https://learn.microsoft.com/en-us/troubleshoot/windows-client/setup-upgrade-and-drivers/fast-startup-causes-system-hibernation-shutdown-fail)),
+so the service probably sees a wake, not a start **[assumed]**.
 
 ### Contract with hardware support
 
@@ -435,12 +443,12 @@ makes stale and the changelog.
 
 | Step | Content | Gate before release |
 |---|---|---|
-| **1a. Current GPU limits** | Re-derive limits at every qualification. Requalify when mode **or level** changes, straight after our own change instead of waiting for the watchdog. Failed discovery means no limits, never the old ones | Reference machine: start the service in Balanced, switch to Silent, confirm 75/77/80 |
+| **1a. Current GPU limits** *(built by the safety work, D1 and D2)* | Re-derive limits at every qualification. Requalify when mode **or level** changes, straight after our own change instead of waiting for the watchdog. Failed discovery means no limits, never the old ones | Reference machine: start the service in Balanced, switch to Silent, confirm 75/77/80 |
 | **1b. Performance levels** | One shared level policy used by all four places. CLI and `runtime perf custom` included | Reference machine: each new level applied and read back; anchor recorded per level |
-| **2. Coordinator** | Move session start/stop out of the IPC dispatcher. No behaviour change | Existing lifecycle tests unchanged |
+| **2. Coordinator** *(shared with the safety work; whichever needs it first)* | Move session start/stop out of the IPC dispatcher into the runtime. No behaviour change | Existing lifecycle tests unchanged |
 | **3. User curves** | Protected folder, document store, IPC features, curve operations, start by name | Windows CI for permissions; one saved curve run live |
 | **4. Profiles** | Profile operations and manual apply | Apply Silent + Dynamic, then stop; mode stays Silent |
-| **5. Startup** | Guard, startup setting, limited retries, `ClearAutomationBlock` | Cold boot, killed service, Fast Startup on and off |
+| **5. Startup** | Guard, startup setting, limited retries, clearing a block by a manual start | Cold boot, killed service, Fast Startup on and off |
 | **6. Battery and mains** | Power events, debounce, override, requalify on source change | Section 11 battery measurements |
 | **7. Resume after sleep** | Built with the safety work | Owned by that design's tests |
 
@@ -513,8 +521,9 @@ that disagreement is itself a defect.
 |---|---|---|
 | 1 | Ship the GPU-limits fix ahead of the level fix, same release? | Yes |
 | 2 | Startup restore opt-in, off after upgrade? | Yes |
-| 3 | Block automation after any unclean ending until a person re-enables it? | Yes |
+| 3 | Block automation after **any** unclean ending, not only an emergency? (difference A) | Yes |
 | 4 | Manual change wins until the power source next changes? | Yes |
-| 5 | Keep Fixed fan speeds out of startup and power slots? | Yes |
+| 5 | Keep Fixed out of startup and power slots until it is supervised? | Yes |
 | 6 | One set of profiles per machine, editable by any signed-in user? | Yes |
-| 7 | Resume a paused session after sleep by default? | Yes, subject to the safety chat |
+| 7 | Resume a paused session after sleep by default? | Yes, once a person is present; both designs agree |
+| 8 | After Shut down with Fast Startup, treat power-on as a wake? (difference C) | Yes for now, and say so in the interface |
