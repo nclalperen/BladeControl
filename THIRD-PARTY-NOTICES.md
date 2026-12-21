@@ -23,8 +23,8 @@ BladeControl publishes self-contained.
 | [RAMSPDToolkit-NDD](https://github.com/Blacktempel/RAMSPDToolkit) | 1.4.2 | MPL-2.0 | Transitive dependency of LibreHardwareMonitorLib |
 | [HidSharp](https://software.seekye.com/hidsharp) | 2.6.4 | Apache-2.0 | Transitive dependency of LibreHardwareMonitorLib |
 | Mono.Posix.NETStandard (+ `MonoPosixHelper.dll`, `libMonoPosixHelper.dll`) | 1.0.0 | MIT (Mono project) | Transitive dependency of LibreHardwareMonitorLib |
-| .NET 8 runtime and libraries — the managed assemblies (`System.*`, `Microsoft.Extensions.*`, WPF) and **every native component the self-contained publish carries with them**, including the host, the runtime, the JIT, the GC, the debugger and diagnostic shims, and the resource binaries | 8.0.x | MIT | Self-contained publish; the user does not install a runtime by hand |
-| [msquic](https://github.com/microsoft/msquic) (`msquic.dll`) | as vendored by .NET 8 | MIT | Ships inside the .NET runtime for HTTP/3. BladeControl opens no network connection and does not use it; it is present because a self-contained publish carries the whole runtime |
+| .NET 10 runtime and libraries — the managed assemblies (`System.*`, `Microsoft.Extensions.*`, WPF) and **every native component the self-contained publish carries with them**, including the host, the runtime, the JIT, the GC, the debugger and diagnostic shims, and the resource binaries | 10.0.x | MIT | Self-contained publish; the user does not install a runtime by hand |
+| [msquic](https://github.com/microsoft/msquic) (`msquic.dll`) | as vendored by .NET 10 | MIT | Ships inside the .NET runtime for HTTP/3. BladeControl opens no network connection and does not use it; it is present because a self-contained publish carries the whole runtime |
 
 ### Notes on the redistributed set
 
@@ -164,7 +164,6 @@ Present in the repository and the CI pipeline, absent from every shipped artifac
 | System.CodeDom | 10.0.2 | MIT | Transitive (build graph) |
 | System.Management | 10.0.2 | MIT | Transitive (build graph) |
 | System.IO.Ports (+ non-Windows runtime packs) | 10.0.3 | MIT | Transitive (build graph) |
-| System.Threading.AccessControl | 10.0.3 | MIT | Transitive (build graph) |
 | [WiX Toolset](https://wixtoolset.org/) | 5.0.2 | MS-RL | Builds the MSI; no WiX code ships inside it |
 
 `build/pack.ps1` fails the build if any test-framework assembly appears in the publish
