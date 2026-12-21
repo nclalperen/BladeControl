@@ -211,7 +211,8 @@ Put technical text under **Show details** and in Diagnostics.
 | Not resumed after sleep | **Your curve did not start again after sleep.** *Reason.* The laptop controls the fans. |
 | Control interrupted, no sleep proven | **Fan control was interrupted.** The laptop controls the fans. Start your curve again when ready. |
 | Not connected | **Not connected to the BladeControl service.** It can't tell you who controls the fans. |
-| Laptop model not supported | **This laptop model is not supported yet. Monitoring only.** The laptop controls the fans. BladeControl has not been tested on this model, so it changes nothing. |
+| Laptop model not supported | **This laptop model is not supported yet. Monitoring only.** BladeControl has not been tested on this model, so it does not change performance or the fans. *(Do not say who controls the fans: at the lowest level the app does not ask.)* |
+| Partly supported model | Fixed and Curve are not available on this laptop model yet. *(Name only the locked choices.)* |
 | Sensor driver missing | Fixed and Curve need the CPU temperature. The PawnIO sensor driver is not available. |
 | Level refused | Not available yet. The service does not accept this level. |
 | Curve chosen while Fixed is active | Return to Auto first. *(Until the service can do it in one step.)* |
