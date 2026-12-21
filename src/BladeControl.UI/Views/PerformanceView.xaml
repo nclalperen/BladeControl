@@ -124,18 +124,19 @@
                     <TextBlock Text="Choose one of the Runtime Core V1 validated profiles."
                                Margin="0,5,0,12"
                                Style="{StaticResource CaptionTextStyle}" />
-                    <ListBox ItemsSource="{Binding Modes}"
-                             SelectedValuePath="Value"
-                             SelectedValue="{Binding SelectedMode, Mode=TwoWay}"
-                             ItemTemplate="{StaticResource PolicyOptionTemplate}"
-                             ItemContainerStyle="{StaticResource PolicyItemStyle}"
-                             Style="{StaticResource PolicyListStyle}">
+                    <controls:ChoiceList ItemsSource="{Binding Modes}"
+                                         AutomationProperties.Name="Performance mode"
+                                         SelectedValuePath="Value"
+                                         SelectedValue="{Binding SelectedMode, Mode=TwoWay}"
+                                         ItemTemplate="{StaticResource PolicyOptionTemplate}"
+                                         ItemContainerStyle="{StaticResource PolicyItemStyle}"
+                                         Style="{StaticResource PolicyListStyle}">
                         <ListBox.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <UniformGrid Rows="1" />
                             </ItemsPanelTemplate>
                         </ListBox.ItemsPanel>
-                    </ListBox>
+                    </controls:ChoiceList>
                 </StackPanel>
             </Border>
 
@@ -158,6 +159,7 @@
 
                     <TextBlock Text="CPU" Style="{StaticResource SectionTitleTextStyle}" Margin="0,0,0,9" />
                     <ListBox ItemsSource="{Binding CpuLevels}"
+                             AutomationProperties.Name="CPU level"
                              SelectedValuePath="Value"
                              SelectedValue="{Binding SelectedCpuLevel, Mode=TwoWay}"
                              ItemTemplate="{StaticResource PolicyOptionTemplate}"
@@ -173,6 +175,7 @@
 
                     <TextBlock Text="GPU" Style="{StaticResource SectionTitleTextStyle}" Margin="0,0,0,9" />
                     <ListBox ItemsSource="{Binding GpuLevels}"
+                             AutomationProperties.Name="GPU level"
                              SelectedValuePath="Value"
                              SelectedValue="{Binding SelectedGpuLevel, Mode=TwoWay}"
                              ItemTemplate="{StaticResource PolicyOptionTemplate}"
@@ -233,7 +236,8 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="{Binding Chart.Title}" Style="{StaticResource SectionTitleTextStyle}" />
-                        <ItemsControl Grid.Column="1" ItemsSource="{Binding Chart.Series}">
+                        <ItemsControl Grid.Column="1" ItemsSource="{Binding Chart.Series}"
+                                      AutomationProperties.Name="Latest readings">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>

@@ -24,6 +24,10 @@ public sealed class ThermalCurvePointViewModel : ObservableObject
 
     public event Action? Edited;
 
+    // Screen readers read a listed item by its text.
+    public override string ToString() =>
+        $"{TemperatureCelsius:0.#} °C, {Display.Rpm(Rpm)}" + (Error is null ? "" : $". {Error}");
+
     public double TemperatureCelsius
     {
         get => _temperatureCelsius;

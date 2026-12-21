@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Media;
 using System.Windows.Threading;
 using BladeControl.UI.Services;
@@ -69,6 +70,8 @@ public sealed class TelemetryChart : FrameworkElement
         get => (ChartViewModel?)GetValue(ChartProperty);
         set => SetValue(ChartProperty, value);
     }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 
     protected override Size MeasureOverride(Size availableSize)
     {
@@ -156,6 +159,17 @@ public sealed class TelemetryChart : FrameworkElement
         }
 
         drawingContext.Pop();
+    }
+
+    /// <summary>Gives the drawing a text alternative, read when someone lands on it.</summary>
+    private sealed class Peer(TelemetryChart owner) : FrameworkElementAutomationPeer(owner)
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() =>
+            AutomationControlType.Image;
+
+        protected override string GetClassNameCore() => nameof(TelemetryChart);
+
+        protected override string GetNameCore() => owner.Chart?.Summary ?? "Chart unavailable";
     }
 
     private static void OnChartChanged(DependencyObject dependencyObject, DependencyPropertyChangedEventArgs args)

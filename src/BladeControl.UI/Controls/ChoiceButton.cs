@@ -1,0 +1,65 @@
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+
+namespace BladeControl.UI.Controls;
+
+/// <summary>
+/// One of a row of choices that reach the laptop as soon as they are chosen.
+/// </summary>
+/// <remarks>
+/// Arrow keys only move between the choices; Space or Enter chooses. A screen reader's own
+/// "select" does the same as a click: the stock radio button would only move its tick, without
+/// running the command, and so show a setting the laptop never received.
+/// </remarks>
+public sealed class ChoiceButton : RadioButton
+{
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            OnClick();
+            return;
+        }
+
+        if (Parent is Panel panel &&
+            ChoiceKeys.Target(e.Key, [.. panel.Children.OfType<ChoiceButton>()], this) is { } target)
+        {
+            e.Handled = true;
+            target.Focus();
+            return;
+        }
+
+        base.OnKeyDown(e);
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+    private sealed class Peer(ChoiceButton owner)
+        : RadioButtonAutomationPeer(owner), ISelectionItemProvider
+    {
+        bool ISelectionItemProvider.IsSelected => owner.IsChecked == true;
+
+        IRawElementProviderSimple? ISelectionItemProvider.SelectionContainer => null;
+
+        void ISelectionItemProvider.Select()
+        {
+            if (!IsEnabled())
+            {
+                throw new ElementNotEnabledException();
+            }
+
+            // Queued, as a button's own peer does, so the caller is not held up by the command.
+            _ = owner.Dispatcher.BeginInvoke(DispatcherPriority.Input, owner.OnClick);
+        }
+
+        void ISelectionItemProvider.AddToSelection() => ((ISelectionItemProvider)this).Select();
+
+        void ISelectionItemProvider.RemoveFromSelection() => throw new InvalidOperationException();
+    }
+}

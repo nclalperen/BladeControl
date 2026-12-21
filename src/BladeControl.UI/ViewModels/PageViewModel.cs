@@ -33,6 +33,9 @@ public abstract class PageViewModel : ObservableObject
 
     public string Title { get; }
 
+    // Screen readers read a listed item by its text.
+    public override string ToString() => Title;
+
     public string Subtitle { get; }
 
     /// <summary>Path geometry for the navigation rail icon.</summary>

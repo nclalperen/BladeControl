@@ -140,6 +140,8 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             ? StatusTone.Warning
             : StatusTone.Danger;
 
+    public string? EmergencyAnnouncement => _shell.EmergencyAnnouncement;
+
     public string CpuTemperature => _shell.Dashboard.CpuTemperature;
 
     public string GpuTemperature => _shell.Dashboard.GpuTemperature;
@@ -490,6 +492,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public void Refresh()
     {
+        Raise(nameof(EmergencyAnnouncement));
         RaiseAll(
             nameof(ConnectionText), nameof(ConnectionTone),
             nameof(CpuTemperature), nameof(GpuTemperature),

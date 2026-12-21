@@ -184,6 +184,15 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         ? $"Last reported · {Connection.RuntimeStateName}"
         : Display.Text(Connection.RuntimeStateName);
 
+    /// <summary>
+    /// What a screen reader has to say without being asked: a current emergency or fault, in the
+    /// Dashboard's words. Null otherwise, including when the last report is no longer current.
+    /// </summary>
+    public string? EmergencyAnnouncement =>
+        Connection.IsOnline && Connection.RuntimeStateName is "EmergencyHandoff" or "Faulted"
+            ? Dashboard.RuntimeAlert
+            : null;
+
     public bool HasConnectionNotice => IsDesignPreview ||
         Connection.State != RuntimeConnectionState.Online ||
         !string.IsNullOrWhiteSpace(Connection.LastReadError);
@@ -381,6 +390,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             nameof(ConnectionLabel),
             nameof(ConnectionTone),
             nameof(RuntimeStateLabel),
+            nameof(EmergencyAnnouncement),
             nameof(HasConnectionNotice),
             nameof(ConnectionNoticeTone),
             nameof(ConnectionNoticeTitle),

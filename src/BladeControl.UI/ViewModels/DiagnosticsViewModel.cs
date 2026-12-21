@@ -14,6 +14,11 @@ public sealed record DiagnosticItem(
     StatusTone Tone = StatusTone.Neutral)
 {
     public bool HasDetail => !string.IsNullOrWhiteSpace(Detail);
+
+    // Screen readers read a listed item by its text.
+    public override string ToString() =>
+        $"{Label}: {(Value == Display.Unavailable ? "not available" : Value)}" +
+        (HasDetail ? $". {Detail}" : string.Empty);
 }
 
 public sealed class DiagnosticGroup : ObservableObject
@@ -33,6 +38,8 @@ public sealed class DiagnosticGroup : ObservableObject
     }
 
     public ObservableCollection<DiagnosticItem> Items { get; }
+
+    public override string ToString() => Title;
 
     internal void Replace(IEnumerable<DiagnosticItem> items)
     {
@@ -70,6 +77,8 @@ public sealed class RuntimeEventViewModel : ObservableObject
     public string? Detail { get; }
 
     public bool HasDetail => !string.IsNullOrEmpty(Detail);
+
+    public override string ToString() => $"{Timestamp}, {Kind}. {Message}";
 
     public bool IsExpanded
     {
