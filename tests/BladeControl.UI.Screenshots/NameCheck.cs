@@ -154,8 +154,9 @@ internal sealed partial class NameCheck(string output)
         states.Add(state);
     }
 
-    // "BladeControl.UI.ViewModels.X", "System.Windows.X", or a record's "X { A = …".
-    [GeneratedRegex(@"\b(BladeControl|System)\.\w+|^\w+ \{ ")]
+    // "BladeControl.UI.ViewModels.X", "System.Windows.X", or a record's "X { A = …". The pipe's
+    // address, "BladeControl.Runtime.v1", is real text and must not match.
+    [GeneratedRegex(@"\b(BladeControl|System)(\.[A-Z]\w*)+(?![\w.])|^\w+ \{ ")]
     private static partial Regex TypeName();
 
     private sealed record Problem(string Place, string Control, string Name, string Reason);
