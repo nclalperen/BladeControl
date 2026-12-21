@@ -137,18 +137,18 @@ The page shows current and pending policy, initializes pending state from the fi
 Runtime report, and supports explicit refresh and restore-from-current. Synchronization is
 read-only and never applies a profile. A mode or level changed by a shortcut or other
 software while Dynamic runs is read again, and the selection follows it unless a choice is
-waiting to be applied. After an emergency, when the runtime refuses reads, the page shows
-the mode named in the emergency status. The page offers only these hardware-validated
-choices:
+waiting to be applied. A change made by another client, such as the command line, is read
+again whether or not Dynamic runs. After an emergency, when the runtime refuses reads, the
+page shows the state the handoff read back. The page offers these choices:
 
 - modes: Balanced, Silent, and Custom;
-- Custom CPU: Low or Medium;
-- Custom GPU: Low.
+- Custom CPU: Low, Medium, High or Boost;
+- Custom GPU: Low, Medium or High.
 
-Modeled CPU High/Boost/Overclock and GPU Medium/High values may be visible for context but
-are disabled as **Not hardware validated**. If Runtime Core reports one of these values,
-or the two zones disagree, the actual state is shown without substituting Balanced and
-Apply remains blocked until the user deliberately chooses a complete validated policy.
+`PerformanceLevelPolicy` decides which levels can be chosen. A level it does not list is
+shown disabled as **Locked**; Overclock is not shown. If Runtime Core reports a level that
+is not listed, or the two zones disagree, the actual state is shown without substituting
+Balanced and Apply remains blocked until the user deliberately chooses a complete policy.
 There is no bypass. Apply is available only while Runtime Core is `Stopped`.
 
 ### Fans & Thermal

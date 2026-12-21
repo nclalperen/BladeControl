@@ -1,3 +1,4 @@
+using BladeControl.Razer;
 using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
@@ -5,7 +6,7 @@ using BladeControl.UI.Services;
 namespace BladeControl.UI.ViewModels;
 
 /// <summary>
-/// One selectable policy value. Values the backend models but has not hardware-validated are
+/// One selectable policy value. Values that <see cref="PerformanceLevelPolicy"/> locks are
 /// listed with <see cref="IsAvailable"/> false and can never become the selection — there is
 /// deliberately no force/raw/unsafe path in this UI.
 /// </summary>
@@ -48,9 +49,7 @@ public sealed class PolicyOptionViewModel : ObservableObject
 
 public sealed class PerformanceViewModel : PageViewModel
 {
-    private const string NotValidated =
-        "Not hardware validated. Runtime Core rejects this value, so BladeControl does not " +
-        "offer it. There is no bypass.";
+    private const string Locked = "Locked in this version. BladeControl does not set this level.";
 
     private string _selectedMode = "Balanced";
     private PerformanceStateDto? _lastState;
@@ -64,7 +63,16 @@ public sealed class PerformanceViewModel : PageViewModel
     private bool _pendingInitialized;
     private bool _modeSelectionConfirmed;
 
-    public PerformanceViewModel(RuntimeConnection connection, CancellationToken lifetime)
+    /// <param name="allowsCpu">
+    /// Which CPU levels can be chosen. <see cref="PerformanceLevelPolicy"/> unless a test locks
+    /// one.
+    /// </param>
+    /// <param name="allowsGpu">The same for the GPU.</param>
+    public PerformanceViewModel(
+        RuntimeConnection connection,
+        CancellationToken lifetime,
+        Func<RazerCpuPerformanceLevel, bool>? allowsCpu = null,
+        Func<RazerGpuPerformanceLevel, bool>? allowsGpu = null)
         : base(
             connection,
             lifetime,
@@ -91,12 +99,14 @@ public sealed class PerformanceViewModel : PageViewModel
                 "Choose CPU and GPU performance levels explicitly.",
                 true)
         ];
+        Func<RazerCpuPerformanceLevel, bool> cpuAllowed = allowsCpu ?? PerformanceLevelPolicy.Allows;
+        Func<RazerGpuPerformanceLevel, bool> gpuAllowed = allowsGpu ?? PerformanceLevelPolicy.Allows;
         CpuLevels =
         [
-            new PolicyOptionViewModel("Low", "Low", "Lowest CPU power ceiling.", true),
-            new PolicyOptionViewModel("Medium", "Medium", "Balanced CPU power ceiling.", true),
-            new PolicyOptionViewModel("High", "High", "Raised CPU power ceiling.", true),
-            new PolicyOptionViewModel("Boost", "Boost", "Highest CPU power ceiling.", true)
+            Cpu(RazerCpuPerformanceLevel.Low, "Lowest CPU power ceiling."),
+            Cpu(RazerCpuPerformanceLevel.Medium, "Balanced CPU power ceiling."),
+            Cpu(RazerCpuPerformanceLevel.High, "Raised CPU power ceiling."),
+            Cpu(RazerCpuPerformanceLevel.Boost, "Highest CPU power ceiling.")
 
             // Overclock is deliberately absent. It is excluded so BladeControl cannot interfere
             // with tuning done in XTU, and the runtime will not send it either. A machine
@@ -105,15 +115,21 @@ public sealed class PerformanceViewModel : PageViewModel
         ];
         GpuLevels =
         [
-            new PolicyOptionViewModel("Low", "Low", "Lowest GPU power ceiling.", true),
-            new PolicyOptionViewModel("Medium", "Medium", "Raised GPU power ceiling.", true),
-            new PolicyOptionViewModel("High", "High", "Highest GPU power ceiling.", true)
+            Gpu(RazerGpuPerformanceLevel.Low, "Lowest GPU power ceiling."),
+            Gpu(RazerGpuPerformanceLevel.Medium, "Raised GPU power ceiling."),
+            Gpu(RazerGpuPerformanceLevel.High, "Highest GPU power ceiling.")
         ];
 
         ApplyCommand = new AsyncRelayCommand(ApplyAsync, () => CanApply);
         RestoreCommand = new RelayCommand(RestoreFromCurrent, () => _hasCurrentState);
         RefreshCommand = new AsyncRelayCommand(RefreshFromRuntimeAsync, () => Connection.IsOnline);
         SyncSelectionFlags();
+
+        PolicyOptionViewModel Cpu(RazerCpuPerformanceLevel level, string description) =>
+            new(level.ToString(), level.ToString(), description, cpuAllowed(level), Locked);
+
+        PolicyOptionViewModel Gpu(RazerGpuPerformanceLevel level, string description) =>
+            new(level.ToString(), level.ToString(), description, gpuAllowed(level), Locked);
     }
 
     public IReadOnlyList<PolicyOptionViewModel> Modes { get; }
@@ -206,8 +222,8 @@ public sealed class PerformanceViewModel : PageViewModel
                   IsCustomSelected &&
                   (!HasAvailableCpuLevel(_selectedCpuLevel) ||
                    !HasAvailableGpuLevel(_selectedGpuLevel))
-                    ? "The reported Custom levels are not hardware validated. Choose " +
-                        "validated CPU and GPU levels before applying."
+                    ? "BladeControl does not set the reported Custom levels. Choose CPU and " +
+                        "GPU levels that are not locked before applying."
                     : null);
 
     public bool HasApplyBlockedReason => !string.IsNullOrEmpty(ApplyBlockedReason);

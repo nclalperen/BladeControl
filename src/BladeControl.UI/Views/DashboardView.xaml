@@ -203,7 +203,8 @@
                     <StackPanel>
                         <TextBlock Text="PERFORMANCE" Style="{StaticResource EyebrowTextStyle}" />
                         <TextBlock Text="{Binding PerformanceMode}" Margin="0,12,0,2" FontSize="22" FontWeight="SemiBold" />
-                        <TextBlock Style="{StaticResource CaptionTextStyle}">
+                        <TextBlock Style="{StaticResource CaptionTextStyle}"
+                                   Visibility="{Binding HasPerformanceLevels, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <Run Text="CPU " /><Run Text="{Binding CpuPerformanceLevel, Mode=OneWay}" /><Run Text="  ·  GPU " /><Run Text="{Binding GpuPerformanceLevel, Mode=OneWay}" />
                         </TextBlock>
                         <TextBlock Text="{Binding ThermalSession}" Margin="0,16,0,0" FontWeight="SemiBold" Foreground="{Binding ThermalSessionTone, Converter={StaticResource StatusToneBrushConverter}}" />

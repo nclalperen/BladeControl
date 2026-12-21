@@ -83,17 +83,8 @@ public sealed partial record EmergencyMessage(
             : ("Dynamic stopped for safety.", "Diagnostics has the reason.");
     }
 
-    /// <summary>The performance mode a completed handoff left the laptop in, if it says.</summary>
-    public static string? ModeLeftIn(string? emergencyStatus) =>
-        HandoffCompleted().Match(emergencyStatus ?? string.Empty) is { Success: true } completed
-            ? completed.Groups["mode"].Value
-            : null;
-
     private static string Degrees(Match match) =>
         $"{WholeDegrees().Replace(match.Groups["value"].Value, string.Empty)} °C";
-
-    [GeneratedRegex(@"^Emergency handoff to (?<mode>Balanced|Silent|Custom) \+ Auto completed:")]
-    private static partial Regex HandoffCompleted();
 
     [GeneratedRegex(@"\b(?<part>CPU|GPU) (Package|core) temperature reached (?<value>[\d.,]+) C\b")]
     private static partial Regex TemperatureReached();

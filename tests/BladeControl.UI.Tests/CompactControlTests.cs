@@ -1,3 +1,4 @@
+using BladeControl.Razer;
 using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
@@ -532,16 +533,17 @@ public sealed class CompactControlTests
         try
         {
             CollectionAssert.AreEquivalent(
-                new[] { "Low", "Medium", "High", "Boost" },
-                compact.CpuLevels.Select(level => level.Value).ToArray());
+                PerformanceLevelPolicy.CpuLevels.Select(level => level.ToString()).ToArray(),
+                compact.CpuLevels
+                    .Where(level => level.IsAvailable)
+                    .Select(level => level.Value)
+                    .ToArray());
             CollectionAssert.AreEquivalent(
-                new[] { "Low", "Medium", "High" },
-                compact.GpuLevels.Select(level => level.Value).ToArray());
-
-            Assert.IsTrue(
-                compact.CpuLevels.All(level => level.IsAvailable),
-                "Anything offered must be selectable.");
-            Assert.IsTrue(compact.GpuLevels.All(level => level.IsAvailable));
+                PerformanceLevelPolicy.GpuLevels.Select(level => level.ToString()).ToArray(),
+                compact.GpuLevels
+                    .Where(level => level.IsAvailable)
+                    .Select(level => level.Value)
+                    .ToArray());
             Assert.IsFalse(compact.CpuLevels.Any(level => level.Value == "Overclock"));
         }
         finally

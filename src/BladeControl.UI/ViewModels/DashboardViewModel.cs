@@ -294,6 +294,14 @@ public sealed class DashboardViewModel : PageViewModel
         ? $"Last reported · {Display.Text(Connection.Performance.Mode.Zone1PerformanceMode)}"
         : Display.Text(Connection.Performance?.Mode.Zone1PerformanceMode);
 
+    /// <summary>
+    /// The levels apply only in Custom. In another mode they are left over from the last time it
+    /// was used.
+    /// </summary>
+    public bool HasPerformanceLevels =>
+        Connection.Performance?.Mode is { } mode &&
+        (mode.Zone1PerformanceMode is "Custom" || mode.Zone2PerformanceMode is "Custom");
+
     public string CpuPerformanceLevel => Display.Text(Connection.Performance?.CpuLevel);
 
     public string GpuPerformanceLevel => Display.Text(Connection.Performance?.GpuLevel);
@@ -487,7 +495,7 @@ public sealed class DashboardViewModel : PageViewModel
             nameof(FanTarget), nameof(FanTargetDetail),
             nameof(FirmwareFanMode), nameof(FirmwareFanModeLabel),
             nameof(FirmwareFan1Value), nameof(FirmwareFan2Value),
-            nameof(PerformanceMode), nameof(CpuPerformanceLevel), nameof(GpuPerformanceLevel),
+            nameof(PerformanceMode), nameof(HasPerformanceLevels), nameof(CpuPerformanceLevel), nameof(GpuPerformanceLevel),
             nameof(CustomButtonLabel),
             nameof(ProfileBlockedReason), nameof(HasProfileBlockedReason),
             nameof(StartBlockedReason), nameof(HasStartBlockedReason),

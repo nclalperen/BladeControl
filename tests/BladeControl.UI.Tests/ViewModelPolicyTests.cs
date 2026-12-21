@@ -1,3 +1,4 @@
+using BladeControl.Razer;
 using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
@@ -17,11 +18,22 @@ public sealed class ViewModelPolicyTests
         var viewModel = new PerformanceViewModel(connection, CancellationToken.None);
         viewModel.Refresh();
 
-        // The levels the owner asked for are selectable.
-        Assert.IsTrue(viewModel.TrySelectCpuLevel("High"));
-        Assert.IsTrue(viewModel.TrySelectCpuLevel("Boost"));
-        Assert.IsTrue(viewModel.TrySelectGpuLevel("Medium"));
-        Assert.IsTrue(viewModel.TrySelectGpuLevel("High"));
+        // One list decides, so locking a level there reaches this page.
+        foreach (PolicyOptionViewModel option in viewModel.CpuLevels)
+        {
+            Assert.AreEqual(
+                PerformanceLevelPolicy.CpuLevels.Any(level => level.ToString() == option.Value),
+                viewModel.TrySelectCpuLevel(option.Value),
+                option.Value);
+        }
+
+        foreach (PolicyOptionViewModel option in viewModel.GpuLevels)
+        {
+            Assert.AreEqual(
+                PerformanceLevelPolicy.GpuLevels.Any(level => level.ToString() == option.Value),
+                viewModel.TrySelectGpuLevel(option.Value),
+                option.Value);
+        }
 
         // Overclock is not offered at all, so it cannot be selected by name either. It is
         // excluded so BladeControl cannot interfere with tuning done in XTU.
@@ -33,6 +45,39 @@ public sealed class ViewModelPolicyTests
 
         // Selecting a level is not applying one.
         Assert.AreEqual(0, client.PerformanceRequests.Count);
+    }
+
+    /// <summary>A level that failed on the laptop is locked, and is then only shown.</summary>
+    [TestMethod]
+    public async Task ALockedLevelIsShownButCannotBeChosenOrApplied()
+    {
+        var client = new FakeRuntimeUiClient
+        {
+            PerformanceState = Performance("Custom", "Boost", "High")
+        };
+        using var connection = new RuntimeConnection(client, new ImmediateUiDispatcher());
+        await connection.PollOnceAsync(CancellationToken.None);
+        var viewModel = new PerformanceViewModel(
+            connection,
+            CancellationToken.None,
+            level => level != RazerCpuPerformanceLevel.Boost,
+            level => level != RazerGpuPerformanceLevel.High);
+        viewModel.Refresh();
+
+        Assert.AreEqual("Custom · CPU Boost · GPU High", viewModel.CurrentSummary);
+        Assert.IsFalse(viewModel.CanApply);
+        StringAssert.Contains(viewModel.ApplyBlockedReason, "not locked");
+        PolicyOptionViewModel boost = viewModel.CpuLevels.Single(item => item.Value == "Boost");
+        Assert.IsFalse(boost.IsAvailable);
+        StringAssert.Contains(boost.Tooltip, "Locked");
+
+        Assert.IsTrue(viewModel.TrySelectCpuLevel("Low"));
+        Assert.IsTrue(viewModel.TrySelectGpuLevel("Low"));
+        Assert.IsTrue(viewModel.CanApply);
+        Assert.IsFalse(viewModel.TrySelectCpuLevel("Boost"));
+        Assert.IsFalse(viewModel.TrySelectGpuLevel("High"));
+        Assert.AreEqual("Low", viewModel.SelectedCpuLevel);
+        Assert.AreEqual("Low", viewModel.SelectedGpuLevel);
     }
 
     /// <summary>
@@ -1145,8 +1190,8 @@ public sealed class ViewModelPolicyTests
 
         // The reported state is shown accurately; the user just has to pick something this
         // build will send before it can apply.
-        Assert.IsTrue(viewModel.TrySelectCpuLevel("Boost"));
-        Assert.IsTrue(viewModel.TrySelectGpuLevel("High"));
+        Assert.IsTrue(viewModel.TrySelectCpuLevel(PerformanceLevelPolicy.CpuLevels[^1].ToString()));
+        Assert.IsTrue(viewModel.TrySelectGpuLevel(PerformanceLevelPolicy.GpuLevels[^1].ToString()));
         dashboard.Refresh();
 
         Assert.IsTrue(viewModel.CanApply);

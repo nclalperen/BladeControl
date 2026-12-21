@@ -51,11 +51,21 @@ internal sealed record Scenario(
         new(
             "emergency-silent",
             SetDynamic,
-            (fake, _) => SetEmergency(
-                fake,
-                "EmergencyHandoff",
-                "Emergency handoff to Silent + Auto completed: GPU core temperature reached " +
-                    "78.5 C, within 2 C of the 80 C hardware shutdown limit."),
+            (fake, _) =>
+            {
+                SetEmergency(
+                    fake,
+                    "EmergencyHandoff",
+                    "Emergency handoff to Silent + Auto completed: GPU core temperature reached " +
+                        "78.5 C, within 2 C of the 80 C hardware shutdown limit.");
+                fake.Status = fake.Status with
+                {
+                    PerformanceAfterEmergency = fake.PerformanceState with
+                    {
+                        Mode = new RuntimeModeDto("Silent", "Auto", "Silent", "Auto")
+                    }
+                };
+            },
             ["Dashboard", "Performance"]),
         new(
             "emergency-unconfirmed",
