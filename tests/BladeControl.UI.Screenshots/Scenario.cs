@@ -1,0 +1,122 @@
+using BladeControl.Runtime;
+using BladeControl.UI.Ipc;
+using BladeControl.UI.ViewModels;
+
+namespace BladeControl.UI.Screenshots;
+
+/// <summary>One state of the laptop, and the Full App pages worth seeing in it.</summary>
+/// <param name="Name">Names the picture files, so keep it stable.</param>
+/// <param name="Arrange">Sets up the sample runtime before the app first asks it anything.</param>
+/// <param name="Change">What happens once the app is connected and showing readings.</param>
+/// <param name="Pages">Page keys. The compact panel is always captured.</param>
+internal sealed record Scenario(
+    string Name,
+    Action<FakeRuntimeUiClient>? Arrange,
+    Action<FakeRuntimeUiClient, ShellViewModel>? Change,
+    IReadOnlyList<string> Pages)
+{
+    private static readonly string[] AllPages =
+        ["Dashboard", "Performance", "Fans", "Monitoring", "Diagnostics"];
+
+    public static IReadOnlyList<Scenario> All { get; } =
+    [
+        new("firmware", null, null, AllPages),
+        new("custom", fake => SetPerformance(fake, "Custom"), null, ["Dashboard", "Performance"]),
+        new("fixed-chosen", null, (_, shell) => shell.FansThermal.Mode = CoolingMode.Fixed, ["Fans"]),
+        new("fixed", SetFixed, null, AllPages),
+        new(
+            "fixed-dynamic-chosen",
+            SetFixed,
+            (_, shell) => shell.FansThermal.Mode = CoolingMode.DynamicCurve,
+            ["Fans"]),
+        new("dynamic", SetDynamic, null, AllPages),
+        new(
+            "emergency-heat",
+            SetDynamic,
+            (fake, _) => SetEmergency(
+                fake,
+                "EmergencyHandoff",
+                "Emergency firmware handoff required: CPU Package temperature reached 100.0 C, " +
+                    "at or above the 100 C immediate limit."),
+            ["Dashboard", "Performance", "Fans", "Diagnostics"]),
+        new(
+            "emergency-no-readings",
+            SetDynamic,
+            (fake, _) => SetEmergency(
+                fake,
+                "EmergencyHandoff",
+                "Emergency firmware handoff required: CPU Package temperature is stale " +
+                    "(age 3.2 s, limit 3.0 s)."),
+            ["Dashboard", "Fans"]),
+        new(
+            "emergency-unconfirmed",
+            SetDynamic,
+            (fake, _) => SetEmergency(
+                fake,
+                "Faulted",
+                "Emergency Balanced + Auto handoff failed: the watchdog could not confirm Auto."),
+            ["Dashboard", "Fans"]),
+        new(
+            "performance-failed",
+            fake => SetPerformance(fake, "Balanced"),
+            (fake, shell) =>
+            {
+                fake.RejectCommandsWith = "The firmware did not confirm the change.";
+                shell.Performance.TrySelectMode("Custom");
+                shell.Performance.ApplyCommand.Execute(null);
+            },
+            ["Performance"]),
+        new(
+            "fixed-failed",
+            null,
+            (fake, shell) =>
+            {
+                fake.RejectCommandsWith = "The firmware did not confirm the change.";
+                shell.FansThermal.Mode = CoolingMode.Fixed;
+                shell.FansThermal.ApplyFixedCommand.Execute(null);
+            },
+            ["Fans"]),
+        new("offline", SetFixed, (fake, _) => fake.IsOnline = false, AllPages),
+        new("never-connected", fake => fake.IsOnline = false, null, ["Dashboard", "Fans"])
+    ];
+
+    private static void SetPerformance(FakeRuntimeUiClient fake, string mode) =>
+        fake.PerformanceState = fake.PerformanceState with
+        {
+            Mode = new RuntimeModeDto(mode, "Auto", mode, "Auto")
+        };
+
+    private static void SetFixed(FakeRuntimeUiClient fake)
+    {
+        fake.Status = fake.Status with
+        {
+            CurrentProfile = "Fan/Fixed",
+            CurrentEffectiveFanTargetRpm = 3500
+        };
+        fake.FanState = new FanStateDto(
+            new RuntimeModeDto("Balanced", "Manual", "Balanced", "Manual"),
+            3500,
+            3500);
+    }
+
+    private static void SetDynamic(FakeRuntimeUiClient fake) =>
+        fake.Status = fake.Status with
+        {
+            State = "Running",
+            SessionId = Guid.Parse("00000000-0000-0000-0000-000000000001"),
+            StartTimestamp = DateTimeOffset.UtcNow.AddMinutes(-3),
+            CurrentProfile = "Thermal/default",
+            CurrentEffectiveFanTargetRpm = 3400,
+            Scheduler = RuntimeUiSampleData.Scheduler(360, 0, 500, 370, 390)
+        };
+
+    private static void SetEmergency(FakeRuntimeUiClient fake, string state, string reason) =>
+        fake.Status = fake.Status with
+        {
+            State = state,
+            CurrentProfile = null,
+            CurrentEffectiveFanTargetRpm = null,
+            EmergencyStatus = reason,
+            LastFailureReason = reason
+        };
+}

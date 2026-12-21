@@ -263,6 +263,23 @@ Values are sanitized when loaded, and a missing, corrupt, or unwritable preferen
 falls back safely without preventing startup. No performance profile, fan target, thermal
 curve, hardware ownership state, or runtime configuration is duplicated in UI storage.
 
+## Pictures of the interface
+
+`tests/BladeControl.UI.Screenshots` opens the real compact panel and Full App on sample data and
+saves a PNG of each state: every cooling mode, the emergencies, a refused command, and no
+connection. It uses the in-memory client, so it needs no service and cannot reach hardware.
+
+CI runs it on every push and keeps the result for 14 days as the `interface-pictures` artifact.
+Nothing compares the pictures; the job fails only if a window does not draw. The same artifact has
+`names.md`, which lists every control a screen reader would announce with no name, a bare symbol,
+or an internal type name, and `bindings.txt`, which lists failed bindings.
+
+To run it on a Windows PC:
+
+```text
+dotnet run --project tests/BladeControl.UI.Screenshots -c Release -- artifacts/interface-pictures
+```
+
 ## Known backend limits
 
 Two of the five limits GUI v0.1 was designed to degrade around have since been closed: the
