@@ -185,12 +185,26 @@ internal static class Program
     {
         text.Append(' ', depth * 2)
             .Append(peer.GetAutomationControlType()).Append(" | ")
-            .Append(peer.GetName()).Append(" | focusable=")
-            .Append(peer.IsKeyboardFocusable()).Append(" enabled=")
-            .Append(peer.IsEnabled()).AppendLine();
+            .Append(Read(peer.GetName)).Append(" | focusable=")
+            .Append(Read(() => peer.IsKeyboardFocusable().ToString())).Append(" enabled=")
+            .Append(Read(() => peer.IsEnabled().ToString())).Append(" offscreen=")
+            .Append(Read(() => peer.IsOffscreen().ToString())).AppendLine();
         foreach (AutomationPeer child in peer.GetChildren() ?? [])
         {
             Walk(child, depth + 1, text);
+        }
+    }
+
+    // A list item whose container has not been generated throws from WPF's own peer.
+    private static string Read(Func<string> value)
+    {
+        try
+        {
+            return value();
+        }
+        catch (NullReferenceException)
+        {
+            return "<not generated>";
         }
     }
 
