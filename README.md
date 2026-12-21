@@ -63,20 +63,20 @@ with `Escape`.
 │ BladeControl                    ↗  × │
 │ ● Online                             │
 │                                      │
-│  CPU        FIRMWARE AUTO      GPU   │
+│  CPU          FIRMWARE         GPU   │
 │  61.5 °C          —         52.0 °C  │
-│              firmware owns           │
-│                 cooling              │
+│            profile snapshot ·        │
+│             Balanced curve           │
 │ ┌──────────────────────────────────┐ │
 │ │ PERFORMANCE                      │ │
 │ │ [ Balanced ] Silent    Custom    │ │
 │ └──────────────────────────────────┘ │
 │ ┌──────────────────────────────────┐ │
 │ │ COOLING                          │ │
-│ │ [  Auto   ]  Fixed    Dynamic    │ │
+│ │ [ Firmware ] Fixed    Dynamic    │ │
 │ └──────────────────────────────────┘ │
 │ ⌄ Settings                           │
-│ ● Firmware Auto   Diagnostics  Full  │
+│ ● Stopped    Diagnostics   Full App  │
 └──────────────────────────────────────┘
 ```
 
@@ -85,8 +85,8 @@ machine** — the controller's fan register echoes the last commanded target, Li
 exposes no fan sensors, NVML reports fan speed unavailable, and `Win32_Fan` leaves its speed
 fields empty. So the panel shows the *target* under Fixed and Dynamic, labelled as a target, and
 under firmware Auto it shows nothing at all: there is no BladeControl target then, and the last
-one is a leftover from a mode you have already left. The heading changes to `FIRMWARE AUTO` to
-say who is in charge.
+one is a leftover from a mode you have already left. The heading changes to `FIRMWARE` to say who
+is in charge.
 
 One fan control is offered, not two. The machine has two fans and the runtime addresses and
 verifies each zone separately, but setting them independently is a decision with no basis and an
@@ -122,7 +122,7 @@ single elevation prompt. That installs:
 You never need PowerShell, and the user interface itself never asks for elevation — it is a
 thin IPC client with no hardware access of its own.
 
-**Verify your download.** Pre-release builds are unsigned, so Windows shows an
+**Verify your download.** The builds are unsigned, so Windows shows an
 unknown-publisher warning. Check the SHA-256 hash against `SHA256SUMS.txt` published with the
 release. See [docs/code-signing.md](docs/code-signing.md).
 
@@ -195,7 +195,9 @@ Further known backend limits are recorded in [docs/gui-backend-needs.md](docs/gu
 
 ## Building from source
 
-Requires the .NET 8 SDK on Windows x64. For the installer, the WiX 5 CLI:
+Requires Microsoft's .NET 8 SDK on Windows x64, in a recent version.
+SDK 8.0.318 and 8.0.428 are known to build it; 8.0.134 and 8.0.206 stop with a compiler error.
+For the installer, the WiX 5 CLI:
 
 ```bash
 dotnet tool install --global wix --version 5.0.2
@@ -253,7 +255,7 @@ Stop the installed service first — only one host may own the hardware.
 | [docs/ipc-security.md](docs/ipc-security.md) | Pipe threat model and ACL |
 | [docs/install-test-checklist.md](docs/install-test-checklist.md) | Manual installer validation on a reference machine |
 | [docs/code-signing.md](docs/code-signing.md) | Where Authenticode signing belongs |
-| [docs/license-recommendation.md](docs/license-recommendation.md) | Licence analysis and recommendation |
+| [docs/license-recommendation.md](docs/license-recommendation.md) | Historical: the licence analysis from before GPL-3.0 was chosen |
 | [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) | Dependency and licence audit |
 | [SECURITY.md](SECURITY.md) | Reporting a vulnerability |
 
@@ -272,9 +274,10 @@ published by the Free Software Foundation, either version 3 or (at your option) 
 version. It is distributed in the hope that it will be useful, but **without any warranty** —
 see the [warning](#warning) below and sections 15 and 16 of the licence.
 
-Every shipped dependency is compatible: MPL-2.0 (LibreHardwareMonitorLib and friends),
-Apache-2.0 (HidSharp, one-way compatible with GPL-3.0), and MIT (.NET runtime,
-`Microsoft.Extensions.*`). See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the audit
+The shipped dependencies are under MPL-2.0 (LibreHardwareMonitorLib and friends), Apache-2.0
+(HidSharp, one-way compatible with GPL-3.0) and MIT (.NET, `Microsoft.Extensions.*`), except for
+four native Windows files inside .NET that carry Microsoft's own licences.
+See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the audit
 and [docs/license-recommendation.md](docs/license-recommendation.md) for why GPL-3.0 was chosen
 over the alternatives.
 

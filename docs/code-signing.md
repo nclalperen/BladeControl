@@ -2,7 +2,7 @@
 
 ## Current state
 
-**Pre-release builds are unsigned.** Windows shows an unknown-publisher warning on the MSI and
+**Every published build so far is unsigned.** Windows shows an unknown-publisher warning on the MSI and
 SmartScreen may block it. This is stated plainly rather than worked around: BladeControl does
 not fake, borrow, or self-sign a signature that would imply trust it has not earned.
 
@@ -10,7 +10,7 @@ The integrity check available today is the SHA-256 hash published as `SHA256SUMS
 release. Verify before installing:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\BladeControl-0.1.6-win-x64.msi
+Get-FileHash -Algorithm SHA256 .\BladeControl-<version>-win-x64.msi
 ```
 
 ## What is already in place
@@ -61,7 +61,7 @@ and already-shipped installers start warning.
 |---|---|
 | Type | OV or EV code-signing certificate |
 | Storage | Hardware token, HSM, or a cloud signing service. Since June 2023 the CA/Browser Forum baseline requires private keys on FIPS 140-2 Level 2 hardware — a PFX file on disk is no longer issuable for public trust. |
-| Reputation | A fresh OV certificate still accrues SmartScreen reputation over downloads and time. EV certificates get immediate reputation. For a project distributing a hardware-control MSI, EV is worth the cost difference. |
+| Reputation | Neither type is trusted by SmartScreen at once: reputation builds up over downloads and time. EV used to skip this, but [Microsoft ended that in 2024](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options), so SmartScreen is no longer a reason to pay for EV. |
 
 ## Credential handling — non-negotiable
 
@@ -88,6 +88,6 @@ Microsoft attestation or WHQL.
 
 ## Until then
 
-The README says the build is unsigned, the installer's pre-release terms say it, and the release
-notes should say it too. A user who is told "this is unsigned, here is the hash" is better served
+The README says the build is unsigned, and so does the text the release workflow puts on each
+release. The installer does not say it. A user who is told "this is unsigned, here is the hash" is better served
 than one who meets an unexplained SmartScreen warning.
