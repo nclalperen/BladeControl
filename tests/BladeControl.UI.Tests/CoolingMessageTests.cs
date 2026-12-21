@@ -44,7 +44,7 @@ public sealed class CoolingMessageTests
         "Too hot.",
         "CPU reached 100 °C.")]
     [DataRow(
-        "Emergency Balanced + Auto handoff completed: GPU core temperature reached 78.5 C, within 2 C of the 80 C hardware shutdown limit.",
+        "Emergency handoff to Balanced + Auto completed: GPU core temperature reached 78.5 C, within 2 C of the 80 C hardware shutdown limit.",
         "Too hot.",
         "GPU reached 78.5 °C.")]
     [DataRow(
@@ -64,7 +64,7 @@ public sealed class CoolingMessageTests
         "Temperature readings stopped.",
         "GPU temperature was missing or out of date.")]
     [DataRow(
-        "Emergency Balanced + Auto handoff completed: Razer watchdog read failed: timeout.",
+        "Emergency handoff to Silent + Auto completed: Razer watchdog read failed: timeout.",
         "Dynamic stopped for safety.",
         "Diagnostics has the reason.")]
     public async Task TheEmergencyMessageSaysWhatHappenedAndNeverGuessesHeat(
