@@ -414,7 +414,7 @@ public sealed class PerformanceChangeDuringSessionTests
     }
 
     /// <summary>
-    /// Vendor software can select levels this build is not cleared to write. They cannot become
+    /// Another tool can select Overclock, which this build never writes. It cannot become
     /// a promise to restore, and trying to would make the stop itself throw.
     /// </summary>
     [TestMethod]
@@ -422,7 +422,7 @@ public sealed class PerformanceChangeDuringSessionTests
     {
         await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
         rig.ChangeOutside(RazerPerformanceMode.Custom, Silent);
-        rig.Transport.CpuLevel = RazerCpuPerformanceLevel.High;
+        rig.Transport.CpuLevel = RazerCpuPerformanceLevel.Overclock;
         await rig.RunFor(5.5);
         Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
 

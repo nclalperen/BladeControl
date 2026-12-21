@@ -309,11 +309,13 @@ public sealed class PerformanceControlTests
         Assert.AreEqual(1, transport.WriteCount);
     }
 
+    /// <summary>
+    /// Overclock is known to the protocol and still never sent; 0x05 is not known at all.
+    /// </summary>
     [DataTestMethod]
-    [DataRow((byte)0x02)]
-    [DataRow((byte)0x03)]
     [DataRow((byte)0x04)]
-    public void UnverifiedCpuLevelsAreRejectedBeforeTransport(byte level)
+    [DataRow((byte)0x05)]
+    public void CpuLevelsOutsideThePolicyAreRejectedBeforeTransport(byte level)
     {
         using var transport = CreateTransport(
             RazerPerformanceMode.Custom,
@@ -328,10 +330,8 @@ public sealed class PerformanceControlTests
         Assert.AreEqual(0, transport.Requests.Count);
     }
 
-    [DataTestMethod]
-    [DataRow((byte)0x01)]
-    [DataRow((byte)0x02)]
-    public void UnverifiedGpuLevelsAreRejectedBeforeTransport(byte level)
+    [TestMethod]
+    public void GpuLevelsOutsideThePolicyAreRejectedBeforeTransport()
     {
         using var transport = CreateTransport(
             RazerPerformanceMode.Custom,
@@ -342,7 +342,7 @@ public sealed class PerformanceControlTests
         Assert.ThrowsException<PerformanceCapabilityException>(() =>
             client.ApplyPerformanceProfile(PerformanceProfile.Custom(
                 RazerCpuPerformanceLevel.Medium,
-                new RazerGpuPerformanceLevel(level))));
+                new RazerGpuPerformanceLevel(0x03))));
         Assert.AreEqual(0, transport.Requests.Count);
     }
 

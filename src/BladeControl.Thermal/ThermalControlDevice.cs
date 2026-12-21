@@ -307,9 +307,8 @@ public sealed class RazerThermalControlDevice : IThermalControlDevice
         }
 
         if (state.Zone1PerformanceMode == RazerPerformanceMode.Custom &&
-            (state.CpuLevel == RazerCpuPerformanceLevel.Low ||
-             state.CpuLevel == RazerCpuPerformanceLevel.Medium) &&
-            state.GpuLevel == RazerGpuPerformanceLevel.Low)
+            PerformanceLevelPolicy.Allows(state.CpuLevel) &&
+            PerformanceLevelPolicy.Allows(state.GpuLevel))
         {
             profile = PerformanceProfile.Custom(state.CpuLevel, state.GpuLevel);
             rejection = null;
@@ -317,8 +316,8 @@ public sealed class RazerThermalControlDevice : IThermalControlDevice
         }
 
         rejection =
-            "the captured performance state is outside the hardware-validated restoration " +
-            $"policy ({state.Describe()})";
+            "the captured performance state is outside what this build can write back " +
+            $"({state.Describe()})";
         return false;
     }
 

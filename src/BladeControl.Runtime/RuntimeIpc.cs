@@ -355,17 +355,21 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
         }
     }
 
-    private static RazerCpuPerformanceLevel ParseCpuLevel(string? value) => value switch
-    {
-        "Low" => RazerCpuPerformanceLevel.Low,
-        "Medium" => RazerCpuPerformanceLevel.Medium,
-        _ => throw new FormatException("CPU level must be Low or Medium.")
-    };
+    private static RazerCpuPerformanceLevel ParseCpuLevel(string? value) =>
+        PerformanceLevelPolicy.TryParseCpu(
+            value,
+            StringComparison.Ordinal,
+            out RazerCpuPerformanceLevel level,
+            out string? rejection)
+            ? level
+            : throw new FormatException(rejection);
 
-    private static RazerGpuPerformanceLevel ParseGpuLevel(string? value) => value switch
-    {
-        "Low" => RazerGpuPerformanceLevel.Low,
-        _ => throw new FormatException("GPU level must be Low.")
-    };
-
+    private static RazerGpuPerformanceLevel ParseGpuLevel(string? value) =>
+        PerformanceLevelPolicy.TryParseGpu(
+            value,
+            StringComparison.Ordinal,
+            out RazerGpuPerformanceLevel level,
+            out string? rejection)
+            ? level
+            : throw new FormatException(rejection);
 }

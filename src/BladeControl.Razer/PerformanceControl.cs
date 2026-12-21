@@ -498,19 +498,16 @@ public sealed partial class RazerClient
 
         RazerCpuPerformanceLevel cpu = profile.CpuLevel!.Value;
         RazerGpuPerformanceLevel gpu = profile.GpuLevel!.Value;
-        if (cpu != RazerCpuPerformanceLevel.Low &&
-            cpu != RazerCpuPerformanceLevel.Medium)
+        if (!PerformanceLevelPolicy.Allows(cpu))
         {
             throw new PerformanceCapabilityException(
-                $"CPU level '{cpu}' is known by the protocol but is not yet " +
-                "hardware-validated on this device.");
+                PerformanceLevelPolicy.DescribeCpu(cpu.ToString()));
         }
 
-        if (gpu != RazerGpuPerformanceLevel.Low)
+        if (!PerformanceLevelPolicy.Allows(gpu))
         {
             throw new PerformanceCapabilityException(
-                $"GPU level '{gpu}' is known by the protocol but is not yet " +
-                "hardware-validated on this device.");
+                PerformanceLevelPolicy.DescribeGpu(gpu.ToString()));
         }
     }
 
@@ -570,9 +567,8 @@ public sealed partial class RazerClient
         // Dynamic session left the machine in whatever half-applied state it had reached and
         // attempted no recovery — the one situation where recovery matters most.
         //
-        // The level check is the one that still applies, and it now matches what this build will
-        // send: anything except Overclock, which cannot be written back and so cannot be
-        // restored to.
+        // Overclock disqualifies in every mode: BladeControl leaves a machine alone that has
+        // been tuned that way.
         bool cpuPermitted =
             state.CpuPerformanceLevel != RazerCpuPerformanceLevel.Overclock;
         if (!cpuPermitted)
@@ -592,7 +588,11 @@ public sealed partial class RazerClient
             return true;
         }
 
-        if (state.Zone1Mode.PerformanceMode == RazerPerformanceMode.Custom)
+        // Only Custom writes the levels, so only there does one this build will not send stand
+        // in the way.
+        if (state.Zone1Mode.PerformanceMode == RazerPerformanceMode.Custom &&
+            PerformanceLevelPolicy.Allows(state.CpuPerformanceLevel) &&
+            PerformanceLevelPolicy.Allows(state.GpuPerformanceLevel))
         {
             profile = PerformanceProfile.Custom(
                 state.CpuPerformanceLevel,
