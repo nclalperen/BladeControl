@@ -42,6 +42,8 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 - Start Dynamic is no longer offered while Fixed is on, because it always failed.
 - A change that fails is shown in red on every page, with the service's own reason and, when it is
   known, what the laptop is on instead.
+- The app shows a performance mode or level that a keyboard shortcut or other software changed
+  while Dynamic runs. It used to keep showing the old one.
 - The Fixed sliders start from the speed in force.
 - The CPU and GPU levels stay readable when Custom is not selected.
 - Without a connection to the service, the app says it cannot tell who controls the fans.
