@@ -143,7 +143,8 @@ public sealed class ThermalSelfTestRunner
             stages.Add(new ThermalSelfTestStageResult(
                 "B - Safe Manual baseline",
                 true,
-                "Balanced + Manual and firmware-reported 3000/3000 baseline validated."));
+                $"{runtime.FinalState!.Zone1PerformanceMode} + Manual and firmware-reported " +
+                "3000/3000 baseline validated."));
 
             for (int cycle = 0; cycle < 4 &&
                  runtime.State == ThermalControllerStateKind.Manual; cycle++)

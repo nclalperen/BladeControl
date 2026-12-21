@@ -106,8 +106,8 @@ so neither can be starved by the other reaching a threshold first.
 | ≥ 100 °C × 1 sample | hand back immediately |
 
 The GPU ladder is **not one table**. Its thresholds are derived from the thermal target the
-driver is currently enforcing, and that target follows the performance mode, so the mode the
-session qualified in decides the numbers:
+driver is currently enforcing, and that target follows the performance mode, so the mode in
+force decides the numbers:
 
 | Mode | keep control ≥ | release ≤ × 3 | firmware Auto ≥ × 3 | immediate handoff ≥ × 1 |
 |---|---|---|---|---|
@@ -116,9 +116,17 @@ session qualified in decides the numbers:
 
 Reading only the second row would understate every Balanced threshold by twelve degrees. A
 session runs in whichever mode the machine was already in — since v0.1.1 taking fan ownership
-does not move it to Balanced — and changing mode underneath a running session ends it, because
-the limits in force were derived for the mode it qualified in. See
-[known limitations](known-limitations.md).
+does not move it to Balanced — and changing mode during a session changes the row:
+
+- The limits are discovered again. At every rung the **stricter** of the old and new limits
+  applies at once.
+- The ladder relaxes only when a second discovery, at least five seconds later, reports the same
+  limits. How quickly the driver follows a mode change has not been measured, so one reading is
+  not trusted to raise a threshold.
+- If the new mode does not qualify, the fans go back to firmware Auto and the emergency latch is
+  set, exactly as if it had failed to qualify at the start.
+
+See [known limitations](known-limitations.md).
 
 In both rows the numbers mean the same things: keep-control is the device's max operating
 temperature, firmware-Auto handoff is its hardware slowdown point, and immediate handoff is one
@@ -138,13 +146,16 @@ delay an upward response to a hot part.
 ### The watchdog
 
 Every five seconds BladeControl re-reads both zones and confirms two things: that it still holds
-Manual in both, and that the performance mode is still the one the session qualified in. If
+Manual in both, and that the performance mode is still the one the limits were derived for. If
 firmware or another application has taken the fans back, the session ends.
 
 The mode check is there because the GPU thermal limits are derived from the mode's thermal
 target — 87/89/92 in Balanced, 75/77/80 in Silent and Custom. A mode change from outside leaves
 the fan mode untouched, so ownership would look intact while the ladder used limits that no
-longer describe the machine. That also ends the session, handing the fans back to firmware.
+longer describe the machine. The limits are therefore derived again, as described above, and the
+session continues; it ends only if the new mode does not qualify. A change made through
+BladeControl, including one to the CPU or GPU level inside Custom, does not wait for the
+watchdog: the limits are derived again before the change is reported as applied.
 
 When a fan write has *just* read that same state, its observation may answer the deadline
 instead of issuing a second identical pair — but only if its measured age is within one control
@@ -172,11 +183,16 @@ Whether a session ends normally, by emergency, or because the service is stoppin
 always the same:
 
 1. establish firmware **Auto** — cooling belongs to firmware again
-2. restore the captured performance state
+2. restore the performance state
 3. only then report the session finished
 
 A **Fixed** fan profile holds Manual too, and stopping the service returns it the same way,
 whatever ran before it.
+
+The performance state restored is the one captured at the start, unless it was changed during the
+session. A change is treated as the new choice, and stopping keeps it. That holds for an
+emergency handoff too, including one caused by the change itself. If the new state is one
+BladeControl cannot write back, the earlier state is restored and the event log says why.
 
 The captured *fan mode* is never restored. If a session began while the machine happened to be
 in Manual, it does not put it back into Manual — it leaves firmware in control.

@@ -446,6 +446,27 @@ public sealed record GpuThermalLimits
         return true;
     }
 
+    /// <summary>
+    /// The lower of two sets at every rung, for the moment when either might describe the
+    /// device.
+    /// </summary>
+    /// <remarks>
+    /// Taken rung by rung rather than by choosing one set, so the answer never depends on the
+    /// sets being ordered the same way throughout. Two valid sets always combine into a valid
+    /// one: each lower bound is still at or below the bound above it. The source is the less
+    /// established of the two, because the result can rest on either.
+    /// </remarks>
+    public static GpuThermalLimits Stricter(GpuThermalLimits first, GpuThermalLimits second)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+        return new GpuThermalLimits(
+            Math.Min(first.MaxOperatingCelsius, second.MaxOperatingCelsius),
+            Math.Min(first.HardwareSlowdownCelsius, second.HardwareSlowdownCelsius),
+            Math.Min(first.HardwareShutdownCelsius, second.HardwareShutdownCelsius),
+            first.Source < second.Source ? first.Source : second.Source);
+    }
+
     /// <summary>Human-readable summary for diagnostics, with provenance.</summary>
     public string Describe() =>
         $"max operating {MaxOperatingCelsius:F0} C, hardware slowdown " +

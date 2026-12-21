@@ -75,7 +75,7 @@ Consequences, measured rather than assumed:
   emergency ladders (1.5 s minimum by construction) this is comfortable. For the single-sample
   immediate handoffs — CPU 100 °C, and the GPU's own hardware-shutdown-minus-one-degree point,
   which is 79 °C in Silent/Custom and 91 °C in Balanced (see
-  [mode-dependent GPU limits](#thermal-control-runs-in-the-mode-you-chose-and-only-that-mode)
+  [mode-dependent GPU limits](#thermal-control-runs-in-the-mode-you-chose-and-follows-it)
   below) — it means up to about a second of delay against 1 °C of margin below the hardware
   shutdown point, in whichever mode the session is running.
 - Firmware slowdown (77 °C) and hardware shutdown (80 °C) remain in force throughout and are not
@@ -196,7 +196,7 @@ the dashboard's dash has that same reason as its tooltip.
 
 ---
 
-## Thermal control runs in the mode you chose, and only that mode
+## Thermal control runs in the mode you chose, and follows it
 
 BladeControl takes fan ownership in whatever performance mode the machine is already in and
 leaves it there. Silent stays Silent, Custom stays Custom. It no longer moves the machine to
@@ -216,17 +216,26 @@ Each mode therefore qualifies against the limits that are actually correct for i
 not affect the anchor (verified at 87 with the fan mode read back as `Manual`), nor does
 temperature within a mode, nor elapsed time.
 
-### Changing performance mode ends a running session
+### Changing performance mode during a session
 
-The limits in force were derived for the mode the session qualified in. If the mode changes
-underneath it — a keyboard shortcut, vendor software — the fan mode is untouched, so ownership
-would still look intact while the ladder used limits that no longer describe the machine.
-Balanced to Silent is the direction that matters: the real target drops to 75 while the ladder
-still holds 87-based thresholds.
+The session continues with limits derived again for the new mode, using the stricter of old and
+new until a second discovery confirms them. The [safety model](safety-model.md) describes the
+rule. What it does not cover:
 
-The runtime detects this and hands the fans back to firmware. That is deliberate: re-qualifying
-mid-session would mean a fresh NVML discovery inside the control loop. Change modes first, then
-start Dynamic.
+- **A change made outside BladeControl is noticed within about five seconds, not at once.** That
+  is the watchdog's period. Balanced to Silent is the direction that matters: until then the
+  ladder still holds 87-based thresholds against a real target of 75.
+- **A change of CPU or GPU level inside Custom, made outside BladeControl, is not noticed.** The
+  watchdog reads the mode, not the levels.
+- **How long the driver takes to move its thermal target is not measured.** If it took longer
+  than the five seconds between the two discoveries, both would report the old limits and the
+  session would settle on them. A session *started* immediately after a mode change has only its
+  one discovery.
+- **The new mode has to qualify like a new session**, which includes the CPU being below 90 °C and
+  the GPU below 80 °C. Changing mode while hotter than that hands the fans back to firmware and
+  latches.
+- **Moving to a lower limit can end the session by itself.** A GPU at 79 °C is ordinary in
+  Balanced and is the immediate-handoff point in Silent.
 
 ### An unrecognised anchor fails closed
 
@@ -397,13 +406,9 @@ release cycle for a layering improvement with no safety consequence.
   throughout every session run here, and manufacturing a thermal emergency to reach them is
   deliberately out of scope. The CPU ladders have been exercised; the GPU ones are tested only
   against synthetic samples.
-- **The mid-session performance-mode handoff is still unexercised on hardware.** Triggering it
-  needs the mode changed from *outside* a running session — a keyboard shortcut or vendor
-  software — which cannot be produced from here, because the ownership gate refuses a second
-  writer while the runtime holds the fans. Unit-tested only. That reason is only true as of
-  v0.1.4: the gate was session-scoped before then, so the diagnostic CLI could in fact have
-  written to the hardware mid-session and produced this. The conclusion was right for the wrong
-  reason, and is now right for the stated one.
+- **Mid-session re-derivation of the GPU limits is unproven on hardware**, whether the mode is
+  changed through BladeControl or from outside it by a keyboard shortcut or vendor software.
+  Unit-tested only, against a simulated controller and simulated limits.
 - The portable zip's UI and runtime executables have been launched, but only on a machine that
   already had the MSI installed. The newly added CLI has had its `--help` path exercised from
   the publish tree, not from an unpacked archive on a clean machine. Nothing here proves any of
