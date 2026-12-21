@@ -9,8 +9,8 @@
                     Padding="14,10"
                     CornerRadius="{StaticResource PanelCornerRadius}"
                     BorderThickness="1"
-                    Background="{StaticResource NeutralBackgroundBrush}"
-                    BorderBrush="{StaticResource BorderStrongBrush}"
+                    Background="{Binding StatusIsError, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Background}"
+                    BorderBrush="{Binding StatusIsError, Converter={StaticResource StatusToneBrushConverter}}"
                     Visibility="{Binding HasStatusMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" />
             </Border>
@@ -52,6 +52,26 @@
                             <RadioButton Content="Dynamic Curve" IsChecked="{Binding IsDynamicSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CoolingMode" />
                         </StackPanel>
                     </Border>
+                </StackPanel>
+            </Border>
+
+            <Border Margin="{StaticResource CardGapMargin}"
+                    Padding="14,11"
+                    CornerRadius="{StaticResource PanelCornerRadius}"
+                    BorderThickness="1"
+                    Background="{StaticResource WarningBackgroundBrush}"
+                    BorderBrush="{StaticResource WarningBrush}"
+                    Visibility="{Binding HasFixedNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel>
+                    <TextBlock Text="{Binding FixedNoticeTitle}"
+                               Foreground="{StaticResource WarningBrush}"
+                               FontWeight="SemiBold"
+                               TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding FixedNoticeDetail}"
+                               Margin="{StaticResource ValueCaptionMargin}"
+                               Style="{StaticResource CaptionTextStyle}"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               TextWrapping="Wrap" />
                 </StackPanel>
             </Border>
 

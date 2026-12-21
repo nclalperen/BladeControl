@@ -346,7 +346,7 @@ public sealed class PerformanceViewModel : PageViewModel
         string mode = _selectedMode;
         string? cpu = IsCustomSelected ? _selectedCpuLevel : null;
         string? gpu = IsCustomSelected ? _selectedGpuLevel : null;
-        await RunCommandAsync(async (client, token) =>
+        await RunPerformanceCommandAsync(mode, async (client, token) =>
         {
             RuntimeCommandResultDto result = await client.ApplyPerformanceProfileAsync(
                 new ApplyPerformanceProfileRequest(mode, cpu, gpu),

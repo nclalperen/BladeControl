@@ -267,7 +267,10 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 request.Fan2Rpm ?? 0);
             Status = Status with
             {
-                CurrentEffectiveFanTargetRpm = request.Mode == "Auto" ? null : request.Fan1Rpm
+                CurrentProfile = request.Mode == "Auto" ? null : "Fan/Fixed",
+                CurrentEffectiveFanTargetRpm = request.Mode == "Auto"
+                    ? null
+                    : Math.Max(request.Fan1Rpm ?? 0, request.Fan2Rpm ?? 0)
             };
             Append("FanTargetChanged", $"Fan profile applied: {request.Mode}.");
             return new RuntimeCommandResultDto(true, "Applied", "Verified against firmware.");
@@ -286,6 +289,19 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         await BeginCommandAsync(cancellationToken).ConfigureAwait(false);
         lock (_sync)
         {
+            // The runtime refuses these, so a sample client that accepted them would let the
+            // interface offer a button that always fails.
+            if (Status.State != "Stopped" || Status.CurrentProfile == "Fan/Fixed")
+            {
+                throw new RuntimeUiException(
+                    RuntimeUiFailureKind.Rejected,
+                    Status.State != "Stopped"
+                        ? "Thermal ownership cannot be acquired while runtime state is " +
+                            $"{Status.State}."
+                        : "A standalone fixed fan profile owns Manual mode. Apply Auto before " +
+                            "starting thermal control.");
+            }
+
             Status = Status with
             {
                 State = "Running",

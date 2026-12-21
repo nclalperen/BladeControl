@@ -312,16 +312,22 @@ public sealed class DashboardViewModel : PageViewModel
 
     public bool HasProfileBlockedReason => !string.IsNullOrEmpty(ProfileBlockedReason);
 
-    public string? StartBlockedReason => !Connection.IsOnline
-        ? null
-        : Connection.CanStartThermalControl
-        ? null
-        : Connection.IsThermalOwnershipReady
-            ? Connection.StaticProfileBlockedReason ??
-                $"Runtime Core is {Display.Text(Connection.RuntimeStateName)}."
-            : Connection.ThermalReadinessReason;
+    /// <summary>Null when it would only repeat <see cref="ProfileBlockedReason"/> above it.</summary>
+    public string? StartBlockedReason =>
+        Connection.ThermalStartBlockedReason is { } reason && reason != ProfileBlockedReason
+            ? reason
+            : null;
 
     public bool HasStartBlockedReason => !string.IsNullOrEmpty(StartBlockedReason);
+
+    /// <summary>
+    /// Fixed holds the fans and ignores heat. Shown for as long as it does, not once.
+    /// </summary>
+    public bool HasFixedNotice => Connection.IsFixedInForce;
+
+    public string FixedNoticeTitle => FixedMessage.Title(Connection);
+
+    public string FixedNoticeDetail => FixedMessage.Detail;
 
     /// <summary>Set when Runtime Core reports an emergency handoff or a fault.</summary>
     public string? RuntimeAlert => RuntimeAlertPresentation.Text;
@@ -388,13 +394,9 @@ public sealed class DashboardViewModel : PageViewModel
                 };
             }
 
-            if (!string.IsNullOrWhiteSpace(Status.EmergencyStatus))
+            if (EmergencyMessage.For(Connection) is { } emergency)
             {
-                StatusTone tone = Display.RuntimeStateTone(Status.State);
-                return ($"Emergency handoff: {Status.EmergencyStatus}",
-                    tone is StatusTone.Warning or StatusTone.Danger
-                        ? tone
-                        : StatusTone.Warning);
+                return (emergency.FullText, emergency.Tone);
             }
 
             if (!string.IsNullOrWhiteSpace(Status.LastFailureReason))
@@ -408,14 +410,6 @@ public sealed class DashboardViewModel : PageViewModel
             // text and called a safe refusal a failure.
             return Status.State switch
             {
-                // Say what happened, that the machine is safe, and what to do — in that order.
-                // This state is only reported after firmware Auto is verified.
-                "EmergencyHandoff" =>
-                    ("Emergency handoff: a thermal limit was reached and cooling was handed " +
-                        "back to firmware Auto. The machine is safe and firmware owns cooling. " +
-                        "The service is still running, but the thermal session has ended and " +
-                        "Dynamic will not resume by itself — start it again deliberately once " +
-                        "the machine has cooled.", Display.RuntimeStateTone(Status.State)),
                 "Faulted" =>
                     ("Runtime Core is faulted. Open Diagnostics before attempting recovery.",
                         Display.RuntimeStateTone(Status.State)),
@@ -497,6 +491,7 @@ public sealed class DashboardViewModel : PageViewModel
             nameof(CustomButtonLabel),
             nameof(ProfileBlockedReason), nameof(HasProfileBlockedReason),
             nameof(StartBlockedReason), nameof(HasStartBlockedReason),
+            nameof(HasFixedNotice), nameof(FixedNoticeTitle),
             nameof(RuntimeAlert), nameof(HasRuntimeAlert), nameof(RuntimeAlertTone));
         ApplyBalancedCommand.RaiseCanExecuteChanged();
         ApplySilentCommand.RaiseCanExecuteChanged();
@@ -516,7 +511,7 @@ public sealed class DashboardViewModel : PageViewModel
         }
 
         (string cpu, string gpu) = _performance.CustomLevels;
-        await RunCommandAsync(async (client, token) =>
+        await RunPerformanceCommandAsync(mode, async (client, token) =>
         {
             RuntimeCommandResultDto result = await client.ApplyPerformanceProfileAsync(
                 new ApplyPerformanceProfileRequest(
@@ -534,7 +529,7 @@ public sealed class DashboardViewModel : PageViewModel
     }
 
     private async Task StartCoolingAsync() =>
-        await RunCommandAsync(async (client, token) =>
+        await RunCoolingCommandAsync("Dynamic did not start.", async (client, token) =>
         {
             RuntimeStatusDto status = await client
                 .StartThermalControlAsync("default", token).ConfigureAwait(false);
@@ -548,7 +543,7 @@ public sealed class DashboardViewModel : PageViewModel
         }).ConfigureAwait(true);
 
     private async Task StopCoolingAsync() =>
-        await RunCommandAsync(async (client, token) =>
+        await RunCoolingCommandAsync("Dynamic did not stop.", async (client, token) =>
         {
             StopThermalControlResultDto result = await client
                 .StopThermalControlAsync(token).ConfigureAwait(false);
