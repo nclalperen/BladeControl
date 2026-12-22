@@ -241,7 +241,9 @@ public sealed class RuntimeConnectionTests
         StringAssert.Contains(line.FullText, expectedAlert);
         Assert.AreEqual(expectedTone, line.Tone);
         Assert.AreEqual(FirstLineButton.Stop, line.Button);
-        Assert.IsFalse(dashboard.HasRuntimeAlert, "Said once, in the first line.");
+        Assert.AreEqual(
+            failure is null ? null : $"Runtime failure: {failure}",
+            dashboard.RuntimeAlert);
         Assert.AreEqual(expectedTone, dashboard.RuntimeStateTone);
         Assert.IsTrue(connection.CanStopThermalControl);
         Assert.IsFalse(connection.CanApplyStaticProfile);

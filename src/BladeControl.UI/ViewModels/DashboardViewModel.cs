@@ -329,15 +329,16 @@ public sealed class DashboardViewModel : PageViewModel
     public bool HasStartBlockedReason => !string.IsNullOrEmpty(StartBlockedReason);
 
     /// <summary>
-    /// A failure the service has got over. For a fault or an emergency the first line speaks, on
-    /// every page.
+    /// The service's own reason for a failure. What it means for the fans is in the first line, and
+    /// so is everything about an emergency.
     /// </summary>
     public string? RuntimeAlert =>
-        Connection.IsOnline &&
-        !Connection.IsLocked &&
-        !string.IsNullOrWhiteSpace(Status?.LastFailureReason)
-            ? $"Runtime failure: {Status.LastFailureReason}"
-            : null;
+        string.IsNullOrWhiteSpace(Status?.LastFailureReason) ||
+        EmergencyMessage.For(Connection) is not null ||
+        (!Connection.IsOnline && EmergencyMessage.LastReported(Connection) is not null)
+            ? null
+        : Connection.IsOnline ? $"Runtime failure: {Status.LastFailureReason}"
+        : $"Last reported runtime failure: {Status.LastFailureReason} Runtime Core is offline.";
 
     public bool HasRuntimeAlert => RuntimeAlert is not null;
 

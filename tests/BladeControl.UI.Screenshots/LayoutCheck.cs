@@ -36,10 +36,12 @@ internal static class LayoutCheck
         ["emergency-then-offline"] = new("Not connected to the BladeControl service.", Lines: 2),
         ["emergency-unconfirmed"] = new("Stop Dynamic Cooling", IsButton: true),
         ["fault"] = new("Stop Dynamic Cooling", IsButton: true),
+        ["fault-after-fixed"] = new("Not known while this lasts"),
         ["fault-stop-again"] = new("Stop Dynamic Cooling", IsButton: true),
         ["fixed"] = new("Apply Fixed", IsButton: true),
         ["fixed-chosen"] = new("Apply Fixed", IsButton: true),
         ["fixed-dynamic-chosen"] = new("Settings"),
+        ["fixed-not-known"] = new("Apply Fixed", IsButton: true),
         ["fixed-unconfirmed"] = new("Settings"),
         ["offline"] = new("Settings")
     };

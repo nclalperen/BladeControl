@@ -96,8 +96,18 @@
                            Style="{StaticResource LineTextStyle}"
                            FontWeight="SemiBold" />
                 <TextBlock Text="{Binding FixedWarning}"
-                           Margin="{StaticResource ValueCaptionMargin}"
-                           Style="{StaticResource LineTextStyle}" />
+                           Margin="{StaticResource ValueCaptionMargin}">
+                    <TextBlock.Style>
+                        <!-- Beside other trouble it must stand out as much as the rest. -->
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource LineTextStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsFilled}" Value="True">
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
                 <TextBlock Text="{Binding Note}"
                            Margin="{StaticResource ValueCaptionMargin}"
                            Style="{StaticResource LineNoteStyle}" />

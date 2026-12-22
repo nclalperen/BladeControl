@@ -486,7 +486,11 @@ public sealed class ViewModelPolicyTests
             StringAssert.StartsWith(shell.FirstLine.Action!, "Last reported", item.State);
             Assert.IsFalse(shell.FirstLine.Message.FullText.Contains(
                 "now controls the fans", StringComparison.OrdinalIgnoreCase));
-            Assert.IsFalse(shell.Dashboard.HasRuntimeAlert, item.State);
+            Assert.AreEqual(
+                item.Failure is null
+                    ? null
+                    : $"Last reported runtime failure: {item.Failure} Runtime Core is offline.",
+                shell.Dashboard.RuntimeAlert);
             Assert.IsFalse(compact.IsEmergencyHandoff, item.State);
 
             DiagnosticItem emergency = shell.Diagnostics.Runtime.Items.Single(row =>
