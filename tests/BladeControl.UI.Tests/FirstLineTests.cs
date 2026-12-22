@@ -325,8 +325,9 @@ public sealed class FirstLineTests
     }
 
     /// <summary>
-    /// Every text of the view models, but for the speeds someone chose and what the laptop itself
-    /// reports as its fan speed, which names nobody.
+    /// Every text of the view models, but for the speeds someone chose, what the laptop itself
+    /// reports as its fan speed, which names nobody, and the key of an emergency, which is neither
+    /// drawn nor spoken.
     /// </summary>
     private static IEnumerable<(string Place, string Text)> Texts(Bench bench)
     {
@@ -340,7 +341,8 @@ public sealed class FirstLineTests
             foreach (PropertyInfo property in model.GetType().GetProperties()
                 .Where(item => item.PropertyType == typeof(string) &&
                     item.GetIndexParameters().Length == 0 &&
-                    item.Name is not ("FixedSummary" or "FirmwareFan1Value" or "FirmwareFan2Value")))
+                    item.Name is not ("FixedSummary" or "FirmwareFan1Value" or "FirmwareFan2Value" or
+                        nameof(ShellViewModel.EmergencySubject))))
             {
                 if (property.GetValue(model) is string text)
                 {
