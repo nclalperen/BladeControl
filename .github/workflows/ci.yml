@@ -128,3 +128,10 @@ jobs:
             artifacts/SHA256SUMS.txt
           retention-days: 7
           if-no-files-found: error
+
+      # Installs that MSI on this throwaway machine and counts how often Windows starts the
+      # service after it ends itself.
+      - name: Service restart after a failure
+        shell: pwsh
+        timeout-minutes: 10
+        run: ./build/check-service-restart.ps1
