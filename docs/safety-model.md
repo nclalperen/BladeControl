@@ -208,8 +208,8 @@ service finds a fan in Manual at its start. "Stop" below means Stop in the app a
 ### The rules
 
 1. **BladeControl tries to give the fans back.** While Dynamic or Fixed holds the fans, a Stop and an
-   orderly end of the service each try to give them back, whatever ran before. An emergency of a
-   running Dynamic tries it too.
+   orderly end of the service each try to give them back. That also holds for a Fixed that follows a
+   finished Dynamic. An emergency of a running Dynamic tries it too.
    (Stop: `NormalStopReturnsAutoBeforeRestoringPerformance`,
    `StandaloneFixedFanProfileIsRecoveredOnRuntimeShutdown`,
    `FixedAfterAFinishedSessionIsReturnedToAutoOnStop`. End of the service:
