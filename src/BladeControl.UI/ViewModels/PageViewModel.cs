@@ -383,8 +383,11 @@ public abstract class PageViewModel : ObservableObject
             await Connection.PollOnceAsync(Lifetime).ConfigureAwait(true);
             if (!outcome.Succeeded)
             {
+                // The error is marked again below: Restore, Refresh or another change on this page
+                // can have cleared it since, and a refusal without it would look like a success.
                 if (describeWorkedAnyway() is { } worked)
                 {
+                    StatusIsError = true;
                     const string Error = "The change reported an error.";
                     Report(
                         $"{worked} {outcome.Message}",
@@ -398,6 +401,7 @@ public abstract class PageViewModel : ObservableObject
                 }
                 else if (known && describeCurrent() is { } current)
                 {
+                    StatusIsError = true;
                     Report(
                         $"{failure} {current.Full} {outcome.Message}",
                         $"{failure} {current.Brief}",
