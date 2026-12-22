@@ -778,6 +778,20 @@ public sealed class InUseTests
 
         public void Dispose()
         {
+            // A test that fails while a command is held must not end the whole run with it.
+            _ = Client.CommandGate?.TrySetResult();
+            AsyncRelayCommand[] commands =
+            [
+                Shell.Performance.ApplyCommand,
+                Shell.Dashboard.StopCoolingCommand,
+                Shell.FansThermal.ApplyFirmwareAutoCommand,
+                Shell.FansThermal.ApplyFixedCommand,
+                Shell.FansThermal.StartDynamicCommand,
+                Shell.FansThermal.StopDynamicCommand
+            ];
+            _ = SpinWait.SpinUntil(
+                () => !commands.Any(command => command.IsRunning),
+                TimeSpan.FromSeconds(3));
             Compact.Dispose();
             Shell.Dispose();
         }
