@@ -354,6 +354,31 @@ public sealed class FailedHandoverTests
     }
 
     /// <summary>
+    /// Another program changed mode and levels while Fixed was on. The highest levels can be
+    /// written, so they come back like any other.
+    /// </summary>
+    [TestMethod]
+    public async Task FirmwarePutsBackTheHighestLevelsFromBeforeFixed()
+    {
+        await using Rig rig = new(RazerPerformanceMode.Custom, Silent);
+        rig.Transport.CpuLevel = RazerCpuPerformanceLevel.Boost;
+        rig.Transport.GpuLevel = RazerGpuPerformanceLevel.High;
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(Fixed3000).Succeeded);
+        rig.Transport.Zone1Mode = RazerPerformanceMode.Balanced;
+        rig.Transport.Zone2Mode = RazerPerformanceMode.Balanced;
+        rig.Transport.CpuLevel = RazerCpuPerformanceLevel.Low;
+        rig.Transport.GpuLevel = RazerGpuPerformanceLevel.Low;
+
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(FanControlProfile.Auto).Succeeded);
+
+        rig.AssertMachineIs(RazerPerformanceMode.Custom, RazerFanMode.Auto);
+        Assert.AreEqual(RazerCpuPerformanceLevel.Boost, rig.Transport.CpuLevel);
+        Assert.AreEqual(RazerGpuPerformanceLevel.High, rig.Transport.GpuLevel);
+        Assert.IsFalse(rig.Runtime.GetStatus().RecentEvents.OfType<RecoveryResultEvent>().Any());
+        rig.AssertFixedIsOverAndCanBeChosenAgain();
+    }
+
+    /// <summary>
     /// The old state cannot be written, so the laptop stays in the mode the other program chose.
     /// </summary>
     [TestMethod]

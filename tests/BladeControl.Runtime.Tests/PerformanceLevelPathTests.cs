@@ -182,6 +182,38 @@ public sealed class PerformanceLevelPathTests
             (await rig.Send(RuntimeIpcOperation.GetPerformanceState, null)).Succeeded);
     }
 
+    /// <summary>
+    /// A new stop can complete the handover later. Reads stay refused, so the status has to name
+    /// the level then, and it is the one chosen last, which the stop must not undo.
+    /// </summary>
+    [TestMethod]
+    public async Task AStopThatCompletesAFailedHandoverNamesTheLevelInForce()
+    {
+        await using Rig rig = new(RazerPerformanceMode.Custom);
+        rig.Runtime.StartThermalControl();
+        rig.LoseTheLimitsAndThen(() => rig.Transport.AfterRequest = _ =>
+            rig.Transport.FailCallNumbers.Add(rig.Transport.Requests.Count));
+        _ = await rig.Apply("Custom", "Medium", "High");
+        Assert.AreEqual("Faulted", (await rig.Status()).State);
+
+        rig.Transport.AfterRequest = null;
+        rig.Transport.FailCallNumbers.Clear();
+        ThermalSessionResult? stopped = await rig.Runtime.StopThermalControlAsync();
+
+        Assert.IsTrue(stopped!.Succeeded, stopped.Message);
+        RuntimeStatusDto status = await rig.Status();
+        Assert.AreEqual("EmergencyHandoff", status.State);
+        Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone1FanMode);
+        Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone2FanMode);
+        Assert.AreEqual(RazerCpuPerformanceLevel.Medium, rig.Transport.CpuLevel);
+        Assert.AreEqual(RazerGpuPerformanceLevel.High, rig.Transport.GpuLevel);
+        Assert.AreEqual("Custom", status.PerformanceAfterEmergency!.Mode.Zone1PerformanceMode);
+        Assert.AreEqual("Auto", status.PerformanceAfterEmergency.Mode.Zone1FanMode);
+        Assert.AreEqual("Medium", status.PerformanceAfterEmergency.CpuLevel);
+        Assert.AreEqual("High", status.PerformanceAfterEmergency.GpuLevel);
+        Assert.IsFalse((await rig.Apply("Silent", null, null)).Succeeded, "The lock stays.");
+    }
+
     /// <summary>Without a session this count is the only sign of a change for other clients.</summary>
     [TestMethod]
     public async Task EveryAttemptedChangeIsCountedInTheStatus()

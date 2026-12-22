@@ -360,6 +360,35 @@ public sealed class OutsidePerformanceChangeTests
     }
 
     /// <summary>
+    /// A new stop can complete a handover that had failed. The service stays locked and refuses
+    /// reads, but its status names the state again.
+    /// </summary>
+    [TestMethod]
+    public async Task AStopThatCompletesTheHandoverNamesAndTicksTheModeAgain()
+    {
+        FakeRuntimeUiClient client = Running();
+        using ShellViewModel shell = await OpenAsync(client);
+        using var compact = new CompactControlViewModel(shell);
+        client.Status = Faulted(afterAnEmergency: true);
+        client.RejectReadsWith = "Runtime host initialization failed.";
+        await PollTwiceAsync(shell);
+        AssertNothingNamedOrTicked(shell, compact);
+
+        client.Status = RuntimeUiSampleData.Status(
+            state: "EmergencyHandoff",
+            emergencyStatus: $"Emergency handoff to Silent + Auto completed: {Reason}") with
+        {
+            PerformanceAfterEmergency = State(client, "Silent", "Medium")
+        };
+        await PollTwiceAsync(shell);
+
+        Assert.AreEqual("Silent", shell.Performance.CurrentSummary);
+        Assert.AreEqual("Silent", shell.Dashboard.PerformanceMode);
+        Assert.IsTrue(compact.IsSilentSelected);
+        Assert.IsFalse(shell.Performance.CanApply, "The lock stays.");
+    }
+
+    /// <summary>
     /// The answer to a command names the mode of its time, so it must not outlive a fault.
     /// </summary>
     [DataTestMethod]
