@@ -32,8 +32,29 @@ public sealed class ChartSeriesViewModel : ObservableObject
     public bool HasData => Series.Latest.HasValue;
 
     public string LatestText => Series.Latest is { } value
-        ? $"{value.ToString(Unit == "RPM" ? "N0" : "0.0", CultureInfo.CurrentCulture)} {Unit}"
+        ? $"{Format(value)} {Unit}"
         : Display.Unavailable;
+
+    /// <summary>The latest, lowest and highest value held, in words.</summary>
+    internal string Summary
+    {
+        get
+        {
+            double[] values = [.. Enumerable.Range(0, Series.Count)
+                .Select(index => Series[index])
+                .Where(double.IsFinite)];
+            return values.Length == 0
+                ? $"{Label} no reading."
+                : $"{Label} {(HasData ? LatestText : "no reading now")}, " +
+                    $"lowest {Format(values.Min())}, highest {Format(values.Max())}.";
+        }
+    }
+
+    // Screen readers read a listed item by its text.
+    public override string ToString() => $"{Label} {(HasData ? LatestText : "no reading")}";
+
+    private string Format(double value) =>
+        value.ToString(Unit == "RPM" ? "N0" : "0.0", CultureInfo.CurrentCulture);
 
     internal void RaiseSampleChanged() => RaiseAll(nameof(LatestText), nameof(HasData));
 }
@@ -62,7 +83,34 @@ public sealed class ChartViewModel : ObservableObject
         private set => Set(ref _revision, value);
     }
 
+    /// <summary>What the drawing shows, in words, for people who cannot see it.</summary>
+    public string Summary
+    {
+        get
+        {
+            ChartSeriesViewModel[] visible = [.. Series.Where(series => series.IsVisible)];
+            if (visible.Length == 0)
+            {
+                return $"{Title} chart. Every line is hidden.";
+            }
+
+            ChartSeriesViewModel[] filled = [.. visible.Where(series => series.Series.HasData)];
+            if (filled.Length == 0)
+            {
+                return $"{Title} chart. No readings yet.";
+            }
+
+            double seconds = filled.Max(series =>
+                (series.Series.TimestampAt(series.Series.Count - 1) -
+                    series.Series.TimestampAt(0)).TotalSeconds);
+            string lines = string.Join(' ', visible.Select(series => series.Summary));
+            return $"{Title} chart, last {Math.Round(seconds)} seconds. {lines}";
+        }
+    }
+
     public bool HasAnyData => Series.Any(item => item.Series.Count > 0);
+
+    public override string ToString() => Title;
 
     internal void Invalidate()
     {
@@ -129,7 +177,11 @@ public sealed class MonitoringViewModel : PageViewModel
             new ChartSeriesViewModel(_history[TelemetryHistory.GpuUtilizationKey], GpuSecondaryColor));
         Charts = [Temperatures, FanTarget, Power, Utilization];
 
-        ClearCommand = new RelayCommand(Clear);
+        ClearCommand = new RelayCommand(() =>
+        {
+            Clear();
+            Announce("History cleared.");
+        });
         Connection.TelemetryObserved += OnTelemetryObserved;
     }
 

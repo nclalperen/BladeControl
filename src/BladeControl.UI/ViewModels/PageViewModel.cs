@@ -7,9 +7,11 @@ public abstract class PageViewModel : ObservableObject
 {
     private static long s_statusRevision;
     private string? _statusMessage;
+    private string? _spokenResult;
     private long _statusMessageRevision;
     private bool _statusIsError;
     private bool _isSelected;
+    private bool _commandRunning;
 
     protected PageViewModel(
         RuntimeConnection connection,
@@ -32,6 +34,9 @@ public abstract class PageViewModel : ObservableObject
     public string Key { get; }
 
     public string Title { get; }
+
+    // Screen readers read a listed item by its text.
+    public override string ToString() => Title;
 
     public string Subtitle { get; }
 
@@ -71,12 +76,21 @@ public abstract class PageViewModel : ObservableObject
             if (!string.Equals(_statusMessage, value, StringComparison.Ordinal))
             {
                 _statusMessage = value;
+                _spokenResult = null;
                 AdvanceStatusRevision();
                 Raise();
                 Raise(nameof(HasStatusMessage));
+                Raise(nameof(ResultAnnouncement));
             }
         }
     }
+
+    /// <summary>
+    /// The operation result a screen reader has to say. Null while a command runs: a refusal gets
+    /// its full wording only after the laptop's state has been read again, and must be said once.
+    /// </summary>
+    public string? ResultAnnouncement =>
+        _commandRunning ? null : _spokenResult ?? _statusMessage;
 
     /// <summary>
     /// Application-wide presentation order for page operation messages. Compact mode projects
@@ -108,7 +122,9 @@ public abstract class PageViewModel : ObservableObject
     public void ClearStatus()
     {
         bool hadMessage = _statusMessage is not null;
+        bool hadResult = hadMessage || _spokenResult is not null;
         _statusMessage = null;
+        _spokenResult = null;
         AdvanceStatusRevision();
         if (hadMessage)
         {
@@ -116,7 +132,24 @@ public abstract class PageViewModel : ObservableObject
             Raise(nameof(HasStatusMessage));
         }
 
+        if (hadResult)
+        {
+            Raise(nameof(ResultAnnouncement));
+        }
+
         StatusIsError = false;
+    }
+
+    /// <summary>
+    /// Has a screen reader say how something went that the page itself already shows.
+    /// </summary>
+    protected void Announce(string result)
+    {
+        // Empty first, or the same words a second time would be no change and stay unsaid.
+        _spokenResult = string.Empty;
+        Raise(nameof(ResultAnnouncement));
+        _spokenResult = result;
+        Raise(nameof(ResultAnnouncement));
     }
 
     private void AdvanceStatusRevision()
@@ -157,6 +190,23 @@ public abstract class PageViewModel : ObservableObject
     /// What the laptop is on instead, read after the failure, or null when that is not known.
     /// </param>
     protected async Task RunCommandAsync(
+        Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
+        string failure,
+        Func<string?> describeCurrent)
+    {
+        _commandRunning = true;
+        try
+        {
+            await RunAndReportAsync(command, failure, describeCurrent).ConfigureAwait(true);
+        }
+        finally
+        {
+            _commandRunning = false;
+            Raise(nameof(ResultAnnouncement));
+        }
+    }
+
+    private async Task RunAndReportAsync(
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
         string failure,
         Func<string?> describeCurrent)

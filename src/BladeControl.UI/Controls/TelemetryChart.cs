@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Media;
 using System.Windows.Threading;
 using BladeControl.UI.Services;
@@ -69,6 +70,8 @@ public sealed class TelemetryChart : FrameworkElement
         get => (ChartViewModel?)GetValue(ChartProperty);
         set => SetValue(ChartProperty, value);
     }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 
     protected override Size MeasureOverride(Size availableSize)
     {
@@ -156,6 +159,17 @@ public sealed class TelemetryChart : FrameworkElement
         }
 
         drawingContext.Pop();
+    }
+
+    /// <summary>Gives the drawing a text alternative, read when someone lands on it.</summary>
+    private sealed class Peer(TelemetryChart owner) : FrameworkElementAutomationPeer(owner)
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() =>
+            AutomationControlType.Image;
+
+        protected override string GetClassNameCore() => nameof(TelemetryChart);
+
+        protected override string GetNameCore() => owner.Chart?.Summary ?? "Chart unavailable";
     }
 
     private static void OnChartChanged(DependencyObject dependencyObject, DependencyPropertyChangedEventArgs args)
@@ -275,36 +289,58 @@ public sealed class TelemetryChart : FrameworkElement
             return 0;
         }
 
-        double availableWidth = Math.Max(1, width - (OuterPadding * 2));
-        double gap = visibleCount > 1 ? 14 : 0;
-        double slotWidth = Math.Max(1, (availableWidth - (gap * (visibleCount - 1))) / visibleCount);
-        double x = OuterPadding;
-
+        const double SwatchWidth = 17;
+        const double ValueGap = 6;
+        const double SlotGap = 14;
+        double availableWidth = Math.Max(
+            1,
+            width - (OuterPadding * 2) - (SlotGap * (visibleCount - 1)));
+        double equalSlot = availableWidth / visibleCount;
+        var entries = new List<(ChartSeriesViewModel Series, FormattedText Label, FormattedText Value, double Width)>();
         foreach (ChartSeriesViewModel series in chart.Series)
         {
-            if (!series.IsVisible)
+            if (series.IsVisible)
             {
-                continue;
+                FormattedText label = CreateLegendText(series.Label);
+                FormattedText value = CreateLegendText(series.LatestText);
+                entries.Add((series, label, value, SwatchWidth + label.Width + ValueGap + value.Width));
             }
+        }
 
+        // Equal shares, unless one entry needs more than its share and the others can spare it.
+        double spare = availableWidth - entries.Sum(entry => entry.Width);
+        bool shareUnequally = spare >= 0 && entries.Any(entry => entry.Width > equalSlot);
+        double x = OuterPadding;
+
+        foreach ((ChartSeriesViewModel series, FormattedText label, FormattedText value, double needed) in entries)
+        {
+            double slotWidth = shareUnequally ? needed + (spare / visibleCount) : equalSlot;
             SeriesVisual visual = GetSeriesVisual(series.ColorHex);
             double swatchY = 42;
             drawingContext.DrawLine(visual.Pen, new Point(x, swatchY), new Point(x + 11, swatchY));
             drawingContext.DrawEllipse(visual.Brush, null, new Point(x + 5.5, swatchY), 2.25, 2.25);
 
-            FormattedText legend = CreateText(
-                $"{series.Label}  {series.LatestText}",
-                10.5,
-                Palette.SecondaryText,
-                RegularTypeface,
-                pixelsPerDip);
-            legend.Trimming = TextTrimming.CharacterEllipsis;
-            legend.MaxTextWidth = Math.Max(1, slotWidth - 18);
-            drawingContext.DrawText(legend, new Point(x + 17, 34));
-            x += slotWidth + gap;
+            if (needed > slotWidth)
+            {
+                // Too narrow for everything: the name is shortened, never the reading.
+                label.Trimming = TextTrimming.CharacterEllipsis;
+                label.MaxLineCount = 1;
+                label.MaxTextWidth = Math.Max(1, slotWidth - SwatchWidth - ValueGap - value.Width);
+            }
+
+            drawingContext.DrawText(label, new Point(x + SwatchWidth, 34));
+            drawingContext.DrawText(value, new Point(x + SwatchWidth + label.Width + ValueGap, 34));
+            x += slotWidth + SlotGap;
         }
 
         return visibleCount;
+
+        FormattedText CreateLegendText(string text) => CreateText(
+            text,
+            10.5,
+            Palette.SecondaryText,
+            RegularTypeface,
+            pixelsPerDip);
     }
 
     private void DrawGridAndAxes(

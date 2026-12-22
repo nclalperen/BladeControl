@@ -37,6 +37,9 @@ public sealed class PolicyOptionViewModel : ObservableObject
 
     public string? BlockedReason { get; }
 
+    // Screen readers read a listed item by its text.
+    public override string ToString() => Label;
+
     public string Tooltip => IsAvailable ? Description : BlockedReason ?? Description;
 
     public bool IsSelected
@@ -385,6 +388,17 @@ public sealed class PerformanceViewModel : PageViewModel
         }
 
         Refresh();
+        if (succeeded)
+        {
+            Announce(CurrentStateMessage.Performance(Connection) is { } now
+                ? $"Refreshed. The laptop is on {now}."
+                : "Refreshed.");
+        }
+        else if (Connection.IsOnline)
+        {
+            // Losing the service is announced on its own.
+            Announce($"Could not refresh. {Connection.LastReadError}".TrimEnd());
+        }
     }
 
     private void SynchronizePendingFromCurrent(PerformanceStateDto state)

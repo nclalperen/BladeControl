@@ -15,20 +15,46 @@ internal sealed record Scenario(
     Action<FakeRuntimeUiClient, ShellViewModel>? Change,
     IReadOnlyList<string> Pages)
 {
+    /// <summary>
+    /// Controls to picture with the keyboard focus on them: the page, or "Compact" for the small
+    /// panel, and the control's name for screen readers.
+    /// </summary>
+    public IReadOnlyList<(string Page, string Control)> Focused { get; init; } = [];
+
     private static readonly string[] AllPages =
         ["Dashboard", "Performance", "Fans", "Monitoring", "Diagnostics"];
 
     public static IReadOnlyList<Scenario> All { get; } =
     [
-        new("firmware", null, null, AllPages),
+        new("firmware", null, null, AllPages)
+        {
+            Focused =
+            [
+                ("Compact", "Silent"),
+                ("Compact", "Full App"),
+                ("Dashboard", "Start Dynamic Cooling"),
+                ("Dashboard", "Close to notification area"),
+                ("Performance", "Performance"),
+                ("Performance", "Silent"),
+                ("Performance", "Apply performance policy"),
+                ("Monitoring", "60 s"),
+                ("Diagnostics", "Show events of kind")
+            ]
+        },
         new("custom", fake => SetPerformance(fake, "Custom"), null, ["Dashboard", "Performance"]),
-        new("fixed-chosen", null, (_, shell) => shell.FansThermal.Mode = CoolingMode.Fixed, ["Fans"]),
+        new("fixed-chosen", null, (_, shell) => shell.FansThermal.Mode = CoolingMode.Fixed, ["Fans"])
+        {
+            Focused = [("Fans", "Fixed"), ("Fans", "Fan 1 target in RPM")]
+        },
         new("fixed", SetFixed, null, AllPages),
         new(
             "fixed-dynamic-chosen",
             SetFixed,
             (_, shell) => shell.FansThermal.Mode = CoolingMode.DynamicCurve,
-            ["Fans"]),
+            ["Fans"])
+        {
+            Focused = [("Fans", "Temperature, 60 °C")]
+        },
         new("dynamic", SetDynamic, null, AllPages),
         new(
             "emergency-heat",
@@ -86,6 +112,20 @@ internal sealed record Scenario(
             },
             ["Fans"]),
         new("offline", SetFixed, (fake, _) => fake.IsOnline = false, AllPages),
+        new(
+            "emergency-then-offline",
+            SetDynamic,
+            (fake, shell) =>
+            {
+                SetEmergency(
+                    fake,
+                    "EmergencyHandoff",
+                    "Emergency firmware handoff required: CPU Package temperature reached 100.0 C, " +
+                        "at or above the 100 C immediate limit.");
+                Pump.Wait(shell.Connection.PollOnceAsync(CancellationToken.None));
+                fake.IsOnline = false;
+            },
+            ["Dashboard", "Performance"]),
         new("never-connected", fake => fake.IsOnline = false, null, ["Dashboard", "Fans"])
     ];
 

@@ -63,6 +63,9 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     /// </summary>
     public TaskCompletionSource? CommandGate { get; set; }
 
+    /// <summary>When set, reading the status awaits this, as when the service is slow to answer.</summary>
+    public TaskCompletionSource? StatusGate { get; set; }
+
     /// <summary>When set, the next state-changing command is rejected with this message.</summary>
     public string? RejectCommandsWith { get; set; }
 
@@ -96,9 +99,14 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
 
     public int StopThermalRequestCount { get; private set; }
 
-    public Task<RuntimeStatusDto> GetStatusAsync(CancellationToken cancellationToken)
+    public async Task<RuntimeStatusDto> GetStatusAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (StatusGate is { } gate)
+        {
+            await gate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         EnsureOnline();
         lock (_sync)
         {
@@ -108,7 +116,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 Status = Status with { LatestAuthoritativeTelemetry = Drift() };
             }
 
-            return Task.FromResult(Status);
+            return Status;
         }
     }
 

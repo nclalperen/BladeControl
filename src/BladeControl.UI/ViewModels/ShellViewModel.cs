@@ -18,6 +18,10 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     private readonly StartupRegistration? _startupRegistrar;
     private bool _advancedVisible;
     private bool _disposed;
+    private PageViewModel? _latestResult;
+    private bool _serviceSeen;
+    private bool _serviceLost;
+    private string? _serviceNews;
 
     public ShellViewModel(
         RuntimeConnection connection,
@@ -57,6 +61,11 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         Performance.Chart = Monitoring.Power;
 
         Pages = [Dashboard, Performance, FansThermal, Monitoring, Diagnostics];
+        foreach (PageViewModel page in Pages)
+        {
+            page.PropertyChanged += OnPagePropertyChanged;
+        }
+
         _selectedPage = Pages.FirstOrDefault(page =>
                 string.Equals(page.Key, settings.SelectedPage, StringComparison.Ordinal)) ??
             Dashboard;
@@ -65,6 +74,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         ReconnectCommand = new AsyncRelayCommand(
             ReconnectAsync,
             () => Connection.State == RuntimeConnectionState.Offline);
+        ReconnectCommand.CanExecuteChanged += (_, _) => Raise(nameof(CanReconnect));
         Connection.Updated += OnConnectionUpdated;
         Connection.PropertyChanged += OnConnectionPropertyChanged;
 
@@ -197,8 +207,35 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     public string RuntimeStateLabel => Display.SessionObservation(
         Connection.IsOnline,
         Connection.RuntimeStateName) == SessionObservationScope.LastReported
-        ? $"Last reported · {Connection.RuntimeStateName}"
-        : Display.Text(Connection.RuntimeStateName);
+        ? $"Last reported · {Display.RuntimeState(Connection.RuntimeStateName)}"
+        : Display.RuntimeState(Connection.RuntimeStateName);
+
+    /// <summary>
+    /// What a screen reader has to say without being asked: a current emergency or fault, in the
+    /// Dashboard's words, or that the service is gone after it had been there. Null otherwise.
+    /// </summary>
+    public string? EmergencyAnnouncement => Connection.State switch
+    {
+        RuntimeConnectionState.Online
+            when Connection.RuntimeStateName is "EmergencyHandoff" or "Faulted" =>
+            Dashboard.RuntimeAlert,
+        RuntimeConnectionState.Offline when Connection.Status is not null =>
+            $"{OfflineTitle}. {OfflineDetail}",
+        _ => null
+    };
+
+    /// <summary>
+    /// What a screen reader says once a command is over, from whichever page ran it, or when a
+    /// lost service is back.
+    /// </summary>
+    public string? ResultAnnouncement => _serviceNews ?? _latestResult?.ResultAnnouncement;
+
+    private const string OfflineTitle = "Not connected to the BladeControl service";
+
+    /// <summary>Keeps an earlier emergency in view: losing the service does not end it.</summary>
+    private string OfflineDetail =>
+        "It can't tell you who controls the fans. Diagnostics has the technical reason." +
+        (EmergencyMessage.LastReported(Connection) is { } last ? $" {last.FullText}" : "");
 
     public bool HasConnectionNotice => IsDesignPreview ||
         Connection.State != RuntimeConnectionState.Online ||
@@ -231,7 +268,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
             if (Connection.State == RuntimeConnectionState.Offline)
             {
-                return "Not connected to the BladeControl service";
+                return OfflineTitle;
             }
 
             return "Runtime read failed";
@@ -260,8 +297,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
             if (Connection.State == RuntimeConnectionState.Offline)
             {
-                return "It can't tell you who controls the fans. Diagnostics has the technical " +
-                    "reason.";
+                return OfflineDetail;
             }
 
             return Connection.LastReadError ??
@@ -269,7 +305,12 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         }
     }
 
-    public bool CanReconnect => Connection.State == RuntimeConnectionState.Offline;
+    /// <summary>
+    /// Stays true while an attempt runs, so that the button, and the keyboard with it, only goes
+    /// away once the service is back.
+    /// </summary>
+    public bool CanReconnect =>
+        Connection.State == RuntimeConnectionState.Offline || ReconnectCommand.IsRunning;
 
     public void Start() => Connection.Start();
 
@@ -376,6 +417,16 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         RaiseConnectionProperties();
     }
 
+    private void OnPagePropertyChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(PageViewModel.ResultAnnouncement))
+        {
+            _latestResult = (PageViewModel?)sender;
+            _serviceNews = null;
+            Raise(nameof(ResultAnnouncement));
+        }
+    }
+
     private void OnConnectionPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName is nameof(RuntimeConnection.IsCommandInFlight) or
@@ -391,12 +442,43 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         RaiseConnectionProperties();
     }
 
+    /// <summary>
+    /// Says once that a lost service is back. Losing it takes the last result back, so that the
+    /// same words are news again the next time.
+    /// </summary>
+    private void FollowService()
+    {
+        bool online = Connection.State == RuntimeConnectionState.Online;
+        _serviceSeen |= online;
+        if (_serviceLost && online)
+        {
+            _serviceLost = false;
+            _serviceNews = "Connected to the BladeControl service again.";
+        }
+        else if (!_serviceLost &&
+            _serviceSeen &&
+            Connection.State == RuntimeConnectionState.Offline)
+        {
+            _serviceLost = true;
+            _serviceNews = null;
+            _latestResult = null;
+        }
+        else
+        {
+            return;
+        }
+
+        Raise(nameof(ResultAnnouncement));
+    }
+
     private void RaiseConnectionProperties()
     {
+        FollowService();
         RaiseAll(
             nameof(ConnectionLabel),
             nameof(ConnectionTone),
             nameof(RuntimeStateLabel),
+            nameof(EmergencyAnnouncement),
             nameof(HasConnectionNotice),
             nameof(ConnectionNoticeTone),
             nameof(ConnectionNoticeTitle),

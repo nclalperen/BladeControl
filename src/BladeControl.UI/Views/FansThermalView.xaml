@@ -1,6 +1,7 @@
 ﻿<UserControl x:Class="BladeControl.UI.Views.FansThermalView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             AutomationProperties.Name="{Binding Title}"
              Background="Transparent"
              xmlns:controls="clr-namespace:BladeControl.UI.Controls">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -47,9 +48,9 @@
                     <TextBlock Text="COOLING MODE" Style="{StaticResource EyebrowTextStyle}" Margin="0,0,0,10" />
                     <Border Padding="4" CornerRadius="{StaticResource PanelCornerRadius}" Background="{StaticResource SurfaceRaisedBrush}" HorizontalAlignment="Left">
                         <StackPanel Orientation="Horizontal">
-                            <RadioButton Content="Firmware Auto" IsChecked="{Binding IsFirmwareAutoSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CoolingMode" />
-                            <RadioButton Content="Fixed" IsChecked="{Binding IsFixedSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CoolingMode" />
-                            <RadioButton Content="Dynamic Curve" IsChecked="{Binding IsDynamicSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CoolingMode" />
+                            <controls:ChoiceButton x:Name="FirmwareChoice" Content="Firmware Auto" IsChecked="{Binding IsFirmwareAutoSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CoolingMode" />
+                            <controls:ChoiceButton x:Name="FixedChoice" Content="Fixed" IsChecked="{Binding IsFixedSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CoolingMode" />
+                            <controls:ChoiceButton x:Name="DynamicChoice" Content="Dynamic Curve" IsChecked="{Binding IsDynamicSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CoolingMode" />
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -77,6 +78,7 @@
 
             <Border Style="{StaticResource CardStyle}"
                     Margin="{StaticResource CardGapMargin}"
+                    controls:FocusKeeper.Home="{Binding ElementName=FirmwareChoice}"
                     Visibility="{Binding IsFirmwareAutoSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -105,6 +107,7 @@
 
             <Border Style="{StaticResource CardStyle}"
                     Margin="{StaticResource CardGapMargin}"
+                    controls:FocusKeeper.Home="{Binding ElementName=FixedChoice}"
                     Visibility="{Binding IsFixedSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <StackPanel>
                     <Grid>
@@ -133,6 +136,7 @@
                                 Maximum="{Binding MaximumFanRpm}"
                                 TickFrequency="{Binding FanRpmIncrement}"
                                 IsSnapToTickEnabled="True"
+                                AutomationProperties.Name="Fan 1 target in RPM"
                                 Value="{Binding Fan1Target, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                         <TextBlock Grid.Column="2" Text="{Binding Fan1Target, StringFormat={}{0:N0} RPM}" HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold" />
                     </Grid>
@@ -148,6 +152,7 @@
                                 Maximum="{Binding MaximumFanRpm}"
                                 TickFrequency="{Binding FanRpmIncrement}"
                                 IsSnapToTickEnabled="True"
+                                AutomationProperties.Name="Fan 2 target in RPM"
                                 Value="{Binding Fan2Target, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                         <TextBlock Grid.Column="2" Text="{Binding Fan2Target, StringFormat={}{0:N0} RPM}" HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold" />
                     </Grid>
@@ -164,7 +169,8 @@
                 </StackPanel>
             </Border>
 
-            <StackPanel Visibility="{Binding IsDynamicSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel controls:FocusKeeper.Home="{Binding ElementName=DynamicChoice}"
+                        Visibility="{Binding IsDynamicSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <Border Style="{StaticResource CardStyle}" Margin="{StaticResource CardGapMargin}">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -185,8 +191,8 @@
                                        Visibility="{Binding HasStartBlockedReason, Converter={StaticResource BooleanToVisibilityConverter}}" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Content="Stop" Command="{Binding StopDynamicCommand}" Style="{StaticResource DangerButtonStyle}" Margin="0,0,8,0" />
-                            <Button Content="Start built-in default" Command="{Binding StartDynamicCommand}" Style="{StaticResource PrimaryButtonStyle}" />
+                            <Button x:Name="StopDynamic" controls:FocusKeeper.Counterpart="{Binding ElementName=StartDynamic}" Content="Stop" Command="{Binding StopDynamicCommand}" Style="{StaticResource DangerButtonStyle}" Margin="0,0,8,0" />
+                            <Button x:Name="StartDynamic" controls:FocusKeeper.Counterpart="{Binding ElementName=StopDynamic}" Content="Start built-in default" Command="{Binding StartDynamicCommand}" Style="{StaticResource PrimaryButtonStyle}" />
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -217,23 +223,43 @@
 
                         <Border Padding="4" CornerRadius="{StaticResource PanelCornerRadius}" Background="{StaticResource SurfaceRaisedBrush}" HorizontalAlignment="Left" Margin="0,0,0,12">
                             <StackPanel Orientation="Horizontal">
-                                <RadioButton Content="CPU curve" IsChecked="{Binding CurveEditor.IsCpuSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CurveTarget" />
-                                <RadioButton Content="GPU curve" IsChecked="{Binding CurveEditor.IsGpuSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CurveTarget" />
+                                <controls:ChoiceButton Content="CPU curve" IsChecked="{Binding CurveEditor.IsCpuSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CurveTarget" />
+                                <controls:ChoiceButton Content="GPU curve" IsChecked="{Binding CurveEditor.IsGpuSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CurveTarget" />
                             </StackPanel>
                         </Border>
 
                         <DataGrid ItemsSource="{Binding CurveEditor.ActivePoints}"
+                                  AutomationProperties.Name="Curve points"
                                   SelectedItem="{Binding CurveEditor.SelectedPoint, Mode=TwoWay}"
                                   AutoGenerateColumns="False"
+                                  EnableRowVirtualization="False"
                                   Height="250">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Temperature (°C)" Width="*"
                                                     EditingElementStyle="{StaticResource DataGridEditorTextBoxStyle}"
-                                                    Binding="{Binding TemperatureCelsius, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, StringFormat=0.#}" />
+                                                    Binding="{Binding TemperatureCelsius, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, StringFormat=0.#}">
+                                    <DataGridTextColumn.CellStyle>
+                                        <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+                                            <Setter Property="AutomationProperties.Name" Value="{Binding TemperatureName}" />
+                                        </Style>
+                                    </DataGridTextColumn.CellStyle>
+                                </DataGridTextColumn>
                                 <DataGridTextColumn Header="Target (RPM)" Width="*"
                                                     EditingElementStyle="{StaticResource DataGridEditorTextBoxStyle}"
-                                                    Binding="{Binding Rpm, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                                <DataGridTextColumn Header="Validation" Width="2*" IsReadOnly="True" Binding="{Binding Error}" />
+                                                    Binding="{Binding Rpm, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                                    <DataGridTextColumn.CellStyle>
+                                        <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+                                            <Setter Property="AutomationProperties.Name" Value="{Binding TargetName}" />
+                                        </Style>
+                                    </DataGridTextColumn.CellStyle>
+                                </DataGridTextColumn>
+                                <DataGridTextColumn Header="Validation" Width="2*" IsReadOnly="True" Binding="{Binding Error}">
+                                    <DataGridTextColumn.CellStyle>
+                                        <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+                                            <Setter Property="AutomationProperties.Name" Value="{Binding ValidationName}" />
+                                        </Style>
+                                    </DataGridTextColumn.CellStyle>
+                                </DataGridTextColumn>
                             </DataGrid.Columns>
                         </DataGrid>
 
@@ -249,7 +275,7 @@
                                     HorizontalAlignment="Right" />
                         </Grid>
 
-                        <ItemsControl ItemsSource="{Binding CurveEditor.Errors}" Margin="0,11,0,0">
+                        <ItemsControl ItemsSource="{Binding CurveEditor.Errors}" AutomationProperties.Name="Curve problems" Margin="0,11,0,0">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <TextBlock Text="{Binding}" Foreground="{StaticResource DangerBrush}" FontSize="11.5" Margin="0,2" />
@@ -275,7 +301,8 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="{Binding Chart.Title}" Style="{StaticResource SectionTitleTextStyle}" />
-                        <ItemsControl Grid.Column="1" ItemsSource="{Binding Chart.Series}">
+                        <ItemsControl Grid.Column="1" ItemsSource="{Binding Chart.Series}"
+                                      AutomationProperties.Name="Latest readings">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>

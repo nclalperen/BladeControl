@@ -95,8 +95,8 @@ public sealed class DashboardViewModel : PageViewModel
 
     public string RuntimeState => !Connection.IsOnline &&
         !string.IsNullOrWhiteSpace(Connection.RuntimeStateName)
-        ? $"Last reported · {Connection.RuntimeStateName}"
-        : Display.Text(Connection.RuntimeStateName);
+        ? $"Last reported · {Display.RuntimeState(Connection.RuntimeStateName)}"
+        : Display.RuntimeState(Connection.RuntimeStateName);
 
     public StatusTone RuntimeStateTone => Connection.IsOnline
         ? Display.RuntimeStateTone(Connection.RuntimeStateName)
@@ -272,10 +272,12 @@ public sealed class DashboardViewModel : PageViewModel
         }
     }
 
-    public string FirmwareFanModeLabel => Status?.LastRazerWatchdogState is null ||
-        Observation == SessionObservationScope.Current
-        ? "FIRMWARE MODE"
-        : "LAST WATCHDOG OBSERVATION";
+    public bool IsPastFirmwareFanMode => Status?.LastRazerWatchdogState is not null &&
+        Observation != SessionObservationScope.Current;
+
+    public string FirmwareFanModeLabel => IsPastFirmwareFanMode
+        ? "LAST WATCHDOG OBSERVATION"
+        : "FIRMWARE MODE";
 
     public string FirmwareFan1Value => Display.HasCurrentCoolingSnapshot(
         Connection.IsOnline,
@@ -486,6 +488,7 @@ public sealed class DashboardViewModel : PageViewModel
             nameof(TelemetryFreshness), nameof(TelemetryFreshnessTone),
             nameof(FanTarget), nameof(FanTargetDetail),
             nameof(FirmwareFanMode), nameof(FirmwareFanModeLabel),
+            nameof(IsPastFirmwareFanMode),
             nameof(FirmwareFan1Value), nameof(FirmwareFan2Value),
             nameof(PerformanceMode), nameof(CpuPerformanceLevel), nameof(GpuPerformanceLevel),
             nameof(CustomButtonLabel),
