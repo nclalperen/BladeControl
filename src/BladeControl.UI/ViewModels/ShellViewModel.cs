@@ -78,7 +78,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             connection,
             FansThermal.StopDynamicCommand,
             ReconnectCommand);
-        ReconnectCommand.CanExecuteChanged += (_, _) => Raise(nameof(CanReconnect));
+        ReconnectCommand.CanExecuteChanged += (_, _) => FirstLine.Refresh();
         Connection.Updated += OnConnectionUpdated;
         Connection.Faulted += OnConnectionFaulted;
         Connection.PropertyChanged += OnConnectionPropertyChanged;
@@ -106,11 +106,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
     public AsyncRelayCommand ReconnectCommand { get; }
 
-    /// <summary>Who controls the fans. Not in a window yet.</summary>
+    /// <summary>Who controls the fans, at the top of both windows.</summary>
     public FirstLineViewModel FirstLine { get; }
-
-    /// <summary>Why a Stop from the first line did not work. There is no such Stop yet.</summary>
-    public string? StopFailure => null;
 
     public bool IsDesignPreview { get; }
 
@@ -129,7 +126,11 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             {
                 _selectedPage.IsSelected = true;
                 Monitoring.SetPresentationActive(ChartsAreOnScreen);
-                RaiseAll(nameof(CurrentTitle), nameof(CurrentSubtitle));
+                RaiseAll(
+                    nameof(CurrentTitle),
+                    nameof(CurrentSubtitle),
+                    nameof(StopFailure),
+                    nameof(HasStopFailure));
             }
         }
     }
@@ -222,16 +223,16 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         : Display.RuntimeState(Connection.RuntimeStateName);
 
     /// <summary>
-    /// What a screen reader has to say without being asked: a current emergency or fault, in the
-    /// Dashboard's words, or that the service is gone after it had been there. Null otherwise.
+    /// What a screen reader has to say without being asked: a current emergency or fault, or that
+    /// the service is gone after it had been there, in the words of the first line. Null otherwise.
     /// </summary>
     public string? EmergencyAnnouncement => Connection.State switch
     {
         RuntimeConnectionState.Online
             when Connection.RuntimeStateName is "EmergencyHandoff" or "Faulted" =>
-            Dashboard.RuntimeAlert,
+            FirstLineMessage.For(Connection).FullText,
         RuntimeConnectionState.Offline when Connection.Status is not null =>
-            $"{OfflineTitle}. {OfflineDetail}",
+            FirstLineMessage.For(Connection).FullText,
         _ => null
     };
 
@@ -241,87 +242,33 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     /// </summary>
     public string? ResultAnnouncement => _serviceNews ?? _latestResult?.ResultAnnouncement;
 
-    private const string OfflineTitle = "Not connected to the BladeControl service";
-
-    /// <summary>Keeps an earlier emergency in view: losing the service does not end it.</summary>
-    private string OfflineDetail =>
-        "It can't tell you who controls the fans. Diagnostics has the technical reason." +
-        (EmergencyMessage.LastReported(Connection) is { } last ? $" {last.FullText}" : "");
-
+    /// <summary>
+    /// What the first line does not say: that nothing here is real, or that a reading failed.
+    /// </summary>
     public bool HasConnectionNotice => IsDesignPreview ||
-        Connection.State != RuntimeConnectionState.Online ||
-        !string.IsNullOrWhiteSpace(Connection.LastReadError);
+        (Connection.IsOnline && !string.IsNullOrWhiteSpace(Connection.LastReadError));
 
-    public StatusTone ConnectionNoticeTone => IsDesignPreview || Connection.IsAwaitingRuntimeStartup
-        ? StatusTone.Warning
-        : Connection.State == RuntimeConnectionState.Offline
-            ? StatusTone.Danger
-            : StatusTone.Warning;
+    public string ConnectionNoticeTitle =>
+        IsDesignPreview ? "Design preview · synthetic data" : "Runtime read failed";
 
-    public string ConnectionNoticeTitle
-    {
-        get
-        {
-            if (IsDesignPreview)
-            {
-                return "Design preview · synthetic data";
-            }
-
-            if (Connection.IsAwaitingRuntimeStartup)
-            {
-                return "Connecting to BladeControl Runtime…";
-            }
-
-            if (Connection.State == RuntimeConnectionState.Connecting)
-            {
-                return "Connecting to Runtime Core";
-            }
-
-            if (Connection.State == RuntimeConnectionState.Offline)
-            {
-                return OfflineTitle;
-            }
-
-            return "Runtime read failed";
-        }
-    }
-
-    public string ConnectionNoticeDetail
-    {
-        get
-        {
-            if (IsDesignPreview)
-            {
-                return "No hardware is connected. State changes affect the in-memory preview only.";
-            }
-
-            if (Connection.IsAwaitingRuntimeStartup)
-            {
-                return "The BladeControl Runtime service starts a little after sign-in. " +
-                    "This panel will connect on its own; no hardware fallback will be used.";
-            }
-
-            if (Connection.State == RuntimeConnectionState.Connecting)
-            {
-                return "Waiting for the local named-pipe endpoint. No hardware fallback will be used.";
-            }
-
-            if (Connection.State == RuntimeConnectionState.Offline)
-            {
-                return OfflineDetail;
-            }
-
-            return Connection.LastReadError ??
-                "The most recent Runtime Core read did not complete.";
-        }
-    }
+    public string? ConnectionNoticeDetail => IsDesignPreview
+        ? "No hardware is connected. State changes affect the in-memory preview only."
+        : Connection.LastReadError;
 
     /// <summary>
-    /// Stays true while an attempt runs, so that the button, and the keyboard with it, only goes
-    /// away once the service is back.
+    /// Why a Stop from the first line did not work, on every page but Fans, which shows it itself.
     /// </summary>
-    public bool CanReconnect =>
-        Connection.State == RuntimeConnectionState.Offline || ReconnectCommand.IsRunning;
+    public string? StopFailure =>
+        !ReferenceEquals(SelectedPage, FansThermal) &&
+        Connection.ShowsStop &&
+        FansThermal.StatusIsError &&
+        FansThermal.StatusMessage?.StartsWith(
+            CoolingChange.Stop.Failure,
+            StringComparison.Ordinal) == true
+            ? FansThermal.StatusMessage
+            : null;
+
+    public bool HasStopFailure => StopFailure is not null;
 
     public void Start() => Connection.Start();
 
@@ -439,6 +386,13 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
     private void OnPagePropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (ReferenceEquals(sender, FansThermal) &&
+            args.PropertyName is nameof(PageViewModel.StatusMessage) or
+                nameof(PageViewModel.StatusIsError))
+        {
+            RaiseAll(nameof(StopFailure), nameof(HasStopFailure));
+        }
+
         if (args.PropertyName is nameof(PageViewModel.ResultAnnouncement))
         {
             _latestResult = (PageViewModel?)sender;
@@ -501,10 +455,10 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             nameof(RuntimeStateLabel),
             nameof(EmergencyAnnouncement),
             nameof(HasConnectionNotice),
-            nameof(ConnectionNoticeTone),
             nameof(ConnectionNoticeTitle),
             nameof(ConnectionNoticeDetail),
-            nameof(CanReconnect));
+            nameof(StopFailure),
+            nameof(HasStopFailure));
         ReconnectCommand.RaiseCanExecuteChanged();
     }
 }

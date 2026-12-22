@@ -17,6 +17,10 @@ public sealed class InUseTests
 
     private const string Refusal = "The firmware did not confirm the change.";
 
+    private const string FixedInDoubt =
+        "Not known who controls the fans. A Fixed speed may still be on, and it does not watch " +
+        "temperature. Press Firmware to give them back to the laptop.";
+
     private const string MayStillBeOn = "A Fixed speed may still be on. Not watching temperature.";
 
     /// <summary>A profile and a speed of 0 stand for none.</summary>
@@ -98,7 +102,7 @@ public sealed class InUseTests
         using Bench bench = await Bench.OpenAsync(client =>
             Set(client, "Stopped", "Fan/Fixed", speed, fan1, fan2));
 
-        bench.AssertFixedWarning(MayStillBeOn);
+        bench.AssertFixedWarning(FixedInDoubt);
         Assert.IsNull(CurrentStateMessage.Cooling(bench.Shell.Connection));
     }
 
@@ -122,7 +126,7 @@ public sealed class InUseTests
         Assert.AreEqual("Not known", bench.Shell.Performance.Note);
         if (profile is not null)
         {
-            bench.AssertFixedWarning($"Fixed {Display.Rpm(speed)}. Not watching temperature.");
+            bench.AssertFixedWarning(FixedInDoubt);
         }
 
         bench.Client.RejectReadsWith = null;
@@ -515,8 +519,8 @@ public sealed class InUseTests
         bench.Client.RejectReadsWith = null;
         SetCooling(bench.Client, "Firmware");
         await bench.PollFor(2);
-        Assert.IsFalse(bench.Shell.FansThermal.HasFixedNotice);
-        Assert.IsFalse(bench.Shell.Dashboard.HasFixedNotice);
+        Assert.AreEqual("The laptop controls the fans.", bench.Shell.FirstLine.Title);
+        Assert.IsNull(bench.Shell.FirstLine.FixedWarning);
     }
 
     [DataTestMethod]
@@ -870,12 +874,13 @@ public sealed class InUseTests
             Assert.AreEqual(string.Empty, Levels(ChoiceMark.Chosen), when);
         }
 
-        internal void AssertFixedWarning(string title)
+        /// <summary>In the first line, so in both windows and on every page.</summary>
+        internal void AssertFixedWarning(string words)
         {
-            Assert.IsTrue(Shell.FansThermal.HasFixedNotice);
-            Assert.AreEqual(title, Shell.FansThermal.FixedNoticeTitle);
-            Assert.IsTrue(Shell.Dashboard.HasFixedNotice);
-            Assert.AreEqual(title, Shell.Dashboard.FixedNoticeTitle);
+            StringAssert.Contains(
+                Shell.FirstLine.Message.FullText,
+                $"{words} {FixedMessage.Detail}");
+            Assert.IsTrue(Shell.FirstLine.IsFilled || Shell.FirstLine.Tone == StatusTone.Warning);
         }
 
         public void Dispose()

@@ -239,8 +239,11 @@ public sealed class FansThermalViewModel : PageViewModel
 
     public string FixedSummary => $"Fan 1 {_fan1Target:N0} RPM · Fan 2 {_fan2Target:N0} RPM";
 
-    /// <summary>Fixed ignores heat, so say so while it is being chosen and while it may be on.</summary>
-    public bool HasFixedNotice => IsFixedSelected || Connection.MayFixedBeOn;
+    /// <summary>
+    /// Fixed ignores heat, so say so while it is being chosen. Once it may be on, the first line
+    /// says it instead.
+    /// </summary>
+    public bool HasFixedNotice => IsFixedSelected && !Connection.MayFixedBeOn;
 
     public string FixedNoticeTitle => FixedMessage.Title(Connection);
 

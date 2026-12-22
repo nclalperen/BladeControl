@@ -103,7 +103,7 @@ public sealed class ScreenReaderTextTests
         string words = state == "Faulted" ? "Faulted" : "Emergency";
         Assert.AreEqual(words, shell.Dashboard.RuntimeState);
         CollectionAssert.Contains(raised, nameof(ShellViewModel.EmergencyAnnouncement));
-        Assert.AreEqual(shell.Dashboard.RuntimeAlert, shell.EmergencyAnnouncement);
+        Assert.AreEqual(shell.FirstLine.Message.FullText, shell.EmergencyAnnouncement);
         Assert.AreEqual(shell.EmergencyAnnouncement, compact.EmergencyAnnouncement);
 
         // The words must not change from poll to poll, or it would be read out every second.
@@ -120,14 +120,16 @@ public sealed class ScreenReaderTextTests
         Assert.AreEqual(lost, compact.EmergencyAnnouncement);
 
         // Both windows keep the emergency on screen, as history: nobody knows who has the fans.
-        foreach (string text in new[] { lost, shell.ConnectionNoticeDetail })
+        foreach (string text in new[] { lost, compact.FirstLine.Message.FullText })
         {
             StringAssert.Contains(text, "Last reported emergency: Too hot. CPU reached 100 °C.");
             Assert.IsFalse(text.Contains("now controls the fans", StringComparison.Ordinal), text);
         }
 
-        Assert.IsTrue(compact.HasEmergency);
-        Assert.AreEqual("Last reported emergency: Too hot.", compact.EmergencyTitle);
+        Assert.IsTrue(compact.FirstLine.IsFilled);
+        StringAssert.StartsWith(
+            compact.FirstLine.Action!,
+            "Last reported emergency: Too hot.");
 
         // Back again, after the restart it asked for.
         client.Status = RuntimeUiSampleData.Status();
@@ -135,7 +137,7 @@ public sealed class ScreenReaderTextTests
         await shell.Connection.PollOnceAsync(CancellationToken.None);
         Assert.IsNull(shell.EmergencyAnnouncement);
         Assert.AreEqual("Connected to the BladeControl service again.", compact.ResultAnnouncement);
-        Assert.IsFalse(compact.HasEmergency);
+        Assert.IsFalse(compact.FirstLine.IsFilled);
     }
 
     [TestMethod]
@@ -146,7 +148,7 @@ public sealed class ScreenReaderTextTests
         client.IsOnline = false;
         await shell.Connection.PollOnceAsync(CancellationToken.None);
         Assert.AreEqual(
-            $"{shell.ConnectionNoticeTitle}. {shell.ConnectionNoticeDetail}",
+            shell.FirstLine.Message.FullText,
             shell.EmergencyAnnouncement);
         Assert.IsFalse(shell.EmergencyAnnouncement!.Contains("emergency", StringComparison.Ordinal));
 

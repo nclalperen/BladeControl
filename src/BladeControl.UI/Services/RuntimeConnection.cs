@@ -257,6 +257,13 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     public PerformanceStateDto? KnownState =>
         ServiceAnswers && RuntimeStateName is "Stopped" ? _looks.Known : null;
 
+    /// <summary>
+    /// True while <see cref="KnownState"/> is only not known yet: the service has just stopped, a
+    /// change was just made, or a window was just opened.
+    /// </summary>
+    public bool IsReadingFans =>
+        ServiceAnswers && RuntimeStateName is "Stopped" && _looks.IsReading;
+
     /// <summary>Where Dynamic acts on the CPU. Null means not known.</summary>
     public HandoverLimits? CpuLimits => ServiceAnswers ? _status?.CpuLimits : null;
 
@@ -507,7 +514,14 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     /// <summary>Tells whether one of the app's windows can be seen.</summary>
     /// <remarks>The next poll then looks at once, and further looks follow while it stays open.</remarks>
-    public void SetWindowOnScreen(bool onScreen) => _looks.SetWindowOnScreen(onScreen);
+    public void SetWindowOnScreen(bool onScreen)
+    {
+        _looks.SetWindowOnScreen(onScreen);
+        if (onScreen)
+        {
+            Publish(RaiseKnowledge);
+        }
+    }
 
     public Task Completion => _loop ?? Task.CompletedTask;
 
@@ -1044,6 +1058,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     {
         bool stateWasKnown = false;
         bool serviceAnswered = false;
+        bool readingsWereStale = false;
         while (true)
         {
             try
@@ -1066,6 +1081,13 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 });
             }
 
+            bool readingsAreStale = IsTelemetryStale;
+            if (readingsAreStale && !readingsWereStale)
+            {
+                Publish(() => Raise(nameof(IsTelemetryStale)));
+            }
+
+            readingsWereStale = readingsAreStale;
             stateWasKnown = stateIsKnown;
             serviceAnswered = serviceAnswers;
         }
@@ -1241,6 +1263,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private void RaiseKnowledge()
     {
         Raise(nameof(KnownState));
+        Raise(nameof(IsReadingFans));
         Raise(nameof(PerformanceInSession));
         Raise(nameof(CpuLimits));
         Raise(nameof(GpuLimits));

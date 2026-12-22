@@ -309,6 +309,27 @@
         <Setter Property="BorderBrush" Value="{StaticResource TextPrimaryBrush}" />
     </Style>
 
+    <!-- On a line filled with yellow or red: dark on light, and light on dark under the mouse. -->
+    <Style x:Key="FilledLineButtonStyle" TargetType="Button" BasedOn="{StaticResource ActionButtonStyle}">
+        <Setter Property="Foreground" Value="{StaticResource ChosenTextBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource ChosenTextBrush}" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                <Setter Property="Background" Value="{StaticResource ChosenTextBrush}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="{StaticResource ChosenTextBrush}" />
+                <Setter Property="Background" Value="{StaticResource TransparentBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource ChosenTextBrush}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
     <Style x:Key="GhostButtonStyle" TargetType="Button" BasedOn="{StaticResource ActionButtonStyle}">
         <Setter Property="BorderBrush" Value="{StaticResource TransparentBrush}" />
         <Style.Triggers>

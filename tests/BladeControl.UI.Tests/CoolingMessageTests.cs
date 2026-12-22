@@ -22,15 +22,11 @@ public sealed class CoolingMessageTests
     public async Task AfterAnEmergencyNothingSuggestsStartingDynamicAgain()
     {
         using ShellViewModel shell = await OpenAsync(Emergency("EmergencyHandoff", Heat));
-        using var compact = new CompactControlViewModel(shell);
-
-        foreach (string text in new[] { compact.EmergencyAction, shell.Dashboard.RuntimeAlert! })
-        {
-            Assert.IsFalse(text.Contains("start", StringComparison.Ordinal) &&
-                !text.Contains("restart", StringComparison.Ordinal), text);
-            StringAssert.Contains(text, "until you restart Windows");
-            StringAssert.Contains(text, RestartAdvice);
-        }
+        string text = shell.FirstLine.Message.FullText;
+        Assert.IsFalse(text.Contains("start", StringComparison.Ordinal) &&
+            !text.Contains("restart", StringComparison.Ordinal), text);
+        StringAssert.Contains(text, "until you restart Windows");
+        StringAssert.Contains(text, RestartAdvice);
 
         Assert.IsFalse(shell.Dashboard.StartCoolingCommand.CanExecute(null));
         StringAssert.Contains(shell.FansThermal.StartBlockedReason!, RestartAdvice);
@@ -73,27 +69,23 @@ public sealed class CoolingMessageTests
         string detail)
     {
         using ShellViewModel shell = await OpenAsync(Emergency("EmergencyHandoff", reason));
-        using var compact = new CompactControlViewModel(shell);
 
-        Assert.AreEqual($"{cause} The laptop now controls the fans.", compact.EmergencyTitle);
-        Assert.AreEqual(detail, compact.EmergencyDetail);
-        StringAssert.StartsWith(shell.Dashboard.RuntimeAlert!, compact.EmergencyTitle);
-        Assert.AreEqual(StatusTone.Warning, shell.Dashboard.RuntimeAlertTone);
+        Assert.AreEqual($"{cause} The laptop now controls the fans.", shell.FirstLine.Title);
+        Assert.AreEqual(detail, shell.FirstLine.Detail);
+        Assert.AreEqual(StatusTone.Warning, shell.FirstLine.Tone);
     }
 
     [TestMethod]
     public async Task AnUnconfirmedHandoffNeverSaysWhoControlsTheFans()
     {
         using ShellViewModel shell = await OpenAsync(Emergency("Faulted", Heat));
-        using var compact = new CompactControlViewModel(shell);
 
         Assert.AreEqual(
             "BladeControl can't confirm who controls the fans.",
-            compact.EmergencyTitle);
-        StringAssert.Contains(compact.EmergencyAction, RestartAdvice);
-        StringAssert.StartsWith(shell.Dashboard.RuntimeAlert!, compact.EmergencyTitle);
-        Assert.AreEqual(StatusTone.Danger, shell.Dashboard.RuntimeAlertTone);
-        Assert.IsFalse(shell.Dashboard.RuntimeAlert!.Contains(
+            shell.FirstLine.Title);
+        StringAssert.Contains(shell.FirstLine.Action!, RestartAdvice);
+        Assert.AreEqual(StatusTone.Danger, shell.FirstLine.Tone);
+        Assert.IsFalse(shell.FirstLine.Message.FullText.Contains(
             "laptop now controls", StringComparison.Ordinal));
     }
 
@@ -243,7 +235,7 @@ public sealed class CoolingMessageTests
         using (ShellViewModel firmware = await OpenAsync(new FakeRuntimeUiClient()))
         {
             Assert.IsFalse(firmware.FansThermal.HasFixedNotice);
-            Assert.IsFalse(firmware.Dashboard.HasFixedNotice);
+            Assert.IsNull(FixedPartOf(firmware));
 
             // Chosen but not applied: the warning has to come before the command, and must not
             // read as though Fixed were already on.
@@ -252,20 +244,27 @@ public sealed class CoolingMessageTests
             Assert.AreEqual(
                 "Fixed does not watch temperature.",
                 firmware.FansThermal.FixedNoticeTitle);
-            Assert.IsFalse(firmware.Dashboard.HasFixedNotice);
+            StringAssert.Contains(firmware.FansThermal.FixedNoticeDetail, protection);
+            Assert.IsNull(FixedPartOf(firmware));
         }
 
         using ShellViewModel shell = await OpenAsync(Fixed(3500, 3500));
         shell.FansThermal.Mode = CoolingMode.DynamicCurve;
-        Assert.IsTrue(shell.FansThermal.HasFixedNotice, "Looking elsewhere does not turn it off.");
-        Assert.IsTrue(shell.Dashboard.HasFixedNotice);
+        Assert.IsFalse(shell.FansThermal.HasFixedNotice, "In force, the first line says it.");
         Assert.AreEqual(
             $"Fixed {Display.Rpm(3500)}. Not watching temperature.",
-            shell.FansThermal.FixedNoticeTitle);
-        Assert.AreEqual(shell.FansThermal.FixedNoticeTitle, shell.Dashboard.FixedNoticeTitle);
-        StringAssert.Contains(shell.FansThermal.FixedNoticeDetail, protection);
-        StringAssert.Contains(shell.Dashboard.FixedNoticeDetail, protection);
+            shell.FirstLine.Title,
+            "Looking elsewhere does not turn it off.");
+        Assert.AreEqual(StatusTone.Warning, shell.FirstLine.Tone);
+        StringAssert.Contains(FixedPartOf(shell)!, protection);
     }
+
+    /// <summary>What the first line says about Fixed ignoring heat, or null.</summary>
+    private static string? FixedPartOf(ShellViewModel shell) =>
+        shell.FirstLine.Message.FullText is { } words &&
+        words.Contains("Fixed", StringComparison.Ordinal)
+            ? words
+            : null;
 
     [TestMethod]
     public async Task ATickedFirmwareDoesNotClaimTheFansWhenTheServiceSaysOtherwise()
@@ -323,8 +322,8 @@ public sealed class CoolingMessageTests
             "Not connected to the BladeControl service. It can't tell you who controls the fans.";
         Assert.AreEqual(expected, shell.Performance.ApplyBlockedReason);
         Assert.AreEqual(expected, shell.FansThermal.StartBlockedReason);
-        Assert.AreEqual("Not connected to the BladeControl service", shell.ConnectionNoticeTitle);
-        StringAssert.Contains(shell.ConnectionNoticeDetail, "can't tell you who controls the fans");
+        Assert.AreEqual("Not connected to the BladeControl service.", shell.FirstLine.Title);
+        StringAssert.Contains(shell.FirstLine.Detail!, "can't tell you who controls the fans");
     }
 
     private static async Task<ShellViewModel> OpenAsync(FakeRuntimeUiClient client)

@@ -5,33 +5,29 @@ using BladeControl.UI.ViewModels;
 
 namespace BladeControl.UI.Services;
 
-/// <summary>What the message in the corner of the screen says, in the words the app uses.</summary>
+/// <summary>What the message in the corner of the screen says, in the words of the first line.</summary>
 public sealed record TroubleNotice(string Title, string Text, StatusTone Tone)
 {
     /// <summary>The notice for the service's current state, or null when there is none.</summary>
     public static TroubleNotice? For(RuntimeConnection connection)
     {
-        if (EmergencyMessage.For(connection) is { } emergency)
-        {
-            return new TroubleNotice(
-                emergency.Title,
-                $"{emergency.Detail} {emergency.Action}",
-                emergency.Tone);
-        }
-
-        // While a change is being applied, the reason is about that change instead of the fault.
-        if (!connection.IsOnline ||
-            connection.IsCommandInFlight ||
-            connection.RuntimeStateName is not "Faulted" ||
-            connection.StaticProfileBlockedReason is not { } reason)
+        // A fault without an emergency waits while a change is being applied: that change can be a
+        // Stop that ends it.
+        if (!connection.IsLocked ||
+            (EmergencyMessage.For(connection) is null && connection.IsCommandInFlight))
         {
             return null;
         }
 
-        string[] sentences = reason.Split(". ", 2);
-        return sentences.Length == 2
-            ? new TroubleNotice($"{sentences[0]}.", sentences[1], StatusTone.Danger)
-            : new TroubleNotice("BladeControl", reason, StatusTone.Danger);
+        // Windows has no room for the whole warning about Fixed, so it gets the first part.
+        FirstLineMessage line = FirstLineMessage.For(connection);
+        return new TroubleNotice(
+            line.Title,
+            FirstLineMessage.Join(
+                line.Detail,
+                line.Action,
+                line.MayFixedBeOn ? FixedMessage.Title(connection) : null),
+            line.Tone);
     }
 }
 

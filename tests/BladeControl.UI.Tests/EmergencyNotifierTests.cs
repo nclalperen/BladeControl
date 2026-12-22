@@ -40,8 +40,8 @@ public sealed class EmergencyNotifierTests
     [DataRow(
         "Faulted",
         null,
-        "Locked by a fault.",
-        "Diagnostics has the reason.",
+        "BladeControl can't confirm who controls the fans.",
+        "Diagnostics has the reason. Restart Windows. Choose Restart, not Shut down.",
         StatusTone.Danger)]
     public async Task EachTroubleIsToldOnceInTheWordsOfTheApp(
         string state,
@@ -56,9 +56,9 @@ public sealed class EmergencyNotifierTests
         await desk.PollAsync();
 
         Assert.AreEqual(new TroubleNotice(title, text, tone), desk.Shown.Single());
-        string app = EmergencyMessage.For(desk.Connection)?.FullText ??
-            desk.Connection.StaticProfileBlockedReason!;
-        Assert.AreEqual(app, $"{title} {text}");
+        Assert.AreEqual(
+            FirstLineMessage.For(desk.Connection).FullText,
+            $"{title} {text}");
     }
 
     [DataTestMethod]
@@ -219,7 +219,9 @@ public sealed class EmergencyNotifierTests
         desk.Client.CommandGate.SetResult();
         await change;
         await desk.PollAsync();
-        Assert.AreEqual("Locked by a fault.", desk.Shown.Single().Title);
+        Assert.AreEqual(
+            "BladeControl can't confirm who controls the fans.",
+            desk.Shown.Single().Title);
     }
 
     [DataTestMethod]

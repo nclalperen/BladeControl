@@ -101,9 +101,14 @@ visible rather than being hidden.
 
 ### What the messages promise
 
-- **Fixed ignores temperature.** While Fixed is chosen or in force, the compact panel and Fans &
-  Thermal say that it does not watch temperature and that the laptop's own slowdown and shutdown
-  protection still works. The Dashboard says so while Fixed is in force.
+- **The first line of both windows says who controls the fans.** It is above every page and never
+  scrolls away. It names an owner only when the service confirmed one and the last look at the fans
+  is not too old; otherwise it says that this is not known. While Dynamic runs it has a Stop
+  button. An emergency, a fault, or a lost service fills it with color, with Stop Dynamic or
+  Reconnect. A screen reader and the Windows notification use the same words.
+- **Fixed ignores temperature.** While Fixed is chosen, the compact panel and Fans & Thermal say
+  that it does not watch temperature and that the laptop's own slowdown and shutdown protection
+  still works. While it is in force, or may be, the first line says so.
 - **After an emergency, the only advice is to restart Windows.** The runtime refuses fan and
   performance changes until its service restarts. The message says "Too hot" only when the runtime
   reported heat; lost readings and other safety stops are named as such. When the runtime could not
@@ -128,8 +133,8 @@ The Dashboard is the at-a-glance operating view. It presents only data supplied 
 - current performance mode and CPU/GPU levels.
 
 Quick actions apply Balanced, Silent, or the Custom selection from the Performance page,
-and start or stop Dynamic Cooling. Every action uses the shared safety gates. Runtime
-fault or emergency-handoff information is promoted to a visible alert.
+and start or stop Dynamic Cooling. Every action uses the shared safety gates. A fault or an
+emergency handoff is in the first line, above every page.
 
 While Runtime State is Stopped, the watchdog, telemetry, and scheduler tiles describe the
 finished session rather than a current fault: they are relabelled "Last watchdog
@@ -235,7 +240,7 @@ Copy Diagnostics creates a text snapshot. There is no hardware-write console.
 
 ## Compact control panel
 
-The compact panel is the default launch surface: a 400-px wide, at most 596-px high,
+The compact panel is the default launch surface: a 400-px wide, at most 692-px high,
 borderless rounded window placed at the bottom-right of the work area of the monitor under
 the cursor. Placement is computed in physical pixels from the per-monitor effective DPI, so
 it is DPI- and multi-monitor-aware. It is hidden from the taskbar, Escape hides it, and the

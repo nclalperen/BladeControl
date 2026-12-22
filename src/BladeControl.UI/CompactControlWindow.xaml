@@ -2,10 +2,11 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:BladeControl.UI.Controls"
+        xmlns:views="clr-namespace:BladeControl.UI.Views"
         controls:FocusKeeper.IsOn="True"
         Title="BladeControl"
         Width="400"
-        MaxHeight="596"
+        MaxHeight="692"
         SizeToContent="Height"
         WindowStyle="None"
         ResizeMode="NoResize"
@@ -27,6 +28,7 @@
         </Border.Effect>
         <Grid>
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
@@ -56,7 +58,14 @@
                         Click="OnCloseClick" />
             </Grid>
 
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+            <!-- Outside the part that scrolls: who controls the fans is always in view. -->
+            <views:FirstLineView Grid.Row="1"
+                                 Margin="14,0,14,10"
+                                 DataContext="{Binding FirstLine}"
+                                 IsNarrow="True"
+                                 controls:FocusKeeper.Home="{Binding ElementName=DynamicChoice}" />
+
+            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled" MaxHeight="490">
                 <StackPanel Margin="14,0,14,10" controls:Choice.IsLocked="{Binding Connection.IsLocked}">
                     <!--
@@ -92,28 +101,6 @@
                     <TextBlock Text="{Binding TelemetryCaption}" Margin="4,-6,4,8"
                                Style="{StaticResource CompactCaptionTextStyle}"
                                Foreground="{Binding TelemetryTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
-
-                    <!--
-                        A latched terminal state, placed above the controls it invalidates. It is
-                        not "in progress": nothing resolves on its own, because resuming Dynamic
-                        automatically after a thermal emergency is how a loop starts.
-                    -->
-                    <Border Margin="{StaticResource CompactCardGapMargin}" Padding="12,10"
-                            CornerRadius="{StaticResource CardCornerRadius}"
-                            Background="{Binding EmergencyTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Background}"
-                            BorderBrush="{Binding EmergencyTone, Converter={StaticResource StatusToneBrushConverter}}" BorderThickness="1"
-                            Visibility="{Binding HasEmergency, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <StackPanel>
-                            <TextBlock Text="{Binding EmergencyTitle}" FontWeight="SemiBold"
-                                       Foreground="{Binding EmergencyTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding EmergencyDetail}" Margin="0,4,0,0"
-                                       Foreground="{StaticResource TextSecondaryBrush}"
-                                       Style="{StaticResource CompactCaptionTextStyle}" />
-                            <TextBlock Text="{Binding EmergencyAction}" Margin="0,4,0,0"
-                                       Foreground="{StaticResource TextSecondaryBrush}"
-                                       Style="{StaticResource CompactCaptionTextStyle}" />
-                        </StackPanel>
-                    </Border>
 
                     <Border Style="{StaticResource CompactCardStyle}" Margin="{StaticResource CompactCardGapMargin}">
                         <StackPanel>
@@ -357,7 +344,7 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <Border Grid.Row="2" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,9">
+            <Border Grid.Row="3" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,9">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />

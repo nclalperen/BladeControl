@@ -35,6 +35,12 @@ internal sealed class LaptopLooks
     /// <summary>Since the last answer a reading got none, so that answer is not "right before".</summary>
     private bool _lastReadingFailed;
 
+    /// <summary>A window was opened, and no reading asked for since has ended.</summary>
+    private bool _justOpened;
+
+    /// <summary>The last reading got no answer, and nothing has changed since.</summary>
+    private bool _noAnswer;
+
     private ModeAndLevels? _mode;
     private DateTimeOffset _modeChangedAt;
 
@@ -83,6 +89,21 @@ internal sealed class LaptopLooks
             lock (_sync)
             {
                 return KnownLocked;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Nothing is known yet, but an answer is on its way or about to be asked for. False once one
+    /// failed or became too old.
+    /// </summary>
+    public bool IsReading
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return KnownLocked is null && !_noAnswer && (_state is null || _justOpened);
             }
         }
     }
@@ -149,6 +170,8 @@ internal sealed class LaptopLooks
             if (onScreen)
             {
                 _lastAskedAt = null;
+                _justOpened = true;
+                _noAnswer = false;
                 _reportWanted = _limits is null;
             }
             else
@@ -184,6 +207,8 @@ internal sealed class LaptopLooks
             _stateAskedAt = reading.AskedAt;
             _stateReading = reading.Number;
             _lastReadingFailed = false;
+            _justOpened = false;
+            _noAnswer = false;
             _reportWanted |= _reportMissed;
             _reportMissed = false;
 
@@ -218,6 +243,12 @@ internal sealed class LaptopLooks
             }
 
             _lastReadingFailed = true;
+            if (reading.Number > _voidUpTo)
+            {
+                _justOpened = false;
+                _noAnswer = true;
+            }
+
             if (_unconfirmedLimits is not null && reading.Number > _unconfirmedAfterReading)
             {
                 _unconfirmedLimits = null;
@@ -302,6 +333,7 @@ internal sealed class LaptopLooks
     private void ForgetStateLocked()
     {
         _voidUpTo = _readings;
+        _noAnswer = false;
         _state = null;
         _lastAskedAt = null;
     }

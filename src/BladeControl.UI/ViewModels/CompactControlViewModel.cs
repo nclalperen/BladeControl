@@ -215,26 +215,6 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     public bool IsEmergencyHandoff => Connection.IsOnline &&
         string.Equals(Connection.RuntimeStateName, "EmergencyHandoff", StringComparison.Ordinal);
 
-    /// <summary>
-    /// Wider than <see cref="IsEmergencyHandoff"/>: also covers an emergency whose handoff could
-    /// not be confirmed, which matters more, not less.
-    /// </summary>
-    public bool HasEmergency => ShownEmergency is not null;
-
-    public string EmergencyTitle => ShownEmergency?.Title ?? string.Empty;
-
-    public string EmergencyDetail => ShownEmergency?.Detail ?? string.Empty;
-
-    /// <summary>Says what the person has to do, because nothing will happen on its own.</summary>
-    public string EmergencyAction => ShownEmergency?.Action ?? string.Empty;
-
-    public StatusTone EmergencyTone =>
-        ShownEmergency?.Tone ?? StatusTone.Muted;
-
-    /// <summary>The current emergency, or the one that was in force when the service was lost.</summary>
-    private EmergencyMessage? ShownEmergency =>
-        EmergencyMessage.For(Connection) ?? EmergencyMessage.LastReported(Connection);
-
     // --- Performance levels -------------------------------------------------------------
 
     /// <summary>
@@ -500,7 +480,8 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             string text = state switch
             {
                 "EmergencyHandoff" => "The laptop controls the fans",
-                "Faulted" when HasEmergency => "Fan control not confirmed",
+                "Faulted" when EmergencyMessage.For(Connection) is not null =>
+                    "Fan control not confirmed",
                 "Faulted" =>
                     $"Runtime fault · {Connection.Status?.LastFailureReason ?? "open Diagnostics"}",
                 "Running" => $"Dynamic · {Fans.EffectiveFanTarget}",
@@ -559,8 +540,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             nameof(FanValue), nameof(FanCaption), nameof(FanHeading), nameof(FanTone),
             nameof(FanTarget),
             nameof(FirmwareDetail), nameof(HasFirmwareDetail),
-            nameof(IsEmergencyHandoff), nameof(HasEmergency), nameof(EmergencyTitle),
-            nameof(EmergencyDetail), nameof(EmergencyAction), nameof(EmergencyTone));
+            nameof(IsEmergencyHandoff));
         SelectBalancedCommand.RaiseCanExecuteChanged();
         SelectSilentCommand.RaiseCanExecuteChanged();
         SelectCustomCommand.RaiseCanExecuteChanged();

@@ -22,6 +22,10 @@ public static class Icons
     public const string Diagnostics =
         "M3,12H7L9.5,6.5L14,17.5L16.5,12H21";
 
+    /// <summary>A triangle with an exclamation mark.</summary>
+    public const string Trouble =
+        "M12,3.5L21.5,20H2.5Z M12,10V14.5 M12,17V17.4";
+
     public const string Settings =
         "M3,7H21 M3,12H21 M3,17H21 " +
         "M8,5A2,2 0 0,1 8,9A2,2 0 0,1 8,5Z " +

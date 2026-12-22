@@ -229,7 +229,7 @@ public sealed class OutsidePerformanceChangeTests
         Assert.IsFalse(shell.Dashboard.HasPerformanceLevels);
         Assert.IsTrue(compact.IsSilentSelected);
         Assert.IsFalse(compact.IsBalancedSelected);
-        Assert.AreEqual("CPU reached 100 °C.", compact.EmergencyDetail);
+        Assert.AreEqual("CPU reached 100 °C.", compact.FirstLine.Detail);
     }
 
     /// <summary>

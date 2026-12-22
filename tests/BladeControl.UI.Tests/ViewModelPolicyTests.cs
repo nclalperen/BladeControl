@@ -482,13 +482,11 @@ public sealed class ViewModelPolicyTests
             shell.Diagnostics.Refresh();
             compact.Refresh();
 
-            StringAssert.StartsWith(shell.Dashboard.RuntimeAlert!, "Last reported");
-            StringAssert.Contains(shell.Dashboard.RuntimeAlert!, "offline");
-            Assert.IsFalse(shell.Dashboard.RuntimeAlert!.Contains(
-                "owns cooling", StringComparison.OrdinalIgnoreCase));
-            Assert.IsFalse(shell.Dashboard.RuntimeAlert.Contains(
-                "service is still running", StringComparison.OrdinalIgnoreCase));
-            Assert.AreEqual(StatusTone.Muted, shell.Dashboard.RuntimeAlertTone, item.State);
+            StringAssert.StartsWith(shell.FirstLine.Title, "Not connected");
+            StringAssert.StartsWith(shell.FirstLine.Action!, "Last reported", item.State);
+            Assert.IsFalse(shell.FirstLine.Message.FullText.Contains(
+                "now controls the fans", StringComparison.OrdinalIgnoreCase));
+            Assert.IsFalse(shell.Dashboard.HasRuntimeAlert, item.State);
             Assert.IsFalse(compact.IsEmergencyHandoff, item.State);
 
             DiagnosticItem emergency = shell.Diagnostics.Runtime.Items.Single(row =>

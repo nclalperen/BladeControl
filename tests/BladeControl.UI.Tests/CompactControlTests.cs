@@ -390,10 +390,10 @@ public sealed class CompactControlTests
         (ShellViewModel handoff, _) = await CreateOnlineShellAsync("EmergencyHandoff");
         try
         {
-            Assert.IsTrue(handoff.Dashboard.HasRuntimeAlert);
-            Assert.AreEqual(StatusTone.Warning, handoff.Dashboard.RuntimeAlertTone);
+            Assert.IsTrue(handoff.FirstLine.IsFilled);
+            Assert.AreEqual(StatusTone.Warning, handoff.FirstLine.Tone);
 
-            string alert = handoff.Dashboard.RuntimeAlert!;
+            string alert = handoff.FirstLine.Message.FullText;
             StringAssert.Contains(alert, "The laptop now controls the fans.");
             StringAssert.Contains(alert, "until you restart Windows");
         }
@@ -410,7 +410,8 @@ public sealed class CompactControlTests
         });
         try
         {
-            Assert.AreEqual(StatusTone.Danger, faulted.Dashboard.RuntimeAlertTone);
+            Assert.IsTrue(faulted.FirstLine.IsFilled);
+            Assert.AreEqual(StatusTone.Danger, faulted.FirstLine.Tone);
         }
         finally
         {
@@ -511,13 +512,13 @@ public sealed class CompactControlTests
         try
         {
             Assert.IsTrue(compact.IsEmergencyHandoff);
-            StringAssert.Contains(compact.EmergencyTitle, "The laptop now controls the fans.");
+            StringAssert.Contains(compact.FirstLine.Title, "The laptop now controls the fans.");
 
             // Nothing resolves on its own, and the interface has to say so rather than
             // implying that waiting is the remedy.
             Assert.IsFalse(
-                compact.EmergencyAction.Contains("in progress", StringComparison.OrdinalIgnoreCase));
-            StringAssert.Contains(compact.EmergencyAction, "until you restart Windows");
+                compact.FirstLine.Action!.Contains("in progress", StringComparison.OrdinalIgnoreCase));
+            StringAssert.Contains(compact.FirstLine.Action!, "until you restart Windows");
 
             // And no stale commanded value presented as the current fan state.
             Assert.AreEqual(Display.Unavailable, compact.FanValue);

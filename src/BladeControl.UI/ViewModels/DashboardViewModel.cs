@@ -329,30 +329,17 @@ public sealed class DashboardViewModel : PageViewModel
     public bool HasStartBlockedReason => !string.IsNullOrEmpty(StartBlockedReason);
 
     /// <summary>
-    /// Fixed holds the fans, or may still hold them, and ignores heat. Shown for as long as it
-    /// does, not once.
+    /// A failure the service has got over. For a fault or an emergency the first line speaks, on
+    /// every page.
     /// </summary>
-    public bool HasFixedNotice => Connection.MayFixedBeOn;
+    public string? RuntimeAlert =>
+        Connection.IsOnline &&
+        !Connection.IsLocked &&
+        !string.IsNullOrWhiteSpace(Status?.LastFailureReason)
+            ? $"Runtime failure: {Status.LastFailureReason}"
+            : null;
 
-    public string FixedNoticeTitle => FixedMessage.Title(Connection);
-
-    public string FixedNoticeDetail => FixedMessage.Detail;
-
-    /// <summary>Set when Runtime Core reports an emergency handoff or a fault.</summary>
-    public string? RuntimeAlert => RuntimeAlertPresentation.Text;
-
-    public bool HasRuntimeAlert => RuntimeAlertPresentation.Text is not null;
-
-    /// <summary>How loudly to render the alert. Not everything in this banner is a fault.</summary>
-    /// <remarks>
-    /// An emergency handoff is a latched but <i>safe</i> state: the ladder did its job, firmware
-    /// owns cooling, and nothing is broken. The banner was hardcoded to the danger palette, so it
-    /// rendered in red while its own text said "the machine is safe" — the colour contradicting
-    /// the sentence. Protection having worked is not the same as protection having failed, and
-    /// this is the same distinction already drawn in <c>Display.EmergencyHandoff</c>.
-    /// <para>A fault stays danger-red, because a fault is a fault.</para>
-    /// </remarks>
-    public StatusTone RuntimeAlertTone => RuntimeAlertPresentation.Tone;
+    public bool HasRuntimeAlert => RuntimeAlert is not null;
 
     private RuntimeStatusDto? Status => Connection.Status;
 
@@ -367,65 +354,6 @@ public sealed class DashboardViewModel : PageViewModel
 
     private bool HasSchedulerMeasurements =>
         Status?.Scheduler is { CompletedCycles: > 0 };
-
-    private (string? Text, StatusTone Tone) RuntimeAlertPresentation
-    {
-        get
-        {
-            if (Status is null)
-            {
-                return (null, StatusTone.Muted);
-            }
-
-            if (!Connection.IsOnline)
-            {
-                if (!string.IsNullOrWhiteSpace(Status.EmergencyStatus))
-                {
-                    return ($"Last reported emergency handoff: {Status.EmergencyStatus} " +
-                        "Runtime Core is offline.", StatusTone.Muted);
-                }
-
-                if (!string.IsNullOrWhiteSpace(Status.LastFailureReason))
-                {
-                    return ($"Last reported runtime failure: {Status.LastFailureReason} " +
-                        "Runtime Core is offline.", StatusTone.Muted);
-                }
-
-                return Status.State switch
-                {
-                    "EmergencyHandoff" =>
-                        ("Last reported runtime state: Emergency handoff. Runtime Core is " +
-                            "offline.", StatusTone.Muted),
-                    "Faulted" =>
-                        ("Last reported runtime state: Faulted. Runtime Core is offline.",
-                            StatusTone.Muted),
-                    _ => (null, StatusTone.Muted)
-                };
-            }
-
-            if (EmergencyMessage.For(Connection) is { } emergency)
-            {
-                return (emergency.FullText, emergency.Tone);
-            }
-
-            if (!string.IsNullOrWhiteSpace(Status.LastFailureReason))
-            {
-                return ($"Runtime failure: {Status.LastFailureReason}", StatusTone.Danger);
-            }
-
-            // A refused start is deliberately not an alert. It is already reported by the
-            // operation that was refused, in that operation's own status message, and the
-            // runtime is Stopped and healthy. Raising a second banner for it duplicated the
-            // text and called a safe refusal a failure.
-            return Status.State switch
-            {
-                "Faulted" =>
-                    ("Runtime Core is faulted. Open Diagnostics before attempting recovery.",
-                        Display.RuntimeStateTone(Status.State)),
-                _ => (null, StatusTone.Muted)
-            };
-        }
-    }
 
     private (string Text, StatusTone Tone) TelemetryFreshnessPresentation
     {
@@ -501,8 +429,7 @@ public sealed class DashboardViewModel : PageViewModel
             nameof(CustomButtonLabel),
             nameof(ProfileBlockedReason), nameof(HasProfileBlockedReason),
             nameof(StartBlockedReason), nameof(HasStartBlockedReason),
-            nameof(HasFixedNotice), nameof(FixedNoticeTitle),
-            nameof(RuntimeAlert), nameof(HasRuntimeAlert), nameof(RuntimeAlertTone));
+            nameof(RuntimeAlert), nameof(HasRuntimeAlert));
         ApplyBalancedCommand.RaiseCanExecuteChanged();
         ApplySilentCommand.RaiseCanExecuteChanged();
         ApplyCustomCommand.RaiseCanExecuteChanged();

@@ -115,11 +115,11 @@ public sealed class AnnouncementTests
                 EmergencyStatus = "CPU Package temperature reached 100.0 C"
             };
             Poll();
-            Expect(shell.Dashboard.RuntimeAlert);
+            Expect(shell.FirstLine.Message.FullText);
 
             client.IsOnline = false;
             Poll();
-            Expect($"{shell.ConnectionNoticeTitle}. {shell.ConnectionNoticeDetail}");
+            Expect(shell.FirstLine.Message.FullText);
 
             const string Back = "Connected to the BladeControl service again.";
             client.Status = RuntimeUiSampleData.Status();
@@ -130,7 +130,7 @@ public sealed class AnnouncementTests
             // The same words are news again the second time.
             client.IsOnline = false;
             Poll();
-            Expect($"{shell.ConnectionNoticeTitle}. {shell.ConnectionNoticeDetail}");
+            Expect(shell.FirstLine.Message.FullText);
             client.IsOnline = true;
             Poll();
             Expect(Back);

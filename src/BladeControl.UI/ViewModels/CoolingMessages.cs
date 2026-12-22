@@ -67,6 +67,11 @@ public sealed partial record EmergencyMessage(
             return null;
         }
 
+        return AsHistory(status);
+    }
+
+    internal static EmergencyMessage AsHistory(RuntimeStatusDto status)
+    {
         (string cause, string detail) = Explain(status.EmergencyStatus);
         return new EmergencyMessage(
             $"Last reported emergency: {cause}",
@@ -127,7 +132,19 @@ public enum FirstLineButton
     Reconnect
 }
 
-/// <summary>What the first line of both windows says. Not in either window yet.</summary>
+/// <summary>
+/// Who controls the fans, or that nobody can say. Both windows show it first, on every page.
+/// </summary>
+/// <remarks>
+/// It names someone only when <see cref="InUse"/> does, so it can never say more than the ticks. An
+/// answer that is too old names nobody.
+/// </remarks>
+/// <param name="Sign">
+/// One word for an emergency, a fault or a lost service. With one, colour fills the whole line.
+/// </param>
+/// <param name="FixedWarning">
+/// That a Fixed speed ignores heat, where the words before it do not say so already.
+/// </param>
 public sealed record FirstLineMessage(
     string Title,
     string? Detail = null,
@@ -137,29 +154,135 @@ public sealed record FirstLineMessage(
     FirstLineButton Button = FirstLineButton.None,
     string? FixedWarning = null)
 {
+    private const string NotKnown = "Not known who controls the fans.";
+
+    private const string CannotRead = "BladeControl can't read them right now.";
+
+    private const string PressFirmware = "Press Firmware to give them back to the laptop.";
+
+    /// <summary>A Fixed speed that this line does not name may still hold the fans.</summary>
+    public bool MayFixedBeOn { get; private init; }
+
     public string FullText => Join(Title, Detail, Action, FixedWarning);
 
-    /// <summary>What the app says today, in the places where it says it.</summary>
-    public static FirstLineMessage For(RuntimeConnection connection) =>
-        EmergencyMessage.For(connection) is { } emergency
+    public static FirstLineMessage For(RuntimeConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        FirstLineMessage line = connection.IsOnline ? Online(connection) : Offline(connection);
+        return !connection.MayFixedBeOn || connection.IsFixedInForce
+            ? line
+            : line with
+            {
+                Tone = line.Sign is null ? StatusTone.Warning : line.Tone,
+                FixedWarning = $"{FixedMessage.Title(connection)} {FixedMessage.Detail}",
+                MayFixedBeOn = true
+            };
+    }
+
+    internal static string Join(params string?[] sentences) =>
+        string.Join(' ', sentences.Where(sentence => !string.IsNullOrWhiteSpace(sentence)));
+
+    private static FirstLineMessage Offline(RuntimeConnection connection)
+    {
+        // An attempt to connect again is not a first start: the trouble stays on screen meanwhile.
+        if (connection.IsAwaitingRuntimeStartup ||
+            (connection.Status is null && connection.TransportError is null))
+        {
+            return new FirstLineMessage("Connecting to the BladeControl service.");
+        }
+
+        return new FirstLineMessage(
+            "Not connected to the BladeControl service.",
+            "It can't tell you who controls the fans. Diagnostics has the technical reason.",
+            EmergencyMessage.LastReported(connection)?.FullText ??
+                (connection.RuntimeStateName is "Faulted"
+                    ? "Last reported: a fault. BladeControl could not confirm who controls the fans."
+                    : null),
+            StatusTone.Danger,
+            "Service lost",
+            FirstLineButton.Reconnect);
+    }
+
+    private static FirstLineMessage Online(RuntimeConnection connection) =>
+        connection.RuntimeStateName switch
+        {
+            "EmergencyHandoff" => Emergency(connection),
+            "Faulted" => Fault(connection),
+            "Starting" when connection.ServiceAnswers =>
+                new FirstLineMessage("Dynamic is starting.", "Wait a moment."),
+            "Stopping" when connection.ServiceAnswers =>
+                new FirstLineMessage("Dynamic is stopping.", "Wait a moment."),
+            "Running" when connection.ServiceAnswers => new FirstLineMessage(
+                "Dynamic controls the fans.",
+                "Speed follows the temperature.",
+                Button: FirstLineButton.Stop),
+            "Running" => new FirstLineMessage(
+                NotKnown,
+                CannotRead,
+                Tone: StatusTone.Warning,
+                Button: FirstLineButton.Stop),
+            "Stopped" => connection.IsFixedInForce ? Fixed(connection) : Stopped(connection),
+            _ => new FirstLineMessage(NotKnown, CannotRead, Tone: StatusTone.Warning)
+        };
+
+    private static FirstLineMessage Stopped(RuntimeConnection connection) =>
+        InUse.Cooling(connection) == CoolingMode.FirmwareAuto
             ? new FirstLineMessage(
-                emergency.Title,
-                emergency.Detail,
-                emergency.Action,
-                emergency.Tone,
-                Button: FirstLineButton.Stop)
-        : connection.MayFixedBeOn
+                "The laptop controls the fans.",
+                "Firmware is on. BladeControl only shows the readings.")
+        : connection.KnownState is not null ? new FirstLineMessage(NotKnown, PressFirmware)
+        : connection.IsReadingFans ? new FirstLineMessage("Reading who controls the fans.")
+        : new FirstLineMessage(NotKnown, CannotRead);
+
+    private static FirstLineMessage Fixed(RuntimeConnection connection) =>
+        InUse.Cooling(connection) == CoolingMode.Fixed ||
+        (connection.IsReadingFans && !InUse.IsFixedDoubtful(connection))
             ? new FirstLineMessage(
                 FixedMessage.Title(connection),
                 FixedMessage.Detail,
                 Tone: StatusTone.Warning)
             : new FirstLineMessage(
-                CurrentStateMessage.Cooling(connection) ??
-                    connection.StaticProfileBlockedReason ??
-                    "Not known");
+                NotKnown,
+                "A Fixed speed may still be on, and it does not watch temperature.",
+                PressFirmware,
+                StatusTone.Warning,
+                FixedWarning: FixedMessage.Detail);
 
-    internal static string Join(params string?[] sentences) =>
-        string.Join(' ', sentences.Where(sentence => !string.IsNullOrWhiteSpace(sentence)));
+    private static FirstLineMessage Emergency(RuntimeConnection connection)
+    {
+        // Who has the fans was confirmed at the handover. A service that no longer answers cannot
+        // vouch for it.
+        EmergencyMessage message = EmergencyMessage.For(connection)!;
+        return connection.ServiceAnswers
+            ? Filled(message, "Emergency")
+            : new FirstLineMessage(
+                NotKnown,
+                CannotRead,
+                EmergencyMessage.AsHistory(connection.Status!).FullText,
+                message.Tone,
+                "Emergency",
+                FirstLineButton.Stop);
+    }
+
+    private static FirstLineMessage Fault(RuntimeConnection connection) =>
+        Filled(
+            EmergencyMessage.For(connection) ?? new EmergencyMessage(
+                "BladeControl can't confirm who controls the fans.",
+                "Diagnostics has the reason.",
+                connection.StopWouldHandOver
+                    ? "Stop Dynamic asks the laptop once more to take them. If this stays, " +
+                        "restart Windows."
+                    : "Restart Windows. Choose Restart, not Shut down.",
+                StatusTone.Danger),
+            "Fault");
+
+    private static FirstLineMessage Filled(EmergencyMessage message, string sign) => new(
+        message.Title,
+        message.Detail,
+        message.Action,
+        message.Tone,
+        sign,
+        FirstLineButton.Stop);
 }
 
 /// <summary>Says plainly that Fixed ignores heat, wherever Fixed is chosen or in force.</summary>

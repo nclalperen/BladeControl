@@ -27,8 +27,16 @@ public static class CompactWindowPlacement
         return new PixelRect(left, top, width, height);
     }
 
-    /// <summary>Where a panel that has grown belongs. Today it stays where it was.</summary>
-    public static PixelRect KeepOnScreen(PixelRect workArea, PixelRect window) => window;
+    /// <summary>
+    /// Where a panel that has grown belongs: where it was, or only as far up as it needs to stay
+    /// whole.
+    /// </summary>
+    public static PixelRect KeepOnScreen(PixelRect workArea, PixelRect window)
+    {
+        int height = Math.Min(workArea.Height, window.Height);
+        int top = Math.Max(workArea.Top, Math.Min(window.Top, workArea.Bottom - height));
+        return window with { Top = top, Height = height };
+    }
 }
 
 public readonly record struct PixelRect(int Left, int Top, int Width, int Height)

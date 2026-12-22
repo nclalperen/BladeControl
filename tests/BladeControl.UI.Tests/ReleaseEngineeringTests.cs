@@ -159,10 +159,9 @@ public sealed class ReleaseEngineeringTests
         using var shell = new ShellViewModel(connection, new UiSettings(), false);
 
         Assert.IsTrue(connection.IsAwaitingRuntimeStartup);
-        StringAssert.Contains(shell.ConnectionNoticeTitle, "Connecting to BladeControl Runtime");
-        Assert.AreEqual(
-            StatusTone.Warning,
-            shell.ConnectionNoticeTone,
+        Assert.AreEqual("Connecting to the BladeControl service.", shell.FirstLine.Title);
+        Assert.IsFalse(
+            shell.FirstLine.IsFilled,
             "A service that is merely still starting is not a fault.");
 
         using var compact = new CompactControlViewModel(shell);
@@ -214,7 +213,8 @@ public sealed class ReleaseEngineeringTests
             "A runtime that answered and then vanished is a real failure, not a slow start.");
 
         using var shell = new ShellViewModel(connection, new UiSettings(), false);
-        Assert.AreEqual(StatusTone.Danger, shell.ConnectionNoticeTone);
+        Assert.IsTrue(shell.FirstLine.IsFilled);
+        Assert.AreEqual(StatusTone.Danger, shell.FirstLine.Tone);
     }
 
     [TestMethod]

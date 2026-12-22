@@ -11,33 +11,13 @@
                     Padding="14,11"
                     CornerRadius="{StaticResource PanelCornerRadius}"
                     BorderThickness="1"
-                    Background="{Binding RuntimeAlertTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Background}"
-                    BorderBrush="{Binding RuntimeAlertTone, Converter={StaticResource StatusToneBrushConverter}}"
+                    Background="{StaticResource DangerBackgroundBrush}"
+                    BorderBrush="{StaticResource DangerBrush}"
                     Visibility="{Binding HasRuntimeAlert, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <TextBlock Text="{Binding RuntimeAlert}"
-                           Foreground="{Binding RuntimeAlertTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}"
+                           Foreground="{StaticResource DangerTextBrush}"
                            FontWeight="SemiBold"
                            TextWrapping="Wrap" />
-            </Border>
-
-            <Border Margin="{StaticResource CardGapMargin}"
-                    Padding="14,11"
-                    CornerRadius="{StaticResource PanelCornerRadius}"
-                    BorderThickness="1"
-                    Background="{StaticResource WarningBackgroundBrush}"
-                    BorderBrush="{StaticResource WarningBrush}"
-                    Visibility="{Binding HasFixedNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <StackPanel>
-                    <TextBlock Text="{Binding FixedNoticeTitle}"
-                               Foreground="{StaticResource WarningTextBrush}"
-                               FontWeight="SemiBold"
-                               TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding FixedNoticeDetail}"
-                               Margin="{StaticResource ValueCaptionMargin}"
-                               Style="{StaticResource CaptionTextStyle}"
-                               Foreground="{StaticResource TextSecondaryBrush}"
-                               TextWrapping="Wrap" />
-                </StackPanel>
             </Border>
 
             <Border Margin="{StaticResource CardGapMargin}"

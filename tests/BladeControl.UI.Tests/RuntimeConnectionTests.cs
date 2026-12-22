@@ -21,16 +21,17 @@ public sealed class RuntimeConnectionTests
             isDesignPreview: false);
 
         Assert.AreEqual(RuntimeConnectionState.Connecting, connection.State);
-        Assert.AreEqual("Connecting to Runtime Core", shell.ConnectionNoticeTitle);
+        Assert.AreEqual("Connecting to the BladeControl service.", shell.FirstLine.Title);
         Assert.AreSame(shell.Monitoring, shell.SelectedPage);
 
         await connection.PollOnceAsync(CancellationToken.None);
 
         Assert.AreEqual(RuntimeConnectionState.Offline, connection.State);
         Assert.AreEqual(
-            "Not connected to the BladeControl service",
-            shell.ConnectionNoticeTitle);
-        Assert.IsTrue(shell.CanReconnect);
+            "Not connected to the BladeControl service.",
+            shell.FirstLine.Title);
+        Assert.IsTrue(shell.FirstLine.ShowsReconnect);
+        Assert.IsTrue(shell.ReconnectCommand.CanExecute(null));
         StringAssert.Contains(connection.TransportError!, "not reachable");
         Assert.IsFalse(connection.CanApplyStaticProfile);
 
@@ -210,7 +211,7 @@ public sealed class RuntimeConnectionTests
     /// safety system had just done its job.
     /// </remarks>
     [DataTestMethod]
-    [DataRow("Faulted", "CPU sensor failed", null, "CPU sensor failed", StatusTone.Danger)]
+    [DataRow("Faulted", "CPU sensor failed", null, "Diagnostics has the reason.", StatusTone.Danger)]
     [DataRow("EmergencyHandoff", null, "Firmware Auto handoff verified", "The laptop now controls the fans.", StatusTone.Warning)]
     public async Task FaultAndEmergencyStatesRenderProminentAlertsAndPermitStop(
         string state,
@@ -235,8 +236,12 @@ public sealed class RuntimeConnectionTests
             CancellationToken.None);
         dashboard.Refresh();
 
-        Assert.IsTrue(dashboard.HasRuntimeAlert);
-        StringAssert.Contains(dashboard.RuntimeAlert!, expectedAlert);
+        FirstLineMessage line = FirstLineMessage.For(connection);
+        Assert.IsNotNull(line.Sign);
+        StringAssert.Contains(line.FullText, expectedAlert);
+        Assert.AreEqual(expectedTone, line.Tone);
+        Assert.AreEqual(FirstLineButton.Stop, line.Button);
+        Assert.IsFalse(dashboard.HasRuntimeAlert, "Said once, in the first line.");
         Assert.AreEqual(expectedTone, dashboard.RuntimeStateTone);
         Assert.IsTrue(connection.CanStopThermalControl);
         Assert.IsFalse(connection.CanApplyStaticProfile);

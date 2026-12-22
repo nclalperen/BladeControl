@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
 
@@ -23,6 +24,15 @@ public partial class CompactControlWindow : Window
         InitializeComponent();
         DataContext = viewModel;
         ContentRendered += (_, _) => PositionAtBottomRight();
+
+        // Later, because Windows gets the new size only after the layout.
+        SizeChanged += (_, args) =>
+        {
+            if (args.NewSize.Height > args.PreviousSize.Height)
+            {
+                _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, KeepOnScreen);
+            }
+        };
     }
 
     public event Action? FullAppRequested;
@@ -82,11 +92,7 @@ public partial class CompactControlWindow : Window
 
         double desiredHeight = Math.Min(MaxHeight, Math.Max(1, ActualHeight));
         PixelRect target = CompactWindowPlacement.Calculate(
-            new PixelRect(
-                info.Work.Left,
-                info.Work.Top,
-                info.Work.Right - info.Work.Left,
-                info.Work.Bottom - info.Work.Top),
+            ToPixelRect(info.Work),
             ActualWidth > 0 ? ActualWidth : Width,
             desiredHeight,
             dpiScaleX,
@@ -100,6 +106,38 @@ public partial class CompactControlWindow : Window
             target.Height,
             SwpNoActivate | SwpNoZOrder);
     }
+
+    private void KeepOnScreen()
+    {
+        nint handle = new WindowInteropHelper(this).Handle;
+        if (handle == 0 || !IsVisible || !GetWindowRect(handle, out RectNative bounds))
+        {
+            return;
+        }
+
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(MonitorFromWindow(handle, MonitorDefaultToNearest), ref info))
+        {
+            return;
+        }
+
+        PixelRect now = ToPixelRect(bounds);
+        PixelRect target = CompactWindowPlacement.KeepOnScreen(ToPixelRect(info.Work), now);
+        if (target != now)
+        {
+            _ = SetWindowPos(
+                handle,
+                0,
+                target.Left,
+                target.Top,
+                target.Width,
+                target.Height,
+                SwpNoActivate | SwpNoZOrder);
+        }
+    }
+
+    private static PixelRect ToPixelRect(RectNative rect) =>
+        new(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top);
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -155,6 +193,13 @@ public partial class CompactControlWindow : Window
 
     [DllImport("user32.dll")]
     private static extern nint MonitorFromPoint(PointNative point, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern nint MonitorFromWindow(nint window, uint flags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(nint window, out RectNative bounds);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
