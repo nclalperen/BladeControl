@@ -2,6 +2,7 @@ using System.IO;
 using System.Xml.Linq;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
+using BladeControl.UI.ViewModels;
 
 namespace BladeControl.UI.Tests;
 
