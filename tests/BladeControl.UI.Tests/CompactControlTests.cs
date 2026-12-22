@@ -156,16 +156,18 @@ public sealed class CompactControlTests
     }
 
     [TestMethod]
-    public async Task PerformanceApplyIsDisabledWhileRuntimeRuns()
+    public async Task PerformanceApplyIsOpenWhileRuntimeRunsAndSendsOneRequest()
     {
         (ShellViewModel shell, FakeRuntimeUiClient client) =
             await CreateOnlineShellAsync("Running");
         using var compact = new CompactControlViewModel(shell);
         try
         {
-            Assert.IsFalse(compact.SelectSilentCommand.CanExecute(null));
+            Assert.IsTrue(compact.SelectSilentCommand.CanExecute(null));
             compact.SelectSilentCommand.Execute(null);
-            Assert.AreEqual(0, client.PerformanceRequests.Count);
+            await UiTestWait.UntilAsync(() => !compact.ApplyCustomCommand.IsRunning);
+            Assert.AreEqual("Silent", client.PerformanceRequests.Single().Mode);
+            Assert.AreEqual("Running", compact.Connection.RuntimeStateName);
         }
         finally
         {

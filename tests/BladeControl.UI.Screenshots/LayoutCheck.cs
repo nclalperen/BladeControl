@@ -587,6 +587,14 @@ internal static class LayoutCheck
     public static void InspectLocked(Window window, string place, RuntimeConnection connection)
     {
         bool allLocked = !connection.IsOnline || connection.IsLocked;
+
+        // By the service's own rule, not by the app's.
+        bool modesAreOpen = connection is
+        {
+            ServiceAnswers: true,
+            IsCommandInFlight: false,
+            RuntimeStateName: "Stopped" or "Running"
+        };
         foreach (Control choice in window.Descendants().OfType<Control>().Where(item => item.IsVisible))
         {
             (string Name, ChoiceMark Mark)? shown = choice switch
@@ -604,6 +612,11 @@ internal static class LayoutCheck
             if (allLocked && choice.IsEnabled)
             {
                 Found.Add($"{place}: \"{item.Name}\" can be used, but nothing can be applied");
+            }
+
+            if (modesAreOpen && !choice.IsEnabled && item.Name is "Balanced" or "Silent" or "Custom")
+            {
+                Found.Add($"{place}: \"{item.Name}\" is locked, but the service would take it");
             }
 
             FontWeight weight = choice.Descendants().OfType<TextBlock>().First().FontWeight;
