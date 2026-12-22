@@ -269,6 +269,13 @@ closing the window exits the UI. Closing the compact panel follows `CompactClose
 **Exit** always terminates only the GUI process: it does not stop an active thermal
 session, return the fans to Auto, or stop Runtime Core.
 
+After an emergency or a fault with no BladeControl window in front, the icon shows one Windows
+message in the app's own words; a click opens the compact panel. Windows removes it after a few
+seconds, so it waits while something fills the screen, while the PC is locked, and while there
+was no key or mouse for a minute. The same trouble is told once, until the service reports
+Stopped or Running again. With Do not disturb on, Windows may not show it. To see one without an
+emergency, start the preview with `--design --emergency`, close the panel and wait ten seconds.
+
 ## UI settings
 
 UI-only preferences are stored as version-2 JSON at:

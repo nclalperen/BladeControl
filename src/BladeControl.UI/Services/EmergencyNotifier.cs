@@ -55,6 +55,8 @@ public interface IUserAttention
 public sealed class EmergencyNotifier : IDisposable
 {
     private readonly RuntimeConnection _connection;
+    private readonly IUserAttention _attention;
+    private readonly Action<TroubleNotice> _show;
     private bool _told;
 
     public EmergencyNotifier(
@@ -63,8 +65,8 @@ public sealed class EmergencyNotifier : IDisposable
         Action<TroubleNotice> show)
     {
         _connection = connection ?? throw new ArgumentNullException(nameof(connection));
-        _ = attention ?? throw new ArgumentNullException(nameof(attention));
-        _ = show ?? throw new ArgumentNullException(nameof(show));
+        _attention = attention ?? throw new ArgumentNullException(nameof(attention));
+        _show = show ?? throw new ArgumentNullException(nameof(show));
         _connection.Updated += Look;
     }
 
@@ -85,12 +87,20 @@ public sealed class EmergencyNotifier : IDisposable
             return;
         }
 
-        if (_told || TroubleNotice.For(_connection) is null)
+        if (_told || TroubleNotice.For(_connection) is not { } notice)
         {
             return;
         }
 
-        _told = true;
+        if (_attention.IsWindowInFront)
+        {
+            _told = true;
+        }
+        else if (_attention.CanSeeMessage)
+        {
+            _told = true;
+            _show(notice);
+        }
     }
 }
 
@@ -134,11 +144,11 @@ public sealed class WindowsAttention : IUserAttention
     }
 
     public static bool TakesMessages(int userNotificationState) =>
-        userNotificationState >= 0;
+        userNotificationState == AcceptsNotifications;
 
     /// <summary>Both are milliseconds since Windows started, which begin again after 49 days.</summary>
     public static bool IsSomeoneThere(uint now, uint lastInput) =>
-        unchecked(now - lastInput) < uint.MaxValue;
+        unchecked(now - lastInput) < AwayAfter.TotalMilliseconds;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct LastInputInfo

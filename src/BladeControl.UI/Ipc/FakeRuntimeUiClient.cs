@@ -106,7 +106,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         lock (_sync)
         {
             StatusRequestCount++;
-            if (EmergencyAfter is { } after && _clock.Elapsed < after - after)
+            if (EmergencyAfter is { } after && _clock.Elapsed >= after)
             {
                 EmergencyAfter = null;
                 Status = Status with

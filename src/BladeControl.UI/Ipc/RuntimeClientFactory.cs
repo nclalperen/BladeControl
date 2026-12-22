@@ -15,12 +15,13 @@ public static class RuntimeClientFactory
         ArgumentNullException.ThrowIfNull(arguments);
         string[] words = arguments.ToArray();
         bool designPreview = words.Contains("--design", StringComparer.OrdinalIgnoreCase);
+        bool emergency = words.Contains("--emergency", StringComparer.OrdinalIgnoreCase);
 
         IRuntimeUiClient client = designPreview
             ? new FakeRuntimeUiClient
             {
                 SimulateDrift = true,
-                EmergencyAfter = null
+                EmergencyAfter = emergency ? TimeSpan.FromSeconds(10) : null
             }
             : new NamedPipeRuntimeUiClient();
 
