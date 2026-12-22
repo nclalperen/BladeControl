@@ -139,8 +139,9 @@ Runtime report, and supports explicit refresh and restore-from-current. Synchron
 read-only and never applies a profile. A mode or level changed by a shortcut or other
 software while Dynamic runs is read again, and the selection follows it unless a choice is
 waiting to be applied. A change made by another client, such as the command line, is read
-again whether or not Dynamic runs. After an emergency, when the runtime refuses reads, the page
-shows the state the handoff read back.
+again whether or not Dynamic runs. A read that fails is tried again on the next poll. After an
+emergency, when the runtime refuses reads, the page shows the state the handoff read back. After
+a fault it refuses them too, and a state that changed since the last read is shown as unknown.
 
 What the page offers and what Runtime Core accepts are the same list, `PerformanceLevelPolicy`:
 

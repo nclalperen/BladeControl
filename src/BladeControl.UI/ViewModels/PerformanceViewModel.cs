@@ -327,6 +327,10 @@ public sealed class PerformanceViewModel : PageViewModel
                 SynchronizePendingFromCurrent(state);
             }
         }
+        else
+        {
+            _hasCurrentState = false;
+        }
 
         RaiseAll(
             nameof(CurrentSummary),

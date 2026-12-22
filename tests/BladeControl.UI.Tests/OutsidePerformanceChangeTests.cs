@@ -122,6 +122,32 @@ public sealed class OutsidePerformanceChangeTests
         Assert.AreEqual(reads, client.PerformanceStateRequestCount, "Read once, then left alone.");
     }
 
+    /// <summary>
+    /// A level can be taken and the handover of the fans then fail. The runtime refuses reads
+    /// from then on and names no level, so the one from before must not stay on screen.
+    /// </summary>
+    [TestMethod]
+    public async Task AfterAFaultTheLevelFromBeforeTheChangeIsNotShown()
+    {
+        FakeRuntimeUiClient client = Running();
+        client.PerformanceState = State(client, "Custom", "Low");
+        using ShellViewModel shell = await OpenAsync(client);
+
+        client.Status = RuntimeUiSampleData.Status(
+            state: "Faulted",
+            emergencyStatus: $"Emergency handoff to firmware Auto failed: {Reason}") with
+        {
+            PerformanceApplyCount = 1
+        };
+        client.RejectReadsWith = "Runtime host initialization failed.";
+        await PollTwiceAsync(shell);
+
+        Assert.AreEqual(Display.Unavailable, shell.Performance.CurrentSummary);
+        Assert.AreEqual(Display.Unavailable, shell.Dashboard.PerformanceMode);
+        Assert.IsFalse(shell.Dashboard.HasPerformanceLevels);
+        Assert.IsFalse(shell.Performance.CanApply);
+    }
+
     /// <summary>Whether Dynamic may start depends on the state that was just left.</summary>
     [TestMethod]
     public async Task StartIsOfferedAgainAfterGoingBackToAStateWithKnownLimits()

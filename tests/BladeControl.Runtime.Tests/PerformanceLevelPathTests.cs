@@ -158,7 +158,7 @@ public sealed class PerformanceLevelPathTests
 
     /// <summary>
     /// With the fans still in Manual the status must not say the laptop has them, nor carry an
-    /// earlier read as the level in force. Clients can read again instead.
+    /// earlier read as the level in force. Reads are refused too, so the level stays unnamed.
     /// </summary>
     [TestMethod]
     public async Task AHandoverThatFailsNamesNoOldLevel()
@@ -177,12 +177,9 @@ public sealed class PerformanceLevelPathTests
 
         rig.Transport.AfterRequest = null;
         rig.Transport.FailCallNumbers.Clear();
-        RuntimeIpcResponse read = await rig.Send(RuntimeIpcOperation.GetPerformanceState, null);
-        Assert.IsTrue(read.Succeeded, read.Error);
-        using JsonDocument json = JsonDocument.Parse(RuntimeIpcDispatcher.SerializeResponse(read));
-        JsonElement data = json.RootElement.GetProperty("Data");
-        Assert.AreEqual("Medium", data.GetProperty("CpuLevel").GetString());
-        Assert.AreEqual("High", data.GetProperty("GpuLevel").GetString());
+        Assert.AreEqual(RazerCpuPerformanceLevel.Medium, rig.Transport.CpuLevel);
+        Assert.IsFalse(
+            (await rig.Send(RuntimeIpcOperation.GetPerformanceState, null)).Succeeded);
     }
 
     /// <summary>Without a session this count is the only sign of a change for other clients.</summary>

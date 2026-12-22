@@ -480,8 +480,17 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>Re-reads the performance and fan state after a state change.</summary>
+    /// <remarks>
+    /// A change is reported once, so a read that fails stays due and the next poll tries again.
+    /// Not after an emergency or a fault, when the runtime refuses these reads until it restarts.
+    /// After an emergency its status names the state. After a fault nothing does, so a state
+    /// known to be out of date is dropped rather than shown.
+    /// </remarks>
     public async Task<bool> RefreshProfilesNowAsync(CancellationToken cancellationToken)
     {
+        // Cleared before the read, so that a change noticed meanwhile is not lost.
+        bool outOfDate = _profilesRefreshRequired;
+        _profilesRefreshRequired = false;
         try
         {
             PerformanceStateDto performance = await _client
@@ -494,11 +503,11 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 Fan = fan;
                 LastReadError = null;
             });
-            _profilesRefreshRequired = false;
             return true;
         }
         catch (OperationCanceledException)
         {
+            _profilesRefreshRequired = true;
             throw;
         }
         catch (RuntimeUiException exception) when (exception.IsDisconnect)
@@ -508,8 +517,21 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         }
         catch (RuntimeUiException exception)
         {
-            _profilesRefreshRequired = false;
-            Publish(() => LastReadError = exception.Message);
+            bool faulted = _lastPolledState is "Faulted";
+            if (!faulted && _lastPolledState is not "EmergencyHandoff")
+            {
+                _profilesRefreshRequired = true;
+            }
+
+            Publish(() =>
+            {
+                if (faulted && outOfDate)
+                {
+                    Performance = null;
+                }
+
+                LastReadError = exception.Message;
+            });
             return false;
         }
     }
