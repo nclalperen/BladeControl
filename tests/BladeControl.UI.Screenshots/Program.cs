@@ -168,6 +168,7 @@ internal static class Program
             LayoutCheck.InspectLocked(compact, $"small panel, {scenario.Name}", connection);
             LayoutCheck.InspectMarks(compact, $"small panel, {scenario.Name}", shell);
             LayoutCheck.InspectStop(compact, $"small panel, {scenario.Name}", connection);
+            Settle();
             LayoutCheck.InspectFirstLine(compact, $"small panel, {scenario.Name}", shell);
             ContrastCheck.Inspect(compact, "Compact");
             SaveFocused(compact, "Compact");
@@ -208,6 +209,7 @@ internal static class Program
                 LayoutCheck.InspectLocked(full, $"{key}, {scenario.Name}", connection);
                 LayoutCheck.InspectMarks(full, $"{key}, {scenario.Name}", shell);
                 LayoutCheck.InspectStop(full, $"{key}, {scenario.Name}", connection);
+                Settle();
                 LayoutCheck.InspectFirstLine(full, $"{key}, {scenario.Name}", shell);
                 if (key == "Fans")
                 {
@@ -250,6 +252,7 @@ internal static class Program
                     Pump.UntilIdle();
                     camera.Save(full, $"smallest-{scenario.Name}-{page.Key.ToLowerInvariant()}");
                     string place = $"{page.Key} in the smallest window, {scenario.Name}";
+                    Settle();
                     LayoutCheck.InspectFirstLine(full, place, shell);
                     LayoutCheck.InspectStop(full, place, connection);
                 }
@@ -272,6 +275,13 @@ internal static class Program
 
             // Keeps the mark out of the ordinary pictures that follow.
             Keyboard.Focus(window);
+        }
+
+        // Saving the pictures of a long page takes seconds, and the readings age meanwhile.
+        void Settle()
+        {
+            Poll();
+            Pump.UntilIdle();
         }
 
         // Readings go stale after three seconds, which would put a warning in every picture.
