@@ -42,7 +42,9 @@ public sealed class FirstLineViewModel : ObservableObject
     /// <summary>What the person has to know beside who controls the fans.</summary>
     public string? Note => FirstLineMessage.Join(Change, OldReadings);
 
-    public StatusTone NoteTone => OldReadings is null ? StatusTone.Neutral : StatusTone.Warning;
+    public StatusTone NoteTone => HasOldReadings ? StatusTone.Warning : StatusTone.Neutral;
+
+    public bool HasOldReadings => _connection.IsOnline && _connection.IsTelemetryStale;
 
     public bool ShowsStop => Message.Button == FirstLineButton.Stop && !IsFilled;
 
@@ -57,7 +59,7 @@ public sealed class FirstLineViewModel : ObservableObject
         : ShowsReconnect && ReconnectCommand.IsRunning ? "Trying to connect again."
         : null;
 
-    private string? OldReadings => _connection.IsOnline && _connection.IsTelemetryStale
+    private string? OldReadings => HasOldReadings
         ? "The temperature readings are too old to rely on."
         : null;
 
@@ -75,6 +77,7 @@ public sealed class FirstLineViewModel : ObservableObject
             nameof(IsFilled),
             nameof(Note),
             nameof(NoteTone),
+            nameof(HasOldReadings),
             nameof(ShowsStop),
             nameof(ShowsFilledStop),
             nameof(ShowsReconnect),

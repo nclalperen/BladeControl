@@ -53,6 +53,7 @@
                     </StackPanel>
                 </Grid>
                 <TextBlock Text="{Binding TelemetryCaption}" Margin="0,3,0,0"
+                           Visibility="{Binding ShowsTelemetryCaption, Converter={StaticResource BooleanToVisibilityConverter}}"
                            Style="{StaticResource CompactCaptionTextStyle}"
                            Foreground="{Binding TelemetryTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
 

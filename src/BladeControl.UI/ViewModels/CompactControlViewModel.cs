@@ -142,6 +142,9 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public string TelemetryCaption => TelemetryPresentation.Text;
 
+    /// <summary>The first line already says that the readings are old, and needs the room.</summary>
+    public bool ShowsTelemetryCaption => !FirstLine.HasOldReadings;
+
     public StatusTone TelemetryTone => TelemetryPresentation.Tone;
 
     // --- The FAN tile -------------------------------------------------------------------
@@ -623,7 +626,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
         RaiseAll(
             nameof(ConnectionText), nameof(ConnectionTone),
             nameof(CpuTemperature), nameof(GpuTemperature),
-            nameof(TelemetryCaption), nameof(TelemetryTone),
+            nameof(TelemetryCaption), nameof(ShowsTelemetryCaption), nameof(TelemetryTone),
             nameof(IsBalancedSelected), nameof(IsSilentSelected), nameof(IsCustomSelected),
             nameof(ShowsLevels), nameof(LockedLevels), nameof(HasLockedLevels),
             nameof(BalancedMark), nameof(SilentMark), nameof(CustomMark),
