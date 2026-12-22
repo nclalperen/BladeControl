@@ -23,5 +23,6 @@ public sealed class WindowsOnScreen
         Tell();
     }
 
-    private void Tell() => _tell(false);
+    private void Tell() => _tell(_windows.Any(window =>
+        window.IsVisible && window.WindowState != WindowState.Minimized));
 }

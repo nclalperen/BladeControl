@@ -51,9 +51,16 @@ The UI is usable when Runtime Core is absent:
 - While online, one cancellable polling loop starts a cycle at approximately 500-ms
   cadence. Status and provider-only telemetry are refreshed each cycle and events
   approximately every second. Performance/fan state and doctor qualification are read
-  once after connection or reconnection, after relevant commands, or by an explicit page
+  after connection or reconnection, after relevant commands, or by an explicit page
   refresh; performance/fan state also when the runtime reports a performance change or a
-  session ends. They are not repeated on the monitoring cadence.
+  session ends.
+- While the small panel or the full window is open on the screen and the runtime is
+  Stopped, the UI also looks who has the fans and which mode is on: at once when the window
+  opens, then every ten seconds. A look only reads and is kept out of the event log. It is
+  not made for the notification-area icon alone, nor in any other runtime state. After 25
+  seconds without an answer the state counts as not known.
+- The GPU limits while Stopped come from the doctor report and count only when the looks
+  before and after it show the same mode and levels.
 - While a thermal session is Running, graphs use the authoritative telemetry embedded in
   runtime status and do not trigger a second provider acquisition. Otherwise telemetry
   comes from Runtime Core's `GetTelemetrySample` operation, which reads only the shared

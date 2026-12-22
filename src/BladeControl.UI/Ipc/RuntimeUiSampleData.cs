@@ -230,13 +230,13 @@ public static class RuntimeUiSampleData
             true,
             gpuThermalLimitsKnown,
             gpuThermalLimitsKnown
-                ? "max operating 75 C, hardware slowdown 77 C, hardware shutdown 80 C"
+                ? "max operating 87 C, hardware slowdown 89 C, hardware shutdown 92 C"
                 : "GPU thermal limits could not be established.",
             thermalOwnershipReady,
             reasons ?? [],
             DateTimeOffset.UtcNow)
         {
-            GpuLimits = null
+            GpuLimits = gpuThermalLimitsKnown ? GpuLimits : null
         };
     }
 

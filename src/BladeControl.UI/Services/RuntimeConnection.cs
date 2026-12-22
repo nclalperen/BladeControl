@@ -68,6 +68,24 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </remarks>
     public static readonly TimeSpan ReadinessRetryInterval = TimeSpan.FromSeconds(10);
 
+    /// <summary>How often the app looks who has the fans while one of its windows is open.</summary>
+    /// <remarks>
+    /// Without a session nothing tells the app that another program or a key changed something.
+    /// A look only reads and takes about 0.2 seconds. Not for the icon near the clock alone.
+    /// </remarks>
+    public static readonly TimeSpan LookInterval = TimeSpan.FromSeconds(10);
+
+    /// <summary>An answer older than this no longer says how things are.</summary>
+    public static readonly TimeSpan OldestKnownAnswer = TimeSpan.FromSeconds(25);
+
+    /// <summary>
+    /// How long after a performance change the driver may still name the limits from before.
+    /// </summary>
+    /// <remarks>The service waits as long. Nobody has measured it.</remarks>
+    public static readonly TimeSpan LimitsSettleTime = BladeRuntime.GpuLimitConfirmationInterval;
+
+    private static readonly TimeSpan DefaultAgeCheckInterval = TimeSpan.FromSeconds(1);
+
     private const int EventTickDivisor = 2;
 
     private const string NotConnected =
@@ -79,20 +97,25 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private readonly TimeSpan _pollInterval;
     private readonly TimeSpan _reconnectInterval;
     private readonly TimeSpan _startupGracePeriod;
+    private readonly TimeSpan _ageCheckInterval;
+    private readonly LaptopLooks _looks;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _pollGate = new(1, 1);
     private readonly object _startSync = new();
 
     private Task? _loop;
+    private Task? _ageLoop;
     private long _tick;
     private long _eventCursor;
     private DateTimeOffset? _lastTelemetryTimestamp;
     private RuntimeConnectionState _state = RuntimeConnectionState.Connecting;
     private RuntimeStatusDto? _status;
+    private long _statusAnsweredAtTicks;
     private ThermalTelemetrySampleDto? _telemetry;
     private TelemetryOrigin _telemetryOrigin;
     private PerformanceStateDto? _performance;
     private FanStateDto? _fan;
+    private FanStateDto? _fixedFan;
     private RuntimeDoctorReportDto? _doctor;
     private string? _transportError;
     private string? _lastReadError;
@@ -116,13 +139,14 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         TimeSpan? startupGracePeriod = null,
         TimeSpan? ageCheckInterval = null)
     {
-        _ = ageCheckInterval;
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _now = now ?? (() => DateTimeOffset.UtcNow);
         _pollInterval = pollInterval ?? DefaultPollInterval;
         _reconnectInterval = reconnectInterval ?? DefaultReconnectInterval;
         _startupGracePeriod = startupGracePeriod ?? StartupGracePeriod;
+        _ageCheckInterval = ageCheckInterval ?? DefaultAgeCheckInterval;
+        _looks = new LaptopLooks(_now);
     }
 
     /// <summary>
@@ -143,7 +167,10 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    /// <summary>Raised on the UI thread after every poll tick, successful or not.</summary>
+    /// <summary>
+    /// Raised on the UI thread after every poll tick, successful or not, and when an answer has
+    /// become too old while a request gets none.
+    /// </summary>
     public event Action? Updated;
 
     /// <summary>Raised on the UI thread when the runtime changes to a fault, once per change.</summary>
@@ -211,15 +238,50 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         private set => Set(ref _doctor, value);
     }
 
-    public PerformanceStateDto? KnownState => null;
+    /// <summary>
+    /// Mode, levels and who has the fans, from a reading that is not too old, while the service
+    /// is Stopped. Null means not known.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="Performance"/> and <see cref="Fan"/> keep the last reading however old it is.
+    /// Kept fresh only while a window is open (<see cref="SetWindowOnScreen"/>).
+    /// </remarks>
+    public PerformanceStateDto? KnownState =>
+        ServiceAnswers && RuntimeStateName is "Stopped" ? _looks.Known : null;
 
-    public HandoverLimits? CpuLimits => null;
+    /// <summary>Where Dynamic acts on the CPU. Null means not known.</summary>
+    public HandoverLimits? CpuLimits => ServiceAnswers ? _status?.CpuLimits : null;
 
-    public HandoverLimits? GpuLimits => null;
+    /// <summary>Where Dynamic acts on the GPU, in the mode that is on. Null means not known.</summary>
+    /// <remarks>
+    /// While Dynamic runs these are the limits it uses. While stopped they come from the
+    /// readiness report, and only once the app's own looks tie them to a mode. In every other
+    /// state nothing is read, so they are not known.
+    /// </remarks>
+    public HandoverLimits? GpuLimits => !ServiceAnswers
+        ? null
+        : RuntimeStateName switch
+        {
+            "Running" => _status?.GpuLimits,
+            "Stopped" => _looks.GpuLimits,
+            _ => null
+        };
 
-    public bool StopWouldHandOver => false;
+    /// <summary>
+    /// Whether the service says that a new Stop would hand the fans over or try to again. False
+    /// also when it does not say.
+    /// </summary>
+    public bool StopWouldHandOver => ServiceAnswers && _status?.StopWouldHandOver == true;
 
-    public void SetWindowOnScreen(bool onScreen) => _ = onScreen;
+    /// <summary>
+    /// Online, and the last status is not too old: a request has no deadline, so a service that
+    /// hangs stays online.
+    /// </summary>
+    private bool ServiceAnswers =>
+        IsOnline &&
+        Elapsed(
+            new DateTimeOffset(Interlocked.Read(ref _statusAnsweredAtTicks), TimeSpan.Zero),
+            _now()) <= OldestKnownAnswer;
 
     /// <summary>The transport failure that took the connection offline, if any.</summary>
     public string? TransportError
@@ -304,10 +366,12 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     public (int Fan1, int Fan2)? FixedTargetsInForce =>
         !IsFixedInForce || _status?.CurrentEffectiveFanTargetRpm is not { } target
             ? null
-            : _fan is { Fan1Rpm: > 0, Fan2Rpm: > 0 } fan &&
-                Math.Max(fan.Fan1Rpm, fan.Fan2Rpm) == target
+            : _fixedFan is { } fan && AreFixedSpeeds(fan, target)
                 ? (fan.Fan1Rpm, fan.Fan2Rpm)
                 : (target, target);
+
+    private static bool AreFixedSpeeds(FanStateDto fan, int target) =>
+        fan is { Fan1Rpm: > 0, Fan2Rpm: > 0 } && Math.Max(fan.Fan1Rpm, fan.Fan2Rpm) == target;
 
     /// <summary>
     /// Start is offered only from a stopped runtime with qualified thermal ownership, and not
@@ -392,8 +456,13 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         {
             _startedAt ??= _now();
             _loop ??= Task.Run(() => RunLoopAsync(_lifetime.Token), CancellationToken.None);
+            _ageLoop ??= Task.Run(() => WatchAgeAsync(_lifetime.Token), CancellationToken.None);
         }
     }
+
+    /// <summary>Tells whether one of the app's windows can be seen.</summary>
+    /// <remarks>The next poll then looks at once, and further looks follow while it stays open.</remarks>
+    public void SetWindowOnScreen(bool onScreen) => _looks.SetWindowOnScreen(onScreen);
 
     public Task Completion => _loop ?? Task.CompletedTask;
 
@@ -457,6 +526,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 "Another Runtime Core request is still in flight.");
         }
 
+        _looks.ForgetState();
         Publish(NotifyCommandStateChanged);
         try
         {
@@ -477,6 +547,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         }
         finally
         {
+            _looks.ForgetState();
             Interlocked.Exchange(ref _commandInFlight, 0);
             Publish(NotifyCommandStateChanged);
         }
@@ -507,6 +578,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             Performance = null;
         }
 
+        Interlocked.Exchange(ref _statusAnsweredAtTicks, _now().UtcTicks);
         Status = status;
         if (justFaulted)
         {
@@ -524,6 +596,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     {
         // Cleared before the read, so that a change noticed meanwhile is not lost.
         _profilesRefreshRequired = false;
+        LaptopLooks.Reading? reading = BeginReading();
         try
         {
             PerformanceStateDto performance = await _client
@@ -532,10 +605,17 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 .ConfigureAwait(false);
             Publish(() =>
             {
+                if (reading is { } asked && RuntimeStateName is "Stopped")
+                {
+                    _looks.Accept(asked, performance);
+                }
+
                 // The service can fault while the answer is on its way.
                 Performance = RuntimeStateName is "Faulted" ? null : performance;
+                _fixedFan = fan;
                 Fan = fan;
                 LastReadError = null;
+                RaiseKnowledge();
             });
             return true;
         }
@@ -556,6 +636,11 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 _profilesRefreshRequired = true;
             }
 
+            if (reading is { } asked)
+            {
+                _looks.Fail(asked);
+            }
+
             Publish(() => LastReadError = exception.Message);
             return false;
         }
@@ -569,7 +654,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     {
         try
         {
-            RuntimeDoctorReportDto doctor = await _client.GetDoctorAsync(cancellationToken)
+            RuntimeDoctorReportDto doctor = await ReadDoctorAsync(cancellationToken)
                 .ConfigureAwait(false);
             _doctorRefreshRequired = false;
             Publish(() =>
@@ -620,19 +705,21 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     {
         _lifetime.Cancel();
         Task? loop;
+        Task? ageLoop;
         lock (_startSync)
         {
             loop = _loop;
+            ageLoop = _ageLoop;
         }
 
-        if (loop is null)
+        if (loop is null || ageLoop is null)
         {
             return;
         }
 
         try
         {
-            await loop.ConfigureAwait(false);
+            await Task.WhenAll(loop, ageLoop).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -744,6 +831,102 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         _ = await RefreshProfilesNowAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// The regular look at who has the fans and which mode is on, when it is due.
+    /// </summary>
+    /// <remarks>
+    /// Says nothing when it fails: the next one is ten seconds away, and until then the last
+    /// answer stands or becomes too old.
+    /// </remarks>
+    private async Task LookAsync(RuntimeStatusDto status, CancellationToken cancellationToken)
+    {
+        // A refresh that is due in this same poll reads the same and more.
+        if (status.State is not "Stopped" || _profilesRefreshRequired || !_looks.IsDue ||
+            BeginReading() is not { } reading)
+        {
+            return;
+        }
+
+        try
+        {
+            PerformanceStateDto state = await ReadLookAsync(cancellationToken)
+                .ConfigureAwait(false);
+            Publish(() =>
+            {
+                if (RuntimeStateName is not "Stopped" || !_looks.Accept(reading, state))
+                {
+                    return;
+                }
+
+                var fan = new FanStateDto(state.Mode, state.Fan1Rpm, state.Fan2Rpm);
+
+                // Something else moving the fans does not change which speeds Fixed was set to,
+                // and the sliders follow those.
+                if (!IsFixedInForce ||
+                    _status?.CurrentEffectiveFanTargetRpm is not { } target ||
+                    AreFixedSpeeds(fan, target))
+                {
+                    _fixedFan = fan;
+                }
+
+                Performance = state;
+                Fan = fan;
+                RaiseKnowledge();
+            });
+        }
+        catch (RuntimeUiException exception) when (!exception.IsDisconnect)
+        {
+            _looks.Fail(reading);
+        }
+    }
+
+    private async Task<PerformanceStateDto> ReadLookAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _client.LookAtPerformanceStateAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (RuntimeUiException exception) when (
+            exception.Kind == RuntimeUiFailureKind.Protocol)
+        {
+            // A service from before the regular looks does not know the request.
+            return await _client.GetPerformanceStateAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Null while a command is on its way: the answer could be from before it or after it. The
+    /// order matters: a command that starts in between makes the reading void.
+    /// </summary>
+    private LaptopLooks.Reading? BeginReading()
+    {
+        LaptopLooks.Reading reading = _looks.BeginReading();
+        return IsCommandInFlight ? null : reading;
+    }
+
+    private async Task<RuntimeDoctorReportDto> ReadDoctorAsync(CancellationToken cancellationToken)
+    {
+        if (_looks.BeginReport() is not { } report)
+        {
+            return await _client.GetDoctorAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        try
+        {
+            RuntimeDoctorReportDto doctor = await _client.GetDoctorAsync(cancellationToken)
+                .ConfigureAwait(false);
+            _looks.AcceptReport(report, doctor.GpuLimits);
+            return doctor;
+        }
+        catch (RuntimeUiException)
+        {
+            _looks.FailReport(report);
+            throw;
+        }
+    }
+
     private async Task RefreshDoctorAsync(CancellationToken cancellationToken)
     {
         if (!_doctorRefreshRequired)
@@ -754,7 +937,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         _doctorAskedAt = _now();
         try
         {
-            RuntimeDoctorReportDto doctor = await _client.GetDoctorAsync(cancellationToken)
+            RuntimeDoctorReportDto doctor = await ReadDoctorAsync(cancellationToken)
                 .ConfigureAwait(false);
             _doctorRefreshRequired = false;
             Publish(() =>
@@ -775,6 +958,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private void GoOffline(string reason)
     {
         _statusConnected = false;
+        _looks.ForgetMode();
         _doctorRefreshRequired = true;
         _profilesRefreshRequired = true;
         Publish(() =>
@@ -786,7 +970,43 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             Raise(nameof(IsThermalOwnershipReady));
             Raise(nameof(ThermalReadinessReason));
             RaiseGating();
+            RaiseKnowledge();
         });
+    }
+
+    /// <summary>
+    /// Tells the screens when an answer has become too old. The poll loop cannot: it tells them
+    /// something only when a poll ends, and one that gets no answer does not end.
+    /// </summary>
+    private async Task WatchAgeAsync(CancellationToken cancellationToken)
+    {
+        bool stateWasKnown = false;
+        bool serviceAnswered = false;
+        while (true)
+        {
+            try
+            {
+                await Task.Delay(_ageCheckInterval, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            bool stateIsKnown = KnownState is not null;
+            bool serviceAnswers = ServiceAnswers;
+            if ((stateWasKnown && !stateIsKnown) || (serviceAnswered && !serviceAnswers))
+            {
+                Publish(() =>
+                {
+                    RaiseKnowledge();
+                    Updated?.Invoke();
+                });
+            }
+
+            stateWasKnown = stateIsKnown;
+            serviceAnswered = serviceAnswers;
+        }
     }
 
     private async Task RunLoopAsync(CancellationToken cancellationToken)
@@ -847,6 +1067,11 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 _profilesRefreshRequired = true;
             }
 
+            if (reconnected || performanceChanged || status.State is not "Stopped")
+            {
+                _looks.ForgetMode();
+            }
+
             // Whether Dynamic may start depends on the performance state. Only asked while
             // stopped: during a session it would hold up the control loop for an answer nobody
             // needs.
@@ -876,9 +1101,15 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 }
             });
 
+            await LookAsync(status, cancellationToken).ConfigureAwait(false);
             await RefreshTelemetryAsync(status, cancellationToken).ConfigureAwait(false);
             await RefreshEventsAsync(tick, cancellationToken).ConfigureAwait(false);
             await RefreshProfilesAsync(cancellationToken).ConfigureAwait(false);
+            if (status.State is "Stopped" && _looks.WantsReport)
+            {
+                _doctorRefreshRequired = true;
+            }
+
             await RefreshDoctorAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -932,6 +1163,20 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(ThermalStartBlockedReason));
         Raise(nameof(CanStopThermalControl));
     }
+
+    private void RaiseKnowledge()
+    {
+        Raise(nameof(KnownState));
+        Raise(nameof(CpuLimits));
+        Raise(nameof(GpuLimits));
+        Raise(nameof(StopWouldHandOver));
+    }
+
+    /// <summary>
+    /// How long ago something was. A clock that was set back cannot tell, so that counts as long.
+    /// </summary>
+    internal static TimeSpan Elapsed(DateTimeOffset since, DateTimeOffset now) =>
+        now < since ? TimeSpan.MaxValue : now - since;
 
     private void Raise(string? name) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));

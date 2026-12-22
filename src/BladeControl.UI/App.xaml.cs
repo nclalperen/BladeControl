@@ -16,6 +16,7 @@ public partial class App : Application
     private NotificationAreaService? _notificationArea;
     private EmergencyNotifier? _emergencyNotifier;
     private StartupRegistration? _startupRegistration;
+    private WindowsOnScreen? _windowsOnScreen;
     private bool _exiting;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -47,6 +48,9 @@ public partial class App : Application
         _compactWindow.FullAppRequested += ShowFullWindow;
         _compactWindow.DiagnosticsRequested += ShowDiagnostics;
         _compactWindow.CloseRequested += CloseCompactWindow;
+
+        _windowsOnScreen = new WindowsOnScreen(connection.SetWindowOnScreen);
+        _windowsOnScreen.Watch(_compactWindow);
 
         _notificationArea = new NotificationAreaService(connection);
         _notificationArea.OpenRequested += ShowCompactWindow;
@@ -115,6 +119,7 @@ public partial class App : Application
             _fullWindow = new MainWindow(_shell, _loadedSettings);
             _fullWindow.ExitRequested += RequestExit;
             _fullWindow.CompactRequested += ShowCompactWindow;
+            _windowsOnScreen?.Watch(_fullWindow);
         }
 
         _compactWindow?.Hide();

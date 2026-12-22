@@ -138,6 +138,7 @@ public static class RuntimeWindowsHost
             qualification.RazerHidAvailable,
             qualification.GpuThermalLimitsKnown,
             qualification.GpuThermalLimitDiagnostic,
+            GpuLimits = HandoverLimits.From(qualification.GpuThermalLimits),
             qualification.ThermalOwnershipReady,
             qualification.Reasons,
             QualificationTimestamp = qualification.Timestamp
