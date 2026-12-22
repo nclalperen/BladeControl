@@ -18,6 +18,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     private bool _advancedVisible;
     private bool _disposed;
     private PageViewModel? _latestResult;
+    private bool _serviceSeen;
     private bool _serviceLost;
     private string? _serviceNews;
 
@@ -437,14 +438,15 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     private void FollowService()
     {
         bool online = Connection.State == RuntimeConnectionState.Online;
+        _serviceSeen |= online;
         if (_serviceLost && online)
         {
             _serviceLost = false;
             _serviceNews = "Connected to the BladeControl service again.";
         }
         else if (!_serviceLost &&
-            Connection.State == RuntimeConnectionState.Offline &&
-            Connection.Status is not null)
+            _serviceSeen &&
+            Connection.State == RuntimeConnectionState.Offline)
         {
             _serviceLost = true;
             _serviceNews = null;
