@@ -240,6 +240,11 @@ public static class Display
         _ => Unavailable
     };
 
+    /// <summary>The state in words; every other name the service uses already is a word.</summary>
+    public static string RuntimeState(string? state) => state is "EmergencyHandoff"
+        ? ThermalSession(state)
+        : Text(state);
+
     public static StatusTone HealthTone(TelemetryHealthDto? health) => health is null
         ? StatusTone.Muted
         : health.IsHealthy

@@ -153,7 +153,7 @@
                         </StackPanel>
                         <StackPanel Margin="0,0,12,0">
                             <TextBlock Text="RUNTIME STATE" Style="{StaticResource EyebrowTextStyle}" />
-                            <TextBlock Text="{Binding RuntimeState}" Margin="{StaticResource LabelValueMargin}" FontWeight="SemiBold" Foreground="{Binding RuntimeStateTone, Converter={StaticResource StatusToneBrushConverter}}" />
+                            <TextBlock Text="{Binding RuntimeState}" Margin="{StaticResource LabelValueMargin}" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{Binding RuntimeStateTone, Converter={StaticResource StatusToneBrushConverter}}" />
                             <TextBlock Text="{Binding RuntimeStateDescription}" Margin="{StaticResource ValueCaptionMargin}" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
                         </StackPanel>
                         <StackPanel Margin="0,0,12,0">
@@ -183,17 +183,29 @@
                         <TextBlock Text="{Binding FanTargetDetail}" Style="{StaticResource CaptionTextStyle}" />
                         <Grid Margin="0,16,0,0">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
+                                <!-- The longer heading does not fit in half the card. -->
+                                <ColumnDefinition>
+                                    <ColumnDefinition.Style>
+                                        <Style TargetType="ColumnDefinition">
+                                            <Setter Property="Width" Value="*" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsPastFirmwareFanMode}" Value="True">
+                                                    <Setter Property="Width" Value="Auto" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ColumnDefinition.Style>
+                                </ColumnDefinition>
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <StackPanel>
+                            <StackPanel Margin="0,0,14,0">
                                 <TextBlock Text="{Binding FirmwareFanModeLabel}" Style="{StaticResource EyebrowTextStyle}" />
                                 <TextBlock Text="{Binding FirmwareFanMode}" Margin="{StaticResource MetricValueMargin}" />
                             </StackPanel>
                             <StackPanel Grid.Column="1">
-                                <TextBlock Text="REPORTED FAN STATE" Style="{StaticResource EyebrowTextStyle}"
+                                <TextBlock Text="REPORTED FAN STATE" Style="{StaticResource EyebrowTextStyle}" TextWrapping="Wrap"
                                            ToolTip="Firmware-reported value (Razer 0x0D81): the commanded target echoed back. This hardware exposes no fan tachometer through any available interface, so actual fan speed is not measured and is not shown." />
-                                <TextBlock Margin="{StaticResource MetricValueMargin}">
+                                <TextBlock Margin="{StaticResource MetricValueMargin}" TextWrapping="Wrap">
                                     <Run Text="1 · " /><Run Text="{Binding FirmwareFan1Value, Mode=OneWay}" /><Run Text="   2 · " /><Run Text="{Binding FirmwareFan2Value, Mode=OneWay}" />
                                 </TextBlock>
                             </StackPanel>

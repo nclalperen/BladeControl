@@ -191,13 +191,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     public string RuntimeStateLabel => Display.SessionObservation(
         Connection.IsOnline,
         Connection.RuntimeStateName) == SessionObservationScope.LastReported
-        ? $"Last reported · {RuntimeStateText}"
-        : Display.Text(RuntimeStateText);
-
-    /// <summary>The state in words; every other name the service uses already is a word.</summary>
-    private string? RuntimeStateText => Connection.RuntimeStateName is "EmergencyHandoff"
-        ? Display.ThermalSession(Connection.RuntimeStateName)
-        : Connection.RuntimeStateName;
+        ? $"Last reported · {Display.RuntimeState(Connection.RuntimeStateName)}"
+        : Display.RuntimeState(Connection.RuntimeStateName);
 
     /// <summary>
     /// What a screen reader has to say without being asked: a current emergency or fault, in the
