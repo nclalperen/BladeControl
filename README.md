@@ -35,10 +35,10 @@ Running on unvalidated hardware is at your own risk. See [Safety architecture](#
 
 ## What it does
 
-- **Performance profiles** — Balanced, Silent, and Custom with a CPU level of Low or Medium and
-  a GPU level of Low. Applied through the firmware, one typed request at a time, never retried
-  automatically. The interface also lists higher levels, which the runtime
-  [refuses](#performance-levels).
+- **Performance profiles** — Balanced, Silent, and Custom with a CPU level of Low, Medium, High
+  or Boost and a GPU level of Low, Medium or High. Applied through the firmware, one typed request
+  at a time, never retried automatically. The higher levels
+  [have not been tried on a laptop](#performance-levels).
 - **Fan control** — firmware Auto, or fixed targets from 2000–5000 RPM in 100 RPM steps.
   Dragging a slider performs no hardware write; only an explicit Apply does.
 - **Closed-loop thermal control** — a runtime-owned curve with hysteresis and rate limiting,
@@ -99,8 +99,10 @@ polling loop.
 ### Performance levels
 
 Choosing Custom shows a row of CPU levels (Low, Medium, High, Boost) and one of GPU levels (Low,
-Medium, High). **Only CPU Low or Medium with GPU Low can be applied today.** The runtime refuses
-the others before anything is written, and the panel shows the refusal.
+Medium, High). All of them can be applied. **CPU High and Boost, and GPU Medium and High, have not
+been validated on hardware**: they were tested only against a simulated controller. If the GPU's
+thermal limits at a level are not recognised, Dynamic refuses to start there, and a running session
+hands the fans back to firmware.
 
 Overclock is not listed, so that BladeControl cannot interfere with tuning done in XTU. A machine
 already sitting in a level BladeControl will not set is still read and reported accurately.

@@ -19,7 +19,9 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   least five seconds later, confirms them. A session that has just started waits for the same
   confirmation. This covers changes made with a keyboard shortcut, other software or
   `BladeControl.Cli`; the app itself still asks you to stop Dynamic first.
-- **The README says which Custom levels can be applied**: CPU Low or Medium, with GPU Low.
+- **Every Custom level that is listed can be applied**: CPU Low, Medium, High and Boost, GPU Low,
+  Medium and High. The service used to refuse all but CPU Low or Medium with GPU Low. The levels it
+  refused before have not been validated on hardware.
 - The third-party list is corrected: four `System.*` libraries it had listed as build-only are
   shipped, and it names files of .NET that are not under the MIT licence. SECURITY, CONTRIBUTING
   and the portable readme are corrected too.
