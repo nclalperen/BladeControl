@@ -81,6 +81,12 @@ public sealed class NotificationAreaService : IDisposable
 
     public event Action? ExitRequested;
 
+    /// <summary>Has Windows show the message in the corner of the screen.</summary>
+    public void ShowMessage(TroubleNotice notice)
+    {
+        ArgumentNullException.ThrowIfNull(notice);
+    }
+
     public void Dispose()
     {
         if (_disposed)

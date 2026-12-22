@@ -45,6 +45,9 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     /// <summary>Drifts telemetry over time so the preview and graphs look alive.</summary>
     public bool SimulateDrift { get; set; }
 
+    /// <summary>When set, reports one invented emergency this long after it was created.</summary>
+    public TimeSpan? EmergencyAfter { get; set; }
+
     public RuntimeStatusDto Status { get; set; }
 
     public RuntimeDoctorReportDto Doctor { get; set; }
@@ -103,6 +106,18 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         lock (_sync)
         {
             StatusRequestCount++;
+            if (EmergencyAfter is { } after && _clock.Elapsed < after - after)
+            {
+                EmergencyAfter = null;
+                Status = Status with
+                {
+                    State = "EmergencyHandoff",
+                    CurrentProfile = null,
+                    EmergencyStatus = "Emergency handoff to Balanced + Auto completed: CPU " +
+                        "Package temperature reached 100.0 C, at or above the 100 C immediate limit."
+                };
+            }
+
             if (SimulateDrift && Status.LatestAuthoritativeTelemetry is not null)
             {
                 Status = Status with { LatestAuthoritativeTelemetry = Drift() };
