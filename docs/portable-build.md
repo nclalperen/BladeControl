@@ -29,6 +29,7 @@ BladeControl/
         BladeControl.Service.exe runtime host — owns all hardware access
     Diagnostics/
         BladeControl.Cli.exe     diagnostic and development command line
+    LICENSE.txt
     THIRD-PARTY-NOTICES.md
     README-PORTABLE.md           this file
 ```
@@ -60,10 +61,10 @@ The executable deliberately **cannot** install, remove, start or stop a Windows 
 That is the installer's job, and keeping it out of the runtime host means a compromised or
 mistaken invocation cannot reconfigure the machine.
 
-Only one runtime host may own the hardware at a time. A machine-wide singleton is taken
-before any device is opened, so if the installed service is running, a console host exits
-immediately with an explanatory message rather than fighting it for the controller. Stop the
-service first:
+Only one runtime host may own the hardware at a time. A machine-wide singleton is taken before
+the runtime serves any request or writes anything, so if the installed service is running, a
+console host exits with an explanatory message rather than fighting it for the controller. Stop
+the service first:
 
 ```
 sc stop BladeControl.Runtime
@@ -79,5 +80,6 @@ next to the executables.
 
 BladeControl does not bundle PawnIO. Without it, static performance and fan control work
 normally; closed-loop thermal control is refused because the authoritative CPU package
-temperature it depends on is unavailable. See [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)
-for the full reasoning and the provenance requirements.
+temperature it depends on is unavailable. See
+[THIRD-PARTY-NOTICES.md](https://github.com/nclalperen/BladeControl/blob/main/THIRD-PARTY-NOTICES.md),
+which is also included in this archive, for the full reasoning and the provenance requirements.

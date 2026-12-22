@@ -785,15 +785,23 @@ public sealed class BladeRuntime : IAsyncDisposable
         try
         {
             FanControlApplyResult result = _hardware.ApplyFanProfile(profile);
-            if (profile.IsFixed && result.Succeeded)
+
+            // A Fixed that failed and could not be taken back may still hold the fans. It is
+            // remembered like one that is on, or nothing would hand them back later, but
+            // without a speed, because none was confirmed.
+            if (profile.IsFixed &&
+                (result.Succeeded ||
+                 result.Outcome == FanControlApplyOutcome.AutoRestorationFailed))
             {
                 _standaloneManualOriginal ??= Convert(result.InitialState);
                 _standaloneShutdownAttempted = false;
                 _standaloneStopResult = null;
                 _currentProfile = "Fan/Fixed";
-                _currentTarget = Math.Max(
-                    profile.Fan1Rpm!.Value.Value,
-                    profile.Fan2Rpm!.Value.Value);
+                _currentTarget = result.Succeeded
+                    ? Math.Max(
+                        profile.Fan1Rpm!.Value.Value,
+                        profile.Fan2Rpm!.Value.Value)
+                    : null;
             }
             else if (!profile.IsFixed && result.Succeeded &&
                      _standaloneManualOriginal is not null)
@@ -1357,11 +1365,6 @@ public sealed class BladeRuntime : IAsyncDisposable
 
     private bool EmergencyHandoff(string reason)
     {
-        lock (_sync)
-        {
-            _state = RuntimeState.EmergencyHandoff;
-        }
-
         _controller!.EmergencyHandoff(reason);
         bool auto = _controller.FinalState?.IsAuto == true;
         _emergencyLatched = true;
@@ -1642,7 +1645,14 @@ public sealed class BladeRuntime : IAsyncDisposable
         ThermalControlOperationResult? restore = null;
         if (auto.Succeeded && auto.FinalState?.IsKnownAuto == true)
         {
-            restore = _hardware.RestorePerformance(original);
+            try
+            {
+                restore = _hardware.RestorePerformance(original);
+            }
+            catch (Exception)
+            {
+                // A failed restore, which is what no result means below.
+            }
         }
 
         bool succeeded = restore?.Succeeded == true;

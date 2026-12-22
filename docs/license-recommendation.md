@@ -30,7 +30,9 @@
 
 ---
 
-**Status of what follows: superseded recommendation, retained for the record.**
+**Status of what follows: a historical document, kept as it was written before the decision.** Where
+it says "today" or "currently", it means then. In particular, `installer/License.rtf` no longer
+says that no licence has been chosen; the installer shows the GPL.
 
 This document records what the [third-party audit](../THIRD-PARTY-NOTICES.md) constrains,
 what it does not, and which licence best fits BladeControl specifically.

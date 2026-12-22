@@ -144,7 +144,8 @@ public static class CurrentStateMessage
         : connection.IsFixedInForce && connection.FixedTargetsInForce is not null
             ? $"The fans are on {FixedMessage.InForce(connection)}."
         : connection.RuntimeStateName is "Stopped" &&
-            connection.Fan?.Mode.Zone1FanMode is "Auto"
+            !connection.IsFixedInForce &&
+            connection.Fan?.Mode is { Zone1FanMode: "Auto", Zone2FanMode: "Auto" }
             ? "The laptop controls the fans."
         : null;
 }

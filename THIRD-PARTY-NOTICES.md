@@ -5,8 +5,9 @@ its licence, and — importantly — whether BladeControl **redistributes** it o
 **detects and uses** an independently installed copy. The distinction decides which licence
 obligations attach to a BladeControl release.
 
-Audited against the `release/v0.1.0` dependency graph. Version numbers are the exact
-resolved versions; the build pins them.
+Last checked in December 2026, against the self-contained publish output of the three programs.
+Package versions are the exact resolved ones. The .NET runtime's patch version is not pinned: it
+comes from the SDK that builds the release.
 
 ---
 
@@ -23,7 +24,12 @@ BladeControl publishes self-contained.
 | [RAMSPDToolkit-NDD](https://github.com/Blacktempel/RAMSPDToolkit) | 1.4.2 | MPL-2.0 | Transitive dependency of LibreHardwareMonitorLib |
 | [HidSharp](https://software.seekye.com/hidsharp) | 2.6.4 | Apache-2.0 | Transitive dependency of LibreHardwareMonitorLib |
 | Mono.Posix.NETStandard (+ `MonoPosixHelper.dll`, `libMonoPosixHelper.dll`) | 1.0.0 | MIT (Mono project) | Transitive dependency of LibreHardwareMonitorLib |
-| .NET 8 runtime and libraries — the managed assemblies (`System.*`, `Microsoft.Extensions.*`, WPF) and **every native component the self-contained publish carries with them**, including the host, the runtime, the JIT, the GC, the debugger and diagnostic shims, and the resource binaries | 8.0.x | MIT | Self-contained publish; the user does not install a runtime by hand |
+| System.CodeDom, System.Management | 10.0.2 | MIT | Transitive dependencies of LibreHardwareMonitorLib |
+| System.IO.Ports, System.Threading.AccessControl | 10.0.3 | MIT | System.IO.Ports: transitive dependency of LibreHardwareMonitorLib. System.Threading.AccessControl: also referenced by BladeControl directly |
+| .NET 8 runtime and libraries — the managed assemblies (`System.*`, `Microsoft.Extensions.*`, WPF) and **every native component the self-contained publish carries with them**, including the host, the runtime, the JIT, the GC, the debugger and diagnostic shims, and the resource binaries | 8.0.x | MIT, except the six files below | Self-contained publish; the user does not install a runtime by hand |
+| `coreclr.dll`, `Microsoft.DiaSymReader.Native.amd64.dll` | as shipped with .NET 8 | .NET Library License | The .NET runtime itself and its debug-symbol reader, in all three programs |
+| `vcruntime140_cor3.dll`, `wpfgfx_cor3.dll`, `PresentationNative_cor3.dll` | as shipped with .NET 8 | .NET Library License | Native parts of WPF, in the user interface only |
+| `D3DCompiler_47_cor3.dll` | as shipped with .NET 8 | Windows SDK License | Native part of WPF, in the user interface only |
 | [msquic](https://github.com/microsoft/msquic) (`msquic.dll`) | as vendored by .NET 8 | MIT | Ships inside the .NET runtime for HTTP/3. BladeControl opens no network connection and does not use it; it is present because a self-contained publish carries the whole runtime |
 
 ### Notes on the redistributed set
@@ -32,11 +38,17 @@ BladeControl publishes self-contained.
 `hostfxr`, `coreclr`, `mscordaccore`, `createdump` — which read as a complete list and was not
 one. Checked against the actual publish output, nine more ship unnamed: `clretwrc`, `clrgc`,
 `clrjit`, `hostpolicy`, `mscordbi`, `mscorlib`, `mscorrc`, a versioned `mscordaccore_*`, and
-`msquic`. All are MIT and all were covered by the row's licence statement, so nothing was
-mislicensed — but a partial list in a file whose first line claims an audit is worse than no
-list, and it would drift again with every servicing update. `msquic` is broken out separately
-because it is a distinct upstream project with its own repository rather than a piece of the
+`msquic`. Those nine are MIT. That check missed a tenth, `Microsoft.DiaSymReader.Native.amd64.dll`,
+which is not, and neither is `coreclr`; both now have their own row. A partial list in a file whose
+first line claims an audit is worse than no list, and it would drift again with every servicing
+update, so only the exceptions are named. `msquic` is broken out separately because it is a distinct upstream project with its own repository rather than a piece of the
 runtime's own source, which is what someone auditing licences would want to see named.
+
+**Six files in .NET are not MIT.** Microsoft
+[lists the exceptions](https://github.com/dotnet/core/blob/main/license-information-windows.md) for
+its Windows builds of .NET and says that all other files are MIT. Every file in the 0.1.6 publish
+output of the three programs was compared with that list; the six named in the table are the ones that
+BladeControl ships.
 
 **MPL-2.0 components.** The Mozilla Public License 2.0 is file-level weak copyleft.
 BladeControl uses these as unmodified binary libraries and does not alter their source, so
@@ -96,7 +108,7 @@ LHM types. BladeControl's own relationship to PawnIO is limited to "is it instal
 signed, what version" — i.e. inspection of a system component, not use of its programming
 interfaces.
 
-**Why bundling is refused for v0.1.6.** Four independent reasons, any one sufficient:
+**Why bundling is refused.** Four independent reasons, any one sufficient:
 
 - *Licence entanglement.* Redistributing PawnIO would make BladeControl a distributor of
   GPL-2.0 code, with the corresponding source-availability obligations, and would raise a
@@ -127,8 +139,7 @@ path reports the specific reason when the dependency is missing.
 
 **If bundling is revisited.** The prerequisites are: written clarification from the PawnIO
 author (the project offers alternative licensing at the address above) or a legal review
-concluding the exception covers the LHM-mediated path; a decision on whether BladeControl's
-own licence must become GPL-compatible; a signing story for the installer; and a replacement
+concluding the exception covers the LHM-mediated path; a signing story for the installer; and a replacement
 for the provenance check that does not reduce to self-attestation.
 
 ### NVIDIA Management Library (NVML)
@@ -161,10 +172,7 @@ Present in the repository and the CI pipeline, absent from every shipped artifac
 |---|---|---|---|
 | MSTest.TestFramework / MSTest.TestAdapter | 3.1.1 | MIT | Test framework |
 | Microsoft.NET.Test.Sdk | 17.8.0 | MIT | Test host |
-| System.CodeDom | 10.0.2 | MIT | Transitive (build graph) |
-| System.Management | 10.0.2 | MIT | Transitive (build graph) |
-| System.IO.Ports (+ non-Windows runtime packs) | 10.0.3 | MIT | Transitive (build graph) |
-| System.Threading.AccessControl | 10.0.3 | MIT | Transitive (build graph) |
+| `runtime.*.runtime.native.System.IO.Ports` (non-Windows packs) | 10.0.3 | MIT | Restored with System.IO.Ports; no file from them is published |
 | [WiX Toolset](https://wixtoolset.org/) | 5.0.2 | MS-RL | Builds the MSI; no WiX code ships inside it |
 
 `build/pack.ps1` fails the build if any test-framework assembly appears in the publish
@@ -183,7 +191,7 @@ of Microsoft Corporation. "NVIDIA" is a trademark of NVIDIA Corporation.
 
 ## 5. BladeControl's own licence
 
-**GNU General Public License v3.0.** See [LICENSE](LICENSE) for the full text, and
+**GNU General Public License v3.0 or later** (`GPL-3.0-or-later`). See [LICENSE](LICENSE) for the full text, and
 [docs/license-recommendation.md](docs/license-recommendation.md) for the analysis this audit fed
 and why the copyright holder chose copyleft over the Apache-2.0 that was recommended there.
 

@@ -155,6 +155,12 @@ public interface IThermalControlDevice
 
     ThermalControlOperationResult SetBothFans(FanRpm target);
 
+    /// <summary>Hands the fans back to the laptop, and reads back who has them.</summary>
+    /// <remarks>
+    /// Never throws for a failed exchange: a handover always ends in an answer. Only
+    /// <see cref="ThermalControlOperationResult.FinalState"/> says who has the fans, and it is
+    /// null when that could not be read afterwards.
+    /// </remarks>
     ThermalControlOperationResult ReturnToFirmwareAuto();
 
     ThermalControlOperationResult RestorePerformance(ThermalMachineState originalState);
@@ -214,8 +220,57 @@ public sealed class RazerThermalControlDevice : IThermalControlDevice
             result.OwnershipAfterWrite);
     }
 
-    public ThermalControlOperationResult ReturnToFirmwareAuto() =>
-        ApplyFanProfile(FanControlProfile.Auto);
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The ordinary way reads first and refuses, before any write, when that read fails, the
+    /// zones differ or the mode is unknown. Those are the states a handover is most needed in,
+    /// so Auto is then written once all the same, and the read afterwards decides.
+    /// </remarks>
+    public ThermalControlOperationResult ReturnToFirmwareAuto()
+    {
+        string refusal;
+        try
+        {
+            return ApplyFanProfile(FanControlProfile.Auto);
+        }
+        catch (Exception exception) when (
+            exception is not OutOfMemoryException and
+            not StackOverflowException and
+            not AccessViolationException)
+        {
+            refusal = exception.Message;
+        }
+
+        FanControlState? state = _client.TryReadFanControlState();
+        if (state?.IsAuto == true)
+        {
+            return new ThermalControlOperationResult(
+                true,
+                false,
+                false,
+                true,
+                "Both zones were already in Auto; nothing was written.",
+                Convert(state),
+                state.InitialExchanges);
+        }
+
+        FanAutoRecoveryResult recovery =
+            _client.AttemptEmergencyAuto(state?.OwnershipPerformanceMode);
+        var exchanges = new List<RazerExchangeTrace>();
+        exchanges.AddRange(state?.InitialExchanges ?? []);
+        exchanges.AddRange(recovery.Operations
+            .Where(operation => operation.Exchange is not null)
+            .Select(operation => operation.Exchange!));
+        exchanges.AddRange(recovery.FinalState?.InitialExchanges ?? []);
+        return new ThermalControlOperationResult(
+            recovery.Succeeded,
+            true,
+            true,
+            recovery.FinalState?.IsKnownAuto == true,
+            $"{recovery.Message} The ordinary handover was refused first: {refusal}",
+            recovery.FinalState is null ? null : Convert(recovery.FinalState),
+            exchanges);
+    }
 
     public ThermalControlOperationResult RestorePerformance(ThermalMachineState originalState)
     {
