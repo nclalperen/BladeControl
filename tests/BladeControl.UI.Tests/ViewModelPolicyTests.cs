@@ -160,11 +160,12 @@ public sealed class ViewModelPolicyTests
                 _ => { });
             using var compact = new CompactControlViewModel(shell);
 
-            Assert.IsFalse(
-                compact.TelemetryCaption.Contains("Live", StringComparison.Ordinal),
-                $"State '{state}' must not read as live in the compact panel. Got: " +
-                $"'{compact.TelemetryCaption}'.");
-            Assert.AreEqual(StatusTone.Muted, compact.TelemetryTone);
+            Assert.IsNull(compact.ReadingsNote, $"State '{state}': the readings are of now.");
+            StringAssert.StartsWith(
+                compact.CpuLine?.Words,
+                "slows down",
+                $"State '{state}' must not read as if Dynamic watched the temperature.");
+            Assert.IsFalse(compact.ShowsTakeoverSentence, state);
         }
 
         var running = new FakeRuntimeUiClient();
@@ -178,11 +179,9 @@ public sealed class ViewModelPolicyTests
             _ => { });
         using var liveCompact = new CompactControlViewModel(liveShell);
 
-        Assert.AreEqual("Live telemetry", liveCompact.TelemetryCaption);
-        Assert.AreEqual(
-            StatusTone.Good,
-            liveCompact.TelemetryTone,
-            "This caught the old pair: live text was rendered with the muted/not-live tone.");
+        Assert.IsNull(liveCompact.ReadingsNote);
+        StringAssert.StartsWith(liveCompact.CpuLine?.Words, "takes over");
+        Assert.IsTrue(liveCompact.ShowsTakeoverSentence);
     }
 
     /// <summary>A transport outage outranks the state retained in the last status snapshot.</summary>

@@ -1,0 +1,118 @@
+using System.Globalization;
+using BladeControl.Runtime;
+using BladeControl.UI.Services;
+
+namespace BladeControl.UI.ViewModels;
+
+/// <summary>
+/// How close one chip is to the point where the laptop takes the fans over, or slows the chip down.
+/// </summary>
+/// <remarks>
+/// Every limit is the service's own. The app has no numbers to fall back on: without one that is
+/// known now there is no mark, and the words say so.
+/// </remarks>
+/// <param name="Chip">Which chip it is.</param>
+/// <param name="Reading">Its temperature, or null when it is missing.</param>
+/// <param name="IsOld">That temperature is too old to rely on.</param>
+/// <param name="Mark">Where the white mark is, or null for none.</param>
+/// <param name="FullFans">From where on Dynamic runs the fans at full speed, or null.</param>
+/// <param name="Words">What happens at the mark, or that it is not known.</param>
+public sealed record TakeoverLine(
+    ChartLine Chip,
+    double? Reading,
+    bool IsOld,
+    double? Mark,
+    double? FullFans,
+    string Words)
+{
+    public string Name => NameOf(Chip);
+
+    /// <summary>What stands before the line. Without a mark the words name the chip already.</summary>
+    public string Label => Mark is null ? string.Empty : Name;
+
+    /// <summary>The words with the chip they are about, for where the line is not beside them.</summary>
+    public string Spoken => Mark is null ? Words : $"{Name} {Words}";
+
+    /// <summary>What the drawing shows, for people who cannot see it.</summary>
+    public string Picture => string.Join(", ", new[]
+    {
+        Reading is { } reading
+            ? $"{Name} at {Number(reading)} °C{(IsOld ? ", an old reading" : string.Empty)}"
+            : $"{Name}, no reading",
+        Mark is { } mark ? $"mark at {Number(mark)} °C" : "no mark",
+        FullFans is { } full ? $"full fans from {Number(full)} °C" : null
+    }.OfType<string>());
+
+    /// <summary>Null without the service: then nothing is said about limits at all.</summary>
+    public static TakeoverLine? Cpu(RuntimeConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+
+        // Without Dynamic nobody hands over. The chip slows itself down at the last number.
+        return For(
+            connection,
+            ChartLine.Cpu,
+            connection.Telemetry?.CpuPackageTemperatureCelsius,
+            connection.CpuLimits,
+            limits => limits.HandsOverAtOnce);
+    }
+
+    /// <inheritdoc cref="Cpu"/>
+    public static TakeoverLine? Gpu(RuntimeConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+
+        // This chip already begins to slow itself down where Dynamic hands over after a second.
+        return For(
+            connection,
+            ChartLine.Gpu,
+            connection.Telemetry?.GpuTemperatureCelsius,
+            connection.GpuLimits,
+            limits => limits.HandsOverIfItStays);
+    }
+
+    /// <summary>The value of a reading that can be shown, or null.</summary>
+    internal static double? ValueOf(TelemetryMetricDto<double>? metric) =>
+        metric is { HasValue: true, IsValid: true, Value: { } value } && double.IsFinite(value)
+            ? value
+            : null;
+
+    private static TakeoverLine? For(
+        RuntimeConnection connection,
+        ChartLine chip,
+        TelemetryMetricDto<double>? metric,
+        HandoverLimits? limits,
+        Func<HandoverLimits, double> slowsDown)
+    {
+        if (!connection.ServiceAnswers)
+        {
+            return null;
+        }
+
+        double? reading = ValueOf(metric);
+        if (limits is null)
+        {
+            return new TakeoverLine(
+                chip,
+                reading,
+                connection.IsTelemetryStale,
+                null,
+                null,
+                $"{NameOf(chip)}: not known");
+        }
+
+        bool runs = Display.IsLiveSession(connection.RuntimeStateName);
+        double mark = runs ? limits.HandsOverIfItStays : slowsDown(limits);
+        return new TakeoverLine(
+            chip,
+            reading,
+            connection.IsTelemetryStale,
+            mark,
+            runs ? limits.FullFans : null,
+            $"{(runs ? "takes over" : "slows down")} at {Number(mark)}");
+    }
+
+    private static string NameOf(ChartLine chip) => chip == ChartLine.Cpu ? "CPU" : "GPU";
+
+    private static string Number(double value) => value.ToString("0.#", CultureInfo.CurrentCulture);
+}

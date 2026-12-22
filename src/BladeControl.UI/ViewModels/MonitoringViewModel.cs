@@ -159,6 +159,9 @@ public sealed class ChartViewModel : ObservableObject
 /// </summary>
 public sealed class MonitoringViewModel : PageViewModel
 {
+    /// <summary>What the small panel shows, whatever is chosen on this page.</summary>
+    public static readonly TimeSpan PanelWindow = TimeSpan.FromSeconds(120);
+
     private readonly TelemetryHistory _history;
     private int _windowSeconds = 120;
     private bool _presentationActive;

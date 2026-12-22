@@ -332,7 +332,8 @@ public sealed class CompactControlTests
             Assert.AreEqual(StatusTone.Muted, shell.Dashboard.SchedulerHealthTone);
             Assert.AreEqual("LAST SESSION SCHEDULER", shell.Dashboard.SchedulerLabel);
             Assert.AreEqual("LAST WATCHDOG OBSERVATION", shell.Dashboard.FirmwareFanModeLabel);
-            Assert.AreEqual(StatusTone.Muted, compact.TelemetryTone);
+            Assert.IsNull(compact.ReadingsNote, "The panel shows the readings of now, not those.");
+            StringAssert.StartsWith(compact.CpuLine?.Words, "slows down");
         }
         finally
         {

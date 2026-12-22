@@ -444,7 +444,7 @@ public sealed class TelemetryChart : FrameworkElement
     }
 
     /// <summary>A dot for the CPU, a diamond for the GPU, a square for the fan target.</summary>
-    private static void DrawMark(
+    internal static void DrawMark(
         DrawingContext drawingContext,
         ChartLine line,
         Brush brush,

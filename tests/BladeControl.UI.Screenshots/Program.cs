@@ -128,6 +128,7 @@ internal static class Program
         var fake = new FakeRuntimeUiClient();
         scenario.Arrange?.Invoke(fake);
         TimeSpan passed = TimeSpan.Zero;
+        bool isSilent = false;
         var connection = new RuntimeConnection(
             fake,
             new WpfUiDispatcher(Dispatcher.CurrentDispatcher),
@@ -145,15 +146,25 @@ internal static class Program
         // Before the first poll: the history ignores a sample older than the last one it holds.
         if (fake.IsOnline)
         {
-            SeedHistory(shell);
+            SeedHistory(shell, scenario);
         }
 
         Poll();
+        if (fake.IsOnline)
+        {
+            // The GPU limits are known only once two looks, ten seconds apart, agree.
+            for (int half = 0; half < 22; half++)
+            {
+                passed += TimeSpan.FromSeconds(0.5);
+                Poll();
+            }
+        }
+
         if (scenario.Change is { } change)
         {
             change(fake, shell);
             Pump.UntilIdle();
-            passed = scenario.Later;
+            passed += scenario.Later;
             Poll();
         }
 
@@ -161,7 +172,8 @@ internal static class Program
         Pump.UntilIdle();
         if (scenario.FallsSilent)
         {
-            passed = TimeSpan.FromSeconds(26);
+            passed += TimeSpan.FromSeconds(26);
+            isSilent = true;
             fake.RejectReadsWith = "The service did not answer.";
             connection.SetWindowOnScreen(false);
             connection.SetWindowOnScreen(true);
@@ -190,6 +202,7 @@ internal static class Program
             names.Inspect(compact, "Compact", scenario.Name);
             Settle();
             LayoutCheck.InspectSmallPanel(compact, scenario, compactModel);
+            LayoutCheck.InspectLimits(compact, scenario, connection);
             LayoutCheck.InspectLocked(compact, $"small panel, {scenario.Name}", connection);
             LayoutCheck.InspectMarks(compact, $"small panel, {scenario.Name}", shell);
             LayoutCheck.InspectStop(compact, $"small panel, {scenario.Name}", connection);
@@ -301,13 +314,32 @@ internal static class Program
         // Readings go stale after three seconds, which would put a warning in every picture.
         void Poll()
         {
-            if (passed > TimeSpan.Zero && scenario.FallsSilent)
+            if (isSilent)
             {
                 return;
             }
 
+            DateTimeOffset now = DateTimeOffset.UtcNow + passed + AgeOf(scenario);
             fake.TelemetrySample = RuntimeUiSampleData.Telemetry(
-                timestamp: DateTimeOffset.UtcNow.AddSeconds(scenario.HasOldReadings ? -10 : 0));
+                cpuTemperature: scenario.Temperatures.Cpu ?? 0,
+                gpuTemperature: scenario.Temperatures.Gpu ?? 0,
+                timestamp: now);
+            if (scenario.Temperatures.Cpu is null)
+            {
+                fake.TelemetrySample = fake.TelemetrySample with
+                {
+                    CpuPackageTemperatureCelsius = RuntimeUiSampleData.Metric(null)
+                };
+            }
+
+            if (scenario.Temperatures.Gpu is null)
+            {
+                fake.TelemetrySample = fake.TelemetrySample with
+                {
+                    GpuTemperatureCelsius = RuntimeUiSampleData.Metric(null)
+                };
+            }
+
             fake.Status = fake.Status with { LatestAuthoritativeTelemetry = fake.TelemetrySample };
             Pump.Wait(connection.PollOnceAsync(CancellationToken.None));
         }
@@ -344,16 +376,23 @@ internal static class Program
         }
     }
 
-    private static void SeedHistory(ShellViewModel shell)
+    /// <summary>How far the readings lie behind the clock.</summary>
+    private static TimeSpan AgeOf(Scenario scenario) =>
+        TimeSpan.FromSeconds(scenario.HasOldReadings ? -10 : 0);
+
+    /// <summary>Two minutes that end at the temperatures of this state.</summary>
+    private static void SeedHistory(ShellViewModel shell, Scenario scenario)
     {
         const int Samples = 238;
-        DateTimeOffset end = DateTimeOffset.UtcNow;
+        DateTimeOffset end = DateTimeOffset.UtcNow + AgeOf(scenario);
+        double cpu = (scenario.Temperatures.Cpu ?? 61.5) - 8.5;
+        double gpu = (scenario.Temperatures.Gpu ?? 52) - 5;
         for (int age = Samples; age >= 1; age--)
         {
             double progress = (Samples - age) / (double)Samples;
             shell.Monitoring.Append(RuntimeUiSampleData.Telemetry(
-                cpuTemperature: 53 + (8.5 * progress) + (2.2 * Math.Sin(age / 9d)),
-                gpuTemperature: 47 + (5 * progress) + (1.1 * Math.Sin(age / 14d)),
+                cpuTemperature: cpu + (8.5 * progress) + (2.2 * Math.Sin(age / 9d)),
+                gpuTemperature: gpu + (5 * progress) + (1.1 * Math.Sin(age / 14d)),
                 cpuPower: 34 + (8 * Math.Sin(age / 17d)),
                 cpuLoad: 14 + (6 * Math.Sin(age / 7d)),
                 gpuPower: 21 + (4 * Math.Sin(age / 23d)),

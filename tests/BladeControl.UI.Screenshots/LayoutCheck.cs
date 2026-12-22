@@ -91,10 +91,124 @@ internal static class LayoutCheck
             Found.Add($"{place}: has to be scrolled although it has its whole height");
         }
 
+        if (scenario.PanelHeight is not null &&
+            scrollers.Any(item => item.ScrollableHeight > scenario.MostScroll + 0.5))
+        {
+            Found.Add($"{place}: scrolls by {scrollers[0].ScrollableHeight:0.#}, " +
+                $"more than {scenario.MostScroll}");
+        }
+
         Console.WriteLine($"room    {place}: " + (scrollers.Length > 0
             ? $"{scrollers[0].ScrollableHeight:0.#} too little"
             : $"{Empty(window):0.#} left"));
     }
+
+    /// <summary>
+    /// The small panel says for each chip what the service lets it say in this state, and nothing
+    /// else: a mark only at a number that holds now, yellow and "takes over" only while Dynamic
+    /// runs, and nothing at all without the service. Judged by the service's answers, not by the
+    /// view model.
+    /// </summary>
+    public static void InspectLimits(Window window, Scenario scenario, RuntimeConnection connection)
+    {
+        string place = $"small panel, {scenario.Name}";
+        bool runs = connection.ServiceAnswers && connection.RuntimeStateName == "Running";
+        (string Chip, double? Mark)[] chips =
+        [
+            ("CPU", runs
+                ? connection.CpuLimits?.HandsOverIfItStays
+                : connection.CpuLimits?.HandsOverAtOnce),
+            ("GPU", connection.GpuLimits?.HandsOverIfItStays)
+        ];
+        string does = runs ? "takes over" : "slows down";
+        TextBlock[] texts = [.. window.Descendants().OfType<TextBlock>().Where(text => text.IsVisible)];
+        LimitBar[] bars = [.. window.Descendants().OfType<LimitBar>().Where(bar => bar.IsVisible)];
+
+        string[] said = [.. texts.Select(text => text.Text).Where(text =>
+            text.Contains("takes over at", StringComparison.Ordinal) ||
+            text.Contains("slows down at", StringComparison.Ordinal) ||
+            text.Contains("PU: not known", StringComparison.Ordinal))];
+        string[] drawn = [.. chips.Select(chip =>
+            chip.Mark is { } mark ? $"{does} at {mark}" : $"{chip.Chip}: not known")];
+        string inWords = string.Join(" · ", chips.Select(chip =>
+            chip.Mark is { } mark ? $"{chip.Chip} {does} at {mark}" : $"{chip.Chip}: not known"));
+        string[] expected = !connection.ServiceAnswers ? []
+            : bars.Length > 0 ? drawn
+            : [inWords];
+        if (!said.SequenceEqual(expected))
+        {
+            Found.Add($"{place}: says [{string.Join(", ", said)}] about the limits, " +
+                $"instead of [{string.Join(", ", expected)}]");
+        }
+
+        if (bars.Length != 0 && bars.Length != chips.Length)
+        {
+            Found.Add($"{place}: draws {bars.Length} lines for the limits");
+        }
+
+        foreach ((LimitBar bar, (string chip, double? mark)) in bars.Zip(chips))
+        {
+            Brush[] brushes = [.. BrushesOf(VisualTreeHelper.GetDrawing(bar))];
+            if (brushes.Contains(window.FindResource("TextPrimaryBrush")) != (mark is not null))
+            {
+                Found.Add($"{place}: the line for the {chip} has {(mark is null ? "a" : "no")} mark");
+            }
+
+            if (brushes.Contains(window.FindResource("WarningBrush")) != (runs && mark is not null))
+            {
+                Found.Add($"{place}: the line for the {chip} has {(runs ? "no" : "a")} yellow part");
+            }
+        }
+
+        bool explains = texts.Any(text =>
+            text.Text.StartsWith("If a chip stays at its white mark", StringComparison.Ordinal));
+        if (explains != (runs && bars.Length > 0 && chips.Any(chip => chip.Mark is not null)))
+        {
+            Found.Add($"{place}: {(explains ? "explains" : "does not explain")} the white mark");
+        }
+
+        bool isOld = connection.Telemetry is not null &&
+            (connection.IsTelemetryStale || !connection.ServiceAnswers);
+        if (isOld != texts.Any(text =>
+            text.Text.StartsWith("Old readings, from ", StringComparison.Ordinal) &&
+            text.Text.EndsWith(". Not live.", StringComparison.Ordinal) &&
+            IsWhole(text)))
+        {
+            Found.Add($"{place}: the readings are {(isOld ? "old" : "of now")}, but it says otherwise");
+        }
+
+        HistoryGraph? graph = window.Descendants().OfType<HistoryGraph>()
+            .FirstOrDefault(item => item.IsVisible);
+        bool? hasGraph = scenario.Name.StartsWith("mix-", StringComparison.Ordinal)
+            ? false
+            : scenario.HasGraph;
+        if (hasGraph is { } wanted && wanted != (graph is not null))
+        {
+            Found.Add($"{place}: {(wanted ? "does not show" : "shows")} the last two minutes");
+        }
+
+        foreach (FrameworkElement part in texts
+            .Where(text => said.Contains(text.Text) || text.Text.StartsWith("If a chip", StringComparison.Ordinal))
+            .Concat<FrameworkElement>(bars)
+            .Concat(graph is null ? [] : [graph]))
+        {
+            if (scenario.PanelHeight is null && !IsWhole(part))
+            {
+                Found.Add($"{place}: {(part as TextBlock)?.Text ?? part.GetType().Name} is cut off");
+            }
+        }
+
+        Console.WriteLine($"limits  {place}: {(bars.Length > 0 ? "lines" : "words")} " +
+            $"[{string.Join(", ", said)}]" +
+            (graph is null ? string.Empty : $", graph {graph.ActualHeight:0} high"));
+    }
+
+    private static IEnumerable<Brush> BrushesOf(Drawing? drawing) => drawing switch
+    {
+        DrawingGroup group => group.Children.SelectMany(BrushesOf),
+        GeometryDrawing { Brush: { } brush } => [brush],
+        _ => []
+    };
 
     /// <summary>What stays empty between the part that can scroll and what is below it.</summary>
     private static double Empty(Window window) => window.Descendants().OfType<ScrollViewer>()

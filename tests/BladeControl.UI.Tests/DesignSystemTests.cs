@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using BladeControl.UI.Controls;
+using BladeControl.UI.ViewModels;
 
 namespace BladeControl.UI.Tests;
 
@@ -459,6 +460,94 @@ public sealed class DesignSystemTests
         target.CopyPixels(pixels, 320 * 4, 0);
         return pixels;
     }
+
+    [DataTestMethod]
+    [DataRow(95.0, 90.0)]
+    [DataRow(77.0, 75.0)]
+    [DataRow(100.0, null)]
+    [DataRow(null, null)]
+    public void ALineHasItsMarkAndItsYellowPartWhereTheServiceSaid(double? mark, double? fullFans) =>
+        OnStaThread(() =>
+        {
+            ResourceDictionary theme = LoadTheme();
+            var bar = new LimitBar
+            {
+                Line = new TakeoverLine(ChartLine.Cpu, 61.5, false, mark, fullFans, "words")
+            };
+            var host = new Border { Child = bar };
+            host.Resources.MergedDictionaries.Add(theme);
+            host.Measure(new Size(192, 17));
+            host.Arrange(new Rect(0, 0, 192, 17));
+
+            // 60 degrees on 180 units, after 6 for half a sign at the edge.
+            Rect? white = PlaceOf("TextPrimaryBrush");
+            Rect? yellow = PlaceOf("WarningBrush");
+            Assert.AreEqual(mark is not null, white is not null);
+            Assert.AreEqual(fullFans is not null, yellow is not null);
+            if (mark is { } at && white is { } drawn)
+            {
+                Assert.AreEqual(6 + ((at - 40) * 3), drawn.Left + (drawn.Width / 2), 1);
+            }
+
+            if (fullFans is { } from && yellow is { } part)
+            {
+                Assert.AreEqual(6 + ((from - 40) * 3), part.Left, 0.5);
+                Assert.AreEqual(186, part.Right, 0.5);
+            }
+
+            Rect? PlaceOf(string brush) => VisualTreeHelper.GetDrawing(bar)?.Children
+                .OfType<GeometryDrawing>()
+                .Where(drawing => drawing.Brush == theme[brush])
+                .Select(drawing => (Rect?)drawing.Bounds)
+                .SingleOrDefault();
+        });
+
+    /// <summary>What may go goes in its order, and comes back.</summary>
+    [TestMethod]
+    public void WhenItGetsTightTheGraphGoesFirst() => OnStaThread(() =>
+    {
+        var stack = new RoomStack();
+        FrameworkElement wanted = Part(100);
+        FrameworkElement lines = Part(50);
+        FrameworkElement words = Part(20);
+        FrameworkElement space = Part(17);
+        FrameworkElement lessSpace = Part(7);
+        FrameworkElement graph = Part(80);
+        RoomStack.SetUpTo(lines, 1);
+        RoomStack.SetFrom(words, 2);
+        RoomStack.SetUpTo(space, 2);
+        RoomStack.SetFrom(lessSpace, 3);
+        RoomStack.SetUpTo(graph, 0);
+
+        AssertShows(247, 247, wanted, lines, space, graph);
+        AssertShows(246, 167, wanted, lines, space);
+        AssertShows(166, 137, wanted, words, space);
+        AssertShows(136, 127, wanted, words, lessSpace);
+        AssertShows(90, 127, wanted, words, lessSpace);
+        AssertShows(300, 247, wanted, lines, space, graph);
+        Assert.AreEqual(80 + 53, graph.RenderSize.Height, "The graph gets what is left over.");
+
+        FrameworkElement Part(double height)
+        {
+            var part = new Border { MinHeight = height };
+            stack.Children.Add(part);
+            return part;
+        }
+
+        void AssertShows(double room, double height, params FrameworkElement[] shown)
+        {
+            stack.Room = room;
+            stack.Measure(new Size(300, double.PositiveInfinity));
+            stack.Arrange(new Rect(0, 0, 300, Math.Max(room, stack.DesiredSize.Height)));
+            Assert.AreEqual(height, stack.DesiredSize.Height, $"{room}");
+            CollectionAssert.AreEqual(
+                shown,
+                stack.Children.Cast<FrameworkElement>()
+                    .Where(part => part.Visibility == Visibility.Visible)
+                    .ToArray(),
+                $"{room}");
+        }
+    });
 
     /// <summary>
     /// The caption style wraps, because captions carry the qualifying prose.

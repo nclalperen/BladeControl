@@ -147,6 +147,34 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public StatusTone TelemetryTone => TelemetryPresentation.Tone;
 
+    // --- What the tests ask for and the panel does not show yet ----------------------------
+
+    public bool HasOldReadings => Connection.IsTelemetryStale;
+
+    public string? ReadingsNote => TelemetryCaption;
+
+    public TakeoverLine? CpuLine => null;
+
+    public TakeoverLine? GpuLine => null;
+
+    public bool ShowsLimits => false;
+
+    public string LimitsText => string.Empty;
+
+    public string TakeoverSentence => string.Empty;
+
+    public bool ShowsTakeoverSentence => false;
+
+    public ChartViewModel History => _shell.Monitoring.Temperatures;
+
+    public bool ShowsHistory => false;
+
+    public string HistoryTitle => string.Empty;
+
+    public string HistoryStart => string.Empty;
+
+    public string HistoryEnd => string.Empty;
+
     // --- The FAN tile -------------------------------------------------------------------
     //
     // The compact window shows CPU, FAN and GPU side by side, and the fan figure is the one

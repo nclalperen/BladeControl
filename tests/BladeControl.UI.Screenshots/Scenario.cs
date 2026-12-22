@@ -47,6 +47,15 @@ internal sealed record Scenario(
     /// <summary>The height of the small panel on a screen that has no room for all of it.</summary>
     public double? PanelHeight { get; init; }
 
+    /// <summary>How far such a panel may scroll at most: as far as it did without the limits.</summary>
+    public double MostScroll { get; init; }
+
+    /// <summary>The temperatures the service reads. Null for one it cannot read.</summary>
+    public (double? Cpu, double? Gpu) Temperatures { get; init; } = (61.5, 52.0);
+
+    /// <summary>Whether the last two minutes must be in the small panel, or must not. Null for either.</summary>
+    public bool? HasGraph { get; init; }
+
     private static readonly string[] AllPages =
         ["Dashboard", "Performance", "Fans", "Monitoring", "Diagnostics", "Settings"];
 
@@ -54,6 +63,7 @@ internal sealed record Scenario(
     [
         new("firmware", null, null, AllPages)
         {
+            HasGraph = true,
             Focused =
             [
                 ("Compact", "Silent"),
@@ -82,7 +92,50 @@ internal sealed record Scenario(
         {
             Focused = [("Fans", "Temperature, 60 °C")]
         },
-        new("dynamic", SetDynamic, null, AllPages),
+        new("dynamic", SetDynamic, null, AllPages) { HasGraph = true },
+        new(
+            "dynamic-silent",
+            fake =>
+            {
+                SetPerformance(fake, "Silent");
+                SetDynamic(fake);
+                fake.Status = fake.Status with { GpuLimits = LowGpuLimits };
+            },
+            null,
+            [])
+        {
+            HasGraph = true
+        },
+        new("dynamic-close", SetDynamic, null, [])
+        {
+            Temperatures = (94.2, 87.6),
+            HasGraph = true
+        },
+        new(
+            "gpu-limits-not-known",
+            fake => fake.Doctor = RuntimeUiSampleData.Doctor(gpuThermalLimitsKnown: false),
+            null,
+            [])
+        {
+            HasGraph = true
+        },
+        new("gpu-reading-missing", SetDynamic, null, [])
+        {
+            Temperatures = (61.5, null),
+            HasGraph = true
+        },
+        new(
+            "old-service",
+            fake =>
+            {
+                SetDynamic(fake);
+                fake.Status = fake.Status with { CpuLimits = null, GpuLimits = null };
+            },
+            null,
+            [])
+        {
+            HasGraph = true
+        },
         new(
             "emergency-heat",
             SetDynamic,
@@ -265,7 +318,11 @@ internal sealed record Scenario(
         },
         new("dynamic-no-answer", SetDynamic, null, AllPages) { FallsSilent = true },
         new("fixed-no-answer", SetFixed, null, AllPages) { FallsSilent = true },
-        new("old-readings", SetDynamic, null, ["Dashboard", "Fans"]) { HasOldReadings = true },
+        new("old-readings", SetDynamic, null, ["Dashboard", "Fans"])
+        {
+            HasOldReadings = true,
+            HasGraph = true
+        },
         new(
             "changing",
             SetFixed,
@@ -406,13 +463,18 @@ internal sealed record Scenario(
                 panel.SelectFixedCommand.Execute(null);
             },
             Applies = "Apply Fixed",
-            PanelHeight = 560
+            PanelHeight = 560,
+            MostScroll = 66
         },
         new("low-fault-after-fixed", SetFixed, (fake, _) => SetFault(fake, stopWouldHandOver: true), [])
         {
-            PanelHeight = 560
+            PanelHeight = 560,
+            MostScroll = 128
         }
     ];
+
+    /// <summary>Where Dynamic acts on the GPU in Silent, and in Custom with low levels.</summary>
+    private static readonly HandoverLimits LowGpuLimits = new(75, 77, 79);
 
     /// <summary>Longer than any sentence found in the service's code.</summary>
     private const string Longest =
@@ -471,6 +533,7 @@ internal sealed record Scenario(
     {
         SetPerformance(fake, "Custom");
         SetDynamic(fake);
+        fake.Status = fake.Status with { GpuLimits = LowGpuLimits };
     }
 
     private static void SetEmergencyInCustom(FakeRuntimeUiClient fake, string reason)
@@ -540,6 +603,7 @@ internal sealed record Scenario(
             CurrentProfile = "Thermal/default",
             CurrentEffectiveFanTargetRpm = 3400,
             Scheduler = RuntimeUiSampleData.Scheduler(360, 0, 500, 370, 390),
+            GpuLimits = RuntimeUiSampleData.GpuLimits,
             StopWouldHandOver = true
         };
 
