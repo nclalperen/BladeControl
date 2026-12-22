@@ -262,11 +262,13 @@ offers no Stop in `Stopped`.)
 8. **Firmware takes a single fan too.** That one fan is in Manual and the other in Auto is no reason to
    refuse it, as long as both performance modes are known and the service says `Stopped` (no Dynamic,
    no fault, no lock). With an unknown mode it writes nothing. Once both fans were read in Auto,
-   Firmware ends Fixed even if BladeControl cannot write the CPU level from before Fixed.
+   Firmware ends Fixed even if BladeControl cannot write the CPU level from before Fixed. Fixed is not
+   called over if a reading right after that finds one fan in Manual again.
    (`FirmwareGivesBackASingleFanAndOpensTheRestAgain`, `AutoIsAcceptedWhenTheFansDiffer`,
    `UnsafeCurrentModeCombinationStopsBeforeSet`,
    `AutoIsStillRefusedWithoutAWriteInAnyOtherDifferingState`,
-   `FirmwareEndsAFixedWhoseOldLevelCannotBeWritten`)
+   `FirmwareEndsAFixedWhoseOldLevelCannotBeWritten`,
+   `FirmwareDoesNotEndAFixedWhenAFanIsFoundInManualAgain`)
 9. **The start of the service clears up.** A service that finds a fan in Manual at its start tries once
    to give both back. The performance mode is normally kept, or becomes Balanced if the two zones report
    different ones. If it finds an unknown performance mode there, it writes nothing and does not start.

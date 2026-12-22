@@ -850,7 +850,8 @@ public sealed class BladeRuntime : IAsyncDisposable
                      _standaloneManualOriginal is not null)
             {
                 // Both fans were read in Auto, also when the write for the last one reported an
-                // error. From here only a write that goes wrong is a fault.
+                // error. From here a fault is only a write that goes wrong, or a fan that the
+                // restore found in Manual again: then the laptop does not have the fans.
                 ThermalControlOperationResult? restore = null;
                 string? notRestored = null;
                 try
@@ -859,15 +860,22 @@ public sealed class BladeRuntime : IAsyncDisposable
                     notRestored = restore.Succeeded ? null : restore.Message;
                 }
                 catch (Exception exception) when (
-                    exception is not OutOfMemoryException and
+                    exception is not PerformanceStateException and
+                    not OutOfMemoryException and
                     not StackOverflowException and
                     not AccessViolationException)
                 {
                     // It throws only before its first write. Later failures come as a result.
+                    // A PerformanceStateException is not caught: a reading worked and no longer
+                    // shows what was confirmed, perhaps a fan in Manual, so Fixed stays noted.
                     notRestored = exception.Message;
                 }
 
-                if (restore is { Succeeded: false, AnyWriteAttempted: true })
+                bool fanInManualAgain = restore?.FinalState is { } final &&
+                    (final.Zone1FanMode != RazerFanMode.Auto ||
+                     final.Zone2FanMode != RazerFanMode.Auto);
+                if (restore is { Succeeded: false } &&
+                    (restore.AnyWriteAttempted || fanInManualAgain))
                 {
                     _standaloneShutdownAttempted = true;
                     _standaloneHandoverUnconfirmed = false;
