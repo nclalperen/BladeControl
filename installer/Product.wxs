@@ -143,9 +143,9 @@
                         Vital="yes"
                         Interactive="no">
           <!--
-            Recovery: restart on unexpected process failure, backing off so a persistently
-            failing runtime cannot spin. The counter resets daily. A clean SCM stop is not a
-            failure and does not trigger these.
+            Recovery: restart after the first and the second failure, 20 seconds later, and
+            leave a runtime that keeps failing stopped. The counter resets daily. A stop that
+            somebody asked for is not a failure and does not trigger these.
           -->
           <util:ServiceConfig FirstFailureActionType="restart"
                               SecondFailureActionType="restart"
@@ -183,6 +183,18 @@
         <RegistryValue Root="HKLM"
                        Key="SYSTEM\CurrentControlSet\Services\BladeControl.Runtime"
                        Name="DelayedAutostart"
+                       Type="integer"
+                       Value="1" />
+
+        <!--
+          Without this value Windows applies the recovery settings above only when the process
+          dies. The runtime ends itself after a failure, giving the fans back first, and that
+          counts only with this value set. It is what `sc failureflag ... 1` sets.
+          build/check-service-restart.ps1 measures the result on every change.
+        -->
+        <RegistryValue Root="HKLM"
+                       Key="SYSTEM\CurrentControlSet\Services\BladeControl.Runtime"
+                       Name="FailureActionsOnNonCrashFailures"
                        Type="integer"
                        Value="1" />
       </Component>

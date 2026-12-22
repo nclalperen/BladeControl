@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A check, not a product: nothing publishes or installs it for users. It runs the real service
+    host without the hardware behind it, so that build/check-service-restart.ps1 can have a
+    running service to stop on a machine without a Razer controller.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <AssemblyName>BladeControl.StandIn</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>false</IsTestProject>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BladeControl.Service\BladeControl.Service.csproj" />
+  </ItemGroup>
+
+</Project>

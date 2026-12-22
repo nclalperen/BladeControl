@@ -21,6 +21,8 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 ### Fixed
 
+- **Windows starts the service again when it ends itself after a failure**, twice at most and 20
+  seconds later each time. Until now it did that only when the process was killed or crashed.
 - **GPU thermal limits follow the performance mode.** They were read once, when the service
   started, so changing mode afterwards could leave Dynamic on the previous mode's limits, up to
   12 °C too high. They are now read again every time Dynamic qualifies, and a failed read

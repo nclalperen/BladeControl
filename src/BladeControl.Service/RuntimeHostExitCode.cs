@@ -1,16 +1,18 @@
 namespace BladeControl.Service;
 
 /// <summary>
-/// Process exit codes reported to the Service Control Manager.
+/// Exit codes of the host process. After a failure of its own, the service also reports the
+/// code to the Service Control Manager when it stops.
 /// </summary>
 /// <remarks>
 /// <para>The distinction that matters: these describe the <b>host process</b>, not the thermal
 /// session. A deliberate emergency handoff to firmware is the safety system working correctly
 /// and leaves the process running and serving IPC, so it never produces a non-zero code. Only
 /// a host that could not start, or could not keep running, is a failure.</para>
-/// <para>Getting this wrong has teeth: the SCM recovery policy restarts the service on a
-/// non-zero exit, so classifying a session state as process failure would turn a safe handoff
-/// into a restart loop that repeatedly grabs and releases the hardware.</para>
+/// <para>Getting this wrong has teeth: the SCM recovery policy starts the service again when it
+/// stops with a non-zero code, twice at most. Classifying a session state as process failure
+/// would turn a safe handoff into restarts that grab and release the hardware, and that clear
+/// the emergency lock.</para>
 /// </remarks>
 public static class RuntimeHostExitCode
 {

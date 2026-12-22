@@ -1,3 +1,4 @@
+using System.ServiceProcess;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.WindowsServices;
@@ -116,7 +117,15 @@ public static class RuntimeHostBuilder
                 provider.GetRequiredService<IHostApplicationLifetime>(),
                 provider.GetRequiredService<ILogger<RuntimeBackgroundService>>(),
                 run,
-                singletonFactory));
+                singletonFactory,
+                code =>
+                {
+                    // Under the SCM the host lifetime is the service itself.
+                    if (provider.GetRequiredService<IHostLifetime>() is ServiceBase service)
+                    {
+                        service.ExitCode = code;
+                    }
+                }));
         builder.Services.AddHostedService(provider =>
             provider.GetRequiredService<RuntimeBackgroundService>());
 

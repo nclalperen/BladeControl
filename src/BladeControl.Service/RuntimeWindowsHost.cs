@@ -26,20 +26,47 @@ public static class RuntimeWindowsHost
     {
         WindowsRazerClientSession? razer = null;
         WindowsTelemetrySession? telemetry = null;
-        BladeRuntime? runtime = null;
-        RuntimeIpcDispatcher? dispatcher = null;
         try
         {
             razer = WindowsRazerClientSession.Open();
             telemetry = WindowsTelemetrySession.Open(razer.Client);
-            runtime = new BladeRuntime(
+            var runtime = new BladeRuntime(
                 telemetry,
                 telemetry,
                 new RazerRuntimeHardwareController(razer.Client),
                 new NamedSemaphoreRuntimeOwnershipGate());
-            dispatcher = new RuntimeIpcDispatcher(
+            var dispatcher = new RuntimeIpcDispatcher(
                 runtime,
                 () => CreateDoctorReport(telemetry, runtime));
+            return await ServeAsync(runtime, dispatcher, cancellationToken, verbose, logger)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            return ReportFailure(exception, logger);
+        }
+        finally
+        {
+            telemetry?.Dispose();
+            razer?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Serves the channel until cancelled or until it cannot go on, and gives the fans back
+    /// before returning either way. Separate from opening the hardware so that a test can end it
+    /// with a failure.
+    /// </summary>
+    internal static async Task<int> ServeAsync(
+        BladeRuntime runtime,
+        RuntimeIpcDispatcher dispatcher,
+        CancellationToken cancellationToken,
+        bool verbose = false,
+        ILogger? logger = null,
+        string? pipeName = null)
+    {
+        try
+        {
             if (!runtime.InitializeHost())
             {
                 string reason = runtime.GetStatus().LastFailureReason ??
@@ -63,7 +90,8 @@ public static class RuntimeWindowsHost
                 dispatcher,
                 fault => logger?.LogWarning(
                     fault,
-                    "Transient IPC connection fault; continuing to serve the channel."));
+                    "Transient IPC connection fault; continuing to serve the channel."),
+                pipeName);
             await pipe.RunAsync(cancellationToken).ConfigureAwait(false);
             return RuntimeHostExitCode.Success;
         }
@@ -73,25 +101,20 @@ public static class RuntimeWindowsHost
         }
         catch (Exception exception)
         {
-            Console.Error.WriteLine($"Runtime host failed: {exception.Message}");
-            logger?.LogError(exception, "Runtime host failed and will stop.");
-            return RuntimeHostExitCode.HostFailure;
+            return ReportFailure(exception, logger);
         }
         finally
         {
-            if (dispatcher is not null)
-            {
-                await dispatcher.DisposeAsync().ConfigureAwait(false);
-            }
-
-            if (runtime is not null)
-            {
-                await runtime.DisposeAsync().ConfigureAwait(false);
-            }
-
-            telemetry?.Dispose();
-            razer?.Dispose();
+            await dispatcher.DisposeAsync().ConfigureAwait(false);
+            await runtime.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    private static int ReportFailure(Exception exception, ILogger? logger)
+    {
+        Console.Error.WriteLine($"Runtime host failed: {exception.Message}");
+        logger?.LogError(exception, "Runtime host failed and will stop.");
+        return RuntimeHostExitCode.HostFailure;
     }
 
     private static object CreateDoctorReport(

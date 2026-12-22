@@ -11,6 +11,11 @@
 
     The installer's own start of the service is left out, so that the first start is made and
     counted here. Everything else, the recovery settings included, is what a user gets.
+
+    For the normal stop a stand-in takes the place of the real program: the same service host
+    without the hardware, so that there is a running service to stop. This comes first, because
+    Windows counts failures for a day and does nothing after the third: a wrong restart would
+    not show any more later on.
 #>
 [CmdletBinding()]
 param()
@@ -83,6 +88,37 @@ if ($setup.ExitCode -ne 0) {
 & sc.exe qfailure $service
 & sc.exe qfailureflag $service
 
+# --- A normal stop --------------------------------------------------------------------------
+function Set-ServiceProgram {
+    param([string]$CommandLine)
+    $answer = Get-CimInstance Win32_Service -Filter "Name='$service'" |
+        Invoke-CimMethod -MethodName Change -Arguments @{ PathName = $CommandLine }
+    if ($answer.ReturnValue -ne 0) { throw "Could not change the service's program ($($answer.ReturnValue))." }
+}
+
+$installed = (Get-CimInstance Win32_Service -Filter "Name='$service'").PathName
+$standIn = Join-Path $artifacts 'stand-in'
+& dotnet publish (Join-Path $PSScriptRoot '../tests/BladeControl.Service.StandIn') -c Release -o $standIn --nologo
+if ($LASTEXITCODE -ne 0) { throw 'Stand-in publish failed.' }
+foreach ($case in @(
+    @{ Title = 'a normal stop'; Argument = '' },
+    @{ Title = 'a normal stop during which something fails'; Argument = ' fail-while-stopping' })) {
+    Write-Step "The service gets $($case.Title)"
+    Set-ServiceProgram "`"$standIn\BladeControl.StandIn.exe`"$($case.Argument)"
+    $before = (Get-StartCount)
+    Start-Service $service
+    Watch-Service -Seconds 5 -StartsBefore $before
+    if ((Get-Service $service).Status -ne 'Running') { throw 'The stand-in is not running.' }
+    Stop-Service $service
+    Watch-Service -Seconds 35 -StartsBefore $before
+    $starts = (Get-StartCount) - $before
+    & sc.exe queryex $service
+    if ($starts -ne 1 -or (Get-Service $service).Status -ne 'Stopped') {
+        $problems.Add("The service did not stay stopped after $($case.Title) ($starts starts).")
+    }
+}
+Set-ServiceProgram $installed
+
 # --- A service that keeps failing -----------------------------------------------------------
 Write-Step 'The service ends itself because of a failure'
 $before = (Get-StartCount)
@@ -113,5 +149,5 @@ if ($problems.Count) {
     $problems | ForEach-Object { Write-Host "::error::$_" }
     exit 1
 }
-Write-Host 'Windows restarted the failing service twice and then left it stopped.'
+Write-Host 'It stays stopped after a normal stop. After a failure Windows restarts it twice, then leaves it stopped.'
 exit 0

@@ -130,7 +130,7 @@ jobs:
           if-no-files-found: error
 
       # Installs that MSI on this throwaway machine and counts how often Windows starts the
-      # service after it ends itself.
+      # service after a normal stop and after it ends itself because of a failure.
       - name: Service restart after a failure
         shell: pwsh
         timeout-minutes: 10

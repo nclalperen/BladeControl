@@ -73,7 +73,10 @@ host-shutdown action.
 
 The MSI installer registers the service, starts it, and removes it on uninstall. The service is
 named `BladeControl.Runtime`, runs as LocalSystem, starts automatically with a delay, and has
-Windows recovery set to restart it after the first and second failure. Do not
+Windows recovery set to restart it 20 seconds after the first and second failure. A failure is a
+process that dies, or a service that ends itself because it cannot start or go on; it gives the
+fans back first. After the third failure within a day, and after a stop that somebody asked for, it
+stays stopped. The GitHub run installs the MSI and counts this on every change. Do not
 register it by hand: a second service under another name would compete with the installed one for the same hardware.
 
 The interface runs as the signed-in user, without elevation. The pipe's access list lets

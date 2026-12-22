@@ -79,12 +79,14 @@ Get-Service BladeControl.Runtime | Format-List Name,DisplayName,Status,StartType
 Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\BladeControl.Runtime' |
     Select-Object ImagePath,Start,DelayedAutostart,ObjectName
 sc.exe qfailure BladeControl.Runtime
+sc.exe qfailureflag BladeControl.Runtime
 ```
 
 - [ ] Service name `BladeControl.Runtime`, display name `BladeControl Runtime`.
 - [ ] `ObjectName` = `LocalSystem`; `Start` = 2; `DelayedAutostart` = 1.
 - [ ] `ImagePath` is **quoted** and points into `Runtime\`.
 - [ ] `qfailure` shows restart / restart / none, 20 s delay, 1-day reset.
+- [ ] `qfailureflag` shows `FAILURE_ACTIONS_ON_NONCRASH_FAILURES: TRUE`.
 - [ ] Service is **Running** after install.
 
 ## 2. Reboot

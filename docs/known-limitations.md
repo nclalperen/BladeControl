@@ -299,8 +299,10 @@ whole window and are never disabled, so the machine is protected by the same thr
 protect it with BladeControl uninstalled.
 
 If the recovery itself fails, the runtime faults and refuses to serve rather than pretending it
-owns hardware it does not; the fans then remain in Manual until a person intervenes. This is
-reported — `Last failure` names it — and is deliberately not retried in a loop.
+owns hardware it does not, and the service ends itself. Windows starts it again after the first
+and the second such end, 20 seconds later, and each start tries the recovery once. After the third
+the service stays stopped and the fans remain in Manual until a person intervenes. The reason is
+in the event log, under `BladeControl Runtime`.
 
 ---
 
