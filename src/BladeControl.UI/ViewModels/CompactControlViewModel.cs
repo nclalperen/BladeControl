@@ -191,11 +191,11 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     public ChartViewModel History => _shell.Monitoring.PanelTemperatures;
 
     /// <summary>
-    /// The first thing to go: for any message, without the service, and whenever the panel has no
-    /// room for it, which the panel decides itself.
+    /// Not without the service. It is also the first thing to go when the panel has no room for it,
+    /// which the panel decides itself.
     /// </summary>
-    public bool ShowsHistory =>
-        Connection.ServiceAnswers && !HasOperationMessage && History.HasAnyData;
+    /// <remarks>A message is no reason: it stays until the next one, also after a success.</remarks>
+    public bool ShowsHistory => Connection.ServiceAnswers && History.HasAnyData;
 
     public string HistoryTitle => HasOldReadings && Connection.Telemetry is { } telemetry
         ? $"2 minutes up to {Clock(telemetry.Timestamp)}"

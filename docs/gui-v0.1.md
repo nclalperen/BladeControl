@@ -266,7 +266,7 @@ seconds after the panel was opened or the mode was changed.
 
 The last two minutes of both temperatures fill what room is left. When it gets tight the graph goes
 first, then the lines, for which one row of words stands in, and then the space around the dividing
-lines. A message also takes the graph's place.
+lines. A message takes the graph's place only if there is no room for both.
 
 Only one part is open at a time: the Custom levels, the Fixed speed, or Dynamic. The one asked for
 last opens, and the other becomes one line with a button that opens it. The newest result, the
