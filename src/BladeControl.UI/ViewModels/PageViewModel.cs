@@ -274,11 +274,12 @@ public abstract class PageViewModel : ObservableObject
         if (Connection.IsOnline)
         {
             bool known = await Connection.RefreshProfilesNowAsync(Lifetime).ConfigureAwait(true);
+
+            // The status names a Fixed, so with the one from before the command the new reading
+            // of the fans would not make sense. A refused command can have changed it as well.
+            await Connection.PollOnceAsync(Lifetime).ConfigureAwait(true);
             if (!outcome.Succeeded)
             {
-                // A refused command can still have changed the runtime's state, so the message
-                // describes a fresh status rather than the one from before the command.
-                await Connection.PollOnceAsync(Lifetime).ConfigureAwait(true);
                 if (describeWorkedAnyway() is { } worked)
                 {
                     StatusMessage = $"{worked} {outcome.Message}";
