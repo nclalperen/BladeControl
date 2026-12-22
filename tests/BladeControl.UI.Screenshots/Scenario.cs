@@ -570,11 +570,22 @@ internal sealed record Scenario(
         fake.Status = fake.Status with { PerformanceAfterEmergency = fake.PerformanceState };
     }
 
-    private static void SetPerformance(FakeRuntimeUiClient fake, string mode) =>
+    private static void SetPerformance(FakeRuntimeUiClient fake, string mode)
+    {
         fake.PerformanceState = fake.PerformanceState with
         {
             Mode = new RuntimeModeDto(mode, "Auto", mode, "Auto")
         };
+        if (mode != "Balanced")
+        {
+            fake.Doctor = fake.Doctor with
+            {
+                GpuLimits = LowGpuLimits,
+                GpuThermalLimitDiagnostic =
+                    "max operating 75 C, hardware slowdown 77 C, hardware shutdown 80 C"
+            };
+        }
+    }
 
     private static void SetFixed(FakeRuntimeUiClient fake)
     {
