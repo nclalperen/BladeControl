@@ -144,6 +144,10 @@
                                        Margin="{StaticResource CompactSectionGapMargin}"
                                        Style="{StaticResource CompactCaptionTextStyle}"
                                        Visibility="{Binding Performance.HasUnknown, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <TextBlock Text="{Binding LockedLevels}"
+                                       Margin="{StaticResource CompactSectionGapMargin}"
+                                       Style="{StaticResource CompactCaptionTextStyle}"
+                                       Visibility="{Binding HasLockedLevels, Converter={StaticResource BooleanToVisibilityConverter}}" />
                             <!--
                                 CPU and GPU as separate rows, listing every level the protocol
                                 models. The ones this build will not send are shown disabled
@@ -154,7 +158,7 @@
                             -->
                             <StackPanel Margin="0,10,0,0"
                                         controls:FocusKeeper.Home="{Binding ElementName=CustomChoice}"
-                                        Visibility="{Binding IsCustomSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        Visibility="{Binding ShowsLevels, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <Grid Margin="0,0,0,5">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="32" />

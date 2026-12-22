@@ -432,6 +432,12 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// <summary>After an emergency or a fault the service takes no change until it restarts.</summary>
     public bool IsLocked => IsOnline && RuntimeStateName is "Faulted" or "EmergencyHandoff";
 
+    /// <summary>
+    /// Whether anything chosen could be applied later. A command on its way does not count
+    /// against it: that is over in a moment.
+    /// </summary>
+    public bool CanChoose => IsOnline && !IsLocked;
+
     /// <summary>The service refuses to read the laptop in every other state.</summary>
     public bool CanRefreshProfiles => IsOnline && RuntimeStateName is "Stopped" or "Running";
 
@@ -1228,6 +1234,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(MayFixedBeOn));
         Raise(nameof(ShowsStop));
         Raise(nameof(IsLocked));
+        Raise(nameof(CanChoose));
         Raise(nameof(CanRefreshProfiles));
     }
 

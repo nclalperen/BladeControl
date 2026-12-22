@@ -279,34 +279,30 @@ public sealed class DashboardViewModel : PageViewModel
         ? "LAST WATCHDOG OBSERVATION"
         : "FIRMWARE MODE";
 
-    public string FirmwareFan1Value => Display.HasCurrentCoolingSnapshot(
-        Connection.IsOnline,
-        Connection.RuntimeStateName)
-        ? Display.FirmwareFanValue(Connection.Fan?.Fan1Rpm ?? 0)
+    public string FirmwareFan1Value => Connection.KnownState is { } state
+        ? Display.FirmwareFanValue(state.Fan1Rpm)
         : Display.Unavailable;
 
-    public string FirmwareFan2Value => Display.HasCurrentCoolingSnapshot(
-        Connection.IsOnline,
-        Connection.RuntimeStateName)
-        ? Display.FirmwareFanValue(Connection.Fan?.Fan2Rpm ?? 0)
+    public string FirmwareFan2Value => Connection.KnownState is { } state
+        ? Display.FirmwareFanValue(state.Fan2Rpm)
         : Display.Unavailable;
 
     // Performance -----------------------------------------------------------
-    public string PerformanceMode => !Connection.IsOnline && Connection.Performance is not null
-        ? $"Last reported · {Display.Text(Connection.Performance.Mode.Zone1PerformanceMode)}"
-        : Display.Text(Connection.Performance?.Mode.Zone1PerformanceMode);
+    /// <summary>The mode in use, or the words of the small panel when it is not known.</summary>
+    public string PerformanceMode =>
+        InUse.Performance(Connection)?.Mode.Zone1PerformanceMode ??
+        _performance.Unknown ?? _performance.Note ?? Display.Unavailable;
 
     /// <summary>
     /// The levels apply only in Custom. In another mode they are left over from the last time it
     /// was used.
     /// </summary>
     public bool HasPerformanceLevels =>
-        Connection.Performance?.Mode is { } mode &&
-        (mode.Zone1PerformanceMode is "Custom" || mode.Zone2PerformanceMode is "Custom");
+        InUse.Performance(Connection)?.Mode.Zone1PerformanceMode is "Custom";
 
-    public string CpuPerformanceLevel => Display.Text(Connection.Performance?.CpuLevel);
+    public string CpuPerformanceLevel => Display.Text(InUse.Performance(Connection)?.CpuLevel);
 
-    public string GpuPerformanceLevel => Display.Text(Connection.Performance?.GpuLevel);
+    public string GpuPerformanceLevel => Display.Text(InUse.Performance(Connection)?.GpuLevel);
 
     public string CustomButtonLabel
     {

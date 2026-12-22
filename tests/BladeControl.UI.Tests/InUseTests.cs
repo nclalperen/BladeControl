@@ -390,6 +390,29 @@ public sealed class InUseTests
             bench.Shell.Performance.Unknown);
     }
 
+    [TestMethod]
+    public async Task AfterAnEmergencyInCustomTheSmallPanelNamesTheLevelsInOneLine()
+    {
+        using Bench bench = await Bench.OpenAsync(client =>
+        {
+            SetMode(client, "Custom", "Medium");
+            SetCooling(client, "Dynamic");
+        });
+        Assert.IsTrue(bench.Compact.ShowsLevels);
+        Assert.IsNull(bench.Compact.LockedLevels);
+
+        bench.Client.Status = RuntimeUiSampleData.Status(
+            state: "EmergencyHandoff",
+            emergencyStatus: Heat) with
+        {
+            PerformanceAfterEmergency = bench.Client.PerformanceState
+        };
+        await bench.PollFor(1);
+
+        Assert.IsFalse(bench.Compact.ShowsLevels, "They would push Stop out of view.");
+        Assert.AreEqual("CPU Medium · GPU Low", bench.Compact.LockedLevels);
+    }
+
     /// <summary>The Dashboard has no other source than the small panel, so it knows no more.</summary>
     [DataTestMethod]
     [DataRow("emergency", "Not known until you restart Windows")]

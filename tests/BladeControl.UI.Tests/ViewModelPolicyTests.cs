@@ -358,7 +358,7 @@ public sealed class ViewModelPolicyTests
         Assert.AreEqual(Display.Unavailable, shell.Dashboard.FirmwareFan1Value);
         Assert.AreEqual(Display.Unavailable, shell.Dashboard.FirmwareFan2Value);
         StringAssert.Contains(shell.Dashboard.FanTargetDetail, "offline");
-        StringAssert.StartsWith(shell.Dashboard.PerformanceMode, "Last reported ·");
+        Assert.AreEqual("Not known", shell.Dashboard.PerformanceMode);
         StringAssert.StartsWith(shell.Performance.CurrentSummary, "Last reported ·");
 
         Assert.AreEqual(Display.Unavailable, shell.FansThermal.EffectiveFanTarget);

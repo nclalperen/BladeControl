@@ -77,13 +77,19 @@ public sealed class FansThermalViewModel : PageViewModel
 
     /// <summary>
     /// The mode whose part of the page is open. Setting it is a person's choice; without one it
-    /// follows what is in use. It never says what is in use: the marks do.
+    /// follows what is in use. It never says what is in use: the marks do. After an emergency or
+    /// a fault there is nothing to choose.
     /// </summary>
     public CoolingMode? Mode
     {
         get => _mode;
         set
         {
+            if (Connection.IsLocked)
+            {
+                return;
+            }
+
             _choice = value;
             Open(value);
             RaiseMarks();
@@ -105,7 +111,9 @@ public sealed class FansThermalViewModel : PageViewModel
                 nameof(IsFirmwareAutoSelected),
                 nameof(IsFixedSelected),
                 nameof(IsDynamicSelected),
-                nameof(HasFixedNotice));
+                nameof(HasFixedNotice),
+                nameof(BlockedReasonWhenClosed),
+                nameof(HasBlockedReasonWhenClosed));
         }
     }
 
@@ -164,6 +172,14 @@ public sealed class FansThermalViewModel : PageViewModel
     /// <summary>For how long it stays unknown who has the fans, after a fault.</summary>
     public string? Unknown =>
         StateNote.Unknown(Connection, InUse.Cooling(Connection) is not null);
+
+    /// <summary>
+    /// Why nothing can be changed, while no part of the page is open to say it. Each part has its
+    /// own.
+    /// </summary>
+    public string? BlockedReasonWhenClosed => _mode is null ? ProfileBlockedReason : null;
+
+    public bool HasBlockedReasonWhenClosed => !string.IsNullOrEmpty(BlockedReasonWhenClosed);
 
     public bool HasUnknown => Unknown is not null;
 
@@ -304,6 +320,7 @@ public sealed class FansThermalViewModel : PageViewModel
             nameof(TelemetryHealth), nameof(TelemetryHealthDetail), nameof(TelemetryHealthTone),
             nameof(FirmwareFan1Value), nameof(FirmwareFan2Value), nameof(FirmwareFanMode),
             nameof(ProfileBlockedReason), nameof(HasProfileBlockedReason),
+            nameof(BlockedReasonWhenClosed), nameof(HasBlockedReasonWhenClosed),
             nameof(StartBlockedReason), nameof(HasStartBlockedReason),
             nameof(HasFixedNotice), nameof(FixedNoticeTitle));
         ApplyFirmwareAutoCommand.RaiseCanExecuteChanged();
@@ -529,7 +546,7 @@ public sealed class FansThermalViewModel : PageViewModel
 
     private ChoiceMark MarkOf(CoolingMode mode) =>
         InUse.Cooling(Connection) == mode ? ChoiceMark.InUse
-        : _choice == mode ? ChoiceMark.Chosen
+        : _choice == mode && Connection.CanChoose ? ChoiceMark.Chosen
         : ChoiceMark.NotInUse;
 
     private void RaiseMarks() => RaiseAll(

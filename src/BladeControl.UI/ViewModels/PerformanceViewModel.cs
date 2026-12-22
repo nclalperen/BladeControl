@@ -285,7 +285,7 @@ public sealed class PerformanceViewModel : PageViewModel
     {
         PolicyOptionViewModel? option = Modes.FirstOrDefault(item =>
             string.Equals(item.Value, value, StringComparison.Ordinal));
-        if (option is null || !option.IsAvailable)
+        if (option is null || !option.IsAvailable || Connection.IsLocked)
         {
             return false;
         }
@@ -307,7 +307,7 @@ public sealed class PerformanceViewModel : PageViewModel
     {
         PolicyOptionViewModel? option = CpuLevels.FirstOrDefault(item =>
             string.Equals(item.Value, value, StringComparison.Ordinal));
-        if (option is null || !option.IsAvailable)
+        if (option is null || !option.IsAvailable || Connection.IsLocked)
         {
             return false;
         }
@@ -326,7 +326,7 @@ public sealed class PerformanceViewModel : PageViewModel
     {
         PolicyOptionViewModel? option = GpuLevels.FirstOrDefault(item =>
             string.Equals(item.Value, value, StringComparison.Ordinal));
-        if (option is null || !option.IsAvailable)
+        if (option is null || !option.IsAvailable || Connection.IsLocked)
         {
             return false;
         }
@@ -569,8 +569,9 @@ public sealed class PerformanceViewModel : PageViewModel
         PerformanceStateDto? inUse = InUse.Performance(Connection);
         string? mode = inUse?.Mode.Zone1PerformanceMode;
         bool isCustom = mode is "Custom";
-        Mark(Modes, mode, _isChoice ? _selectedMode : null);
-        bool choosesLevels = _isChoice && IsCustomSelected;
+        bool isChoice = _isChoice && Connection.CanChoose;
+        Mark(Modes, mode, isChoice ? _selectedMode : null);
+        bool choosesLevels = isChoice && IsCustomSelected;
         Mark(CpuLevels, isCustom ? inUse!.CpuLevel : null, choosesLevels ? _selectedCpuLevel : null);
         Mark(GpuLevels, isCustom ? inUse!.GpuLevel : null, choosesLevels ? _selectedGpuLevel : null);
 

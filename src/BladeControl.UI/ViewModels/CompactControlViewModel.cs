@@ -37,10 +37,10 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             () => Connection.CanApplyStaticProfile);
         SelectFixedCommand = new RelayCommand(
             () => Fans.Mode = CoolingMode.Fixed,
-            () => Connection.CanIssueCommand);
+            () => Connection.CanIssueCommand && Connection.CanChoose);
         SelectDynamicCommand = new RelayCommand(
             () => Fans.Mode = CoolingMode.DynamicCurve,
-            () => Connection.CanIssueCommand);
+            () => Connection.CanIssueCommand && Connection.CanChoose);
         ApplyFixedCommand = Fans.ApplyFixedCommand;
         StartDynamicCommand = Fans.StartDynamicCommand;
         StopDynamicCommand = Fans.StopDynamicCommand;
@@ -252,6 +252,18 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     public bool IsSilentSelected => Performance.SelectedMode == "Silent";
 
     public bool IsCustomSelected => Performance.IsCustomSelected;
+
+    /// <summary>Not after an emergency or a fault: the space is for Stop, and none can be chosen.</summary>
+    public bool ShowsLevels => IsCustomSelected && Connection.CanChoose;
+
+    /// <summary>The levels in use, in words, while <see cref="ShowsLevels"/> hides them.</summary>
+    public string? LockedLevels =>
+        Connection.IsLocked &&
+        InUse.Performance(Connection) is { Mode.Zone1PerformanceMode: "Custom" } state
+            ? $"CPU {state.CpuLevel} · GPU {state.GpuLevel}"
+            : null;
+
+    public bool HasLockedLevels => LockedLevels is not null;
 
     public ChoiceMark BalancedMark => MarkOf("Balanced");
 
@@ -530,6 +542,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             nameof(CpuTemperature), nameof(GpuTemperature),
             nameof(TelemetryCaption), nameof(TelemetryTone),
             nameof(IsBalancedSelected), nameof(IsSilentSelected), nameof(IsCustomSelected),
+            nameof(ShowsLevels), nameof(LockedLevels), nameof(HasLockedLevels),
             nameof(BalancedMark), nameof(SilentMark), nameof(CustomMark),
             nameof(FirmwareMark), nameof(FixedMark), nameof(DynamicMark), nameof(ShowsStop),
             nameof(IsFirmwareSelected), nameof(FirmwareCurveLabel),

@@ -143,7 +143,7 @@ public sealed class OutsidePerformanceChangeTests
         await PollTwiceAsync(shell);
 
         Assert.AreEqual(Display.Unavailable, shell.Performance.CurrentSummary);
-        Assert.AreEqual(Display.Unavailable, shell.Dashboard.PerformanceMode);
+        StringAssert.StartsWith(shell.Dashboard.PerformanceMode, "Not known");
         Assert.IsFalse(shell.Dashboard.HasPerformanceLevels);
         Assert.IsFalse(shell.Performance.CanApply);
     }
@@ -262,7 +262,6 @@ public sealed class OutsidePerformanceChangeTests
     {
         FakeRuntimeUiClient client = Running();
         using ShellViewModel shell = await OpenAsync(client);
-        string cpuLevel = shell.Dashboard.CpuPerformanceLevel;
 
         client.Status = RuntimeUiSampleData.Status(
             state: "EmergencyHandoff",
@@ -270,7 +269,7 @@ public sealed class OutsidePerformanceChangeTests
         await PollTwiceAsync(shell);
 
         Assert.AreEqual("Balanced", shell.Performance.CurrentSummary);
-        Assert.AreEqual(cpuLevel, shell.Dashboard.CpuPerformanceLevel);
+        Assert.AreEqual(Display.Unavailable, shell.Dashboard.CpuPerformanceLevel);
     }
 
     /// <summary>
@@ -560,7 +559,7 @@ public sealed class OutsidePerformanceChangeTests
     {
         Assert.AreEqual(Display.Unavailable, shell.Performance.CurrentSummary);
         Assert.AreEqual(Display.Unavailable, shell.Performance.PendingSummary);
-        Assert.AreEqual(Display.Unavailable, shell.Dashboard.PerformanceMode);
+        StringAssert.StartsWith(shell.Dashboard.PerformanceMode, "Not known");
         Assert.AreEqual(Display.Unavailable, shell.Dashboard.CpuPerformanceLevel);
         Assert.AreEqual(Display.Unavailable, shell.Dashboard.GpuPerformanceLevel);
         Assert.AreEqual("Custom", shell.Dashboard.CustomButtonLabel);
