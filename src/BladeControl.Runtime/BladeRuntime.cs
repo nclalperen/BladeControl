@@ -278,8 +278,10 @@ public sealed class BladeRuntime : IAsyncDisposable
         // A crashed session strands the fans in whatever mode it was running in, which is now
         // the mode the user chose rather than always Balanced. Checking for Balanced + Manual
         // specifically would have walked straight past a session orphaned in Silent and called
-        // it an unsafe startup state instead of recovering it.
-        if (!startupState.IsOwnedManual)
+        // it an unsafe startup state instead of recovering it. A single fan in Manual counts
+        // too: a handover that failed halfway leaves one, and refusing it here would refuse
+        // every later start as well, with that fan held at its old speed.
+        if (!startupState.HasFanLeftInManual)
         {
             Fault($"Startup firmware state is not a safe known Auto state: {startupState}.");
             return false;
@@ -288,7 +290,9 @@ public sealed class BladeRuntime : IAsyncDisposable
         AddEvent((sequence, timestamp) => new RecoveryAttemptEvent(
             sequence,
             timestamp,
-            $"Potentially orphaned {startupState.Zone1PerformanceMode} + Manual mode detected; " +
+            (startupState.IsOwnedManual
+                ? $"Potentially orphaned {startupState.Zone1PerformanceMode} + Manual mode detected; "
+                : $"Potentially orphaned Manual mode detected ({startupState}); ") +
             "attempting one recovery to firmware Auto."));
         ThermalControlOperationResult recovery;
         try
@@ -712,6 +716,10 @@ public sealed class BladeRuntime : IAsyncDisposable
         _operationGate.Wait();
         try
         {
+            // Again, now that it is this change's turn: what it waited for may have been a
+            // handover that ended in an emergency or a fault.
+            EnsurePerformanceOperationAllowed();
+
             PerformanceApplyResult result;
             try
             {

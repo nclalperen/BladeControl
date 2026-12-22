@@ -264,7 +264,7 @@ public sealed partial class RazerClient
         // used to move them to Balanced regardless of what they had chosen.
         //
         // Balanced is the fallback only when there is no single current mode to preserve: the
-        // zones disagree, or the controller reported a mode byte this build does not model.
+        // zones report different ones, or the controller reported a mode byte this build does not model.
         // Writing back a mode we cannot name is not an option, and Balanced is the one mode
         // every path here has always been able to reach.
         RazerPerformanceMode mode =

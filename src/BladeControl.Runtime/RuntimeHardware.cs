@@ -24,6 +24,17 @@ public sealed record RuntimeRazerModeState(
         Zone1FanMode == RazerFanMode.Manual &&
         Zone1PerformanceMode.IsKnown;
 
+    /// <summary>At least one fan is in Manual, and both performance modes can be named.</summary>
+    /// <remarks>
+    /// What a service finds at its start when the one before it did not give both fans back.
+    /// A handover can stop after the first zone, so one fan alone is enough. An unknown mode is
+    /// left out because it could not be written back.
+    /// </remarks>
+    public bool HasFanLeftInManual =>
+        (Zone1FanMode == RazerFanMode.Manual || Zone2FanMode == RazerFanMode.Manual) &&
+        Zone1PerformanceMode.IsKnown &&
+        Zone2PerformanceMode.IsKnown;
+
     public bool IsBalancedManual => IsOwnedManual &&
         Zone1PerformanceMode == RazerPerformanceMode.Balanced;
 
