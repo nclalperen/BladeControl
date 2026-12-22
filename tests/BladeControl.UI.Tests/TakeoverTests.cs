@@ -286,8 +286,24 @@ public sealed class TakeoverTests
         Assert.AreEqual(bench.Now(), cpu.TimestampAt(1));
     }
 
+    /// <summary>A message stays until the next one, so the graph would be gone for good.</summary>
     [TestMethod]
-    public async Task TheGraphGoesForAMessage()
+    public async Task TheGraphStaysAfterASuccessfulStart()
+    {
+        using Bench bench = await Bench.InAsync("firmware");
+        await bench.PollFor(11);
+        bench.Panel.StartDynamicCommand.Execute(null);
+        await UiTestWait.UntilAsync(() => !bench.Panel.StartDynamicCommand.IsRunning);
+        await bench.PollFor(1);
+
+        Assert.AreEqual("Running", bench.Shell.Connection.RuntimeStateName);
+        Assert.IsTrue(bench.Panel.HasOperationMessage);
+        Assert.IsTrue(bench.Panel.ShowsHistory);
+    }
+
+    /// <summary>Only the room decides, and the panel sees to that.</summary>
+    [TestMethod]
+    public async Task ARefusalAloneDoesNotTakeTheGraph()
     {
         using Bench bench = await Bench.InAsync("firmware");
         Assert.IsTrue(bench.Panel.ShowsHistory);
@@ -296,7 +312,7 @@ public sealed class TakeoverTests
         await UiTestWait.UntilAsync(() => !bench.Panel.ApplyCustomCommand.IsRunning);
 
         Assert.IsTrue(bench.Panel.HasOperationMessage);
-        Assert.IsFalse(bench.Panel.ShowsHistory);
+        Assert.IsTrue(bench.Panel.ShowsHistory);
     }
 
     private static void AssertLine(TakeoverLine? line, string words, double? mark, double? fullFans)

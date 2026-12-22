@@ -351,6 +351,30 @@ internal sealed record Scenario(
             },
             ["Monitoring", "Fans"]),
 
+        // What a success leaves behind: its message stays until the next one.
+        new("dynamic-started", null, null, [])
+        {
+            Panel = (_, panel) =>
+            {
+                panel.SelectDynamicCommand.Execute(null);
+                Press(panel.StartDynamicCommand);
+            },
+            HasGraph = true
+        },
+        new("dynamic-stopped", SetDynamic, null, [])
+        {
+            Panel = (_, panel) => Press(panel.StopDynamicCommand),
+            HasGraph = true
+        },
+        new("fixed-applied", null, null, [])
+        {
+            Panel = (_, panel) =>
+            {
+                panel.SelectFixedCommand.Execute(null);
+                Press(panel.ApplyFixedCommand);
+            }
+        },
+
         // Every mix that has to share the room above the bottom line, each with a refusal.
         new("mix-fixed-refused-again", null, null, [])
         {
@@ -499,13 +523,17 @@ internal sealed record Scenario(
     private static void Refuse(FakeRuntimeUiClient fake, AsyncRelayCommand command)
     {
         fake.RejectCommandsWith = Longest;
+        Press(command);
+        fake.RejectCommandsWith = null;
+    }
+
+    private static void Press(AsyncRelayCommand command)
+    {
         command.Execute(null);
         while (command.IsRunning)
         {
             Pump.UntilIdle();
         }
-
-        fake.RejectCommandsWith = null;
     }
 
     private static void SetTwoSpeeds(FakeRuntimeUiClient fake)
