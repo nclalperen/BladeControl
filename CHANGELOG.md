@@ -10,6 +10,7 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 - **The app says that Fixed does not watch temperature**, while you are choosing it and for as
   long as it is on.
+- `runtime status` shows how long reading the CPU and reading the GPU each take.
 
 ### Changed
 
@@ -18,6 +19,11 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   least five seconds later, confirms them. A session that has just started waits for the same
   confirmation. This covers changes made with a keyboard shortcut, other software or
   `BladeControl.Cli`; the app itself still asks you to stop Dynamic first.
+- **The README says which Custom levels can really be applied**: CPU Low or Medium, with GPU Low.
+  The app lists higher ones, but the service refuses them.
+- The third-party list names components that ship but were missing from it, and the six Microsoft
+  files inside .NET that are not under the MIT licence. SECURITY, CONTRIBUTING and the portable
+  readme are corrected too.
 
 ### Fixed
 
@@ -34,6 +40,18 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   session or a refused start, the fans could be left in Manual at the last fixed speed.
 - Stopping after a refused start no longer reports a failed Auto restoration when nothing had
   been written.
+- **Handing the fans back is still tried when the laptop cannot be read first or its two fans
+  disagree.** The service used to give up without writing Auto, and could still report a completed
+  handoff. It now reports one only after reading Auto for both fans.
+- **A single fan left in Manual is given back when the service starts.** The service used to refuse
+  to start, with that fan held at its old speed. The performance mode is kept when both fans report
+  the same one; otherwise the laptop goes to Balanced.
+- A Fixed speed that failed partway and could not be taken back can now be ended with a stop or
+  firmware Auto. The service used to forget it.
+- A performance change that was waiting while the fans were handed back is refused if that ended
+  in an emergency or a fault.
+- `runtime stop-thermal` says that the laptop controls the fans only when that is confirmed, and
+  otherwise fails. It used to announce a handoff whenever the service accepted the request.
 - **Stopping Dynamic or Fixed keeps a performance change made while it was running.** It used to
   put back the mode from before the session.
 - **After sleep, the control loop no longer runs every missed cycle back to back.** A loop more
