@@ -443,6 +443,81 @@ public sealed class OutsidePerformanceChangeTests
         Assert.IsFalse(compact.HasOperationMessage);
     }
 
+    /// <summary>
+    /// A screen reader has words of its own, also for what no page shows. They name the mode too.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task AFaultTakesTheOldModeFromAScreenReaderToo(bool refreshed)
+    {
+        var client = new FakeRuntimeUiClient();
+        client.PerformanceState = State(client, "Custom", "Low");
+        using ShellViewModel shell = await OpenAsync(client);
+        using var compact = new CompactControlViewModel(shell);
+        List<string?> given = ListenTo(compact);
+        if (refreshed)
+        {
+            await RunAsync(shell.Performance.RefreshCommand);
+        }
+        else
+        {
+            client.RejectCommandsWith = "The firmware did not confirm the change.";
+            Assert.IsTrue(shell.Performance.TrySelectMode("Balanced"));
+            await RunAsync(shell.Performance.ApplyCommand);
+        }
+
+        StringAssert.Contains(given[^1]!, "Custom · CPU Low");
+
+        client.Status = Faulted(afterAnEmergency: true);
+        client.RejectReadsWith = "Runtime host initialization failed.";
+        await shell.Connection.PollOnceAsync(CancellationToken.None);
+
+        Assert.IsNull(given[^1], "The window still holds the old words.");
+        Assert.IsNull(shell.ResultAnnouncement);
+    }
+
+    [TestMethod]
+    public async Task TheRefusalThatCameWithTheFaultIsStillSaidOnce()
+    {
+        var client = new FakeRuntimeUiClient();
+        using ShellViewModel shell = await OpenAsync(client);
+        using var compact = new CompactControlViewModel(shell);
+        await RunAsync(shell.FansThermal.ApplyFirmwareAutoCommand);
+        List<string?> given = ListenTo(compact);
+
+        client.CommandGate = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        Assert.IsTrue(shell.Performance.TrySelectMode("Silent"));
+        shell.Performance.ApplyCommand.Execute(null);
+        await UiTestWait.UntilAsync(() => client.PerformanceRequests.Count == 1);
+        client.Status = Faulted(afterAnEmergency: false);
+        client.RejectReadsWith = "Runtime host initialization failed.";
+        client.RejectCommandsWith = "The firmware did not confirm the change.";
+        client.CommandGate.SetResult();
+        await UiTestWait.UntilAsync(() => !shell.Performance.ApplyCommand.IsRunning);
+        await PollTwiceAsync(shell);
+
+        CollectionAssert.AreEqual(
+            new[] { "Silent was not applied. The firmware did not confirm the change." },
+            given.Where(text => !string.IsNullOrEmpty(text)).ToArray());
+        Assert.AreEqual(shell.Performance.StatusMessage, shell.ResultAnnouncement);
+    }
+
+    /// <summary>What the window is given to say, as its binding would receive it.</summary>
+    private static List<string?> ListenTo(CompactControlViewModel compact)
+    {
+        var given = new List<string?>();
+        compact.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(CompactControlViewModel.ResultAnnouncement))
+            {
+                given.Add(compact.ResultAnnouncement);
+            }
+        };
+        return given;
+    }
+
     private static async Task RunAsync(AsyncRelayCommand command)
     {
         Assert.IsTrue(command.CanExecute(null));
