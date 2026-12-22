@@ -30,6 +30,12 @@ public sealed record UiSettings
 
     public double WindowHeight { get; init; } = 720;
 
+    /// <summary>The left edge in screen pixels. Nothing saves it yet.</summary>
+    public int? WindowLeft { get; init; }
+
+    /// <summary>The top edge in screen pixels. Nothing saves it yet.</summary>
+    public int? WindowTop { get; init; }
+
     public bool WindowMaximized { get; init; }
 
     public string SelectedPage { get; init; } = "Dashboard";

@@ -24,7 +24,7 @@ public sealed class SettingsAndArchitectureTests
         UiSettings sanitized = unsafeSettings.Sanitized();
 
         Assert.AreEqual(UiSettings.CurrentVersion, sanitized.Version);
-        Assert.AreEqual(1_100d, sanitized.WindowWidth);
+        Assert.AreEqual(1_400d, sanitized.WindowWidth);
         Assert.AreEqual(4_000d, sanitized.WindowHeight);
         Assert.AreEqual("Dashboard", sanitized.SelectedPage);
         Assert.IsFalse(sanitized.MinimizeToTray);
@@ -48,6 +48,8 @@ public sealed class SettingsAndArchitectureTests
             {
                 WindowWidth = 1_440,
                 WindowHeight = 900,
+                WindowLeft = -1_430,
+                WindowTop = 25,
                 WindowMaximized = true,
                 SelectedPage = "Diagnostics",
                 MinimizeToTray = false,
@@ -60,6 +62,7 @@ public sealed class SettingsAndArchitectureTests
 
             Assert.IsTrue(File.Exists(store.Path));
             Assert.AreEqual(expected.Sanitized(), store.Load());
+            Assert.AreEqual(expected, store.Load());
 
             File.WriteAllText(store.Path, "{ definitely not valid JSON");
             Assert.AreEqual(new UiSettings(), store.Load());
