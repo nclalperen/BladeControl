@@ -42,8 +42,8 @@ function Invoke-Com {
 }
 
 # --- Packages -------------------------------------------------------------------------------
-# Without a Razer controller the service ends itself at once, and an install that waits for it to
-# start would fail. So the copies leave that one step out; the rest is what a user gets.
+# Without a Razer controller the service ends itself at once, and the install, which waits for it to
+# start, fails with error 1920. So the copies leave that one step out; the rest is what a user gets.
 function New-Package {
     param([string]$Source, [string]$Name, [string]$Version)
     $copy = Join-Path $env:RUNNER_TEMP "$Name.msi"
@@ -102,10 +102,12 @@ function Get-InstalledVersions {
 }
 
 # --- The choice -----------------------------------------------------------------------------
-function Get-Startup { (Get-Item $runKey).GetValue('BladeControl') }
+# Windows Installer deletes the Run key itself when it removes the last value in it.
+function Get-Startup { if (Test-Path $runKey) { (Get-Item $runKey).GetValue('BladeControl') } }
 
 function Set-Startup {
     param([bool]$On)
+    if (-not (Test-Path $runKey)) { New-Item $runKey -Force | Out-Null }
     if ($On) { Set-ItemProperty $runKey -Name BladeControl -Value "`"$app`"" }
     else { Remove-ItemProperty $runKey -Name BladeControl }
     Write-Host "  user switches it $(if ($On) { 'on' } else { 'off' })"
@@ -120,17 +122,12 @@ function Assert-Startup {
     if (-not $right) { $problems.Add("$When it should be $(if ($On) { 'on' } else { 'off' }), but it is $shown.") }
 }
 
-if (-not (Test-Path $runKey)) { New-Item $runKey -Force | Out-Null }
 $released = New-Package $ReleasedMsi 'released'
 $new = New-Package $NewMsi 'new'
 $later = New-Package $NewMsi 'later' '0.99.0'
 
-Write-Step 'Does the untouched installer finish here?'
-if ((Invoke-Setup '/i' $ReleasedMsi) -eq 0) { Uninstall-Package $ReleasedMsi }
-else { Select-String -Path $log -Pattern 'Error 19\d\d|Return value 3' | ForEach-Object { "  $($_.Line)" } | Out-Host }
-Assert-Startup $false 'Before the first install'
-
 Write-Step 'First install'
+Assert-Startup $false 'Before a first install'
 Install-Package $new
 Assert-Startup $true 'After a first install'
 
