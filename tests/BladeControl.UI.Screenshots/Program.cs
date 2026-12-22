@@ -157,6 +157,7 @@ internal static class Program
             camera.Save(compact, $"compact-{scenario.Name}");
             names.Inspect(compact, "Compact", scenario.Name);
             LayoutCheck.InspectSmallPanel(compact, scenario.Name);
+            LayoutCheck.InspectLocked(compact, $"small panel, {scenario.Name}", connection);
             LayoutCheck.InspectMarks(compact, $"small panel, {scenario.Name}", shell);
             LayoutCheck.InspectStop(compact, $"small panel, {scenario.Name}", connection);
             ContrastCheck.Inspect(compact, "Compact");
@@ -195,11 +196,12 @@ internal static class Program
                 Pump.UntilIdle();
                 camera.Save(full, $"full-{scenario.Name}-{key.ToLowerInvariant()}");
                 names.Inspect(full, key, scenario.Name);
-                LayoutCheck.InspectLocked(full, key);
+                LayoutCheck.InspectLocked(full, $"{key}, {scenario.Name}", connection);
                 LayoutCheck.InspectMarks(full, $"{key}, {scenario.Name}", shell);
                 if (key == "Fans")
                 {
                     LayoutCheck.InspectStop(full, $"{key}, {scenario.Name}", connection);
+                    LayoutCheck.InspectRestartAdvice(full, $"{key}, {scenario.Name}", connection);
                 }
 
                 ContrastCheck.Inspect(full, key);

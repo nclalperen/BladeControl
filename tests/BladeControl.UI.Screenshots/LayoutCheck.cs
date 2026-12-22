@@ -25,6 +25,10 @@ internal static class LayoutCheck
     /// </summary>
     private static readonly Dictionary<string, Lowest> SmallPanel = new(StringComparer.Ordinal)
     {
+        ["dynamic-custom"] = new("Stop Dynamic Cooling", IsButton: true),
+        ["emergency-custom"] = new("Stop Dynamic Cooling", IsButton: true),
+        ["emergency-custom-clicked"] = new("Stop Dynamic Cooling", IsButton: true),
+        ["emergency-custom-no-readings"] = new("Stop Dynamic Cooling", IsButton: true),
         ["emergency-heat"] = new("Stop Dynamic Cooling", IsButton: true),
         ["emergency-silent"] = new("Stop Dynamic Cooling", IsButton: true),
         ["emergency-no-readings"] = new("Stop Dynamic Cooling", IsButton: true),
@@ -44,7 +48,6 @@ internal static class LayoutCheck
     /// <summary>Call it with the panel scrolled to the top.</summary>
     public static void InspectSmallPanel(Window window, string scenario)
     {
-        InspectLocked(window, "Compact");
         ScrollViewer? scroller = window.Descendants().OfType<ScrollViewer>()
             .FirstOrDefault(item => item.IsVisible && item.ScrollableHeight > 0);
         if (scroller is null)
@@ -174,20 +177,55 @@ internal static class LayoutCheck
     }
 
     /// <summary>
-    /// A locked choice is written thin, unless it is the one in use. It has no dashed edge: that
-    /// means chosen.
+    /// After an emergency or a fault, and without the service, no choice can be made. Each looks and
+    /// is locked: written thin, unless it is the one in use. A single level can be locked as well.
     /// </summary>
-    public static void InspectLocked(Window window, string place)
+    public static void InspectLocked(Window window, string place, RuntimeConnection connection)
     {
-        foreach (ListBoxItem item in window.Descendants().OfType<ListBoxItem>()
-            .Where(item => item.IsVisible && !item.IsEnabled && item.DataContext is PolicyOptionViewModel))
+        bool allLocked = !connection.IsOnline || connection.IsLocked;
+        foreach (Control choice in window.Descendants().OfType<Control>().Where(item => item.IsVisible))
         {
-            TextBlock name = item.Descendants().OfType<TextBlock>().First();
-            if (item.DataContext is not PolicyOptionViewModel { Mark: ChoiceMark.InUse } &&
-                name.FontWeight != FontWeights.Normal)
+            (string Name, ChoiceMark Mark)? shown = choice switch
             {
-                Found.Add($"{place}: locked \"{name.Text}\" is as heavy as one that can be chosen");
+                ListBoxItem { DataContext: PolicyOptionViewModel option } => (option.Label, option.Mark),
+                ChoiceButton { Content: string name } when Choice.GetMark(choice) != ChoiceMark.Plain =>
+                    (name, Choice.GetMark(choice)),
+                _ => null
+            };
+            if (shown is not { } item)
+            {
+                continue;
             }
+
+            if (allLocked && choice.IsEnabled)
+            {
+                Found.Add($"{place}: \"{item.Name}\" can be used, but nothing can be applied");
+            }
+
+            FontWeight weight = choice.Descendants().OfType<TextBlock>().First().FontWeight;
+            if ((allLocked || !choice.IsEnabled) && item.Mark != ChoiceMark.InUse &&
+                weight != FontWeights.Normal)
+            {
+                Found.Add($"{place}: locked \"{item.Name}\" is as heavy as one that can be chosen");
+            }
+        }
+    }
+
+    /// <summary>
+    /// After an emergency the page says in the warning colour, and before anyone scrolls, to restart
+    /// and not to shut down.
+    /// </summary>
+    public static void InspectRestartAdvice(Window window, string place, RuntimeConnection connection)
+    {
+        if (connection.IsOnline &&
+            !string.IsNullOrWhiteSpace(connection.Status?.EmergencyStatus) &&
+            !window.Descendants().OfType<TextBlock>().Any(text =>
+                text.IsVisible &&
+                text.Text.Contains("Choose Restart, not Shut down.", StringComparison.Ordinal) &&
+                text.Foreground == window.FindResource("WarningTextBrush") &&
+                IsWhole(text)))
+        {
+            Found.Add($"{place}: no warning says to choose Restart, not Shut down");
         }
     }
 

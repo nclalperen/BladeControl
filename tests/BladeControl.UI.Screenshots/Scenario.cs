@@ -70,6 +70,29 @@ internal sealed record Scenario(
             },
             ["Dashboard", "Performance", "Fans", "Diagnostics"]),
         new(
+            "emergency-custom",
+            SetDynamicInCustom,
+            (fake, _) => SetEmergencyInCustom(fake, Heat),
+            ["Dashboard", "Performance", "Fans"]),
+
+        // The longest message with the most below it.
+        new(
+            "emergency-custom-no-readings",
+            SetDynamicInCustom,
+            (fake, _) => SetEmergencyInCustom(fake, NoReadings),
+            []),
+        new(
+            "emergency-custom-clicked",
+            SetDynamic,
+            (fake, shell) =>
+            {
+                SetEmergency(fake, "EmergencyHandoff", NoReadings);
+                Pump.Wait(shell.Connection.PollOnceAsync(CancellationToken.None));
+                shell.Performance.TrySelectMode("Custom");
+            },
+            []),
+        new("dynamic-custom", SetDynamicInCustom, null, []),
+        new(
             "emergency-no-readings",
             SetDynamic,
             (fake, _) => SetEmergency(
@@ -154,6 +177,26 @@ internal sealed record Scenario(
             ["Dashboard", "Performance"]),
         new("never-connected", fake => fake.IsOnline = false, null, ["Dashboard", "Fans"])
     ];
+
+    private const string Heat =
+        "Emergency firmware handoff required: CPU Package temperature reached 100.0 C, at or above " +
+            "the 100 C immediate limit.";
+
+    private const string NoReadings =
+        "Emergency firmware handoff required: CPU Package temperature is stale (age 3.2 s, " +
+            "limit 3.0 s).";
+
+    private static void SetDynamicInCustom(FakeRuntimeUiClient fake)
+    {
+        SetPerformance(fake, "Custom");
+        SetDynamic(fake);
+    }
+
+    private static void SetEmergencyInCustom(FakeRuntimeUiClient fake, string reason)
+    {
+        SetEmergency(fake, "EmergencyHandoff", reason);
+        fake.Status = fake.Status with { PerformanceAfterEmergency = fake.PerformanceState };
+    }
 
     private static void SetPerformance(FakeRuntimeUiClient fake, string mode) =>
         fake.PerformanceState = fake.PerformanceState with

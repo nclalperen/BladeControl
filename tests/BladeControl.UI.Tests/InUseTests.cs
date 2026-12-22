@@ -390,6 +390,85 @@ public sealed class InUseTests
             bench.Shell.Performance.Unknown);
     }
 
+    /// <summary>The Dashboard has no other source than the small panel, so it knows no more.</summary>
+    [DataTestMethod]
+    [DataRow("emergency", "Not known until you restart Windows")]
+    [DataRow("fault", "Not known while this lasts")]
+    [DataRow("offline", "Not known")]
+    [DataRow("old look", "Not known")]
+    public async Task TheDashboardNamesNoModeOrFanStateThatNobodyKnows(string trouble, string words)
+    {
+        using Bench bench = await Bench.OpenAsync(client =>
+        {
+            SetMode(client, "Custom", "Medium");
+            SetCooling(client, "Fixed");
+        });
+        DashboardViewModel dashboard = bench.Shell.Dashboard;
+        Assert.AreEqual("Custom", dashboard.PerformanceMode);
+        Assert.IsTrue(dashboard.HasPerformanceLevels);
+        Assert.AreNotEqual(Display.Unavailable, dashboard.FirmwareFan1Value);
+
+        await Cause(bench, trouble);
+
+        Assert.AreEqual(words, dashboard.PerformanceMode);
+        Assert.AreEqual(
+            words,
+            bench.Shell.Performance.Unknown ?? bench.Shell.Performance.Note,
+            "As in the small panel.");
+        Assert.IsFalse(dashboard.HasPerformanceLevels);
+        Assert.AreEqual(Display.Unavailable, dashboard.CpuPerformanceLevel);
+        Assert.AreEqual(Display.Unavailable, dashboard.GpuPerformanceLevel);
+        Assert.AreEqual(Display.Unavailable, dashboard.FirmwareFan1Value);
+        Assert.AreEqual(Display.Unavailable, dashboard.FirmwareFan2Value);
+    }
+
+    [DataTestMethod]
+    [DataRow("emergency")]
+    [DataRow("fault")]
+    [DataRow("offline")]
+    public async Task AClickOnALockedChoiceLeavesNoMark(string trouble)
+    {
+        using Bench bench = await Bench.OpenAsync(client => SetCooling(client, "Dynamic"));
+        await Cause(bench, trouble);
+
+        bench.Shell.Performance.TrySelectMode("Custom");
+        bench.Shell.Performance.TrySelectCpuLevel("High");
+        bench.Shell.FansThermal.Mode = CoolingMode.Fixed;
+        await bench.PollFor(1);
+
+        Assert.IsNull(bench.ModeChosen());
+        Assert.IsNull(bench.CoolingChosen());
+        Assert.AreEqual(string.Empty, bench.Levels(ChoiceMark.Chosen));
+        Assert.IsFalse(bench.Compact.SelectCustomCommand.CanExecute(null));
+        Assert.IsFalse(bench.Compact.SelectFixedCommand.CanExecute(null));
+        Assert.IsFalse(bench.Compact.SelectDynamicCommand.CanExecute(null));
+    }
+
+    private static async Task Cause(Bench bench, string trouble)
+    {
+        switch (trouble)
+        {
+            case "emergency":
+                // A service from before the one that names the mode it left.
+                bench.Client.Status = RuntimeUiSampleData.Status(
+                    state: "EmergencyHandoff",
+                    emergencyStatus: Heat);
+                bench.Client.RejectReadsWith = "Runtime read rejected.";
+                break;
+            case "fault":
+                Fault(bench.Client, emergency: false, stopWouldHandOver: true);
+                break;
+            case "offline":
+                bench.Client.IsOnline = false;
+                break;
+            default:
+                bench.Client.RejectReadsWith = "The laptop did not answer.";
+                break;
+        }
+
+        await bench.PollFor(trouble == "old look" ? 26 : 1);
+    }
+
     /// <summary>A warning may not get quieter when less is known.</summary>
     [DataTestMethod]
     [DataRow("fault")]
