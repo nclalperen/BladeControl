@@ -577,6 +577,38 @@ public sealed class FanControlTests
             "Handing the fans back must not move the machine to Balanced.");
     }
 
+    /// <summary>
+    /// Zones that differ only in who drives the fans still name one performance mode.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow((byte)0x00)]
+    [DataRow((byte)0x04)]
+    [DataRow((byte)0x05)]
+    public void ZonesThatDifferOnlyInFanModeStillHaveAModeToKeep(byte modeValue)
+    {
+        var mode = new RazerPerformanceMode(modeValue);
+        using var transport = CreateAutoTransport(mode);
+        transport.Zone2FanMode = RazerFanMode.Manual;
+
+        FanControlState state = new RazerClient(transport).GetFanControlState();
+
+        Assert.IsFalse(state.ZonesAgree);
+        Assert.AreEqual<RazerPerformanceMode?>(mode, state.OwnershipPerformanceMode);
+    }
+
+    [DataTestMethod]
+    [DataRow((byte)0x05, (byte)0x04, DisplayName = "the modes differ")]
+    [DataRow((byte)0x07, (byte)0x07, DisplayName = "the mode is unknown")]
+    public void WithoutOneKnownModeThereIsNoneToKeep(byte mode1, byte mode2)
+    {
+        using var transport = CreateAutoTransport(new RazerPerformanceMode(mode1));
+        transport.Zone2Mode = new RazerPerformanceMode(mode2);
+
+        FanControlState state = new RazerClient(transport).GetFanControlState();
+
+        Assert.IsNull(state.OwnershipPerformanceMode);
+    }
+
     private static StatefulPerformanceTransport CreateAutoTransport(
         RazerPerformanceMode mode) => new(
             mode,
