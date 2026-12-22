@@ -194,6 +194,47 @@ public sealed class CoolingMessageTests
             compact.OperationMessage);
     }
 
+    /// <summary>
+    /// A Fixed that failed halfway is remembered without a speed. One fan back in Auto is not
+    /// the laptop controlling the fans.
+    /// </summary>
+    [TestMethod]
+    public async Task AFixedThatFailedWithOneFanInAutoDoesNotNameTheLaptop()
+    {
+        FakeRuntimeUiClient client = Cooling("Fan/Fixed", "Auto", "Manual");
+        client.RejectCommandsWith = "Firmware refused.";
+        using ShellViewModel shell = await OpenAsync(client);
+        using var compact = new CompactControlViewModel(shell);
+
+        compact.SelectFirmwareCommand.Execute(null);
+        await UiTestWait.UntilAsync(() => !shell.FansThermal.ApplyFirmwareAutoCommand.IsRunning);
+
+        Assert.AreEqual(1, client.FanRequests.Count);
+        Assert.AreEqual(
+            "Firmware was not applied. Firmware refused.",
+            compact.OperationMessage);
+    }
+
+    [DataTestMethod]
+    [DataRow(null, "Auto", "Auto", true, DisplayName = "both fans in Auto")]
+    [DataRow(null, "Auto", "Manual", false, DisplayName = "only fan 1 in Auto")]
+    [DataRow(null, "Manual", "Auto", false, DisplayName = "only fan 2 in Auto")]
+    [DataRow("Fan/Fixed", "Auto", "Manual", false, DisplayName = "failed Fixed, fan 1 in Auto")]
+    [DataRow("Fan/Fixed", "Auto", "Auto", false, DisplayName = "failed Fixed, both in Auto")]
+    public async Task TheLaptopIsNamedOnlyWithBothFansInAutoAndNoFixed(
+        string? profile,
+        string zone1,
+        string zone2,
+        bool named)
+    {
+        using ShellViewModel shell = await OpenAsync(Cooling(profile, zone1, zone2));
+        Assert.IsNotNull(shell.Connection.Fan);
+
+        Assert.AreEqual(
+            named ? "The laptop controls the fans." : null,
+            CurrentStateMessage.Cooling(shell.Connection));
+    }
+
     [TestMethod]
     public async Task FixedSaysItIgnoresHeatWhereverItIsChosenOrInForce()
     {
@@ -283,6 +324,17 @@ public sealed class CoolingMessageTests
             emergencyStatus: reason,
             lastFailureReason: state == "Faulted" ? reason : null)
     };
+
+    /// <summary>A stopped runtime with no speed to name, and the fans as they were read.</summary>
+    private static FakeRuntimeUiClient Cooling(string? profile, string zone1, string zone2) =>
+        new()
+        {
+            Status = RuntimeUiSampleData.Status(currentProfile: profile),
+            FanState = new FanStateDto(
+                new RuntimeModeDto("Balanced", zone1, "Balanced", zone2),
+                3000,
+                3000)
+        };
 
     private static FakeRuntimeUiClient Fixed(int fan1, int fan2) => new()
     {
