@@ -118,7 +118,7 @@ internal static class Contrast
                 CheckColour(box.Foreground, box.Background, ForText, $"typed \"{Shorten(box.Text)}\"");
                 break;
             case Border { TemplatedParent: Control owner } border:
-                if (IsClosed(border.BorderThickness))
+                if (IsClosed(border.BorderThickness) && !IsInsideOfFocusMark(border, owner))
                 {
                     Check(border.BorderBrush, ForShapes, $"border of {Describe(owner)}");
                 }
@@ -194,6 +194,13 @@ internal static class Contrast
             return colour;
         }
     }
+
+    /// <summary>
+    /// The focus mark is a light frame with a dark one inside, so that one of the two is seen on
+    /// any colour. WPF draws it with a plain <see cref="Control"/>.
+    /// </summary>
+    private static bool IsInsideOfFocusMark(Border border, Control owner) =>
+        owner.GetType() == typeof(Control) && VisualTreeHelper.GetParent(border) is Border;
 
     private static bool IsClosed(Thickness edges) =>
         edges is { Left: > 0, Top: > 0, Right: > 0, Bottom: > 0 };

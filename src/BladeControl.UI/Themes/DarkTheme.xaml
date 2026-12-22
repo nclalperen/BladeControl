@@ -753,7 +753,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Thumb">
                     <Grid>
-                        <Ellipse x:Name="Halo" Fill="{StaticResource AccentSoftBrush}"
+                        <Ellipse x:Name="Halo" Fill="{StaticResource BorderStrongBrush}"
                                  Opacity="0" Margin="-5" />
                         <Ellipse x:Name="Knob"
                                  Fill="{StaticResource AccentBrush}"
@@ -832,7 +832,7 @@
     <Style TargetType="DataGrid">
         <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource BorderStrongBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="GridLinesVisibility" Value="Horizontal" />
         <Setter Property="HorizontalGridLinesBrush" Value="{StaticResource BorderBrush}" />
@@ -1347,6 +1347,7 @@
         <Setter Property="FocusVisualStyle" Value="{StaticResource FocusMarkStyle}" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
         <Setter Property="Background" Value="{StaticResource TransparentBrush}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Padding" Value="14,9" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
@@ -1372,6 +1373,8 @@
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+                            <!-- Thinner too, so it does not rest on a paler colour. -->
+                            <Setter Property="FontWeight" Value="Normal" />
                             <Setter Property="Cursor" Value="Arrow" />
                         </Trigger>
                         <MultiTrigger>
