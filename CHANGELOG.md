@@ -21,9 +21,9 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   `BladeControl.Cli`; the app itself still asks you to stop Dynamic first.
 - **The README says which Custom levels can really be applied**: CPU Low or Medium, with GPU Low.
   The app lists higher ones, but the service refuses them.
-- The third-party list names components that ship but were missing from it, and the six Microsoft
-  files inside .NET that are not under the MIT licence. SECURITY, CONTRIBUTING and the portable
-  readme are corrected too.
+- The third-party list now counts four `System.*` libraries as shipped that it had listed as
+  build-only, covers all of .NET's native files instead of naming four, and names the six that are
+  not under the MIT licence. SECURITY, CONTRIBUTING and the portable readme are corrected too.
 
 ### Fixed
 
@@ -40,14 +40,17 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   session or a refused start, the fans could be left in Manual at the last fixed speed.
 - Stopping after a refused start no longer reports a failed Auto restoration when nothing had
   been written.
-- **Handing the fans back is still tried when the laptop cannot be read first or its two fans
-  disagree.** The service used to give up without writing Auto, and could still report a completed
-  handoff. It now reports one only after reading Auto for both fans.
+- **A stop or an emergency still tries to hand the fans back when the laptop cannot be read first
+  or its two fans disagree.** The service used to give up without writing Auto. Choosing firmware
+  Auto yourself is still refused in both cases.
+- After an emergency or a Dynamic stop, the service no longer reports that handing the fans back
+  failed when both were confirmed in Auto and only putting the performance mode back failed.
 - **A single fan left in Manual is given back when the service starts.** The service used to refuse
   to start, with that fan held at its old speed. The performance mode is kept when both fans report
-  the same one; otherwise the laptop goes to Balanced.
-- A Fixed speed that failed partway and could not be taken back can now be ended with a stop or
-  firmware Auto. The service used to forget it.
+  the same one; if they report two different ones, the laptop goes to Balanced. If a mode is
+  unknown, the service still refuses to start.
+- After a Fixed speed that failed partway and could not be taken back, `runtime stop-thermal` and
+  stopping the service now try to hand the fans back. They used to do nothing about it.
 - A performance change that was waiting while the fans were handed back is refused if that ended
   in an emergency or a fault.
 - `runtime stop-thermal` says that the laptop controls the fans only when that is confirmed, and
