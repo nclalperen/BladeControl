@@ -65,6 +65,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             ReconnectAsync,
             () => Connection.State == RuntimeConnectionState.Offline);
         Connection.Updated += OnConnectionUpdated;
+        Connection.Faulted += OnConnectionFaulted;
         Connection.PropertyChanged += OnConnectionPropertyChanged;
 
         // The shell can be built after the connection already holds an authoritative
@@ -309,6 +310,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
         _disposed = true;
         Connection.Updated -= OnConnectionUpdated;
+        Connection.Faulted -= OnConnectionFaulted;
         Connection.PropertyChanged -= OnConnectionPropertyChanged;
         _lifetime.Cancel();
         Connection.Dispose();
@@ -324,6 +326,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
         _disposed = true;
         Connection.Updated -= OnConnectionUpdated;
+        Connection.Faulted -= OnConnectionFaulted;
         Connection.PropertyChanged -= OnConnectionPropertyChanged;
         _lifetime.Cancel();
         await Connection.StopAsync().ConfigureAwait(false);
@@ -341,6 +344,13 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         {
             // Application shutdown.
         }
+    }
+
+    private void OnConnectionFaulted()
+    {
+        Dashboard.DropMessageFromBeforeFault();
+        Performance.DropMessageFromBeforeFault();
+        FansThermal.DropMessageFromBeforeFault();
     }
 
     private void OnConnectionUpdated()

@@ -144,6 +144,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// <summary>Raised on the UI thread after every poll tick, successful or not.</summary>
     public event Action? Updated;
 
+    /// <summary>Raised on the UI thread when the runtime changes to a fault, once per change.</summary>
+    public event Action? Faulted;
+
     /// <summary>Raised on the UI thread with newly observed runtime events, in order.</summary>
     public event Action<IReadOnlyList<RuntimeEventDto>, bool>? EventsReceived;
 
@@ -485,6 +488,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </remarks>
     private void ShowStatus(RuntimeStatusDto status)
     {
+        bool justFaulted = status.State is "Faulted" && RuntimeStateName is not "Faulted";
         if (status.State is "Faulted")
         {
             // First, so that whoever reacts to the status does not find the old mode.
@@ -492,6 +496,10 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         }
 
         Status = status;
+        if (justFaulted)
+        {
+            Faulted?.Invoke();
+        }
     }
 
     /// <summary>Re-reads the performance and fan state after a state change.</summary>

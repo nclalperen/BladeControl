@@ -9,6 +9,8 @@ public abstract class PageViewModel : ObservableObject
     private string? _statusMessage;
     private long _statusMessageRevision;
     private bool _statusIsError;
+    private int _commandsRunning;
+    private bool _faultedDuringCommand;
     private bool _isSelected;
 
     protected PageViewModel(
@@ -119,6 +121,27 @@ public abstract class PageViewModel : ObservableObject
         StatusIsError = false;
     }
 
+    /// <summary>
+    /// Takes away the result of an earlier command when the runtime faults: it can name a mode
+    /// that is no longer known. The refusal of a command still running stays, because that
+    /// command may be what caused the fault.
+    /// </summary>
+    internal void DropMessageFromBeforeFault()
+    {
+        _faultedDuringCommand = _commandsRunning > 0;
+        if (_statusMessage is null || (_faultedDuringCommand && _statusIsError))
+        {
+            return;
+        }
+
+        // The revision stays: nothing new happened here, and a newer one would make the compact
+        // panel prefer this page over the one whose message is kept.
+        _statusMessage = null;
+        Raise(nameof(StatusMessage));
+        Raise(nameof(HasStatusMessage));
+        StatusIsError = false;
+    }
+
     private void AdvanceStatusRevision()
     {
         _statusMessageRevision = Interlocked.Increment(ref s_statusRevision);
@@ -161,6 +184,23 @@ public abstract class PageViewModel : ObservableObject
         string failure,
         Func<string?> describeCurrent)
     {
+        _commandsRunning++;
+        _faultedDuringCommand = false;
+        try
+        {
+            await RunAndReportAsync(command, failure, describeCurrent).ConfigureAwait(true);
+        }
+        finally
+        {
+            _commandsRunning--;
+        }
+    }
+
+    private async Task RunAndReportAsync(
+        Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
+        string failure,
+        Func<string?> describeCurrent)
+    {
         ClearStatus();
         RuntimeCommandOutcome outcome = await Connection
             .ExecuteAsync(command, Lifetime).ConfigureAwait(true);
@@ -168,7 +208,9 @@ public abstract class PageViewModel : ObservableObject
         // each child notification; the opposite order briefly rendered a new failure in the
         // previous success tone until the second notification arrived.
         StatusIsError = !outcome.Succeeded;
-        StatusMessage = outcome.Succeeded ? outcome.Message : $"{failure} {outcome.Message}";
+        StatusMessage = !outcome.Succeeded ? $"{failure} {outcome.Message}"
+            : _faultedDuringCommand ? null
+            : outcome.Message;
         if (Connection.IsOnline)
         {
             bool known = await Connection.RefreshProfilesNowAsync(Lifetime).ConfigureAwait(true);
