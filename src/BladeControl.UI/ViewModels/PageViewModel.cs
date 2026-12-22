@@ -154,24 +154,33 @@ public abstract class PageViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Takes away the result of an earlier command when the runtime faults: it can name a mode
-    /// that is no longer known. The refusal of a command still running stays, because that
-    /// command may be what caused the fault.
+    /// Takes away the result of an earlier command when the runtime faults, on screen and for a
+    /// screen reader: it can name a mode that is no longer known. The refusal of a command still
+    /// running stays, because that command may be what caused the fault.
     /// </summary>
     internal void DropMessageFromBeforeFault()
     {
         _faultedDuringCommand = _commandsRunning > 0;
-        if (_statusMessage is null || (_faultedDuringCommand && _statusIsError))
+        bool dropsMessage = _statusMessage is not null &&
+            !(_faultedDuringCommand && _statusIsError);
+        bool dropsResult = dropsMessage || _spokenResult is not null;
+
+        // Never the refusal to keep: that one is the message, and is spoken from there.
+        _spokenResult = null;
+        if (dropsMessage)
         {
-            return;
+            // The revision stays: nothing new happened here, and a newer one would make the
+            // compact panel prefer this page over the one whose message is kept.
+            _statusMessage = null;
+            Raise(nameof(StatusMessage));
+            Raise(nameof(HasStatusMessage));
+            StatusIsError = false;
         }
 
-        // The revision stays: nothing new happened here, and a newer one would make the compact
-        // panel prefer this page over the one whose message is kept.
-        _statusMessage = null;
-        Raise(nameof(StatusMessage));
-        Raise(nameof(HasStatusMessage));
-        StatusIsError = false;
+        if (dropsResult)
+        {
+            Raise(nameof(ResultAnnouncement));
+        }
     }
 
     private void AdvanceStatusRevision()
