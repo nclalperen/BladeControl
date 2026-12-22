@@ -844,12 +844,30 @@ public sealed class BladeRuntime : IAsyncDisposable
                 // be put back: Fixed does not change the performance mode.
                 ForgetStandaloneManual();
             }
-            else if (!profile.IsFixed && result.Succeeded &&
+            else if (!profile.IsFixed &&
+                     (result.Succeeded ||
+                      result.Outcome == FanControlApplyOutcome.AutoRestored) &&
                      _standaloneManualOriginal is not null)
             {
-                ThermalControlOperationResult restore =
-                    _hardware.RestorePerformance(_standaloneManualOriginal);
-                if (!restore.Succeeded)
+                // Both fans were read in Auto, also when the write for the last one reported an
+                // error. From here only a write that goes wrong is a fault.
+                ThermalControlOperationResult? restore = null;
+                string? notRestored = null;
+                try
+                {
+                    restore = _hardware.RestorePerformance(_standaloneManualOriginal);
+                    notRestored = restore.Succeeded ? null : restore.Message;
+                }
+                catch (Exception exception) when (
+                    exception is not OutOfMemoryException and
+                    not StackOverflowException and
+                    not AccessViolationException)
+                {
+                    // It throws only before its first write. Later failures come as a result.
+                    notRestored = exception.Message;
+                }
+
+                if (restore is { Succeeded: false, AnyWriteAttempted: true })
                 {
                     _standaloneShutdownAttempted = true;
                     _standaloneHandoverUnconfirmed = false;
@@ -863,6 +881,14 @@ public sealed class BladeRuntime : IAsyncDisposable
                         []);
                     Fault($"Standalone fan-profile performance restoration failed: {restore.Message}");
                     throw new InvalidOperationException(_lastFailure);
+                }
+
+                if (notRestored is not null)
+                {
+                    ReportStateNotPutBack(
+                        _standaloneManualOriginal,
+                        restore?.FinalState ?? HandedOverState(result),
+                        notRestored);
                 }
 
                 ForgetStandaloneManual();
@@ -1677,6 +1703,40 @@ public sealed class BladeRuntime : IAsyncDisposable
         _sessionPerformanceMode = null;
         _currentTarget = null;
     }
+
+    /// <summary>
+    /// Says that the laptop stays in another state than the one Fixed was to put back. Fixed
+    /// changes neither mode nor levels, so normally the two are the same and nothing is said.
+    /// </summary>
+    private void ReportStateNotPutBack(
+        ThermalMachineState original,
+        ThermalMachineState? current,
+        string reason)
+    {
+        if (current is null ||
+            current.RestorationFingerprint == original.RestorationFingerprint)
+        {
+            return;
+        }
+
+        AddEvent((sequence, timestamp) => new RecoveryResultEvent(
+            sequence,
+            timestamp,
+            "Fixed ended and the laptop has the fans, but its performance state was not put " +
+            $"back. Not put back: {Describe(original)}. Now: {Describe(current)}. {reason}",
+            false));
+
+        // Without the fan modes, which say nothing about what was to be put back.
+        static string Describe(ThermalMachineState state) =>
+            $"zone 1 {state.Zone1PerformanceMode}, zone 2 {state.Zone2PerformanceMode}, " +
+            $"CPU {state.CpuLevel}, GPU {state.GpuLevel}";
+    }
+
+    /// <summary>The state in which a return to Auto was confirmed.</summary>
+    private static ThermalMachineState? HandedOverState(FanControlApplyResult result) =>
+        (result.AutoRecovery?.FinalState ?? result.FinalState) is { } state
+            ? Convert(state)
+            : null;
 
     private ThermalSessionResult? StopStandaloneManual(bool handOverAgain)
     {

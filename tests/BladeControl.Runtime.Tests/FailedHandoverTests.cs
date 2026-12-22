@@ -371,9 +371,10 @@ public sealed class FailedHandoverTests
             .OfType<RecoveryResultEvent>()
             .Single();
         Assert.IsFalse(notPutBack.Succeeded);
-        StringAssert.Contains(notPutBack.Message, "Before Fixed: zone 1 performance = Custom");
-        StringAssert.Contains(notPutBack.Message, "CPU level = Overclock");
-        StringAssert.Contains(notPutBack.Message, "Now: zone 1 performance = Balanced");
+        StringAssert.Contains(
+            notPutBack.Message,
+            "Not put back: zone 1 Custom, zone 2 Custom, CPU Overclock, GPU Low.");
+        StringAssert.Contains(notPutBack.Message, "Now: zone 1 Balanced, zone 2 Balanced");
         rig.AssertFixedIsOverAndCanBeChosenAgain();
     }
 
