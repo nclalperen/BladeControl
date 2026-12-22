@@ -41,17 +41,17 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
         IsInFullWindow = isInFullWindow;
         SelectBalancedCommand = new RelayCommand(
             () => ApplyPerformance("Balanced"),
-            () => Connection.CanApplyStaticProfile);
+            () => Connection.CanApplyPerformance);
         SelectSilentCommand = new RelayCommand(
             () => ApplyPerformance("Silent"),
-            () => Connection.CanApplyStaticProfile);
+            () => Connection.CanApplyPerformance);
         SelectCustomCommand = new RelayCommand(
             () =>
             {
                 Ask(levels: true);
                 Performance.TrySelectMode("Custom");
             },
-            () => Connection.CanApplyStaticProfile);
+            () => Connection.CanApplyPerformance);
         ApplyCustomCommand = Performance.ApplyCommand;
 
         // Cooling is about who drives the fans, and nothing else. Putting the firmware profile

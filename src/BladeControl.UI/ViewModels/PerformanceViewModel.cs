@@ -206,9 +206,9 @@ public sealed class PerformanceViewModel : PageViewModel
          (!string.Equals(_selectedCpuLevel, _currentCpuLevel, StringComparison.Ordinal) ||
           !string.Equals(_selectedGpuLevel, _currentGpuLevel, StringComparison.Ordinal)));
 
-    public bool CanApply => Connection.CanApplyStaticProfile && IsPendingSelectionValid;
+    public bool CanApply => Connection.CanApplyPerformance && IsPendingSelectionValid;
 
-    public string? ApplyBlockedReason => Connection.StaticProfileBlockedReason ??
+    public string? ApplyBlockedReason => Connection.PerformanceBlockedReason ??
         (!_pendingInitialized
             ? "Waiting for Runtime Core to report the current performance policy."
             : !_modeSelectionConfirmed

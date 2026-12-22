@@ -89,16 +89,17 @@ The GUI applies these preconditions before sending a request:
 
 | Action | Required Runtime Core state and health |
 | --- | --- |
-| Apply Balanced, Silent, Custom, Firmware Auto, or Fixed fan targets | Online, no command pending, state exactly `Stopped` |
+| Apply Balanced, Silent, or Custom | Online, no command pending, state `Stopped`, or `Running` while the service answers |
+| Apply Firmware Auto or Fixed fan targets | Online, no command pending, state exactly `Stopped` |
 | Start Dynamic Cooling | Online, no command pending, state exactly `Stopped`, no Fixed profile in force, and the latest doctor report says `ThermalOwnershipReady` |
 | Stop Dynamic Cooling | Online, no command pending, state `Running`, `Faulted`, or `EmergencyHandoff` |
 | Reconnect | Read-only; available while Offline |
 | Exit UI | No runtime command is sent |
 
 Runtime Core rejects fan-profile applies unless its state is `Stopped`, and performance applies
-unless it is `Stopped` or `Running`. The UI is stricter: it offers neither during `Starting`,
-`Running`, `Stopping`, `EmergencyHandoff`, or `Faulted`, so a performance change made in the app
-needs Dynamic stopped first. Thermal readiness in the GUI is only an early gate;
+unless it is `Stopped` or `Running`. The UI offers each in the same states, so the mode and the
+levels can be changed while Dynamic runs, and the fans only once it is stopped. Thermal readiness
+in the GUI is only an early gate;
 Runtime Core performs the authoritative qualification again before entering Manual mode.
 Fault and emergency status, stale sensors, blocked reasons, and backend errors remain
 visible rather than being hidden.
@@ -121,6 +122,10 @@ visible rather than being hidden.
 - **A failed command says what did not happen, what the laptop is on, and the runtime's reason word
   for word.** It is red on every page. The cooling choice returns to what the runtime reports. The
   small panel leaves the reason out; its "Why?" opens the page that has it.
+- **A change that ends Dynamic is an error too, although it was applied.** The new mode has to
+  qualify like a new session, so on a laptop that is too warm the service takes the change, hands the
+  fans back and locks. The message then says that Dynamic ended, with the service's reason, and the
+  mode shown is the one the service says it left.
 - **A message that only says something worked goes away by itself** after about eight seconds, in
   both windows. A failed command's message stays until the next command, and a warning, an
   emergency, a fault or a lost service for as long as it is so.
@@ -160,7 +165,11 @@ level outside the list.
 
 Overclock is not listed. If Runtime Core reports it, or the two zones disagree, the actual state
 is shown without substituting Balanced and Apply remains blocked until the user deliberately
-chooses a listed mode and levels. Apply is available only while Runtime Core is `Stopped`.
+chooses a listed mode and levels. Apply is available while Runtime Core is `Stopped` or `Running`.
+
+While Dynamic runs, a change leaves it running. From the request until the app has read the laptop
+again, no mode has a tick and the GPU's limit is "not known". After it the mark is the limit Runtime
+Core uses, which is the stricter of old and new until it has confirmed higher ones.
 
 ### Cooling
 
@@ -278,7 +287,7 @@ place below the part that scrolls, so nothing can cover them.
 Performance offers Balanced, Silent, and Custom. Balanced and Silent apply immediately
 through one typed request; Custom shows the CPU and GPU levels that
 [Runtime Core accepts](#performance) and requires an explicit Apply. Undo takes back a Custom that was not applied. Every apply is single-flight,
-permitted only while Runtime State is Stopped, never retried automatically, followed by an authoritative refresh, and — on failure — reverted to the
+permitted while Runtime State is Stopped or Running, never retried automatically, followed by an authoritative refresh, and — on failure — reverted to the
 state Runtime Core actually reports.
 
 Cooling offers Firmware, Fixed, and Dynamic. Fixed has one slider for both fans, over

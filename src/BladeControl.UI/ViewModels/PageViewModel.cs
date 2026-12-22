@@ -272,6 +272,10 @@ public abstract class PageViewModel : ObservableObject
     /// <summary>
     /// Runs a performance change, whose failure message also says what the laptop is on.
     /// </summary>
+    /// <remarks>
+    /// The service can take a change and end Dynamic with it, when the laptop does not qualify in
+    /// the new state. It answers that the change was applied, but that is no success.
+    /// </remarks>
     protected Task RunPerformanceCommandAsync(
         string mode,
         string? cpuLevel,
@@ -279,6 +283,7 @@ public abstract class PageViewModel : ObservableObject
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command)
     {
         string? before = CurrentStateMessage.Performance(Connection);
+        bool ranDynamic = Connection.RuntimeStateName is "Running";
         return RunCommandAsync(
             command,
             $"{mode} was applied.",
@@ -287,11 +292,17 @@ public abstract class PageViewModel : ObservableObject
                 ? ($"The laptop is {(now == before ? "still" : "now")} on {now}.",
                     $"{(now == before ? "Still" : "Now")} on {now}.")
                 : null,
-            () => InUse.Performance(Connection) is { } state &&
-                state.Mode.Zone1PerformanceMode == mode &&
-                (mode != "Custom" || (state.CpuLevel == cpuLevel && state.GpuLevel == gpuLevel))
-                ? $"{mode} is on, but the change reported an error."
+            () => IsInUse() ? $"{mode} is on, but the change reported an error." : null,
+            changesPerformance: true,
+            describeEnd: () => ranDynamic && Connection.IsLocked
+                ? IsInUse()
+                    ? $"{mode} was applied, but Dynamic ended."
+                    : "Dynamic ended after the change."
                 : null);
+
+        bool IsInUse() => InUse.Performance(Connection) is { } state &&
+            state.Mode.Zone1PerformanceMode == mode &&
+            (mode != "Custom" || (state.CpuLevel == cpuLevel && state.GpuLevel == gpuLevel));
     }
 
     /// <summary>Runs a cooling change, whose failure message also says who has the fans.</summary>
@@ -324,13 +335,20 @@ public abstract class PageViewModel : ObservableObject
     /// <param name="namesWhoHasTheFans">
     /// Whether those two say who has the fans, which holds only as long as it is known.
     /// </param>
+    /// <param name="changesPerformance">Whether it changes the mode or the levels.</param>
+    /// <param name="describeEnd">
+    /// What to say, as an error, when the command worked but the service locked itself with it, or
+    /// null when it did not.
+    /// </param>
     protected async Task RunCommandAsync(
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
         string done,
         string failure,
         Func<(string Full, string Brief)?> describeCurrent,
         Func<string?> describeWorkedAnyway,
-        bool namesWhoHasTheFans = false)
+        bool namesWhoHasTheFans = false,
+        bool changesPerformance = false,
+        Func<string?>? describeEnd = null)
     {
         _commandsRunning++;
         _faultedDuringCommand = false;
@@ -342,7 +360,9 @@ public abstract class PageViewModel : ObservableObject
                 failure,
                 describeCurrent,
                 describeWorkedAnyway,
-                namesWhoHasTheFans).ConfigureAwait(true);
+                namesWhoHasTheFans,
+                changesPerformance,
+                describeEnd).ConfigureAwait(true);
         }
         finally
         {
@@ -357,11 +377,13 @@ public abstract class PageViewModel : ObservableObject
         string failure,
         Func<(string Full, string Brief)?> describeCurrent,
         Func<string?> describeWorkedAnyway,
-        bool namesWhoHasTheFans)
+        bool namesWhoHasTheFans,
+        bool changesPerformance,
+        Func<string?>? describeEnd)
     {
         ClearStatus();
         RuntimeCommandOutcome outcome = await Connection
-            .ExecuteAsync(command, Lifetime).ConfigureAwait(true);
+            .ExecuteAsync(command, Lifetime, changesPerformance).ConfigureAwait(true);
         // Publish severity before making the message visible. CompactControlViewModel listens to
         // each child notification; the opposite order briefly rendered a new failure in the
         // previous success tone until the second notification arrived.
@@ -384,7 +406,17 @@ public abstract class PageViewModel : ObservableObject
             // The status names a Fixed, so with the one from before the command the new reading
             // of the fans would not make sense. A refused command can have changed it as well.
             await Connection.PollOnceAsync(Lifetime).ConfigureAwait(true);
-            if (!outcome.Succeeded)
+            if (outcome.Succeeded)
+            {
+                if (describeEnd?.Invoke() is { } ended)
+                {
+                    string? reason = Connection.Status?.EmergencyStatus ??
+                        Connection.Status?.LastFailureReason;
+                    StatusIsError = true;
+                    Report($"{ended} {reason}".TrimEnd(), ended);
+                }
+            }
+            else
             {
                 // The error is marked again below: Refresh or another change on this page
                 // can have cleared it since, and a refusal without it would look like a success.

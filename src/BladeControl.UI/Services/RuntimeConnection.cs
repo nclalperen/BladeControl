@@ -128,6 +128,14 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </summary>
     private long _performanceChanges;
     private long _performanceReadAfterChanges = -1;
+
+    /// <summary>
+    /// A command that changes the mode or the levels is on its way, how many have ended, and how
+    /// many of those the last status was asked for after. Dynamic can have new limits with each.
+    /// </summary>
+    private volatile bool _isPerformanceChanging;
+    private long _performanceCommandsEnded;
+    private long _statusAskedAfterCommands;
     private int _commandInFlight;
     private volatile bool _doctorRefreshRequired = true;
     private volatile bool _profilesRefreshRequired = true;
@@ -280,13 +288,16 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// <remarks>
     /// While Dynamic runs these are the limits it uses. While stopped they come from the
     /// readiness report, and only once the app's own looks tie them to a mode. In every other
-    /// state nothing is read, so they are not known.
+    /// state nothing is read, so they are not known. The service moves its limits before it
+    /// answers a change of the mode, so from the request until the next status nobody can say.
     /// </remarks>
     public HandoverLimits? GpuLimits => !ServiceAnswers
         ? null
         : RuntimeStateName switch
         {
-            "Running" => _status?.GpuLimits,
+            "Running" when !_isPerformanceChanging &&
+                Interlocked.Read(ref _statusAskedAfterCommands) ==
+                    Interlocked.Read(ref _performanceCommandsEnded) => _status?.GpuLimits,
             "Stopped" => _looks.GpuLimits,
             _ => null
         };
@@ -309,10 +320,10 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     /// <summary>
     /// Mode and levels while Dynamic runs, or null when not known. The service reports every change
-    /// made during a session, so a reading holds until it does.
+    /// made during a session, so a reading holds until it does, or until the app makes one.
     /// </summary>
     public PerformanceStateDto? PerformanceInSession =>
-        ServiceAnswers && RuntimeStateName is "Running" &&
+        ServiceAnswers && RuntimeStateName is "Running" && !_isPerformanceChanging &&
         Interlocked.Read(ref _performanceReadAfterChanges) ==
             Interlocked.Read(ref _performanceChanges)
             ? _performance
@@ -342,9 +353,10 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     public string? RuntimeStateName => _status?.State;
 
     /// <summary>
-    /// Runtime Core accepts direct performance/fan profile writes only while it is Stopped
+    /// Runtime Core accepts direct fan profile writes only while it is Stopped
     /// (BladeRuntime.EnsureStaticOperationAllowed), so those controls are disabled during a
-    /// thermal session and during every transition rather than failing at the hardware.
+    /// thermal session and during every transition rather than failing at the hardware. The mode
+    /// and the levels have <see cref="CanApplyPerformance"/>.
     /// </summary>
     public bool CanApplyStaticProfile =>
         CanIssueCommand && string.Equals(RuntimeStateName, "Stopped", StringComparison.Ordinal);
@@ -368,7 +380,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             return RuntimeStateName switch
             {
                 "Stopped" => null,
-                "Running" => "Stop Dynamic before changing performance or fans.",
+                "Running" => "Stop Dynamic before changing the fans.",
                 "Starting" => "Dynamic is starting. Wait a moment.",
                 "Stopping" => "Dynamic is stopping. Wait a moment.",
                 "EmergencyHandoff" => LockedByEmergency,
@@ -380,6 +392,20 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             };
         }
     }
+
+    /// <summary>
+    /// The mode and the levels can also be changed while Dynamic runs: the service keeps it running
+    /// (BladeRuntime.EnsurePerformanceOperationAllowed).
+    /// </summary>
+    public bool CanApplyPerformance => CanIssueCommand && PerformanceBlockedReason is null;
+
+    /// <remarks>
+    /// A change sent to a service that hangs would lock Stop for as long as it hangs.
+    /// </remarks>
+    public string? PerformanceBlockedReason =>
+        !CanIssueCommand || RuntimeStateName is not "Running" ? StaticProfileBlockedReason
+        : ServiceAnswers ? null
+        : "The service does not answer right now.";
 
     private const string LockedByEmergency =
         "Locked after an emergency. Restart Windows. Choose Restart, not Shut down.";
@@ -572,9 +598,16 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// Runs a single state-changing command. Refuses to start while another is in flight,
     /// refuses while offline, surfaces the backend message verbatim, and never retries.
     /// </summary>
+    /// <param name="command">The one request to send.</param>
+    /// <param name="cancellationToken">Gives up waiting for the answer.</param>
+    /// <param name="changesPerformance">
+    /// It changes the mode or the levels, so while Dynamic runs neither they nor the GPU's limits
+    /// are known until they were read again, whether or not it worked.
+    /// </param>
     public async Task<RuntimeCommandOutcome> ExecuteAsync(
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool changesPerformance = false)
     {
         ArgumentNullException.ThrowIfNull(command);
         if (!IsOnline)
@@ -596,6 +629,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         }
 
         _looks.ForgetState();
+        _isPerformanceChanging = changesPerformance;
         Publish(NotifyCommandStateChanged);
         try
         {
@@ -617,6 +651,13 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         finally
         {
             _looks.ForgetState();
+            if (changesPerformance)
+            {
+                NoticePerformanceChange();
+                Interlocked.Increment(ref _performanceCommandsEnded);
+                _isPerformanceChanging = false;
+            }
+
             Interlocked.Exchange(ref _commandInFlight, 0);
             Publish(NotifyCommandStateChanged);
         }
@@ -626,9 +667,10 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     public void AcceptCommandStatus(RuntimeStatusDto status)
     {
         ArgumentNullException.ThrowIfNull(status);
+        long commands = Interlocked.Read(ref _performanceCommandsEnded);
         Publish(() =>
         {
-            ShowStatus(status);
+            ShowStatus(status, commands);
             LastReadError = null;
             State = RuntimeConnectionState.Online;
         });
@@ -638,7 +680,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// After a fault the runtime refuses reads and names no mode. Whatever was read before may
     /// have changed since without being reported, so it is dropped rather than shown.
     /// </remarks>
-    private void ShowStatus(RuntimeStatusDto status)
+    /// <param name="status">What the service answered.</param>
+    /// <param name="performanceCommands">How many had ended when it was asked.</param>
+    private void ShowStatus(RuntimeStatusDto status, long performanceCommands)
     {
         bool justFaulted = status.State is "Faulted" && RuntimeStateName is not "Faulted";
         if (status.State is "Faulted")
@@ -651,6 +695,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             (status.CurrentProfile is "Fan/Fixed" ||
              (status.State is not "Stopped" && MayFixedBeOn));
         Interlocked.Exchange(ref _statusAnsweredAtTicks, _now().UtcTicks);
+        Interlocked.Exchange(ref _statusAskedAfterCommands, performanceCommands);
         Status = status;
         if (justFaulted)
         {
@@ -1139,6 +1184,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         long tick = Interlocked.Increment(ref _tick);
         try
         {
+            long performanceCommands = Interlocked.Read(ref _performanceCommandsEnded);
             RuntimeStatusDto status = await _client.GetStatusAsync(cancellationToken)
                 .ConfigureAwait(false);
             bool reconnected = !_statusConnected;
@@ -1192,7 +1238,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                     Doctor = null;
                 }
 
-                ShowStatus(status);
+                ShowStatus(status, performanceCommands);
                 TransportError = null;
                 LastReadError = null;
                 State = RuntimeConnectionState.Online;
@@ -1261,6 +1307,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     {
         Raise(nameof(CanApplyStaticProfile));
         Raise(nameof(StaticProfileBlockedReason));
+        Raise(nameof(CanApplyPerformance));
+        Raise(nameof(PerformanceBlockedReason));
         Raise(nameof(IsFixedInForce));
         Raise(nameof(CanStartThermalControl));
         Raise(nameof(ThermalStartBlockedReason));
