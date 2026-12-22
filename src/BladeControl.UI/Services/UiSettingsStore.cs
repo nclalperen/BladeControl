@@ -46,9 +46,8 @@ public sealed record UiSettings
     /// Whether the interactive user wants BladeControl to appear when they sign in. Defaults
     /// to on: the runtime service starts with Windows regardless, and a thermal utility whose
     /// panel has to be launched by hand is of little use. The authoritative state is the
-    /// per-user Run key — see <see cref="StartupRegistration"/> — and this field records the
-    /// user's intent so a registry write that Windows refuses does not silently flip the
-    /// displayed setting.
+    /// per-user Run key — see <see cref="StartupRegistration"/> — and the app shows that one.
+    /// This field is only shown where there is no registration to read, as in design preview.
     /// </summary>
     public bool StartWithWindows { get; init; } = true;
 

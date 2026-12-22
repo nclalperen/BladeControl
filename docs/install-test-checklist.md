@@ -171,7 +171,8 @@ Build a second MSI with a bumped `BladeControlVersionPrefix`, then install it ov
 - [ ] Service running again after upgrade, still delayed-auto, recovery actions intact.
 - [ ] `%LocalAppData%\BladeControl\ui-settings.json` **preserved** — window size, launch mode,
       close behaviour and the start-with-Windows preference all survive.
-- [ ] Sign-in registration still present and pointing at the new path.
+- [ ] Sign-in registration as it was: still present and pointing at the new path, or still absent if
+      it was switched off.
 - [ ] Installed apps shows only the new version.
 
 ## 9. Uninstall

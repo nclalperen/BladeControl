@@ -68,6 +68,19 @@
     </Property>
 
     <!--
+      Whether "start with Windows" is on for the installing user before anything is changed. An
+      update keeps that choice; see the UserStartup component.
+    -->
+    <Property Id="STARTUPENTRY" Secure="yes">
+      <RegistrySearch Id="StartupEntrySearch"
+                      Root="HKCU"
+                      Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                      Name="BladeControl"
+                      Type="raw"
+                      Bitness="always64" />
+    </Property>
+
+    <!--
       Dependency state is reported on the final page rather than blocking the install. Two
       SetProperty actions need distinct Action names, because both target the same property.
     -->
@@ -227,6 +240,10 @@
         creates it here so BladeControl appears at the next sign-in without the user first
         having to open the app, and removes it on uninstall.
 
+        A first install switches it on. An update writes it only when it was there before, so
+        that switching it off survives. The old version is found (WIX_UPGRADE_DETECTED) and the
+        value is read (STARTUPENTRY) before the old version, and its value, are removed.
+
         Known and accepted limitation: a per-machine MSI can only reach the installing
         user's HKCU. A second user who ran BladeControl gets their own registration from the
         app itself, and it is not removed by uninstall — it becomes an entry pointing at a
@@ -237,7 +254,8 @@
       <Component Id="UserStartup"
                  Guid="17201FB0-77E8-5CAD-BE6A-D55B4EA81E17"
                  Directory="INSTALLFOLDER"
-                 Bitness="always64">
+                 Bitness="always64"
+                 Condition="STARTUPENTRY OR NOT WIX_UPGRADE_DETECTED">
         <RegistryValue Root="HKCU"
                        Key="Software\Microsoft\Windows\CurrentVersion\Run"
                        Name="BladeControl"
@@ -266,6 +284,27 @@
       </Component>
 
     </ComponentGroup>
+
+    <!--
+      Removes the sign-in entry on uninstall also when this installer did not write it: after an
+      update that left it off, the user may have switched it on in the app. Not during an update,
+      where the next version decides. A missing value is not an error.
+    -->
+    <SetProperty Id="RemoveStartupEntry"
+                 Value="&quot;[System64Folder]reg.exe&quot; delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v BladeControl /f"
+                 Before="RemoveStartupEntry"
+                 Sequence="execute" />
+    <CustomAction Id="RemoveStartupEntry"
+                  BinaryRef="Wix4UtilCA_X64"
+                  DllEntry="WixQuietExec"
+                  Execute="deferred"
+                  Impersonate="yes"
+                  Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="RemoveStartupEntry"
+              After="RemoveRegistryValues"
+              Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
 
     <!--
       User data is intentionally not touched on uninstall. ui-settings.json lives in

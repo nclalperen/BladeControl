@@ -15,6 +15,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     private UiLaunchMode _launchMode;
     private CompactCloseBehavior _compactCloseBehavior;
     private bool _startWithWindows;
+    private readonly StartupRegistration? _startupRegistrar;
     private bool _advancedVisible;
     private bool _disposed;
 
@@ -135,7 +136,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     }
 
     /// <summary>
-    /// User's intent for sign-in launch. Setting it asks <see cref="StartupRegistrar"/> to
+    /// Whether BladeControl starts at sign-in, as Windows has it registered. Setting it asks <see cref="StartupRegistrar"/> to
     /// write the per-user Run key; if Windows refuses, the property reverts so the checkbox
     /// keeps telling the truth about what will actually happen.
     /// </summary>
@@ -163,7 +164,22 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     /// Injected by the application host. Null in design preview and in tests that do not
     /// exercise startup registration, in which case the preference is in-memory only.
     /// </summary>
-    public StartupRegistration? StartupRegistrar { get; init; }
+    /// <remarks>
+    /// The registration replaces the saved preference: an installer or Windows itself can have
+    /// changed it since, and the checkbox has to say what will happen at the next sign-in.
+    /// </remarks>
+    public StartupRegistration? StartupRegistrar
+    {
+        get => _startupRegistrar;
+        init
+        {
+            _startupRegistrar = value;
+            if (value is not null)
+            {
+                _startWithWindows = value.IsEnabled();
+            }
+        }
+    }
 
     public string ConnectionLabel => Connection.State == RuntimeConnectionState.Online
         ? "Runtime online"

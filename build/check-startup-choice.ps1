@@ -119,7 +119,7 @@ function Assert-Startup {
     $right = if ($On) { $value -eq "`"$app`"" } else { $null -eq $value }
     $shown = if ($null -eq $value) { 'off' } else { "on: $value" }
     Write-Host "  $(if ($right) { 'ok   ' } else { 'WRONG' }) $When -> $shown"
-    if (-not $right) { $problems.Add("$When it should be $(if ($On) { 'on' } else { 'off' }), but it is $shown.") }
+    if (-not $right) { $problems.Add("$When, it should be $(if ($On) { 'on' } else { 'off' }), but it is $shown.") }
 }
 
 $released = New-Package $ReleasedMsi 'released'

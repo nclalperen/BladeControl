@@ -21,6 +21,9 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 ### Fixed
 
+- **An update keeps "start with Windows" as you left it.** Every install switched it on again,
+  even if you had switched it off, while the app went on saying off. The app now shows what
+  Windows has registered.
 - **Windows starts the service again when it ends itself after a failure**, twice at most and 20
   seconds later each time. Until now it did that only when the process was killed or crashed.
 - **GPU thermal limits follow the performance mode.** They were read once, when the service

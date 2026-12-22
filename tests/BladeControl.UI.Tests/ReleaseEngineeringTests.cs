@@ -95,14 +95,43 @@ public sealed class ReleaseEngineeringTests
     public void ARefusedRegistryWriteLeavesTheDisplayedSettingHonest()
     {
         var key = new FakeRunKey { ThrowOnWrite = true };
+        key.Values[StartupRegistration.ValueName] = @"""C:\BladeControl.UI.exe""";
         using var shell = CreateShell(new StartupRegistration(@"C:\BladeControl.UI.exe", key));
 
-        Assert.IsTrue(shell.StartWithWindows, "Default is on.");
+        Assert.IsTrue(shell.StartWithWindows, "It is registered.");
         shell.StartWithWindows = false;
 
         Assert.IsTrue(
             shell.StartWithWindows,
             "If Windows refuses the change, the checkbox must not claim it succeeded.");
+    }
+
+    /// <summary>
+    /// An installer can change the registration while the app is closed. Every version up to
+    /// 0.1.6 switched it on again, and the app went on saying off.
+    /// </summary>
+    [TestMethod]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    [DataRow(false, false)]
+    public void TheAppShowsWhatIsRegisteredWhateverItSavedBefore(bool registered, bool saved)
+    {
+        var key = new FakeRunKey();
+        if (registered)
+        {
+            key.Values[StartupRegistration.ValueName] = @"""C:\BladeControl.UI.exe""";
+        }
+
+        using var shell = CreateShell(
+            new StartupRegistration(@"C:\BladeControl.UI.exe", key),
+            new UiSettings { StartWithWindows = saved });
+
+        Assert.AreEqual(registered, shell.StartWithWindows);
+        Assert.AreEqual(registered, shell.CaptureSettings(1100, 720, false).StartWithWindows);
+
+        shell.StartWithWindows = !registered;
+        Assert.AreEqual(!registered, key.Values.ContainsKey(StartupRegistration.ValueName));
     }
 
     [TestMethod]
@@ -430,12 +459,14 @@ public sealed class ReleaseEngineeringTests
         }
     }
 
-    private static ShellViewModel CreateShell(StartupRegistration? startupRegistrar)
+    private static ShellViewModel CreateShell(
+        StartupRegistration? startupRegistrar,
+        UiSettings? settings = null)
     {
         var connection = new RuntimeConnection(
             new FakeRuntimeUiClient(),
             new ImmediateUiDispatcher());
-        return new ShellViewModel(connection, new UiSettings(), false)
+        return new ShellViewModel(connection, settings ?? new UiSettings(), false)
         {
             StartupRegistrar = startupRegistrar
         };
