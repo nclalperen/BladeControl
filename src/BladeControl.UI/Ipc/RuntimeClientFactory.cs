@@ -5,18 +5,24 @@ public sealed record RuntimeClientSelection(IRuntimeUiClient Client, bool IsDesi
 /// <summary>
 /// Composition-root policy for the runtime channel. A production launch always receives
 /// the named-pipe implementation; synthetic data is available only through the explicit
-/// <c>--design</c> development switch.
+/// <c>--design</c> development switch. With <c>--emergency</c> beside it, that data turns into
+/// an emergency after ten seconds; without <c>--design</c> the word does nothing.
 /// </summary>
 public static class RuntimeClientFactory
 {
     public static RuntimeClientSelection Create(IEnumerable<string> arguments)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        bool designPreview = arguments.Any(argument =>
-            string.Equals(argument, "--design", StringComparison.OrdinalIgnoreCase));
+        string[] words = arguments.ToArray();
+        bool designPreview = words.Contains("--design", StringComparer.OrdinalIgnoreCase);
+        bool emergency = words.Contains("--emergency", StringComparer.OrdinalIgnoreCase);
 
         IRuntimeUiClient client = designPreview
-            ? new FakeRuntimeUiClient { SimulateDrift = true }
+            ? new FakeRuntimeUiClient
+            {
+                SimulateDrift = true,
+                EmergencyAfter = emergency ? TimeSpan.FromSeconds(10) : null
+            }
             : new NamedPipeRuntimeUiClient();
 
         if (!designPreview && !client.IsLiveRuntimeChannel)

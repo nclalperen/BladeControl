@@ -66,6 +66,7 @@ public sealed class NotificationAreaService : IDisposable
             Visible = true
         };
         _icon.DoubleClick += (_, _) => OpenRequested?.Invoke();
+        _icon.BalloonTipClicked += (_, _) => OpenRequested?.Invoke();
         _connection.PropertyChanged += OnConnectionPropertyChanged;
         _connection.Updated += Update;
         Update();
@@ -80,6 +81,25 @@ public sealed class NotificationAreaService : IDisposable
     public event Action? FirmwareAutoRequested;
 
     public event Action? ExitRequested;
+
+    /// <summary>Has Windows show the message in the corner of the screen.</summary>
+    public void ShowMessage(TroubleNotice notice)
+    {
+        ArgumentNullException.ThrowIfNull(notice);
+        if (_disposed)
+        {
+            return;
+        }
+
+        _icon.BalloonTipTitle = notice.Title;
+        _icon.BalloonTipText = notice.Text;
+        _icon.BalloonTipIcon = notice.Tone == StatusTone.Danger
+            ? System.Windows.Forms.ToolTipIcon.Error
+            : System.Windows.Forms.ToolTipIcon.Warning;
+
+        // Windows has ignored this time since Vista and uses its own setting.
+        _icon.ShowBalloonTip(5000);
+    }
 
     public void Dispose()
     {

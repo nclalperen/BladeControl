@@ -14,6 +14,7 @@ public partial class App : Application
     private CompactControlWindow? _compactWindow;
     private MainWindow? _fullWindow;
     private NotificationAreaService? _notificationArea;
+    private EmergencyNotifier? _emergencyNotifier;
     private StartupRegistration? _startupRegistration;
     private bool _exiting;
 
@@ -56,6 +57,10 @@ public partial class App : Application
         _notificationArea.FirmwareAutoRequested += () =>
             _shell.FansThermal.ApplyFirmwareAutoCommand.Execute(null);
         _notificationArea.ExitRequested += RequestExit;
+        _emergencyNotifier = new EmergencyNotifier(
+            connection,
+            new WindowsAttention(() => [_compactWindow, _fullWindow]),
+            _notificationArea.ShowMessage);
 
         if (UiStartupPolicy.SelectInitialSurface(_loadedSettings) == InitialUiSurface.Full)
         {
@@ -78,6 +83,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _emergencyNotifier?.Dispose();
         _notificationArea?.Dispose();
         _compactViewModel?.Dispose();
         _shell?.Dispose();
@@ -156,6 +162,7 @@ public partial class App : Application
             _settingsStore.Save(settings);
         }
 
+        _emergencyNotifier?.Dispose();
         _notificationArea?.Dispose();
         _notificationArea = null;
         if (_shell is not null)
