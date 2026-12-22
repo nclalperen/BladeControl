@@ -41,16 +41,18 @@ function Invoke-ComMethod {
 # The name in that report can be cut to 14 characters.
 Register-CimIndicationEvent -Query 'SELECT * FROM Win32_ProcessStartTrace' -SourceIdentifier ServiceStarts
 function Get-ServiceStarts {
-    @(Get-Event -SourceIdentifier ServiceStarts -ErrorAction SilentlyContinue |
-        Where-Object { $_.SourceEventArgs.NewEvent.ProcessName -like 'BladeControl.S*' })
+    Get-Event -SourceIdentifier ServiceStarts -ErrorAction SilentlyContinue |
+        Where-Object { $_.SourceEventArgs.NewEvent.ProcessName -like 'BladeControl.S*' }
 }
+
+function Get-StartCount { @(Get-ServiceStarts).Count }
 
 function Watch-Service {
     param([int]$Seconds, [int]$StartsBefore)
     $until = (Get-Date).AddSeconds($Seconds)
     $last = ''
     while ((Get-Date) -lt $until) {
-        $now = '{0}, starts: {1}' -f (Get-Service $service).Status, ((Get-ServiceStarts).Count - $StartsBefore)
+        $now = '{0}, starts: {1}' -f (Get-Service $service).Status, ((Get-StartCount) - $StartsBefore)
         if ($now -ne $last) { Write-Host ('  {0:HH:mm:ss.f}  {1}' -f (Get-Date), $now); $last = $now }
         Start-Sleep -Milliseconds 250
     }
@@ -83,12 +85,12 @@ if ($setup.ExitCode -ne 0) {
 
 # --- A service that keeps failing -----------------------------------------------------------
 Write-Step 'The service ends itself because of a failure'
-$before = (Get-ServiceStarts).Count
+$before = (Get-StartCount)
 & sc.exe start $service
 # Two restarts are due about 20 and 40 seconds after the first end. The rest of the time shows
 # that no third one follows.
 Watch-Service -Seconds 100 -StartsBefore $before
-$starts = (Get-ServiceStarts).Count - $before
+$starts = (Get-StartCount) - $before
 & sc.exe queryex $service
 if ($starts -lt 2) { $problems.Add("Windows did not start the service again after a failure ($starts start).") }
 elseif ($starts -ne 3) { $problems.Add("Expected the first start and two restarts, counted $starts starts.") }
