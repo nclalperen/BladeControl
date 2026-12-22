@@ -7,6 +7,8 @@ public abstract class PageViewModel : ObservableObject
 {
     private static long s_statusRevision;
     private string? _statusMessage;
+    private Claim? _claim;
+    private bool _claimHolds = true;
     private string? _spokenResult;
     private long _statusMessageRevision;
     private bool _statusIsError;
@@ -71,9 +73,11 @@ public abstract class PageViewModel : ObservableObject
     /// <summary>Last operation result. The runtime's own reason is always kept, word for word.</summary>
     public string? StatusMessage
     {
-        get => _statusMessage;
+        get => _claim is { } claim && !_claimHolds ? claim.WithoutIt : _statusMessage;
         protected set
         {
+            _claim = null;
+            _claimHolds = true;
             if (!string.Equals(_statusMessage, value, StringComparison.Ordinal))
             {
                 _statusMessage = value;
@@ -125,6 +129,7 @@ public abstract class PageViewModel : ObservableObject
         bool hadMessage = _statusMessage is not null;
         bool hadResult = hadMessage || _spokenResult is not null;
         _statusMessage = null;
+        _claim = null;
         _spokenResult = null;
         AdvanceStatusRevision();
         if (hadMessage)
@@ -172,6 +177,7 @@ public abstract class PageViewModel : ObservableObject
             // The revision stays: nothing new happened here, and a newer one would make the
             // compact panel prefer this page over the one whose message is kept.
             _statusMessage = null;
+            _claim = null;
             Raise(nameof(StatusMessage));
             Raise(nameof(HasStatusMessage));
             StatusIsError = false;
@@ -182,6 +188,24 @@ public abstract class PageViewModel : ObservableObject
             Raise(nameof(ResultAnnouncement));
         }
     }
+
+    /// <summary>
+    /// A message stays on screen long after its command. What it says about who controls the fans
+    /// goes when that is no longer so, or no longer known; what failed and why stays. Nothing is
+    /// spoken again.
+    /// </summary>
+    internal void FollowClaim()
+    {
+        bool holds = _claim is not { } claim || claim.Holds();
+        if (holds != _claimHolds)
+        {
+            _claimHolds = holds;
+            Raise(nameof(StatusMessage));
+        }
+    }
+
+    /// <summary>The part of a message that can stop being true, and the message without it.</summary>
+    private sealed record Claim(Func<bool> Holds, string WithoutIt);
 
     private void AdvanceStatusRevision()
     {
@@ -220,7 +244,8 @@ public abstract class PageViewModel : ObservableObject
             command,
             change.Failure,
             () => CurrentStateMessage.Cooling(Connection),
-            () => change.IsInUse(Connection) ? change.WorkedAnyway : null);
+            () => change.IsInUse(Connection) ? change.WorkedAnyway : null,
+            namesWhoHasTheFans: true);
 
     /// <summary>
     /// Issues one state-changing runtime command, surfaces its result, and re-reads the
@@ -235,18 +260,26 @@ public abstract class PageViewModel : ObservableObject
     /// What to say in place of <paramref name="failure"/> when what was asked for is in use after
     /// all, or null when it is not.
     /// </param>
+    /// <param name="namesWhoHasTheFans">
+    /// Whether those two say who has the fans, which holds only as long as it is known.
+    /// </param>
     protected async Task RunCommandAsync(
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
         string failure,
         Func<string?> describeCurrent,
-        Func<string?> describeWorkedAnyway)
+        Func<string?> describeWorkedAnyway,
+        bool namesWhoHasTheFans = false)
     {
         _commandsRunning++;
         _faultedDuringCommand = false;
         try
         {
-            await RunAndReportAsync(command, failure, describeCurrent, describeWorkedAnyway)
-                .ConfigureAwait(true);
+            await RunAndReportAsync(
+                command,
+                failure,
+                describeCurrent,
+                describeWorkedAnyway,
+                namesWhoHasTheFans).ConfigureAwait(true);
         }
         finally
         {
@@ -259,7 +292,8 @@ public abstract class PageViewModel : ObservableObject
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
         string failure,
         Func<string?> describeCurrent,
-        Func<string?> describeWorkedAnyway)
+        Func<string?> describeWorkedAnyway,
+        bool namesWhoHasTheFans)
     {
         ClearStatus();
         RuntimeCommandOutcome outcome = await Connection
@@ -283,10 +317,22 @@ public abstract class PageViewModel : ObservableObject
                 if (describeWorkedAnyway() is { } worked)
                 {
                     StatusMessage = $"{worked} {outcome.Message}";
+                    if (namesWhoHasTheFans)
+                    {
+                        _claim = new Claim(
+                            () => describeWorkedAnyway() is not null,
+                            $"The change reported an error. {outcome.Message}");
+                    }
                 }
                 else if (known && describeCurrent() is { } current)
                 {
                     StatusMessage = $"{failure} {current} {outcome.Message}";
+                    if (namesWhoHasTheFans)
+                    {
+                        _claim = new Claim(
+                            () => describeCurrent() == current,
+                            $"{failure} {outcome.Message}");
+                    }
                 }
             }
         }

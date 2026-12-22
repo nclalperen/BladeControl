@@ -145,6 +145,8 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public string? EmergencyAnnouncement => _shell.EmergencyAnnouncement;
 
+    public string? EmergencySubject => _shell.EmergencySubject;
+
     public string? ResultAnnouncement => _shell.ResultAnnouncement;
 
     public string CpuTemperature => _shell.Dashboard.CpuTemperature;
@@ -294,7 +296,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public bool IsDynamicStopped => !IsDynamicRunning;
 
-    public string DynamicState => !Connection.IsOnline &&
+    public string DynamicState => !Connection.ServiceAnswers &&
         !string.IsNullOrWhiteSpace(Connection.RuntimeStateName)
         ? $"Last reported · {Display.ThermalSession(Connection.RuntimeStateName)}"
         : Display.ThermalSession(Connection.RuntimeStateName);
@@ -382,6 +384,11 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
                 return ("FAN", Display.Unavailable, "runtime offline", StatusTone.Danger);
             }
 
+            if (IsSilent && Connection.RuntimeStateName is not "Stopped")
+            {
+                return ("FAN", Display.Unavailable, "not known", StatusTone.Warning);
+            }
+
             if (IsEmergencyHandoff)
             {
                 return ("FIRMWARE", Display.Unavailable, "firmware owns cooling",
@@ -434,7 +441,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
             if (authoritativeFixed)
             {
-                bool doubtful = InUse.IsFixedDoubtful(Connection);
+                bool doubtful = !InUse.NamesFixed(Connection);
                 return Connection.Status?.CurrentEffectiveFanTargetRpm is { } target
                     ? ("FAN", target.ToString("N0", CultureInfo.CurrentCulture),
                         doubtful ? "target · not confirmed" : "target",
@@ -449,6 +456,14 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
                     "dynamic target unavailable", StatusTone.Warning);
         }
     }
+
+    /// <summary>
+    /// Online, but the service no longer answers, so what it said last holds no longer. A fault
+    /// never said who has the fans, so it stays as it is.
+    /// </summary>
+    private bool IsSilent => Connection.IsOnline &&
+        !Connection.ServiceAnswers &&
+        Connection.RuntimeStateName is not "Faulted";
 
     private (string Text, StatusTone Tone) FooterPresentation
     {
@@ -467,9 +482,14 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             }
 
             string? state = Connection.RuntimeStateName;
-            if (InUse.IsFixedDoubtful(Connection))
+            if (Connection.IsFixedInForce && !InUse.NamesFixed(Connection))
             {
                 return ("Fixed may still be on", StatusTone.Warning);
+            }
+
+            if (IsSilent)
+            {
+                return ("Not known who controls the fans", StatusTone.Warning);
             }
 
             if (state is "Running" && Fans.EffectiveFanTarget == Display.Unavailable)
@@ -519,6 +539,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public void Refresh()
     {
+        Raise(nameof(EmergencySubject));
         Raise(nameof(EmergencyAnnouncement));
         RaiseAll(
             nameof(ConnectionText), nameof(ConnectionTone),

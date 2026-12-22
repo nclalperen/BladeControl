@@ -93,7 +93,7 @@ public sealed class DashboardViewModel : PageViewModel
         _ => StatusTone.Danger
     };
 
-    public string RuntimeState => !Connection.IsOnline &&
+    public string RuntimeState => !Connection.ServiceAnswers &&
         !string.IsNullOrWhiteSpace(Connection.RuntimeStateName)
         ? $"Last reported · {Display.RuntimeState(Connection.RuntimeStateName)}"
         : Display.RuntimeState(Connection.RuntimeStateName);
@@ -106,9 +106,7 @@ public sealed class DashboardViewModel : PageViewModel
         ? string.IsNullOrWhiteSpace(Connection.RuntimeStateName)
             ? "Runtime Core is offline; no runtime state has been reported."
             : "Runtime Core is offline; this is the last state it reported."
-        : Display.RuntimeStateDescription(
-            Connection.RuntimeStateName,
-            Status?.CurrentProfile);
+        : CurrentStateMessage.RuntimeState(Connection);
 
     /// <summary>True when the runtime has served no thermal session since it started.</summary>
     /// <remarks>
@@ -188,7 +186,7 @@ public sealed class DashboardViewModel : PageViewModel
         ? StatusTone.Muted
         : Display.HealthTone(Status?.TelemetryHealth);
 
-    public string ThermalSession => !Connection.IsOnline &&
+    public string ThermalSession => !Connection.ServiceAnswers &&
         !string.IsNullOrWhiteSpace(Connection.RuntimeStateName)
         ? $"Last reported · {Display.ThermalSession(Connection.RuntimeStateName)}"
         : Display.ThermalSession(Connection.RuntimeStateName);
@@ -208,10 +206,7 @@ public sealed class DashboardViewModel : PageViewModel
     public StatusTone TelemetryFreshnessTone => TelemetryFreshnessPresentation.Tone;
 
     // Cooling ---------------------------------------------------------------
-    public string FanTarget => Display.HasCurrentFanTarget(
-        Connection.IsOnline,
-        Connection.RuntimeStateName,
-        Status?.CurrentProfile)
+    public string FanTarget => InUse.HasCurrentTarget(Connection)
         ? Display.Rpm(Status?.CurrentEffectiveFanTargetRpm)
         : Display.Unavailable;
 
@@ -219,14 +214,26 @@ public sealed class DashboardViewModel : PageViewModel
     {
         get
         {
-            if (!Display.HasCurrentFanTarget(
-                    Connection.IsOnline,
-                    Connection.RuntimeStateName,
-                    Status?.CurrentProfile))
+            if (Connection.IsFixedInForce && Status?.CurrentEffectiveFanTargetRpm is null)
+            {
+                return "Runtime Core reports a Fixed profile but no commanded target.";
+            }
+
+            if (!InUse.HasCurrentTarget(Connection))
             {
                 if (!Connection.IsOnline)
                 {
                     return "No current target — Runtime Core is offline.";
+                }
+
+                if (Connection.IsFixedInForce)
+                {
+                    return "Not known. A Fixed speed may still be on.";
+                }
+
+                if (!Connection.ServiceAnswers && Connection.RuntimeStateName is not "Faulted")
+                {
+                    return "Not known. The service does not answer.";
                 }
 
                 return Connection.RuntimeStateName switch
@@ -241,14 +248,9 @@ public sealed class DashboardViewModel : PageViewModel
                 };
             }
 
-            if (Status?.CurrentEffectiveFanTargetRpm is not null)
-            {
-                return "Target commanded by Runtime Core.";
-            }
-
-            return Display.IsLiveSession(Connection.RuntimeStateName)
-                ? "Runtime Core has not reported a commanded target."
-                : "Runtime Core reports a Fixed profile but no commanded target.";
+            return Status?.CurrentEffectiveFanTargetRpm is not null
+                ? "Target commanded by Runtime Core."
+                : "Runtime Core has not reported a commanded target.";
         }
     }
 
@@ -273,7 +275,7 @@ public sealed class DashboardViewModel : PageViewModel
     }
 
     public bool IsPastFirmwareFanMode => Status?.LastRazerWatchdogState is not null &&
-        Observation != SessionObservationScope.Current;
+        (Observation != SessionObservationScope.Current || !Connection.ServiceAnswers);
 
     public string FirmwareFanModeLabel => IsPastFirmwareFanMode
         ? "LAST WATCHDOG OBSERVATION"

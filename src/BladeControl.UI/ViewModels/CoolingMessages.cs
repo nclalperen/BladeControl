@@ -158,6 +158,9 @@ public sealed record FirstLineMessage(
 
     private const string CannotRead = "BladeControl can't read them right now.";
 
+    /// <summary>What a screen reader says when the service falls silent in an emergency.</summary>
+    internal const string Silent = $"{NotKnown} {CannotRead}";
+
     private const string PressFirmware = "Press Firmware to give them back to the laptop.";
 
     /// <summary>A Fixed speed that this line does not name may still hold the fans.</summary>
@@ -235,8 +238,7 @@ public sealed record FirstLineMessage(
         : new FirstLineMessage(NotKnown, CannotRead);
 
     private static FirstLineMessage Fixed(RuntimeConnection connection) =>
-        InUse.Cooling(connection) == CoolingMode.Fixed ||
-        (connection.IsReadingFans && !InUse.IsFixedDoubtful(connection))
+        InUse.NamesFixed(connection)
             ? new FirstLineMessage(
                 FixedMessage.Title(connection),
                 FixedMessage.Detail,
@@ -299,7 +301,7 @@ public static class FixedMessage
 
     /// <summary>"Fixed 3,500 RPM", or both speeds when they differ.</summary>
     public static string InForce(RuntimeConnection connection) =>
-        InUse.IsFixedDoubtful(connection) || connection.FixedTargetsInForce is not { } targets
+        !InUse.NamesFixed(connection) || connection.FixedTargetsInForce is not { } targets
             ? "A Fixed speed may still be on"
             : targets.Fan1 == targets.Fan2
                 ? $"Fixed {Display.Rpm(targets.Fan1)}"
@@ -332,6 +334,16 @@ public static class CurrentStateMessage
             CoolingMode.FirmwareAuto => "The laptop controls the fans.",
             _ => null
         };
+
+    /// <summary>The state the service reports, in a sentence, while the connection is online.</summary>
+    public static string RuntimeState(RuntimeConnection connection) =>
+        !connection.ServiceAnswers && connection.RuntimeStateName is not "Faulted"
+            ? "The service does not answer. This is the last state it reported."
+        : connection.IsFixedInForce && !InUse.NamesFixed(connection)
+            ? $"{Display.RuntimeStateDescription("Stopped")} A Fixed speed may still be on."
+        : Display.RuntimeStateDescription(
+            connection.RuntimeStateName,
+            connection.Status?.CurrentProfile);
 }
 
 /// <summary>

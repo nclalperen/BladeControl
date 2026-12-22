@@ -463,6 +463,10 @@ public sealed class DiagnosticsViewModel : PageViewModel
         SessionObservationScope observation = Display.SessionObservation(
             Connection.IsOnline,
             status?.State);
+        bool isSilent = Connection.IsOnline && !Connection.ServiceAnswers;
+        bool profileIsCurrent = observation != SessionObservationScope.LastReported &&
+            !isSilent &&
+            (!Connection.IsFixedInForce || InUse.NamesFixed(Connection));
         bool currentSession = observation == SessionObservationScope.Current;
         bool historicalSession = !currentSession;
         // These groups mix process-lifetime qualification/profile snapshots with session data.
@@ -498,14 +502,12 @@ public sealed class DiagnosticsViewModel : PageViewModel
                     : "Development preview client — not connected to hardware.",
                 Connection.Client.IsLiveRuntimeChannel ? StatusTone.Neutral : StatusTone.Warning),
             new DiagnosticItem(
-                observation == SessionObservationScope.LastReported
+                observation == SessionObservationScope.LastReported || isSilent
                     ? "Last reported runtime state"
                     : "Runtime state",
                 Display.Text(status?.State),
                 Connection.IsOnline
-                    ? Display.RuntimeStateDescription(
-                        status?.State,
-                        status?.CurrentProfile)
+                    ? CurrentStateMessage.RuntimeState(Connection)
                     : observation == SessionObservationScope.LastReported
                         ? "Runtime Core is offline; this is the last state it reported."
                         : "Runtime Core is offline; no runtime state has been reported.",
@@ -524,14 +526,12 @@ public sealed class DiagnosticsViewModel : PageViewModel
                     ? $"Started {start.ToLocalTime():yyyy-MM-dd HH:mm:ss}"
                     : null),
             new DiagnosticItem(
-                observation == SessionObservationScope.LastReported
-                    ? "Last reported active profile"
-                    : "Active profile",
+                profileIsCurrent ? "Active profile" : "Last reported active profile",
                 Display.Text(status?.CurrentProfile),
-                Connection.IsOnline
+                profileIsCurrent
                     ? null
                     : "Retained status snapshot; not a claim about current hardware state.",
-                Connection.IsOnline ? StatusTone.Neutral : StatusTone.Muted),
+                profileIsCurrent ? StatusTone.Neutral : StatusTone.Muted),
             // Reported by the server process itself, not inferred from this executable. The
             // two can differ - an upgrade that replaced the GUI while the old service was
             // still running is exactly the case worth catching - so deriving it here would
@@ -575,7 +575,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
         ]);
 
         RuntimeRazerModeStateDto? watchdog = status?.LastRazerWatchdogState;
-        bool retainedWatchdog = watchdog is not null && !currentSession;
+        bool retainedWatchdog = watchdog is not null && (!currentSession || isSilent);
         Razer.Replace(
         [
             new DiagnosticItem(

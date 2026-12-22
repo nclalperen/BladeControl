@@ -355,6 +355,7 @@
                         <Ellipse Style="{StaticResource StatusDotStyle}"
                                  Fill="{Binding FooterTone, Converter={StaticResource StatusToneBrushConverter}}" />
                         <TextBlock Text="{Binding FooterText}"
+                                   controls:LiveRegion.Subject="{Binding EmergencySubject}"
                                    controls:LiveRegion.Announcement="{Binding EmergencyAnnouncement}"
                                    Style="{StaticResource CompactStatusTextStyle}"
                                    Foreground="{Binding FooterTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />

@@ -23,6 +23,12 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     private bool _serviceLost;
     private string? _serviceNews;
 
+    /// <summary>What was said when the service was lost. It holds until the service is back.</summary>
+    private string? _lostWords;
+    private bool _wasSilent;
+    private int _troublesOver;
+    private bool _inTrouble;
+
     public ShellViewModel(
         RuntimeConnection connection,
         UiSettings settings,
@@ -32,6 +38,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         Connection = connection ?? throw new ArgumentNullException(nameof(connection));
         ArgumentNullException.ThrowIfNull(settings);
         IsDesignPreview = isDesignPreview;
+        _serviceSeen = connection.Status is not null;
         _minimizeToTray = settings.MinimizeToTray;
         _launchMode = settings.LaunchMode;
         _compactCloseBehavior = settings.CompactCloseBehavior;
@@ -217,7 +224,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             : StatusTone.Danger;
 
     public string RuntimeStateLabel => Display.SessionObservation(
-        Connection.IsOnline,
+        Connection.ServiceAnswers,
         Connection.RuntimeStateName) == SessionObservationScope.LastReported
         ? $"Last reported · {Display.RuntimeState(Connection.RuntimeStateName)}"
         : Display.RuntimeState(Connection.RuntimeStateName);
@@ -229,15 +236,19 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     public string? EmergencyAnnouncement => Connection.State switch
     {
         RuntimeConnectionState.Online
-            when Connection.RuntimeStateName is "EmergencyHandoff" or "Faulted" =>
-            FirstLineMessage.For(Connection).FullText,
-        RuntimeConnectionState.Offline when Connection.Status is not null =>
-            FirstLineMessage.For(Connection).FullText,
+            when Connection.IsLocked => FirstLineMessage.For(Connection).FullText,
+        RuntimeConnectionState.Offline => _lostWords,
         _ => null
     };
 
-    /// <summary>Which emergency or fault <see cref="EmergencyAnnouncement"/> is about.</summary>
-    public string? EmergencySubject { get; }
+    /// <summary>
+    /// Which emergency or fault <see cref="EmergencyAnnouncement"/> is about, so that each is
+    /// spoken once however its words change. Null for a lost service, which is news every time.
+    /// </summary>
+    public string? EmergencySubject => Connection.IsLocked
+        ? $"{_troublesOver} {Connection.RuntimeStateName} " +
+            EmergencyMessage.For(Connection)?.FullText
+        : null;
 
     /// <summary>
     /// What a screen reader says once a command is over, from whichever page ran it, or when a
@@ -427,6 +438,23 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     {
         bool online = Connection.State == RuntimeConnectionState.Online;
         _serviceSeen |= online;
+
+        // As in EmergencyNotifier: only these two say that the trouble is over. After that the
+        // same words are a new emergency or fault.
+        if (Connection.IsLocked)
+        {
+            _inTrouble = true;
+        }
+        else if (_inTrouble && online && Connection.RuntimeStateName is "Stopped" or "Running")
+        {
+            _inTrouble = false;
+            _troublesOver++;
+        }
+
+        bool wasSilent = _wasSilent;
+        _wasSilent = online &&
+            Connection.RuntimeStateName is "EmergencyHandoff" &&
+            !Connection.ServiceAnswers;
         if (_serviceLost && online)
         {
             _serviceLost = false;
@@ -437,8 +465,16 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             Connection.State == RuntimeConnectionState.Offline)
         {
             _serviceLost = true;
+            _lostWords = FirstLineMessage.For(Connection).FullText;
             _serviceNews = null;
             _latestResult = null;
+        }
+        else if (online && _wasSilent != wasSilent)
+        {
+            // The emergency itself was spoken already, so only this is said.
+            _serviceNews = _wasSilent
+                ? FirstLineMessage.Silent
+                : "The BladeControl service answers again.";
         }
         else
         {
@@ -452,10 +488,13 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     {
         FollowService();
         FirstLine.Refresh();
+        Dashboard.FollowClaim();
+        FansThermal.FollowClaim();
         RaiseAll(
             nameof(ConnectionLabel),
             nameof(ConnectionTone),
             nameof(RuntimeStateLabel),
+            nameof(EmergencySubject),
             nameof(EmergencyAnnouncement),
             nameof(HasConnectionNotice),
             nameof(ConnectionNoticeTitle),

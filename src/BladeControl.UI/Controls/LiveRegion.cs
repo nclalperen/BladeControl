@@ -21,8 +21,22 @@ public static class LiveRegion
             typeof(LiveRegion),
             new PropertyMetadata(null, OnAnnouncementChanged));
 
+    /// <summary>
+    /// Which emergency or fault the announcement is about, or null. Each is spoken once, also when
+    /// its words change or other words stood here in between.
+    /// </summary>
     public static readonly DependencyProperty SubjectProperty =
         DependencyProperty.RegisterAttached("Subject", typeof(string), typeof(LiveRegion));
+
+    private static readonly DependencyProperty SpokenSubjectProperty =
+        DependencyProperty.RegisterAttached("SpokenSubject", typeof(string), typeof(LiveRegion));
+
+    private static readonly DependencyProperty IsQueuedProperty =
+        DependencyProperty.RegisterAttached(
+            "IsQueued",
+            typeof(bool),
+            typeof(LiveRegion),
+            new PropertyMetadata(false));
 
     public static string? GetSubject(DependencyObject element)
     {
@@ -72,11 +86,40 @@ public static class LiveRegion
     }
 
     // A window that was hidden when it happened still has to say so once it is opened.
-    private static void OnVisibleChanged(object sender, DependencyPropertyChangedEventArgs args) =>
-        Announce((UIElement)sender);
+    private static void OnVisibleChanged(object sender, DependencyPropertyChangedEventArgs args)
+    {
+        var element = (UIElement)sender;
+        element.ClearValue(SpokenSubjectProperty);
+        Announce(element);
+    }
 
-    private static void Announce(UIElement element) =>
-        AnnounceWhenIdle(element, () => GetAnnouncement(element));
+    private static void Announce(UIElement element)
+    {
+        // Two changes before anything is read out are one: only the last words are still there.
+        if ((bool)element.GetValue(IsQueuedProperty))
+        {
+            return;
+        }
+
+        element.SetValue(IsQueuedProperty, true);
+        AnnounceWhenIdle(element, () =>
+        {
+            element.SetValue(IsQueuedProperty, false);
+            string? subject = GetSubject(element);
+            if (!element.IsVisible ||
+                (subject is not null && subject == (string?)element.GetValue(SpokenSubjectProperty)))
+            {
+                return null;
+            }
+
+            if (subject is not null)
+            {
+                element.SetValue(SpokenSubjectProperty, subject);
+            }
+
+            return GetAnnouncement(element);
+        });
+    }
 
     /// <summary>
     /// Asks screen readers to read <paramref name="element"/>, if it is still on screen and still
@@ -86,7 +129,7 @@ public static class LiveRegion
     internal static void AnnounceWhenIdle(UIElement element, Func<string?> text) =>
         _ = element.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () =>
         {
-            if (element.IsVisible && !string.IsNullOrWhiteSpace(text()))
+            if (!string.IsNullOrWhiteSpace(text()) && element.IsVisible)
             {
                 UIElementAutomationPeer.CreatePeerForElement(element)?
                     .RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);

@@ -250,21 +250,15 @@ public sealed class FansThermalViewModel : PageViewModel
     public string FixedNoticeDetail => FixedMessage.Detail;
 
     // Live state ------------------------------------------------------------
-    public string EffectiveFanTarget => Display.HasCurrentFanTarget(
-        Connection.IsOnline,
-        Connection.RuntimeStateName,
-        Connection.Status?.CurrentProfile)
+    public string EffectiveFanTarget => InUse.HasCurrentTarget(Connection)
         ? Display.Rpm(Connection.Status?.CurrentEffectiveFanTargetRpm)
         : Display.Unavailable;
 
-    public string ActiveCurve => Display.HasCurrentFanTarget(
-        Connection.IsOnline,
-        Connection.RuntimeStateName,
-        Connection.Status?.CurrentProfile)
+    public string ActiveCurve => InUse.HasCurrentTarget(Connection)
         ? Display.Text(Connection.Status?.CurrentProfile)
         : Display.Unavailable;
 
-    public string ThermalSession => !Connection.IsOnline &&
+    public string ThermalSession => !Connection.ServiceAnswers &&
         !string.IsNullOrWhiteSpace(Connection.RuntimeStateName)
         ? $"Last reported · {Display.ThermalSession(Connection.RuntimeStateName)}"
         : Display.ThermalSession(Connection.RuntimeStateName);

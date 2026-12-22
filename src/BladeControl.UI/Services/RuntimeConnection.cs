@@ -417,7 +417,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     public string? ThermalStartBlockedReason => CanStartThermalControl
         ? null
-        : IsOnline && RuntimeStateName is "Running"
+        : ServiceAnswers && RuntimeStateName is "Running"
             ? "Dynamic is already running."
             : StaticProfileBlockedReason ??
                 (IsFixedInForce

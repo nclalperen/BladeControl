@@ -62,6 +62,21 @@ public static class InUse
              connection.KnownState?.Mode is { } fans && !AreBoth(fans, "Manual"));
     }
 
+    /// <summary>
+    /// Whether the app may name the Fixed that the service reports. While a new look is on its way
+    /// the service's word is enough, unless the last look spoke against it.
+    /// </summary>
+    public static bool NamesFixed(RuntimeConnection connection) =>
+        Cooling(connection) == CoolingMode.Fixed ||
+        (connection.IsFixedInForce && connection.IsReadingFans && !IsFixedDoubtful(connection));
+
+    /// <summary>
+    /// Whether the fan target the service reported may be shown as the one in force. Never while
+    /// the first line says that nobody knows who controls the fans.
+    /// </summary>
+    public static bool HasCurrentTarget(RuntimeConnection connection) =>
+        Cooling(connection) == CoolingMode.DynamicCurve || NamesFixed(connection);
+
     private static bool AreBoth(RuntimeModeDto mode, string fans) =>
         mode.Zone1FanMode == fans && mode.Zone2FanMode == fans;
 }

@@ -102,6 +102,7 @@
                                            FontWeight="SemiBold" />
                             </StackPanel>
                             <TextBlock Text="{Binding RuntimeStateLabel}"
+                                       controls:LiveRegion.Subject="{Binding EmergencySubject}"
                                        controls:LiveRegion.Announcement="{Binding EmergencyAnnouncement}"
                                        Margin="16,3,0,0"
                                        Style="{StaticResource CaptionTextStyle}" />

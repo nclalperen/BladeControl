@@ -14,12 +14,21 @@ public enum ChartLine
 
 public sealed class ChartSeriesViewModel : ObservableObject
 {
+    private readonly Func<bool>? _isCurrent;
+    private bool _wasCurrent = true;
     private bool _isVisible = true;
 
-    public ChartSeriesViewModel(MetricSeries series, ChartLine line)
+    /// <param name="series">The values that are drawn.</param>
+    /// <param name="line">How they are drawn.</param>
+    /// <param name="isCurrent">
+    /// Whether the last value may still be shown as the one that holds now, or null when only its
+    /// age matters. The line itself is history and stays.
+    /// </param>
+    public ChartSeriesViewModel(MetricSeries series, ChartLine line, Func<bool>? isCurrent = null)
     {
         Series = series ?? throw new ArgumentNullException(nameof(series));
         Line = line;
+        _isCurrent = isCurrent;
     }
 
     public MetricSeries Series { get; }
@@ -36,9 +45,11 @@ public sealed class ChartSeriesViewModel : ObservableObject
         set => Set(ref _isVisible, value);
     }
 
-    public bool HasData => Series.Latest.HasValue;
+    public bool HasData => Latest.HasValue;
 
-    public string LatestText => Series.Latest is { } value
+    private double? Latest => _isCurrent?.Invoke() == false ? null : Series.Latest;
+
+    public string LatestText => Latest is { } value
         ? $"{Format(value)} {Unit}"
         : Display.Unavailable;
 
@@ -62,6 +73,17 @@ public sealed class ChartSeriesViewModel : ObservableObject
 
     private string Format(double value) =>
         value.ToString(Unit == "RPM" ? "N0" : "0.0", CultureInfo.CurrentCulture);
+
+    /// <summary>Takes the last value off the screen, or puts it back, without a new sample.</summary>
+    internal void FollowWhatIsCurrent()
+    {
+        bool isCurrent = _isCurrent?.Invoke() ?? true;
+        if (isCurrent != _wasCurrent)
+        {
+            _wasCurrent = isCurrent;
+            RaiseSampleChanged();
+        }
+    }
 
     internal void RaiseSampleChanged() => RaiseAll(nameof(LatestText), nameof(HasData));
 }
@@ -165,7 +187,10 @@ public sealed class MonitoringViewModel : PageViewModel
         FanTarget = new ChartViewModel(
             "Effective fan target",
             "RPM",
-            new ChartSeriesViewModel(_history[TelemetryHistory.FanTargetKey], ChartLine.FanTarget));
+            new ChartSeriesViewModel(
+                _history[TelemetryHistory.FanTargetKey],
+                ChartLine.FanTarget,
+                () => InUse.HasCurrentTarget(Connection)));
         Power = new ChartViewModel(
             "Package power",
             "W",
@@ -273,8 +298,14 @@ public sealed class MonitoringViewModel : PageViewModel
         RaiseAll(nameof(SourceLabel), nameof(SampleCount), nameof(SampleCountLabel));
     }
 
-    public override void Refresh() =>
+    public override void Refresh()
+    {
         RaiseAll(nameof(SourceLabel), nameof(IsStale), nameof(StaleLabel));
+        foreach (ChartSeriesViewModel series in FanTarget.Series)
+        {
+            series.FollowWhatIsCurrent();
+        }
+    }
 
     public override void Activate() => Refresh();
 
