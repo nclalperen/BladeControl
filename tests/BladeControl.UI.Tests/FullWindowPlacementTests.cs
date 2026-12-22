@@ -44,7 +44,7 @@ public sealed class FullWindowPlacementTests
         var screen = new ScreenArea(free, scale, IsMain: false);
 
         PixelRect place = FullWindowPlacement.Calculate(
-            [Main, screen], screen, FirstWidth, FirstHeight, null, null);
+            [Main, screen], screen, FirstWidth, FirstHeight, 1, null, null);
 
         Assert.AreEqual(new PixelRect(left, top, width, height), place);
         AssertInside(free, place);
@@ -66,7 +66,7 @@ public sealed class FullWindowPlacementTests
 
         Assert.AreEqual((width, height), FullWindowPlacement.SmallestOn(screen));
 
-        PixelRect tiny = FullWindowPlacement.Calculate([screen], screen, 300, 200, 10, 10);
+        PixelRect tiny = FullWindowPlacement.Calculate([screen], screen, 300, 200, scale, 10, 10);
         Assert.AreEqual((int)Math.Round(width * scale), tiny.Width);
         Assert.AreEqual((int)Math.Round(height * scale), tiny.Height);
     }
@@ -82,7 +82,13 @@ public sealed class FullWindowPlacementTests
     public void ItComesBackExactlyWhereItWas(int left, int top, double width, double height, double scale) =>
         Assert.AreEqual(
             new PixelRect(left, top, (int)(width * scale), (int)(height * scale)),
-            FullWindowPlacement.Calculate(Desk, Main, width, height, left, top));
+            FullWindowPlacement.Calculate(Desk, Main, width, height, scale, left, top));
+
+    /// <summary>The same size in units as before, on a screen set to another scale since.</summary>
+    [TestMethod]
+    public void ItKeepsItsSizeWhenTheScaleOfItsScreenChanged() => Assert.AreEqual(
+        new PixelRect(2500, 300, 2400, 1600),
+        FullWindowPlacement.Calculate(Desk, Main, 1200, 800, 1, 2500, 300));
 
     [DataTestMethod]
     [DataRow(1500, 700, 1200, 800, 728, 248, 1200, 800, DisplayName = "over the right and lower edge")]
@@ -98,7 +104,7 @@ public sealed class FullWindowPlacementTests
         int newWidth,
         int newHeight)
     {
-        PixelRect place = FullWindowPlacement.Calculate([Main], Main, width, height, left, top);
+        PixelRect place = FullWindowPlacement.Calculate([Main], Main, width, height, 1, left, top);
 
         Assert.AreEqual(new PixelRect(newLeft, newTop, newWidth, newHeight), place);
     }
@@ -113,7 +119,7 @@ public sealed class FullWindowPlacementTests
         var other = new ScreenArea(new PixelRect(0, 1080, 1280, 984), 1, false);
         ScreenArea[] remaining = [other, Main];
 
-        PixelRect place = FullWindowPlacement.Calculate(remaining, other, 1200, 800, left, top);
+        PixelRect place = FullWindowPlacement.Calculate(remaining, other, 1200, 800, 1, left, top);
 
         Assert.AreEqual(new PixelRect(360, 120, 1200, 800), place);
         Assert.IsFalse(FullWindowPlacement.IsSeen(
@@ -165,7 +171,8 @@ public sealed class FullWindowPlacementTests
             WindowWidth = 1100,
             WindowHeight = 720,
             WindowLeft = -1900,
-            WindowTop = 30
+            WindowTop = 30,
+            WindowScale = 1.5
         };
         store.Save(chosen);
         Assert.AreEqual(chosen, store.Load());
@@ -177,7 +184,7 @@ public sealed class FullWindowPlacementTests
         store.Save(new UiSettings { WindowLeft = int.MaxValue, WindowTop = 0 });
         Assert.AreEqual(new UiSettings(), store.Load());
 
-        store.Save(new UiSettings { WindowLeft = 10 });
+        store.Save(new UiSettings { WindowLeft = 10, WindowScale = 2 });
         Assert.AreEqual(new UiSettings(), store.Load());
     });
 

@@ -45,7 +45,8 @@ public partial class MainWindow : Window
             place?.Height / scale ?? _settings.WindowHeight,
             _maximized,
             place is null ? _settings.WindowLeft : place.Value.Left,
-            place is null ? _settings.WindowTop : place.Value.Top);
+            place is null ? _settings.WindowTop : place.Value.Top,
+            place is null ? _settings.WindowScale : scale);
     }
 
     public void ShowAndActivate()
@@ -79,6 +80,7 @@ public partial class MainWindow : Window
             Place(
                 _settings.WindowWidth,
                 _settings.WindowHeight,
+                _settings.WindowScale,
                 _settings.WindowLeft,
                 _settings.WindowTop);
         }
@@ -115,7 +117,7 @@ public partial class MainWindow : Window
 
     private nint Handle => new WindowInteropHelper(this).Handle;
 
-    private void Place(double width, double height, int? left, int? top)
+    private void Place(double width, double height, double scale, int? left, int? top)
     {
         IReadOnlyList<ScreenArea> screens = Screens.All();
         if (!screens.Any(screen => screen.IsMain))
@@ -128,6 +130,7 @@ public partial class MainWindow : Window
             Screens.UnderPointer() ?? screens.First(screen => screen.IsMain),
             width,
             height,
+            scale,
             left,
             top);
         if (place == Screens.PlaceOf(Handle))
@@ -162,7 +165,7 @@ public partial class MainWindow : Window
         }
 
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        Place(now.Width / scale, now.Height / scale, now.Left, now.Top);
+        Place(now.Width / scale, now.Height / scale, scale, now.Left, now.Top);
         if (maximized)
         {
             WindowState = WindowState.Maximized;

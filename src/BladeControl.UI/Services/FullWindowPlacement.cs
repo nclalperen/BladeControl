@@ -21,6 +21,7 @@ public static class FullWindowPlacement
     /// <param name="first">The screen for a window that has no saved place yet.</param>
     /// <param name="width">The saved or first width in WPF units.</param>
     /// <param name="height">The saved or first height in WPF units.</param>
+    /// <param name="scale">The scale of the screen it was on, which tells how far it reached.</param>
     /// <param name="left">The saved place. Null, as <paramref name="top"/>, when there is none.</param>
     /// <param name="top">The saved place.</param>
     public static PixelRect Calculate(
@@ -28,6 +29,7 @@ public static class FullWindowPlacement
         ScreenArea first,
         double width,
         double height,
+        double scale,
         int? left,
         int? top)
     {
@@ -37,21 +39,22 @@ public static class FullWindowPlacement
             return InTheMiddle(first, width, height);
         }
 
-        PixelRect AsSavedOn(ScreenArea screen) =>
-            new(x, y, ToPixels(width, screen.Scale), ToPixels(height, screen.Scale));
-
-        ScreenArea holder = screens.MaxBy(screen => SeenOn(screen, AsSavedOn(screen)));
-        if (SeenOn(holder, AsSavedOn(holder)) == 0)
+        var last = new PixelRect(x, y, ToPixels(width, scale), ToPixels(height, scale));
+        ScreenArea holder = screens.MaxBy(screen => SeenOn(screen, last));
+        if (SeenOn(holder, last) == 0)
         {
             return InTheMiddle(screens.First(screen => screen.IsMain), width, height);
         }
 
         int edge = ToPixels(UnseenEdge, holder.Scale);
         PixelRect free = holder.Free;
-        PixelRect saved = AsSavedOn(holder);
         (int smallestWidth, int smallestHeight) = SmallestInPixels(holder);
-        int newWidth = Math.Min(Math.Max(saved.Width, smallestWidth), free.Width + (2 * edge));
-        int newHeight = Math.Min(Math.Max(saved.Height, smallestHeight), free.Height + edge);
+        int newWidth = Math.Min(
+            Math.Max(ToPixels(width, holder.Scale), smallestWidth),
+            free.Width + (2 * edge));
+        int newHeight = Math.Min(
+            Math.Max(ToPixels(height, holder.Scale), smallestHeight),
+            free.Height + edge);
         return new PixelRect(
             Math.Clamp(x, free.Left - edge, free.Right + edge - newWidth),
             Math.Clamp(y, free.Top, free.Bottom + edge - newHeight),

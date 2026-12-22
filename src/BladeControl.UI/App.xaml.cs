@@ -159,7 +159,8 @@ public partial class App : Application
             last.WindowHeight,
             last.WindowMaximized,
             last.WindowLeft,
-            last.WindowTop);
+            last.WindowTop,
+            last.WindowScale);
     }
 
     private async void RequestExit()

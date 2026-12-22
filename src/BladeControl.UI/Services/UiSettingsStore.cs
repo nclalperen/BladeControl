@@ -45,6 +45,9 @@ public sealed record UiSettings
     /// <summary>The top edge in screen pixels, or null as <see cref="WindowLeft"/>.</summary>
     public int? WindowTop { get; init; }
 
+    /// <summary>The scale of the screen the window was on. Size and scale give its pixels.</summary>
+    public double WindowScale { get; init; } = 1;
+
     public bool WindowMaximized { get; init; }
 
     public string SelectedPage { get; init; } = "Dashboard";
@@ -86,6 +89,7 @@ public sealed record UiSettings
                 : FullWindowPlacement.FirstHeight,
             WindowLeft = hasPlace ? WindowLeft : null,
             WindowTop = hasPlace ? WindowTop : null,
+            WindowScale = hasPlace && WindowScale is >= 0.5 and <= 10 ? WindowScale : 1,
             WindowMaximized = WindowMaximized,
             SelectedPage = string.IsNullOrWhiteSpace(SelectedPage) ? "Dashboard" : SelectedPage,
             MinimizeToTray = MinimizeToTray,
