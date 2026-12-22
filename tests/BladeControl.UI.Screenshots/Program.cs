@@ -62,6 +62,12 @@ internal static class Program
             Console.Error.WriteLine($"FAILED  contrast: {problem}");
         }
 
+        foreach (string problem in LayoutCheck.Problems)
+        {
+            failures++;
+            Console.Error.WriteLine($"FAILED  layout: {problem}");
+        }
+
         Console.WriteLine($"{camera.Count} pictures in {output}");
         Console.WriteLine(FontCheck.WriteReport(output));
         Console.WriteLine(names.WriteReport());
@@ -149,6 +155,7 @@ internal static class Program
             Pump.UntilIdle();
             camera.Save(compact, $"compact-{scenario.Name}");
             names.Inspect(compact, "Compact", scenario.Name);
+            LayoutCheck.InspectSmallPanel(compact, scenario.Name);
             ContrastCheck.Inspect(compact, "Compact");
             SaveFocused(compact, "Compact");
             if (scenario.Name == "firmware")
@@ -185,6 +192,7 @@ internal static class Program
                 Pump.UntilIdle();
                 camera.Save(full, $"full-{scenario.Name}-{key.ToLowerInvariant()}");
                 names.Inspect(full, key, scenario.Name);
+                LayoutCheck.InspectLocked(full, key);
                 ContrastCheck.Inspect(full, key);
                 SaveFocused(full, key);
                 if (scenario.Name == "firmware" && key == "Monitoring")
@@ -193,6 +201,7 @@ internal static class Program
                     full.Width = full.MinWidth;
                     Pump.UntilIdle();
                     camera.Save(full, "full-narrow-monitoring");
+                    LayoutCheck.InspectNarrowCharts(full);
                     full.Width = width;
                     Pump.UntilIdle();
                 }
