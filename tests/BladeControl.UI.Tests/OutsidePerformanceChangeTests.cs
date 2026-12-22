@@ -257,23 +257,137 @@ public sealed class OutsidePerformanceChangeTests
         Assert.AreEqual("Medium", shell.Dashboard.CpuPerformanceLevel);
     }
 
-    [DataTestMethod]
-    [DataRow("EmergencyHandoff", "Emergency handoff to Balanced + Auto completed: ")]
-    [DataRow("Faulted", "Emergency handoff to firmware Auto failed: ")]
-    public async Task AnEmergencyThatNamesNoOtherModeKeepsWhatWasRead(string state, string prefix)
+    [TestMethod]
+    public async Task AnEmergencyThatNamesNoOtherModeKeepsWhatWasRead()
     {
         FakeRuntimeUiClient client = Running();
         using ShellViewModel shell = await OpenAsync(client);
         string cpuLevel = shell.Dashboard.CpuPerformanceLevel;
 
         client.Status = RuntimeUiSampleData.Status(
-            state: state,
-            emergencyStatus: prefix + Reason);
+            state: "EmergencyHandoff",
+            emergencyStatus: $"Emergency handoff to Balanced + Auto completed: {Reason}");
         await PollTwiceAsync(shell);
 
         Assert.AreEqual("Balanced", shell.Performance.CurrentSummary);
         Assert.AreEqual(cpuLevel, shell.Dashboard.CpuPerformanceLevel);
     }
+
+    /// <summary>
+    /// A change from outside that ends in a fault at once is never reported as a change, so what
+    /// was read before proves nothing, whether or not the service still answers.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("Balanced", true, true)]
+    [DataRow("Silent", true, true)]
+    [DataRow("Custom", true, true)]
+    [DataRow("Custom", false, true)]
+    [DataRow("Custom", true, false)]
+    public async Task AfterAFaultNoModeOrLevelIsNamedOrTicked(
+        string mode,
+        bool readsRefused,
+        bool afterAnEmergency)
+    {
+        FakeRuntimeUiClient client = Running();
+        client.PerformanceState = State(client, mode, "Low");
+        using ShellViewModel shell = await OpenAsync(client);
+        using var compact = new CompactControlViewModel(shell);
+        Assert.AreEqual(mode, shell.Performance.SelectedMode);
+
+        client.Status = Faulted(afterAnEmergency);
+        client.RejectReadsWith = readsRefused ? "Runtime host initialization failed." : null;
+        await shell.Connection.PollOnceAsync(CancellationToken.None);
+        AssertNothingNamedOrTicked(shell, compact);
+
+        await PollTwiceAsync(shell);
+        AssertNothingNamedOrTicked(shell, compact);
+    }
+
+    /// <summary>The app can be opened on a service that has already faulted.</summary>
+    [TestMethod]
+    public async Task OpenedAfterAFaultItNamesAndTicksNothing()
+    {
+        var client = new FakeRuntimeUiClient
+        {
+            Status = Faulted(afterAnEmergency: true),
+            RejectReadsWith = "Runtime host initialization failed."
+        };
+        using ShellViewModel shell = await OpenAsync(client);
+        using var compact = new CompactControlViewModel(shell);
+
+        AssertNothingNamedOrTicked(shell, compact);
+    }
+
+    /// <summary>
+    /// Starting or stopping Dynamic answers with the new state, before the next poll. A read
+    /// that was under way when the service faulted can arrive after it.
+    /// </summary>
+    [TestMethod]
+    public async Task AFaultReportedByACommandDropsTheModeAndALateReadDoesNotBringItBack()
+    {
+        FakeRuntimeUiClient client = Running();
+        using ShellViewModel shell = await OpenAsync(client);
+        using var compact = new CompactControlViewModel(shell);
+
+        shell.Connection.AcceptCommandStatus(Faulted(afterAnEmergency: false));
+        Assert.IsNull(shell.Connection.Performance);
+        Assert.IsFalse(compact.IsBalancedSelected);
+
+        await shell.Connection.RefreshProfilesNowAsync(CancellationToken.None);
+        Assert.IsNull(shell.Connection.Performance);
+        Assert.IsFalse(compact.IsBalancedSelected);
+    }
+
+    [TestMethod]
+    public async Task AModeReadAfterTheFaultIsOverIsNamedAndTickedAgain()
+    {
+        FakeRuntimeUiClient client = Running();
+        using ShellViewModel shell = await OpenAsync(client);
+        using var compact = new CompactControlViewModel(shell);
+        client.Status = Faulted(afterAnEmergency: false);
+        client.RejectReadsWith = "Runtime host initialization failed.";
+        await PollTwiceAsync(shell);
+        AssertNothingNamedOrTicked(shell, compact);
+
+        client.Status = RuntimeUiSampleData.Status(state: "Stopped");
+        client.PerformanceState = State(client, "Silent", "Medium");
+        client.RejectReadsWith = null;
+        await PollTwiceAsync(shell);
+
+        Assert.AreEqual("Silent", shell.Performance.CurrentSummary);
+        Assert.IsTrue(compact.IsSilentSelected);
+        Assert.IsTrue(shell.Performance.CanApply);
+    }
+
+    private static void AssertNothingNamedOrTicked(
+        ShellViewModel shell,
+        CompactControlViewModel compact)
+    {
+        Assert.AreEqual(Display.Unavailable, shell.Performance.CurrentSummary);
+        Assert.AreEqual(Display.Unavailable, shell.Performance.PendingSummary);
+        Assert.AreEqual(Display.Unavailable, shell.Dashboard.PerformanceMode);
+        Assert.AreEqual(Display.Unavailable, shell.Dashboard.CpuPerformanceLevel);
+        Assert.AreEqual(Display.Unavailable, shell.Dashboard.GpuPerformanceLevel);
+        Assert.AreEqual("Custom", shell.Dashboard.CustomButtonLabel);
+        Assert.IsFalse(shell.Dashboard.HasPerformanceLevels);
+        Assert.IsFalse(shell.Performance.CanApply);
+        Assert.IsFalse(
+            compact.IsBalancedSelected || compact.IsSilentSelected || compact.IsCustomSelected);
+        Assert.IsFalse(shell.Performance.Modes
+            .Concat(shell.Performance.CpuLevels)
+            .Concat(shell.Performance.GpuLevels)
+            .Any(option => option.IsSelected ||
+                option.Value == shell.Performance.SelectedMode ||
+                option.Value == shell.Performance.SelectedCpuLevel ||
+                option.Value == shell.Performance.SelectedGpuLevel));
+    }
+
+    private static RuntimeStatusDto Faulted(bool afterAnEmergency) => RuntimeUiSampleData.Status(
+        state: "Faulted",
+        emergencyStatus: afterAnEmergency
+            ? $"Emergency handoff to firmware Auto failed: {Reason}"
+            : null,
+        lastFailureReason: Reason);
 
     private static RuntimeDoctorReportDto NotReady() => RuntimeUiSampleData.Doctor(
         thermalOwnershipReady: false,

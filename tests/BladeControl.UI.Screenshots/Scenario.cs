@@ -74,7 +74,7 @@ internal sealed record Scenario(
                 fake,
                 "Faulted",
                 "Emergency handoff to firmware Auto failed: the watchdog could not confirm Auto."),
-            ["Dashboard", "Fans"]),
+            ["Dashboard", "Performance", "Fans"]),
         new(
             "performance-failed",
             fake => SetPerformance(fake, "Balanced"),
