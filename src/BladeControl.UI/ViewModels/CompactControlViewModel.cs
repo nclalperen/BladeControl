@@ -55,6 +55,8 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public RuntimeConnection Connection => _shell.Connection;
 
+    public FirstLineViewModel FirstLine => _shell.FirstLine;
+
     public PerformanceViewModel Performance => _shell.Performance;
 
     public FansThermalViewModel Fans => _shell.FansThermal;

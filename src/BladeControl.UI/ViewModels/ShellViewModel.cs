@@ -74,6 +74,10 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         ReconnectCommand = new AsyncRelayCommand(
             ReconnectAsync,
             () => Connection.State == RuntimeConnectionState.Offline);
+        FirstLine = new FirstLineViewModel(
+            connection,
+            FansThermal.StopDynamicCommand,
+            ReconnectCommand);
         ReconnectCommand.CanExecuteChanged += (_, _) => Raise(nameof(CanReconnect));
         Connection.Updated += OnConnectionUpdated;
         Connection.Faulted += OnConnectionFaulted;
@@ -101,6 +105,12 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     public IReadOnlyList<PageViewModel> Pages { get; }
 
     public AsyncRelayCommand ReconnectCommand { get; }
+
+    /// <summary>Who controls the fans. Not in a window yet.</summary>
+    public FirstLineViewModel FirstLine { get; }
+
+    /// <summary>Why a Stop from the first line did not work. There is no such Stop yet.</summary>
+    public string? StopFailure => null;
 
     public bool IsDesignPreview { get; }
 
@@ -484,6 +494,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     private void RaiseConnectionProperties()
     {
         FollowService();
+        FirstLine.Refresh();
         RaiseAll(
             nameof(ConnectionLabel),
             nameof(ConnectionTone),

@@ -26,6 +26,9 @@ public static class CompactWindowPlacement
         int top = Math.Max(workArea.Top, workArea.Bottom - height - marginY);
         return new PixelRect(left, top, width, height);
     }
+
+    /// <summary>Where a panel that has grown belongs. Today it stays where it was.</summary>
+    public static PixelRect KeepOnScreen(PixelRect workArea, PixelRect window) => window;
 }
 
 public readonly record struct PixelRect(int Left, int Top, int Width, int Height)

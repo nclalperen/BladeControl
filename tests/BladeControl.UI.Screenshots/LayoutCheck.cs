@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using BladeControl.UI.Controls;
@@ -157,6 +158,65 @@ internal static class LayoutCheck
         {
             Found.Add($"{place}: Stop is not in view");
         }
+    }
+
+    /// <summary>
+    /// Every word of the first line and its button are in view: nowhere in the part that scrolls,
+    /// and not cut off by the window or by what is around them.
+    /// </summary>
+    public static void InspectFirstLine(Window window, string place, ShellViewModel shell)
+    {
+        FirstLineViewModel line = shell.FirstLine;
+        foreach (string? words in new[]
+        {
+            line.Sign, line.Title, line.Detail, line.Action, line.FixedWarning, line.Note
+        })
+        {
+            if (!string.IsNullOrWhiteSpace(words) &&
+                !window.Descendants().OfType<TextBlock>().Any(text =>
+                    text.Text == words && IsAlwaysInView(window, text)))
+            {
+                Found.Add($"{place}: the first line does not show \"{words}\"");
+            }
+        }
+
+        string? button = line.ShowsStop ? "Stop"
+            : line.ShowsFilledStop ? "Stop Dynamic"
+            : line.ShowsReconnect ? "Reconnect"
+            : null;
+        if (button is not null &&
+            !window.Descendants().OfType<Button>().Any(item =>
+                item.Content as string == button && IsAlwaysInView(window, item)))
+        {
+            Found.Add($"{place}: the first line does not show the button \"{button}\"");
+        }
+    }
+
+    private static bool IsAlwaysInView(Window window, FrameworkElement element)
+    {
+        if (!element.IsVisible)
+        {
+            return false;
+        }
+
+        var content = (FrameworkElement)VisualTreeHelper.GetChild(window, 0);
+        Rect place = element.TransformToAncestor(content)
+            .TransformBounds(new Rect(element.RenderSize));
+        if (!new Rect(content.RenderSize).Contains(place))
+        {
+            return false;
+        }
+
+        for (DependencyObject? item = element; item is not null; item = VisualTreeHelper.GetParent(item))
+        {
+            if (item is ScrollViewer ||
+                (item is FrameworkElement part && LayoutInformation.GetLayoutClip(part) is not null))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool IsWhole(FrameworkElement element)

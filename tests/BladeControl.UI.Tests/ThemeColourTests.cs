@@ -132,10 +132,22 @@ public sealed partial class ThemeColourTests
 
     [TestMethod]
     public void EveryControlCanBeReadInEveryState() => OnStaThread(() =>
+        MeasureOn(Surfaces, OneOfEach));
+
+    /// <summary>Stop and Reconnect on a line that a warning or a fault fills with colour.</summary>
+    [TestMethod]
+    public void TheButtonOnAFilledLineCanBeReadInEveryState() => OnStaThread(() =>
+        MeasureOn(
+            ["WarningBrush", "DangerBrush"],
+            theme => [new Button { Content = "Stop Dynamic", Style = (Style)theme["FilledLineButtonStyle"] }]));
+
+    private static void MeasureOn(
+        IEnumerable<string> surfaces,
+        Func<ResourceDictionary, IEnumerable<Control>> controls)
     {
         ResourceDictionary theme = LoadTheme();
         var problems = new List<string>();
-        foreach (string surface in Surfaces)
+        foreach (string surface in surfaces)
         {
             var panel = new StackPanel { Background = (Brush)theme[surface] };
             var window = new Window
@@ -151,7 +163,7 @@ public sealed partial class ThemeColourTests
             };
             window.Resources.MergedDictionaries.Add(theme);
             window.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
-            foreach (Control control in OneOfEach(theme))
+            foreach (Control control in controls(theme))
             {
                 _ = panel.Children.Add(control);
             }
@@ -188,7 +200,7 @@ public sealed partial class ThemeColourTests
         }
 
         Assert.AreEqual(0, problems.Count, string.Join(Environment.NewLine, problems));
-    });
+    }
 
     private static IEnumerable<Control> OneOfEach(ResourceDictionary theme)
     {

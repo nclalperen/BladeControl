@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
+using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
@@ -13,10 +14,24 @@ namespace BladeControl.UI.Tests;
 [DoNotParallelize]
 public sealed class WpfViewSmokeTests
 {
+    /// <summary>Only one app can exist in a test run, so both tests share one run of it.</summary>
+    private static readonly Lazy<(Exception? Pages, Exception? Warnings)> Run = new(OpenTheApp);
+
     [TestMethod]
-    public void ShellAndEveryPageCreateTheirVisualTreesWithoutBindingFailures()
+    public void ShellAndEveryPageCreateTheirVisualTreesWithoutBindingFailures() =>
+        Assert.IsNull(Run.Value.Pages, Run.Value.Pages?.ToString());
+
+    /// <summary>
+    /// Asks the views, not the view models: a line or a box taken out of a window turns this red.
+    /// </summary>
+    [TestMethod]
+    public void BothWindowsShowTheWarningsOnEveryPageAndWithoutScrolling() =>
+        Assert.IsNull(Run.Value.Warnings, Run.Value.Warnings?.ToString());
+
+    private static (Exception? Pages, Exception? Warnings) OpenTheApp()
     {
         Exception? failure = null;
+        Exception? warnings = null;
         var thread = new Thread(() =>
         {
             BladeControl.UI.App? application = null;
@@ -74,6 +89,15 @@ public sealed class WpfViewSmokeTests
                         AssertFansThermalEditorsUseTheThemedTextBox(window, application);
                     }
                 }
+
+                try
+                {
+                    AssertWarningsAreInTheWindows();
+                }
+                catch (Exception exception)
+                {
+                    warnings = exception;
+                }
             }
             catch (Exception exception)
             {
@@ -90,8 +114,124 @@ public sealed class WpfViewSmokeTests
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(15)), "WPF smoke test timed out.");
-        Assert.IsNull(failure, failure?.ToString());
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(60)), "WPF smoke test timed out.");
+        return (failure, warnings ?? failure);
+    }
+
+    private static void AssertWarningsAreInTheWindows()
+    {
+        var fake = new FakeRuntimeUiClient();
+        var connection = new RuntimeConnection(fake, new ImmediateUiDispatcher());
+        connection.SetWindowOnScreen(true);
+        Poll();
+        var settings = new UiSettings { MinimizeToTray = false };
+        using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { });
+        using var compactViewModel = new CompactControlViewModel(shell);
+        var full = new BladeControl.UI.MainWindow(shell, settings)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = -10_000,
+            Top = -10_000,
+            Width = 900,
+            Height = 600,
+            ShowInTaskbar = false,
+            ShowActivated = false
+        };
+        var compact = new BladeControl.UI.CompactControlWindow(compactViewModel) { ShowActivated = false };
+        full.Show();
+        compact.Show();
+        try
+        {
+            const string onlyChosen = "Fixed does not watch temperature.";
+            shell.SelectedPage = shell.FansThermal;
+            Assert.IsFalse(Shows(full, onlyChosen, scrolls: true));
+            Assert.IsFalse(Shows(compact, onlyChosen, scrolls: true));
+            shell.FansThermal.Mode = CoolingMode.Fixed;
+            Assert.IsTrue(Shows(full, onlyChosen, scrolls: true), "Fans page, Fixed only chosen");
+            Assert.IsTrue(Shows(compact, onlyChosen, scrolls: true), "small panel, Fixed only chosen");
+            Assert.IsTrue(
+                Shows(full, "The laptop controls the fans.", scrolls: false),
+                "What is only chosen does not hide who controls the fans.");
+            shell.FansThermal.Mode = CoolingMode.FirmwareAuto;
+
+            fake.Status = RuntimeUiSampleData.Status(
+                currentProfile: "Fan/Fixed",
+                effectiveFanTargetRpm: 3500);
+            var manual = new RuntimeModeDto("Balanced", "Manual", "Balanced", "Manual");
+            fake.PerformanceState = fake.PerformanceState with { Mode = manual };
+            fake.FanState = new FanStateDto(manual, 3500, 3500);
+            connection.RefreshProfilesNowAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Everywhere($"Fixed {Display.Rpm(3500)}. Not watching temperature.");
+            Everywhere(FixedMessage.Detail);
+
+            fake.Status = RuntimeUiSampleData.Status(state: "Faulted", lastFailureReason: "No answer.");
+            Everywhere("BladeControl can't confirm who controls the fans.");
+            Everywhere("Restart Windows. Choose Restart, not Shut down.");
+            Everywhere($"A Fixed speed may still be on. Not watching temperature. {FixedMessage.Detail}");
+
+            fake.Status = RuntimeUiSampleData.Status(
+                state: "EmergencyHandoff",
+                emergencyStatus: "CPU Package temperature reached 100.0 C");
+            Everywhere("Too hot. The laptop now controls the fans.");
+            Everywhere("CPU reached 100 °C.");
+            Everywhere(
+                "Fan control is locked until you restart Windows. Choose Restart, not Shut down.");
+
+            fake.IsOnline = false;
+            Everywhere("Not connected to the BladeControl service.");
+        }
+        finally
+        {
+            full.CloseExplicitly();
+            compact.CloseExplicitly();
+        }
+
+        void Poll() => connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
+
+        void Everywhere(string words)
+        {
+            Poll();
+            Assert.IsTrue(Shows(compact, words, scrolls: false), $"small panel: {words}");
+            foreach (PageViewModel page in shell.Pages)
+            {
+                shell.SelectedPage = page;
+                Assert.IsTrue(Shows(full, words, scrolls: false), $"{page.Key}: {words}");
+            }
+        }
+    }
+
+    /// <summary>Whether a window shows these words, in or outside the part of it that scrolls.</summary>
+    private static bool Shows(Window window, string words, bool scrolls)
+    {
+        window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        window.UpdateLayout();
+        return AllDescendants(window).OfType<TextBlock>().Any(text =>
+            text.IsVisible &&
+            text.Text == words &&
+            IsInAScrollViewer(text) == scrolls);
+    }
+
+    private static bool IsInAScrollViewer(DependencyObject? element)
+    {
+        while (element is not (null or ScrollViewer))
+        {
+            element = VisualTreeHelper.GetParent(element);
+        }
+
+        return element is not null;
+    }
+
+    private static IEnumerable<DependencyObject> AllDescendants(DependencyObject root)
+    {
+        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, index);
+            yield return child;
+            foreach (DependencyObject nested in AllDescendants(child))
+            {
+                yield return nested;
+            }
+        }
     }
 
     private static void AssertFansThermalEditorsUseTheThemedTextBox(

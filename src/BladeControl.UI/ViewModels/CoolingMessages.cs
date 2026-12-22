@@ -120,6 +120,48 @@ public sealed partial record EmergencyMessage(
     private static partial Regex WholeDegrees();
 }
 
+public enum FirstLineButton
+{
+    None,
+    Stop,
+    Reconnect
+}
+
+/// <summary>What the first line of both windows says. Not in either window yet.</summary>
+public sealed record FirstLineMessage(
+    string Title,
+    string? Detail = null,
+    string? Action = null,
+    StatusTone Tone = StatusTone.Neutral,
+    string? Sign = null,
+    FirstLineButton Button = FirstLineButton.None,
+    string? FixedWarning = null)
+{
+    public string FullText => Join(Title, Detail, Action, FixedWarning);
+
+    /// <summary>What the app says today, in the places where it says it.</summary>
+    public static FirstLineMessage For(RuntimeConnection connection) =>
+        EmergencyMessage.For(connection) is { } emergency
+            ? new FirstLineMessage(
+                emergency.Title,
+                emergency.Detail,
+                emergency.Action,
+                emergency.Tone,
+                Button: FirstLineButton.Stop)
+        : connection.MayFixedBeOn
+            ? new FirstLineMessage(
+                FixedMessage.Title(connection),
+                FixedMessage.Detail,
+                Tone: StatusTone.Warning)
+            : new FirstLineMessage(
+                CurrentStateMessage.Cooling(connection) ??
+                    connection.StaticProfileBlockedReason ??
+                    "Not known");
+
+    internal static string Join(params string?[] sentences) =>
+        string.Join(' ', sentences.Where(sentence => !string.IsNullOrWhiteSpace(sentence)));
+}
+
 /// <summary>Says plainly that Fixed ignores heat, wherever Fixed is chosen or in force.</summary>
 public static class FixedMessage
 {

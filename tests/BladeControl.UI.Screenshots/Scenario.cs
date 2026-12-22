@@ -21,6 +21,18 @@ internal sealed record Scenario(
     /// </summary>
     public IReadOnlyList<(string Page, string Control)> Focused { get; init; } = [];
 
+    /// <summary>How much time passes, by the app's clock, after <see cref="Change"/>.</summary>
+    public TimeSpan Later { get; init; }
+
+    /// <summary>The service still answers, but its temperatures are from ten seconds ago.</summary>
+    public bool HasOldReadings { get; init; }
+
+    /// <summary>The app was started a moment ago, as at sign-in.</summary>
+    public bool JustStarted { get; init; }
+
+    /// <summary>Also pictures every page in the smallest window.</summary>
+    public bool AlsoSmallest { get; init; }
+
     private static readonly string[] AllPages =
         ["Dashboard", "Performance", "Fans", "Monitoring", "Diagnostics"];
 
@@ -68,7 +80,10 @@ internal sealed record Scenario(
                         "at or above the 100 C immediate limit.");
                 fake.Status = fake.Status with { PerformanceAfterEmergency = fake.PerformanceState };
             },
-            ["Dashboard", "Performance", "Fans", "Diagnostics"]),
+            AllPages)
+        {
+            AlsoSmallest = true
+        },
         new(
             "emergency-custom",
             SetDynamicInCustom,
@@ -127,7 +142,10 @@ internal sealed record Scenario(
                 fake,
                 "Faulted",
                 "Emergency handoff to firmware Auto failed: the watchdog could not confirm Auto."),
-            ["Dashboard", "Performance", "Fans"]),
+            AllPages)
+        {
+            AlsoSmallest = true
+        },
         new(
             "performance-failed",
             fake => SetPerformance(fake, "Balanced"),
@@ -152,15 +170,34 @@ internal sealed record Scenario(
             "fault-stop-again",
             SetDynamic,
             (fake, _) => SetFault(fake, stopWouldHandOver: true),
-            ["Dashboard", "Performance", "Fans"]),
+            AllPages)
+        {
+            AlsoSmallest = true
+        },
         new(
             "fault",
             SetDynamic,
             (fake, _) => SetFault(fake, stopWouldHandOver: false),
-            ["Dashboard", "Performance", "Fans"]),
+            AllPages)
+        {
+            AlsoSmallest = true
+        },
+
+        // The longest line there is.
+        new(
+            "fault-after-fixed",
+            SetFixed,
+            (fake, _) => SetFault(fake, stopWouldHandOver: true),
+            AllPages)
+        {
+            AlsoSmallest = true
+        },
         new("one-fan-manual", fake => SetFans(fake, "Auto", "Manual", 0), null, ["Fans"]),
         new("fixed-unconfirmed", SetFixedUnconfirmed, null, ["Dashboard", "Fans"]),
-        new("offline", SetFixed, (fake, _) => fake.IsOnline = false, AllPages),
+        new("offline", SetFixed, (fake, _) => fake.IsOnline = false, AllPages)
+        {
+            AlsoSmallest = true
+        },
         new(
             "emergency-then-offline",
             SetDynamic,
@@ -174,9 +211,66 @@ internal sealed record Scenario(
                 Pump.Wait(shell.Connection.PollOnceAsync(CancellationToken.None));
                 fake.IsOnline = false;
             },
-            ["Dashboard", "Performance"]),
-        new("never-connected", fake => fake.IsOnline = false, null, ["Dashboard", "Fans"])
+            AllPages)
+        {
+            AlsoSmallest = true
+        },
+        new("never-connected", fake => fake.IsOnline = false, null, ["Dashboard", "Fans"]),
+        new("service-starting", fake => fake.IsOnline = false, null, ["Dashboard", "Fans"])
+        {
+            JustStarted = true
+        },
+        new("fans-not-known", null, RejectReads, ["Dashboard", "Fans"]) { Later = TooOld },
+        new("fixed-not-known", SetFixed, RejectReads, ["Dashboard", "Fans"]) { Later = TooOld },
+        new(
+            "dynamic-starting",
+            null,
+            (fake, shell) =>
+            {
+                fake.Status = fake.Status with { State = "Starting" };
+                RejectReads(fake, shell);
+            },
+            ["Dashboard", "Fans"]),
+        new(
+            "dynamic-stopping",
+            SetDynamic,
+            (fake, shell) =>
+            {
+                fake.Status = fake.Status with { State = "Stopping" };
+                RejectReads(fake, shell);
+            },
+            ["Dashboard", "Fans"]),
+        new("old-readings", SetDynamic, null, ["Dashboard", "Fans"]) { HasOldReadings = true },
+        new(
+            "changing",
+            SetFixed,
+            (fake, shell) =>
+            {
+                fake.CommandGate = new TaskCompletionSource();
+                shell.FansThermal.ApplyFirmwareAutoCommand.Execute(null);
+            },
+            ["Dashboard", "Fans"]),
+        new(
+            "changing-stop",
+            SetDynamic,
+            (fake, shell) =>
+            {
+                fake.CommandGate = new TaskCompletionSource();
+                shell.FansThermal.StopDynamicCommand.Execute(null);
+            },
+            ["Dashboard", "Fans"]),
+        new(
+            "stop-failed",
+            SetDynamic,
+            (fake, shell) =>
+            {
+                fake.RejectCommandsWith = "The firmware did not confirm the change.";
+                shell.FansThermal.StopDynamicCommand.Execute(null);
+            },
+            ["Monitoring", "Fans"])
     ];
+
+    private static TimeSpan TooOld => TimeSpan.FromSeconds(26);
 
     private const string Heat =
         "Emergency firmware handoff required: CPU Package temperature reached 100.0 C, at or above " +
@@ -185,6 +279,9 @@ internal sealed record Scenario(
     private const string NoReadings =
         "Emergency firmware handoff required: CPU Package temperature is stale (age 3.2 s, " +
             "limit 3.0 s).";
+
+    private static void RejectReads(FakeRuntimeUiClient fake, ShellViewModel shell) =>
+        fake.RejectReadsWith = "The laptop did not answer.";
 
     private static void SetDynamicInCustom(FakeRuntimeUiClient fake)
     {

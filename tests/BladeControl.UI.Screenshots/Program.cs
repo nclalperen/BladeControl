@@ -127,13 +127,20 @@ internal static class Program
     {
         var fake = new FakeRuntimeUiClient();
         scenario.Arrange?.Invoke(fake);
+        TimeSpan passed = TimeSpan.Zero;
         var connection = new RuntimeConnection(
             fake,
-            new WpfUiDispatcher(Dispatcher.CurrentDispatcher));
+            new WpfUiDispatcher(Dispatcher.CurrentDispatcher),
+            now: () => DateTimeOffset.UtcNow + passed);
         connection.SetWindowOnScreen(true);
         var settings = new UiSettings { MinimizeToTray = false };
         using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { });
         using var compactModel = new CompactControlViewModel(shell);
+        using var commands = new HeldCommands(fake, shell.FansThermal);
+        if (scenario.JustStarted)
+        {
+            connection.Start();
+        }
 
         // Before the first poll: the history ignores a sample older than the last one it holds.
         if (fake.IsOnline)
@@ -146,6 +153,7 @@ internal static class Program
         {
             change(fake, shell);
             Pump.UntilIdle();
+            passed = scenario.Later;
             Poll();
         }
 
@@ -160,6 +168,7 @@ internal static class Program
             LayoutCheck.InspectLocked(compact, $"small panel, {scenario.Name}", connection);
             LayoutCheck.InspectMarks(compact, $"small panel, {scenario.Name}", shell);
             LayoutCheck.InspectStop(compact, $"small panel, {scenario.Name}", connection);
+            LayoutCheck.InspectFirstLine(compact, $"small panel, {scenario.Name}", shell);
             ContrastCheck.Inspect(compact, "Compact");
             SaveFocused(compact, "Compact");
             if (scenario.Name == "firmware")
@@ -198,9 +207,10 @@ internal static class Program
                 names.Inspect(full, key, scenario.Name);
                 LayoutCheck.InspectLocked(full, $"{key}, {scenario.Name}", connection);
                 LayoutCheck.InspectMarks(full, $"{key}, {scenario.Name}", shell);
+                LayoutCheck.InspectStop(full, $"{key}, {scenario.Name}", connection);
+                LayoutCheck.InspectFirstLine(full, $"{key}, {scenario.Name}", shell);
                 if (key == "Fans")
                 {
-                    LayoutCheck.InspectStop(full, $"{key}, {scenario.Name}", connection);
                     LayoutCheck.InspectRestartAdvice(full, $"{key}, {scenario.Name}", connection);
                 }
 
@@ -228,6 +238,22 @@ internal static class Program
                     grid.CancelEdit(DataGridEditingUnit.Row);
                 }
             }
+
+            if (scenario.AlsoSmallest)
+            {
+                full.Width = full.MinWidth;
+                full.Height = full.MinHeight;
+                foreach (PageViewModel page in shell.Pages)
+                {
+                    shell.SelectedPage = page;
+                    Poll();
+                    Pump.UntilIdle();
+                    camera.Save(full, $"smallest-{scenario.Name}-{page.Key.ToLowerInvariant()}");
+                    string place = $"{page.Key} in the smallest window, {scenario.Name}";
+                    LayoutCheck.InspectFirstLine(full, place, shell);
+                    LayoutCheck.InspectStop(full, place, connection);
+                }
+            }
         }
         finally
         {
@@ -251,7 +277,8 @@ internal static class Program
         // Readings go stale after three seconds, which would put a warning in every picture.
         void Poll()
         {
-            fake.TelemetrySample = RuntimeUiSampleData.Telemetry();
+            fake.TelemetrySample = RuntimeUiSampleData.Telemetry(
+                timestamp: DateTimeOffset.UtcNow.AddSeconds(scenario.HasOldReadings ? -10 : 0));
             fake.Status = fake.Status with { LatestAuthoritativeTelemetry = fake.TelemetrySample };
             Pump.Wait(connection.PollOnceAsync(CancellationToken.None));
         }
@@ -270,6 +297,22 @@ internal static class Program
         }
 
         Pump.UntilIdle();
+    }
+
+    /// <summary>Lets a command that a scenario held go, before the shell it reports to is gone.</summary>
+    private sealed class HeldCommands(FakeRuntimeUiClient fake, FansThermalViewModel fans) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (fake.CommandGate is { } gate)
+            {
+                gate.TrySetResult();
+                while (fans.ApplyFirmwareAutoCommand.IsRunning || fans.StopDynamicCommand.IsRunning)
+                {
+                    Pump.UntilIdle();
+                }
+            }
+        }
     }
 
     private static void SeedHistory(ShellViewModel shell)

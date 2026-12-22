@@ -77,6 +77,17 @@ public sealed class CompactControlTests
     }
 
     [DataTestMethod]
+    [DataRow(100, 500, 100, 500, DisplayName = "fits where it is")]
+    [DataRow(500, 692, 348, 692, DisplayName = "grew over the edge")]
+    [DataRow(500, 1200, 0, 1040, DisplayName = "taller than the screen")]
+    public void APanelThatGrewStaysOnTheScreen(int top, int height, int newTop, int newHeight) =>
+        Assert.AreEqual(
+            new PixelRect(700, newTop, 400, newHeight),
+            CompactWindowPlacement.KeepOnScreen(
+                new PixelRect(0, 0, 1920, 1040),
+                new PixelRect(700, top, 400, height)));
+
+    [DataTestMethod]
     [DataRow("Balanced")]
     [DataRow("Silent")]
     public async Task ValidatedPresetAppliesExactlyOnceThroughTypedClient(string mode)
