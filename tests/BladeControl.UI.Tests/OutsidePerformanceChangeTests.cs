@@ -93,6 +93,35 @@ public sealed class OutsidePerformanceChangeTests
         Assert.AreEqual("Medium", shell.Performance.SelectedCpuLevel);
     }
 
+    /// <summary>
+    /// The change is reported once. When the read it asks for fails, nothing else would correct
+    /// the old level.
+    /// </summary>
+    [TestMethod]
+    public async Task AFailedReadAfterAChangeIsTriedAgain()
+    {
+        var client = new FakeRuntimeUiClient();
+        client.PerformanceState = State(client, "Custom", "Low");
+        using ShellViewModel shell = await OpenAsync(client);
+
+        await client.ApplyPerformanceProfileAsync(
+            new ApplyPerformanceProfileRequest("Custom", "Medium", "Low"),
+            CancellationToken.None);
+        client.RejectReadsWith = "The laptop could not be read.";
+        await PollTwiceAsync(shell);
+        Assert.AreEqual("Custom · CPU Low · GPU Low", shell.Performance.CurrentSummary);
+        Assert.IsTrue(shell.HasConnectionNotice, "The old level is not shown without a word.");
+
+        client.RejectReadsWith = null;
+        await shell.Connection.PollOnceAsync(CancellationToken.None);
+
+        Assert.AreEqual("Custom · CPU Medium · GPU Low", shell.Performance.CurrentSummary);
+        Assert.AreEqual("Medium", shell.Performance.SelectedCpuLevel);
+        int reads = client.PerformanceStateRequestCount;
+        await PollTwiceAsync(shell);
+        Assert.AreEqual(reads, client.PerformanceStateRequestCount, "Read once, then left alone.");
+    }
+
     /// <summary>Whether Dynamic may start depends on the state that was just left.</summary>
     [TestMethod]
     public async Task StartIsOfferedAgainAfterGoingBackToAStateWithKnownLimits()

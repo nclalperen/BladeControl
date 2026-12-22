@@ -124,6 +124,67 @@ public sealed class PerformanceLevelPathTests
         Assert.AreEqual(gpu, status.PerformanceAfterEmergency.GpuLevel);
     }
 
+    /// <summary>
+    /// The handover starts with a read. When that fails the fans still go back, and the level
+    /// named afterwards is the new one, not the one from the start of the session.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(1, DisplayName = "first read fails")]
+    [DataRow(2, DisplayName = "both reads before the write fail")]
+    public async Task AFailedReadAtTheHandoverStillNamesTheNewLevel(int failingReads)
+    {
+        await using Rig rig = new(RazerPerformanceMode.Custom);
+        rig.Runtime.StartThermalControl();
+        rig.LoseTheLimitsAndThen(() =>
+        {
+            // A read gives up at its first failed call.
+            for (int call = 1; call <= failingReads; call++)
+            {
+                rig.Transport.FailCallNumbers.Add(rig.Transport.Requests.Count + call);
+            }
+        });
+
+        Assert.IsTrue((await rig.Apply("Custom", "Medium", "High")).Succeeded);
+
+        RuntimeStatusDto status = await rig.Status();
+        Assert.AreEqual("EmergencyHandoff", status.State);
+        Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone1FanMode);
+        Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone2FanMode);
+        Assert.AreEqual("Auto", status.PerformanceAfterEmergency!.Mode.Zone1FanMode);
+        Assert.AreEqual("Auto", status.PerformanceAfterEmergency.Mode.Zone2FanMode);
+        Assert.AreEqual("Medium", status.PerformanceAfterEmergency.CpuLevel);
+        Assert.AreEqual("High", status.PerformanceAfterEmergency.GpuLevel);
+    }
+
+    /// <summary>
+    /// With the fans still in Manual the status must not say the laptop has them, nor carry an
+    /// earlier read as the level in force. Clients can read again instead.
+    /// </summary>
+    [TestMethod]
+    public async Task AHandoverThatFailsNamesNoOldLevel()
+    {
+        await using Rig rig = new(RazerPerformanceMode.Custom);
+        rig.Runtime.StartThermalControl();
+        rig.LoseTheLimitsAndThen(() => rig.Transport.AfterRequest = _ =>
+            rig.Transport.FailCallNumbers.Add(rig.Transport.Requests.Count));
+
+        _ = await rig.Apply("Custom", "Medium", "High");
+
+        RuntimeStatusDto status = await rig.Status();
+        Assert.AreEqual("Faulted", status.State);
+        Assert.AreEqual(RazerFanMode.Manual, rig.Transport.Zone1FanMode);
+        Assert.IsNull(status.PerformanceAfterEmergency);
+
+        rig.Transport.AfterRequest = null;
+        rig.Transport.FailCallNumbers.Clear();
+        RuntimeIpcResponse read = await rig.Send(RuntimeIpcOperation.GetPerformanceState, null);
+        Assert.IsTrue(read.Succeeded, read.Error);
+        using JsonDocument json = JsonDocument.Parse(RuntimeIpcDispatcher.SerializeResponse(read));
+        JsonElement data = json.RootElement.GetProperty("Data");
+        Assert.AreEqual("Medium", data.GetProperty("CpuLevel").GetString());
+        Assert.AreEqual("High", data.GetProperty("GpuLevel").GetString());
+    }
+
     /// <summary>Without a session this count is the only sign of a change for other clients.</summary>
     [TestMethod]
     public async Task EveryAttemptedChangeIsCountedInTheStatus()
@@ -210,6 +271,20 @@ public sealed class PerformanceLevelPathTests
         internal FakeRuntimeTelemetry Telemetry { get; }
 
         internal BladeRuntime Runtime { get; }
+
+        /// <summary>
+        /// Makes the next change end the session, and acts on the temperature read that looks
+        /// for the new limits, right before the fans are handed back.
+        /// </summary>
+        internal void LoseTheLimitsAndThen(Action action)
+        {
+            Telemetry.GpuThermalLimits = null;
+            Telemetry.BeforeRead = _ =>
+            {
+                Telemetry.BeforeRead = null;
+                action();
+            };
+        }
 
         internal Task<RuntimeIpcResponse> Apply(string mode, string? cpu, string? gpu) =>
             Send(
