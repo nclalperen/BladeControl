@@ -423,11 +423,32 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     }
 
     /// <summary>Appends a runtime event, mirroring the bounded server-side log.</summary>
-    public void Append(string kind, string message)
+    public void Append(string kind, string message) =>
+        Append(sequence => RuntimeUiSampleData.Event(kind, sequence, message));
+
+    /// <summary>Appends one decision, and before it the readings it was made from.</summary>
+    public void AppendDecision(ThermalDecisionDto decision, ThermalTelemetrySampleDto readings)
+    {
+        ArgumentNullException.ThrowIfNull(decision);
+        Append(sequence => new RuntimeEventDto(
+            "TelemetrySample",
+            sequence,
+            decision.Timestamp,
+            "Readings.",
+            Telemetry: readings));
+        Append(sequence => new RuntimeEventDto(
+            "ThermalDecision",
+            sequence,
+            decision.Timestamp,
+            decision.Reason,
+            ThermalDecision: decision));
+    }
+
+    private void Append(Func<long, RuntimeEventDto> create)
     {
         lock (_sync)
         {
-            _events.Add(RuntimeUiSampleData.Event(kind, ++_sequence, message));
+            _events.Add(create(++_sequence));
             if (_events.Count > 256)
             {
                 _events.RemoveAt(0);

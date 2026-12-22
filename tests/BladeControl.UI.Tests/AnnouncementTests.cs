@@ -75,6 +75,12 @@ public sealed class AnnouncementTests
         ear.Shell.FansThermal.ReloadCurveCommand.Execute(null);
         ear.Client.IsOnline = true;
         ear.Expect(ear.Shell.FansThermal.CurveEditor.LoadError);
+
+        for (int time = 0; time < 2; time++)
+        {
+            ear.Shell.FansThermal.ReloadCurveCommand.Execute(null);
+            ear.Expect("Curve loaded.");
+        }
     });
 
     /// <summary>Said once, and its end is no news. The same words are news again after it.</summary>

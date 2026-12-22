@@ -53,6 +53,9 @@ public sealed class WpfViewSmokeTests
     public void TheButtonsAtTheBottomOfThePanelInTheFullWindowDoWhatTheySay() =>
         AssertPassed("Full links");
 
+    [TestMethod]
+    public void TheCurvePageHasThePictureAndOpensTheTable() => AssertPassed("Curve");
+
     private static void AssertPassed(string part)
     {
         Exception? failure = Run.Value["Start"] ?? Run.Value.GetValueOrDefault(part);
@@ -251,6 +254,59 @@ public sealed class WpfViewSmokeTests
         return element is not null;
     }
 
+    private static void AssertTheCurvePageHasItsPictureAndItsTable()
+    {
+        foreach (string state in new[] { "Stopped", "Running", "EmergencyHandoff", "Faulted", "Offline" })
+        {
+            var fake = new FakeRuntimeUiClient();
+            fake.Status = RuntimeUiSampleData.Status(state: state == "Offline" ? "Stopped" : state);
+            InTheFullWindow(fake, (full, shell) =>
+            {
+                if (state == "Offline")
+                {
+                    fake.IsOnline = false;
+                    shell.Connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
+                    Settle(full);
+                }
+
+                FansThermalView page = AllDescendants(full).OfType<FansThermalView>().Single();
+                Assert.IsTrue(
+                    AllDescendants(page).OfType<CurveChart>().Single().IsVisible,
+                    $"{state}: the picture");
+                Assert.AreEqual(
+                    state == "Running" ? 2 : 0,
+                    AllDescendants(page).OfType<LimitBar>().Count(bar => bar.IsVisible),
+                    $"{state}: the rows");
+                Assert.IsFalse(
+                    AllDescendants(page).OfType<ItemsControl>()
+                        .Any(item => NameOf(item) == "Latest readings"),
+                    "The chart says its title and its value itself.");
+
+                DataGrid table = AllDescendants(page).OfType<DataGrid>().Single();
+                Assert.IsFalse(table.IsVisible, $"{state}: closed at first");
+                var button = AllDescendants(page).OfType<System.Windows.Controls.Primitives.ToggleButton>()
+                    .Single(item => NameOf(item) == "Curve points");
+                Assert.IsTrue(button is { IsEnabled: true, IsTabStop: true }, state);
+                button.IsChecked = true;
+                Settle(full);
+                Assert.IsTrue(table.IsVisible, $"{state}: opened");
+                Assert.AreEqual(5, table.Items.Count, state);
+                foreach (string name in new[]
+                {
+                    "Reload", "Copy JSON", "Add point", "Remove selected", "Apply edited curve"
+                })
+                {
+                    Button action = AllDescendants(page).OfType<Button>().Single(item => NameOf(item) == name);
+                    Assert.IsTrue(action.IsVisible, $"{state}: {name}");
+                    Assert.AreEqual(
+                        name != "Apply edited curve" && (name != "Reload" || state != "Offline"),
+                        action.IsEnabled,
+                        $"{state}: {name}");
+                }
+            });
+        }
+    }
+
     private static void AssertTheWordsSwitchThePages() =>
         InTheFullWindow(new FakeRuntimeUiClient(), (full, shell) =>
         {
@@ -424,6 +480,7 @@ public sealed class WpfViewSmokeTests
                 Try("Once", AssertEveryControlIsThereOnce);
                 Try("Words", AssertTheWordsSwitchThePages);
                 Try("Link fans", AssertLinkFansSetsThemApart);
+                Try("Curve", AssertTheCurvePageHasItsPictureAndItsTable);
                 Try("Full links", AssertThePanelOfTheFullWindowLeadsToThePages);
             }
             catch (Exception exception)

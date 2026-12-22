@@ -502,6 +502,89 @@ public sealed class DesignSystemTests
                 .SingleOrDefault();
         });
 
+    /// <summary>
+    /// On 400 by 226 the plot is 360 wide and 200 high, so a degree is 5.8 wide after 46, and 1,000
+    /// RPM are 66.7 high above 208.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void TheCurvesGoThroughTheServicesPoints(bool isInUse) => OnStaThread(() =>
+    {
+        ResourceDictionary theme = LoadTheme();
+        BladeControl.Runtime.StoredThermalCurveDocument curve =
+            Ipc.RuntimeUiSampleData.DefaultCurve();
+        var chart = new CurveChart
+        {
+            Picture = isInUse
+                ? new CurvePicture(
+                    curve.Cpu,
+                    curve.Gpu,
+                    true,
+                    new(90, 95, 100),
+                    new(75, 77, 79),
+                    new AskedFor(4100, 75, "words"))
+                : new CurvePicture(curve.Cpu, curve.Gpu, Fixed: (3500, 4200))
+        };
+        var host = new Border { Child = chart };
+        host.Resources.MergedDictionaries.Add(theme);
+        host.Measure(new Size(400, 226));
+        host.Arrange(new Rect(0, 0, 400, 226));
+        GeometryDrawing[] drawn =
+            [.. VisualTreeHelper.GetDrawing(chart)!.Children.OfType<GeometryDrawing>()];
+
+        foreach ((string brush, IReadOnlyList<BladeControl.Runtime.StoredThermalCurvePoint> points) in new[]
+        {
+            ("CpuBrush", curve.Cpu), ("GpuBrush", curve.Gpu)
+        })
+        {
+            GeometryDrawing line = drawn.Single(item => item.Pen?.Brush == theme[brush]);
+            Assert.AreEqual(isInUse ? 2.5 : 1.25, line.Pen.Thickness, brush);
+            Assert.AreEqual(brush == "GpuBrush", line.Pen.DashStyle.Dashes.Count > 0);
+            foreach (BladeControl.Runtime.StoredThermalCurvePoint point in points)
+            {
+                Assert.IsTrue(
+                    line.Geometry.StrokeContains(
+                        new Pen(Brushes.Black, 1),
+                        At(point.TemperatureCelsius, point.Rpm)),
+                    $"{brush} at {point.TemperatureCelsius}");
+            }
+
+            // Flat before the first point and after the last, as the service does it.
+            Assert.IsTrue(line.Geometry.StrokeContains(new Pen(Brushes.Black, 1), At(41, 3000)));
+            Assert.IsTrue(line.Geometry.StrokeContains(new Pen(Brushes.Black, 1), At(99, 5000)));
+        }
+
+        GeometryDrawing[] yellow =
+            [.. drawn.Where(item => item.Pen?.Brush == theme["WarningBrush"])];
+        GeometryDrawing[] white = [.. drawn.Where(item => item.Brush == theme["TextPrimaryBrush"])];
+        GeometryDrawing[] flat =
+            [.. drawn.Where(item => item.Pen?.Brush == theme["TextPrimaryBrush"])];
+        if (isInUse)
+        {
+            CollectionAssert.AreEqual(
+                new[] { Math.Round(At(90, 0).X), Math.Round(At(75, 0).X) },
+                yellow.Select(item => Math.Floor(item.Geometry.Bounds.Left)).ToArray(),
+                "Where full fans begin.");
+            Rect dot = white.Single().Bounds;
+            Assert.AreEqual(At(75, 4100).X, dot.Left + (dot.Width / 2), 0.5);
+            Assert.AreEqual(At(75, 4100).Y, dot.Top + (dot.Height / 2), 0.5);
+            Assert.AreEqual(0, flat.Length);
+        }
+        else
+        {
+            Assert.AreEqual(0, yellow.Length);
+            Assert.AreEqual(0, white.Length);
+            CollectionAssert.AreEqual(
+                new[] { Math.Round(At(0, 3500).Y), Math.Round(At(0, 4200).Y) },
+                flat.Select(item => Math.Round(item.Geometry.Bounds.Top)).ToArray(),
+                "A flat line for each fan.");
+        }
+
+        static Point At(double temperature, double rpm) =>
+            new(46 + ((temperature - 40) * 5.8), 208 - ((rpm - 2000) / 1000 * 200 / 3));
+    });
+
     /// <summary>What may go goes in its order, and comes back.</summary>
     [TestMethod]
     public void WhenItGetsTightTheGraphGoesFirst() => OnStaThread(() =>

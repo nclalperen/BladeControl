@@ -57,6 +57,20 @@ public sealed class FansThermalViewModel : PageViewModel
             () => Connection.IsOnline);
     }
 
+    public CurvePicture? Picture => null;
+
+    public string CurveNote => string.Empty;
+
+    public string? CpuRow => null;
+
+    public string? GpuRow => null;
+
+    public TakeoverLine? CpuBar => null;
+
+    public TakeoverLine? GpuBar => null;
+
+    public bool ShowsPoints { get; set; }
+
     public ThermalCurveEditorViewModel CurveEditor { get; }
 
     public AsyncRelayCommand ApplyFirmwareAutoCommand { get; }

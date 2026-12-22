@@ -147,6 +147,7 @@ internal static class Program
         using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { });
         using var compactModel = new CompactControlViewModel(shell);
         using var commands = new HeldCommands(fake, shell.FansThermal);
+        shell.FansThermal.ShowsPoints = scenario.ShowsPoints;
         if (scenario.JustStarted)
         {
             connection.Start();
@@ -382,6 +383,11 @@ internal static class Program
             }
 
             fake.Status = fake.Status with { LatestAuthoritativeTelemetry = fake.TelemetrySample };
+            if (fake.Status.State == "Running" && fake.IsOnline)
+            {
+                fake.AppendDecision(scenario.Decision with { Timestamp = now }, fake.TelemetrySample);
+            }
+
             Pump.Wait(connection.PollOnceAsync(CancellationToken.None));
         }
     }

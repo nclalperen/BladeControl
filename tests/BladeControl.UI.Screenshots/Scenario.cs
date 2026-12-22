@@ -65,6 +65,12 @@ internal sealed record Scenario(
     /// <summary>Whether the last two minutes must be in the small panel, or must not. Null for either.</summary>
     public bool? HasGraph { get; init; }
 
+    /// <summary>What the service decides with every reading while Dynamic runs.</summary>
+    public ThermalDecisionDto Decision { get; init; } = RuntimeUiSampleData.Decision();
+
+    /// <summary>The table with the points of the curve is open.</summary>
+    public bool ShowsPoints { get; init; }
+
     private static readonly string[] AllPages =
         ["Fans", "Monitoring", "Diagnostics", "Settings"];
 
@@ -79,6 +85,7 @@ internal sealed record Scenario(
                 ("Compact", "Silent"),
                 ("Compact", "Full window"),
                 ("Fans", "Curve"),
+                ("Fans", "Curve points"),
                 ("Fans", "Silent"),
                 ("Fans", "Refresh"),
                 ("Fans", "Small panel"),
@@ -100,6 +107,7 @@ internal sealed record Scenario(
             (_, shell) => shell.FansThermal.Mode = CoolingMode.DynamicCurve,
             ["Fans"])
         {
+            ShowsPoints = true,
             Focused = [("Fans", "Temperature, 60 °C")]
         },
         new("dynamic", SetDynamic, null, AllPages) { HasGraph = true, AlsoSmallest = true },
@@ -112,13 +120,41 @@ internal sealed record Scenario(
                 fake.Status = fake.Status with { GpuLimits = LowGpuLimits };
             },
             null,
-            [])
+            ["Fans"])
         {
             HasGraph = true
         },
-        new("dynamic-close", SetDynamic, null, [])
+        new("dynamic-close", fake => SetDynamic(fake, 5000), null, ["Fans"])
         {
             Temperatures = (94.2, 87.6),
+            Decision = RuntimeUiSampleData.Decision(
+                5000,
+                5000,
+                5000,
+                5000,
+                "Equal",
+                "Critical cooling override: CPU Package 94.2 C and GPU core 87.6 C at or above the " +
+                    "critical threshold; holding 5000 RPM until every critical sensor recovers."),
+            HasGraph = true
+        },
+        new("dynamic-gpu-asks-more", fake => SetDynamic(fake, 4000), null, ["Fans"])
+        {
+            Temperatures = (58, 67.2),
+            Decision = RuntimeUiSampleData.Decision(3300, 4000, 4000, 4000, "Gpu"),
+            HasGraph = true
+        },
+        new("dynamic-same", fake => SetDynamic(fake, 3300), null, ["Fans"])
+        {
+            Temperatures = (60, 55),
+            Decision = RuntimeUiSampleData.Decision(3300, 3300, 3300, 3300, "Equal"),
+            HasGraph = true
+        },
+        new("dynamic-waits", fake => SetDynamic(fake, 4100), null, ["Fans"])
+        {
+            Decision = RuntimeUiSampleData.Decision(
+                effective: 4100,
+                reason: "Lower request qualification sample 1/3."),
+            ShowsPoints = true,
             HasGraph = true
         },
         new(
@@ -132,6 +168,7 @@ internal sealed record Scenario(
         new("gpu-reading-missing", SetDynamic, null, [])
         {
             Temperatures = (61.5, null),
+            Decision = NoDemand,
             HasGraph = true
         },
         new(
@@ -331,6 +368,7 @@ internal sealed record Scenario(
         new("old-readings", SetDynamic, null, ["Fans", "Diagnostics"])
         {
             HasOldReadings = true,
+            Decision = NoDemand,
             HasGraph = true
         },
         new(
@@ -528,6 +566,15 @@ internal sealed record Scenario(
             "further SET was sent. Check that no other software uses the laptop's fan controls, and " +
             "see the event list for the exchange that failed.";
 
+    /// <summary>The service holds the speed while it has no temperature to go by.</summary>
+    private static ThermalDecisionDto NoDemand => RuntimeUiSampleData.Decision(
+        null,
+        null,
+        null,
+        3400,
+        null,
+        "GPU core temperature is unavailable. Holding the last target.");
+
     private static TimeSpan MessageTime => TimeSpan.FromSeconds(8);
 
     private static void StartDynamic(FakeRuntimeUiClient fake, CompactControlViewModel panel)
@@ -667,14 +714,16 @@ internal sealed record Scenario(
         fake.RejectReadsWith = "Runtime host initialization failed.";
     }
 
-    private static void SetDynamic(FakeRuntimeUiClient fake) =>
+    private static void SetDynamic(FakeRuntimeUiClient fake) => SetDynamic(fake, 3400);
+
+    private static void SetDynamic(FakeRuntimeUiClient fake, int target) =>
         fake.Status = fake.Status with
         {
             State = "Running",
             SessionId = Guid.Parse("00000000-0000-0000-0000-000000000001"),
             StartTimestamp = DateTimeOffset.UtcNow.AddMinutes(-3),
             CurrentProfile = "Thermal/default",
-            CurrentEffectiveFanTargetRpm = 3400,
+            CurrentEffectiveFanTargetRpm = target,
             Scheduler = RuntimeUiSampleData.Scheduler(360, 0, 500, 370, 390),
             GpuLimits = RuntimeUiSampleData.GpuLimits,
             StopWouldHandOver = true

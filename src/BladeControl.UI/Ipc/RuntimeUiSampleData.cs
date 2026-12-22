@@ -186,6 +186,29 @@ public static class RuntimeUiSampleData
         timestamp ?? DateTimeOffset.UtcNow,
         message);
 
+    /// <summary>What the service decides at the temperatures of the samples.</summary>
+    public static ThermalDecisionDto Decision(
+        int? cpuTarget = 3400,
+        int? gpuTarget = 3300,
+        int? requested = 3400,
+        int effective = 3400,
+        string? source = "Cpu",
+        string reason = "Requested target is unchanged; fan write coalesced.",
+        DateTimeOffset? timestamp = null) => new(
+        1,
+        timestamp ?? DateTimeOffset.UtcNow,
+        requested is null
+            ? new TelemetryHealthDto("Warning", reason, false)
+            : new TelemetryHealthDto("Healthy", "Telemetry is live.", true),
+        cpuTarget,
+        gpuTarget,
+        requested,
+        effective,
+        source,
+        ShouldWrite: false,
+        EmergencyAuto: false,
+        reason);
+
     public static RuntimeDoctorReportDto Doctor(
         bool thermalOwnershipReady = true,
         IReadOnlyList<string>? reasons = null,
