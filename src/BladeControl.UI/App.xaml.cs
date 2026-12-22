@@ -150,6 +150,18 @@ public partial class App : Application
         }
     }
 
+    /// <summary>The full window was not open this time, so its size and place stay as they were.</summary>
+    private UiSettings CaptureWithoutFullWindow(ShellViewModel shell)
+    {
+        UiSettings last = _loadedSettings ?? new UiSettings();
+        return shell.CaptureSettings(
+            last.WindowWidth,
+            last.WindowHeight,
+            last.WindowMaximized,
+            last.WindowLeft,
+            last.WindowTop);
+    }
+
     private async void RequestExit()
     {
         if (_exiting)
@@ -160,10 +172,7 @@ public partial class App : Application
         _exiting = true;
         if (_settingsStore is not null && _shell is not null)
         {
-            UiSettings settings = _fullWindow?.CaptureSettings() ?? _shell.CaptureSettings(
-                _loadedSettings?.WindowWidth ?? 1100,
-                _loadedSettings?.WindowHeight ?? 720,
-                _loadedSettings?.WindowMaximized ?? false);
+            UiSettings settings = _fullWindow?.CaptureSettings() ?? CaptureWithoutFullWindow(_shell);
             _settingsStore.Save(settings);
         }
 

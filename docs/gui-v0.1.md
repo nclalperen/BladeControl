@@ -41,7 +41,10 @@ polling loop — see [Compact control panel](#compact-control-panel).
 The full window uses a persistent sidebar for Dashboard, Performance, Fans & Thermal,
 Monitoring, Diagnostics, and Settings. Its near-black/charcoal theme uses restrained green
 accents, rounded cards, and distinct good, warning, danger, selected, pending, and disabled
-states. The window defaults to 1100 x 720 and resizes down to 900 x 600.
+states. The window opens at 1400 x 940 the first time, or as large as the
+free part of its screen, and after that at the size and place it had last. It resizes down to
+1000 x 692, or to the free part of a screen with less room. If its place is on no screen any more, it
+opens in the middle of the main one. `FullWindowPlacement` works this out.
 
 ## Connection lifecycle and freshness
 
@@ -322,12 +325,13 @@ UI-only preferences are stored as version-2 JSON at:
 %LocalAppData%\BladeControl\ui-settings.json
 ```
 
-The file contains window width/height and maximized state, selected page, close-to-tray
+The file contains the full window's width, height, place and maximized state, selected page, close-to-tray
 preference, the 60/120-second monitoring range, `LaunchMode` (Compact or Full), and
 `CompactCloseBehavior` (Hide or Exit). The Settings page of the full window changes the last two,
-the close-to-tray preference and the start with Windows. Defaults are 1100 x 720, Dashboard, close to tray
+the close-to-tray preference and the start with Windows. Defaults are 1400 x 940, Dashboard, close to tray
 enabled, a 120-second graph window, `LaunchMode = Compact`, and
-`CompactCloseBehavior = Hide`; the window minimum is 900 x 600.
+`CompactCloseBehavior = Hide`. A size saved before file version 4 is dropped once, so that it does
+not hold back the larger window; everything else in such a file stays.
 Values are sanitized when loaded, and a missing, corrupt, or unwritable preference file
 falls back safely without preventing startup. No performance profile, fan target, thermal
 curve, hardware ownership state, or runtime configuration is duplicated in UI storage.

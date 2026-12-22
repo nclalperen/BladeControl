@@ -319,11 +319,15 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     public UiSettings CaptureSettings(
         double windowWidth,
         double windowHeight,
-        bool windowMaximized) =>
+        bool windowMaximized,
+        int? windowLeft = null,
+        int? windowTop = null) =>
         new()
         {
             WindowWidth = windowWidth,
             WindowHeight = windowHeight,
+            WindowLeft = windowLeft,
+            WindowTop = windowTop,
             WindowMaximized = windowMaximized,
             SelectedPage = SelectedPage.Key,
             MinimizeToTray = MinimizeToTray,
