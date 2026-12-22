@@ -275,6 +275,9 @@ public sealed class RuntimeLifecycleTests
 
         Assert.IsFalse(result!.Succeeded);
         Assert.AreEqual(2, rig.Hardware.AutoAttempts, "One for the stop, one for the end.");
+        Assert.IsFalse(
+            rig.Hardware.Operations.Contains("Restore"),
+            "Without a confirmed Auto the performance state is left alone.");
     }
 
     [TestMethod]
