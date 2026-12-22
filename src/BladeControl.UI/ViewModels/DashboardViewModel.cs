@@ -311,7 +311,9 @@ public sealed class DashboardViewModel : PageViewModel
         get
         {
             (string cpu, string gpu) = _performance.CustomLevels;
-            return $"Custom · CPU {cpu} / GPU {gpu}";
+            return cpu.Length == 0 || gpu.Length == 0
+                ? "Custom"
+                : $"Custom · CPU {cpu} / GPU {gpu}";
         }
     }
 

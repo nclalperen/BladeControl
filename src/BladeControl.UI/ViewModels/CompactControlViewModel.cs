@@ -258,7 +258,9 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     /// </summary>
     public string? FirmwareDetail => !Connection.IsOnline
         ? null
-        : Connection.RuntimeStateName is "Stopped" && !Connection.IsFixedInForce
+        : Connection.RuntimeStateName is "Stopped" &&
+            !Connection.IsFixedInForce &&
+            Connection.Fan?.Mode is { Zone1FanMode: "Auto", Zone2FanMode: "Auto" }
             ? $"Firmware owns cooling · following the {FirmwareCurveLabel}."
             : EmergencyMessage.For(Connection) is null
                 ? CurrentStateMessage.Cooling(Connection)

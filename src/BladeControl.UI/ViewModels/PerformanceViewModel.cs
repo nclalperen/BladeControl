@@ -184,7 +184,7 @@ public sealed class PerformanceViewModel : PageViewModel
 
     public string PendingSummary => IsCustomSelected
         ? $"Custom · CPU {_selectedCpuLevel} · GPU {_selectedGpuLevel}"
-        : _selectedMode;
+        : Display.Text(_selectedMode);
 
     public string CurrentSummary
     {
@@ -330,6 +330,10 @@ public sealed class PerformanceViewModel : PageViewModel
         else
         {
             _hasCurrentState = false;
+            if (Connection.IsOnline && Connection.RuntimeStateName is "Faulted")
+            {
+                ClearSelection();
+            }
         }
 
         RaiseAll(
@@ -420,6 +424,26 @@ public sealed class PerformanceViewModel : PageViewModel
         _selectedGpuLevel = state.GpuLevel;
         _pendingInitialized = Connection.IsOnline;
         _modeSelectionConfirmed = zonesAgree && HasAvailableMode(_selectedMode);
+        SyncSelectionFlags();
+        RaiseAll(nameof(SelectedMode), nameof(SelectedCpuLevel), nameof(SelectedGpuLevel));
+        NotifyPendingSelectionChanged();
+    }
+
+    /// <summary>
+    /// Ticks nothing after a fault: the mode is unknown and none can be applied. The next state
+    /// that is read fills the selection again.
+    /// </summary>
+    private void ClearSelection()
+    {
+        CurrentMode = Display.Unavailable;
+        _currentZone2Mode = Display.Unavailable;
+        CurrentCpuLevel = Display.Unavailable;
+        CurrentGpuLevel = Display.Unavailable;
+        _selectedMode = string.Empty;
+        _selectedCpuLevel = string.Empty;
+        _selectedGpuLevel = string.Empty;
+        _pendingInitialized = false;
+        _modeSelectionConfirmed = false;
         SyncSelectionFlags();
         RaiseAll(nameof(SelectedMode), nameof(SelectedCpuLevel), nameof(SelectedGpuLevel));
         NotifyPendingSelectionChanged();

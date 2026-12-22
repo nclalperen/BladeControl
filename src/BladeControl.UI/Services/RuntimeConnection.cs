@@ -473,23 +473,36 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         ArgumentNullException.ThrowIfNull(status);
         Publish(() =>
         {
-            Status = status;
+            ShowStatus(status);
             LastReadError = null;
             State = RuntimeConnectionState.Online;
         });
+    }
+
+    /// <remarks>
+    /// After a fault the runtime refuses reads and names no mode. Whatever was read before may
+    /// have changed since without being reported, so it is dropped rather than shown.
+    /// </remarks>
+    private void ShowStatus(RuntimeStatusDto status)
+    {
+        if (status.State is "Faulted")
+        {
+            // First, so that whoever reacts to the status does not find the old mode.
+            Performance = null;
+        }
+
+        Status = status;
     }
 
     /// <summary>Re-reads the performance and fan state after a state change.</summary>
     /// <remarks>
     /// A change is reported once, so a read that fails stays due and the next poll tries again.
     /// Not after an emergency or a fault, when the runtime refuses these reads until it restarts.
-    /// After an emergency its status names the state. After a fault nothing does, so a state
-    /// known to be out of date is dropped rather than shown.
+    /// After an emergency its status names the state. After a fault nothing does.
     /// </remarks>
     public async Task<bool> RefreshProfilesNowAsync(CancellationToken cancellationToken)
     {
         // Cleared before the read, so that a change noticed meanwhile is not lost.
-        bool outOfDate = _profilesRefreshRequired;
         _profilesRefreshRequired = false;
         try
         {
@@ -499,7 +512,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 .ConfigureAwait(false);
             Publish(() =>
             {
-                Performance = performance;
+                // The service can fault while the answer is on its way.
+                Performance = RuntimeStateName is "Faulted" ? null : performance;
                 Fan = fan;
                 LastReadError = null;
             });
@@ -517,21 +531,12 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         }
         catch (RuntimeUiException exception)
         {
-            bool faulted = _lastPolledState is "Faulted";
-            if (!faulted && _lastPolledState is not "EmergencyHandoff")
+            if (_lastPolledState is not ("Faulted" or "EmergencyHandoff"))
             {
                 _profilesRefreshRequired = true;
             }
 
-            Publish(() =>
-            {
-                if (faulted && outOfDate)
-                {
-                    Performance = null;
-                }
-
-                LastReadError = exception.Message;
-            });
+            Publish(() => LastReadError = exception.Message);
             return false;
         }
     }
@@ -839,7 +844,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                     Doctor = null;
                 }
 
-                Status = status;
+                ShowStatus(status);
                 TransportError = null;
                 LastReadError = null;
                 State = RuntimeConnectionState.Online;
