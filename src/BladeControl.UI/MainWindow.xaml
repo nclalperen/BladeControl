@@ -12,7 +12,7 @@
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource WindowBackgroundBrush}"
         Foreground="{StaticResource TextPrimaryBrush}"
-        FontFamily="Segoe UI"
+        FontFamily="{StaticResource TextFontFamily}"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True">
     <Grid>
@@ -43,14 +43,14 @@
                             <TextBlock Text="B"
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center"
-                                       Foreground="#071008"
+                                       Foreground="{StaticResource ChosenTextBrush}"
                                        FontWeight="Bold"
-                                       FontSize="18" />
+                                       FontFamily="{StaticResource HeadingFontFamily}" FontSize="18" />
                         </Border>
                         <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
                             <TextBlock Text="BladeControl"
                                        FontWeight="SemiBold"
-                                       FontSize="16" />
+                                       FontFamily="{StaticResource HeadingFontFamily}" FontSize="16" />
                             <TextBlock Text="Runtime client"
                                        Style="{StaticResource CaptionTextStyle}" />
                         </StackPanel>
@@ -151,7 +151,7 @@
                     <StackPanel>
                         <TextBlock Text="{Binding ConnectionNoticeTitle}"
                                    FontWeight="SemiBold"
-                                   Foreground="{Binding ConnectionNoticeTone, Converter={StaticResource StatusToneBrushConverter}}" />
+                                   Foreground="{Binding ConnectionNoticeTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
                         <TextBlock Text="{Binding ConnectionNoticeDetail}"
                                    Margin="0,3,12,0"
                                    TextWrapping="Wrap"

@@ -28,7 +28,8 @@ public sealed class DesignSystemTests
         "GoodBrush", "WarningBrush", "DangerBrush", "NeutralBrush", "MutedBrush",
         "GoodBackgroundBrush", "WarningBackgroundBrush", "DangerBackgroundBrush",
         "NeutralBackgroundBrush", "MutedBackgroundBrush",
-        "ChartPlotBackgroundBrush", "ChartPlotBorderBrush", "ChartGridBrush"
+        "ChartPlotBackgroundBrush", "ChartPlotBorderBrush", "ChartGridBrush",
+        "CpuBrush", "GpuBrush", "FanTargetBrush", "WarningTextBrush", "DangerTextBrush"
     ];
 
     private static readonly string[] RequiredCornerRadiusKeys =

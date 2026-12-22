@@ -13,7 +13,7 @@
                     Background="{StaticResource WarningBackgroundBrush}"
                     BorderBrush="{StaticResource WarningBrush}"
                     Visibility="{Binding IsStale, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <TextBlock Text="{Binding StaleLabel}" Foreground="{StaticResource WarningBrush}" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding StaleLabel}" Foreground="{StaticResource WarningTextBrush}" FontWeight="SemiBold" />
             </Border>
 
             <Border Style="{StaticResource CardStyle}" Margin="{StaticResource CardGapMargin}">
@@ -27,7 +27,7 @@
                         <TextBlock Text="{Binding SampleCountLabel}" Margin="{StaticResource LabelValueMargin}" Style="{StaticResource CaptionTextStyle}" />
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Padding="4" CornerRadius="{StaticResource PanelCornerRadius}" Background="{StaticResource SurfaceRaisedBrush}" Margin="0,0,9,0">
+                        <Border Style="{StaticResource SegmentGroupStyle}" Margin="0,0,9,0">
                             <StackPanel Orientation="Horizontal">
                                 <controls:ChoiceButton Content="60 s" IsChecked="{Binding Is60Seconds}" Style="{StaticResource SegmentToggleStyle}" GroupName="GraphRange" />
                                 <controls:ChoiceButton Content="120 s" IsChecked="{Binding Is120Seconds}" Style="{StaticResource SegmentToggleStyle}" GroupName="GraphRange" />
@@ -68,9 +68,9 @@
                                                       Margin="0,0,14,5"
                                                       Style="{StaticResource SubtleCheckBoxStyle}">
                                                 <StackPanel Orientation="Horizontal">
-                                                    <Ellipse Width="7" Height="7" Fill="{Binding ColorHex}" Margin="0,0,6,0" />
-                                                    <TextBlock Text="{Binding Label}" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" />
-                                                    <TextBlock Text="{Binding LatestText}" Margin="6,0,0,0" FontWeight="SemiBold" FontSize="11" />
+                                                    <Path Style="{StaticResource SeriesMarkStyle}" Margin="0,0,4,0" />
+                                                    <TextBlock Text="{Binding Label}" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" />
+                                                    <TextBlock Text="{Binding LatestText}" Margin="6,0,0,0" FontWeight="SemiBold" FontSize="11.5" />
                                                 </StackPanel>
                                             </CheckBox>
                                         </DataTemplate>

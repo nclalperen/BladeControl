@@ -54,8 +54,8 @@ public sealed class ScreenReaderTextTests
     {
         var cpu = new MetricSeries("cpu", "CPU package", "°C", 8);
         var gpu = new MetricSeries("gpu", "GPU", "°C", 8);
-        var cpuLine = new ChartSeriesViewModel(cpu, "#FFFFFF");
-        var gpuLine = new ChartSeriesViewModel(gpu, "#FFFFFF");
+        var cpuLine = new ChartSeriesViewModel(cpu, ChartLine.Cpu);
+        var gpuLine = new ChartSeriesViewModel(gpu, ChartLine.Gpu);
         var chart = new ChartViewModel("Temperatures", "°C", cpuLine, gpuLine);
         Assert.AreEqual("Temperatures chart. No readings yet.", chart.Summary);
 

@@ -69,7 +69,7 @@
                                                     <TextBlock Text="{Binding Value}"
                                                                FontSize="11.5"
                                                                FontWeight="SemiBold"
-                                                               Foreground="{Binding Tone, Converter={StaticResource StatusToneBrushConverter}}"
+                                                               Foreground="{Binding Tone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}"
                                                                TextWrapping="Wrap" />
                                                     <TextBlock Text="{Binding Detail}"
                                                                Margin="{StaticResource ValueCaptionMargin}"
@@ -116,7 +116,7 @@
                             BorderThickness="1"
                             Visibility="{Binding GapDetected, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <TextBlock Text="The runtime event stream had a retention gap or restarted. Earlier entries may be unavailable."
-                                   Foreground="{StaticResource WarningBrush}"
+                                   Foreground="{StaticResource WarningTextBrush}"
                                    FontSize="11.5"
                                    TextWrapping="Wrap" />
                     </Border>
@@ -143,7 +143,7 @@
                             <DataTemplate>
                                 <Border Padding="12,9"
                                         CornerRadius="{StaticResource PanelCornerRadius}"
-                                        Background="{StaticResource SurfaceRaisedBrush}"
+                                        Background="{StaticResource WindowBackgroundBrush}"
                                         BorderBrush="{StaticResource BorderBrush}"
                                         BorderThickness="1">
                                     <Expander IsExpanded="{Binding IsExpanded, Mode=TwoWay}"
@@ -161,7 +161,7 @@
                                                            Text="{Binding Kind}"
                                                            FontSize="11.5"
                                                            FontWeight="SemiBold"
-                                                           Foreground="{Binding Tone, Converter={StaticResource StatusToneBrushConverter}}" />
+                                                           Foreground="{Binding Tone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
                                                 <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="11.5" TextWrapping="Wrap" />
                                             </Grid>
                                         </Expander.Header>

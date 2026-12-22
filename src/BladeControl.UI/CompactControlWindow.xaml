@@ -13,7 +13,7 @@
         Background="Transparent"
         ShowInTaskbar="False"
         Topmost="False"
-        FontFamily="Segoe UI"
+        FontFamily="{StaticResource TextFontFamily}"
         Foreground="{StaticResource TextPrimaryBrush}"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
@@ -23,7 +23,7 @@
             BorderThickness="1"
             CornerRadius="{StaticResource WindowCornerRadius}">
         <Border.Effect>
-            <DropShadowEffect BlurRadius="24" ShadowDepth="5" Opacity="0.48" Color="#000000" />
+            <DropShadowEffect BlurRadius="24" ShadowDepth="5" Opacity="0.48" Color="{StaticResource ShadowColor}" />
         </Border.Effect>
         <Grid>
             <Grid.RowDefinitions>
@@ -80,7 +80,7 @@
                                        HorizontalAlignment="Center" />
                             <TextBlock Text="{Binding FanValue}" Style="{StaticResource CompactMetricTextStyle}"
                                        HorizontalAlignment="Center"
-                                       Foreground="{Binding FanTone, Converter={StaticResource StatusToneBrushConverter}}" />
+                                       Foreground="{Binding FanTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
                             <TextBlock Text="{Binding FanCaption}" Style="{StaticResource CompactCaptionTextStyle}"
                                        HorizontalAlignment="Center" TextAlignment="Center" />
                         </StackPanel>
@@ -91,7 +91,7 @@
                     </Grid>
                     <TextBlock Text="{Binding TelemetryCaption}" Margin="4,-6,4,10"
                                Style="{StaticResource CompactCaptionTextStyle}"
-                               Foreground="{Binding TelemetryTone, Converter={StaticResource StatusToneBrushConverter}}" />
+                               Foreground="{Binding TelemetryTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
 
                     <!--
                         A latched terminal state, placed above the controls it invalidates. It is
@@ -105,7 +105,7 @@
                             Visibility="{Binding HasEmergency, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <StackPanel>
                             <TextBlock Text="{Binding EmergencyTitle}" FontWeight="SemiBold"
-                                       Foreground="{Binding EmergencyTone, Converter={StaticResource StatusToneBrushConverter}}" TextWrapping="Wrap" />
+                                       Foreground="{Binding EmergencyTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding EmergencyDetail}" Margin="0,4,0,0"
                                        Foreground="{StaticResource TextSecondaryBrush}"
                                        Style="{StaticResource CompactCaptionTextStyle}" />
@@ -118,20 +118,22 @@
                     <Border Style="{StaticResource CompactCardStyle}" Margin="{StaticResource CompactCardGapMargin}">
                         <StackPanel>
                             <TextBlock Text="PERFORMANCE" Style="{StaticResource EyebrowTextStyle}" Margin="{StaticResource CompactEyebrowMargin}" />
-                            <UniformGrid Columns="3">
-                                <controls:ChoiceButton Content="Balanced" GroupName="PerformanceMode"
-                                                       Style="{StaticResource SegmentToggleStyle}"
-                                                       IsChecked="{Binding IsBalancedSelected, Mode=OneWay}"
-                                                       Command="{Binding SelectBalancedCommand}" />
-                                <controls:ChoiceButton Content="Silent" GroupName="PerformanceMode"
-                                                       Style="{StaticResource SegmentToggleStyle}"
-                                                       IsChecked="{Binding IsSilentSelected, Mode=OneWay}"
-                                                       Command="{Binding SelectSilentCommand}" />
-                                <controls:ChoiceButton x:Name="CustomChoice" Content="Custom" GroupName="PerformanceMode"
-                                                       Style="{StaticResource SegmentToggleStyle}"
-                                                       IsChecked="{Binding IsCustomSelected, Mode=OneWay}"
-                                                       Command="{Binding SelectCustomCommand}" />
-                            </UniformGrid>
+                            <Border Style="{StaticResource SegmentGroupStyle}" Margin="-4">
+                                <UniformGrid Columns="3">
+                                    <controls:ChoiceButton Content="Balanced" GroupName="PerformanceMode"
+                                                           Style="{StaticResource SegmentToggleStyle}"
+                                                           IsChecked="{Binding IsBalancedSelected, Mode=OneWay}"
+                                                           Command="{Binding SelectBalancedCommand}" />
+                                    <controls:ChoiceButton Content="Silent" GroupName="PerformanceMode"
+                                                           Style="{StaticResource SegmentToggleStyle}"
+                                                           IsChecked="{Binding IsSilentSelected, Mode=OneWay}"
+                                                           Command="{Binding SelectSilentCommand}" />
+                                    <controls:ChoiceButton x:Name="CustomChoice" Content="Custom" GroupName="PerformanceMode"
+                                                           Style="{StaticResource SegmentToggleStyle}"
+                                                           IsChecked="{Binding IsCustomSelected, Mode=OneWay}"
+                                                           Command="{Binding SelectCustomCommand}" />
+                                </UniformGrid>
+                            </Border>
                             <!--
                                 CPU and GPU as separate rows, listing every level the protocol
                                 models. The ones this build will not send are shown disabled
@@ -202,20 +204,22 @@
                                 over - one operation, since applying a performance mode already
                                 writes fan mode Auto.
                             -->
-                            <UniformGrid Columns="3">
-                                <controls:ChoiceButton Content="Firmware" GroupName="CoolingMode"
-                                                       Style="{StaticResource SegmentToggleStyle}"
-                                                       IsChecked="{Binding IsFirmwareSelected, Mode=OneWay}"
-                                                       Command="{Binding SelectFirmwareCommand}" />
-                                <controls:ChoiceButton x:Name="FixedChoice" Content="Fixed" GroupName="CoolingMode"
-                                                       Style="{StaticResource SegmentToggleStyle}"
-                                                       IsChecked="{Binding IsFixedSelected, Mode=OneWay}"
-                                                       Command="{Binding SelectFixedCommand}" />
-                                <controls:ChoiceButton x:Name="DynamicChoice" Content="Dynamic" GroupName="CoolingMode"
-                                                       Style="{StaticResource SegmentToggleStyle}"
-                                                       IsChecked="{Binding IsDynamicSelected, Mode=OneWay}"
-                                                       Command="{Binding SelectDynamicCommand}" />
-                            </UniformGrid>
+                            <Border Style="{StaticResource SegmentGroupStyle}" Margin="-4">
+                                <UniformGrid Columns="3">
+                                    <controls:ChoiceButton Content="Firmware" GroupName="CoolingMode"
+                                                           Style="{StaticResource SegmentToggleStyle}"
+                                                           IsChecked="{Binding IsFirmwareSelected, Mode=OneWay}"
+                                                           Command="{Binding SelectFirmwareCommand}" />
+                                    <controls:ChoiceButton x:Name="FixedChoice" Content="Fixed" GroupName="CoolingMode"
+                                                           Style="{StaticResource SegmentToggleStyle}"
+                                                           IsChecked="{Binding IsFixedSelected, Mode=OneWay}"
+                                                           Command="{Binding SelectFixedCommand}" />
+                                    <controls:ChoiceButton x:Name="DynamicChoice" Content="Dynamic" GroupName="CoolingMode"
+                                                           Style="{StaticResource SegmentToggleStyle}"
+                                                           IsChecked="{Binding IsDynamicSelected, Mode=OneWay}"
+                                                           Command="{Binding SelectDynamicCommand}" />
+                                </UniformGrid>
+                            </Border>
 
                             <TextBlock Text="{Binding FirmwareDetail}"
                                        Margin="{StaticResource CompactSectionGapMargin}"
@@ -231,7 +235,7 @@
                                     Visibility="{Binding Fans.HasFixedNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <StackPanel>
                                     <TextBlock Text="{Binding Fans.FixedNoticeTitle}"
-                                               Foreground="{StaticResource WarningBrush}"
+                                               Foreground="{StaticResource WarningTextBrush}"
                                                FontWeight="SemiBold"
                                                TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding Fans.FixedNoticeDetail}"
@@ -298,7 +302,7 @@
                             Background="{Binding OperationTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Background}"
                             Visibility="{Binding HasOperationMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <TextBlock Text="{Binding OperationMessage}" TextWrapping="Wrap"
-                                   Foreground="{Binding OperationTone, Converter={StaticResource StatusToneBrushConverter}}" />
+                                   Foreground="{Binding OperationTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
                     </Border>
 
                     <Expander Header="Settings" AutomationProperties.Name="Settings" Margin="2,8,2,0" Foreground="{StaticResource TextMutedBrush}">
@@ -338,7 +342,7 @@
                         <TextBlock Text="{Binding FooterText}"
                                    controls:LiveRegion.Announcement="{Binding EmergencyAnnouncement}"
                                    Style="{StaticResource CompactStatusTextStyle}"
-                                   Foreground="{Binding FooterTone, Converter={StaticResource StatusToneBrushConverter}}" />
+                                   Foreground="{Binding FooterTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
                     </StackPanel>
                     <Button Grid.Column="1" Content="Diagnostics" Click="OnDiagnosticsClick"
                             Style="{StaticResource CompactGhostButtonStyle}" />

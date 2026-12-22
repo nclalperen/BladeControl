@@ -26,15 +26,7 @@ public sealed class TelemetryChart : FrameworkElement
     private const double MinimumPlotWidth = 80;
     private const double MinimumPlotHeight = 44;
 
-    private static readonly Typeface RegularTypeface = new("Segoe UI");
-    private static readonly Typeface SemiboldTypeface = new(
-        new FontFamily("Segoe UI"),
-        FontStyles.Normal,
-        FontWeights.SemiBold,
-        FontStretches.Normal);
-
-    private readonly Dictionary<string, SeriesVisual> _seriesVisuals =
-        new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<ChartLine, SeriesVisual> _seriesVisuals = [];
     private ChartViewModel? _subscribedChart;
     private ChartPalette? _palette;
 
@@ -150,15 +142,24 @@ public sealed class TelemetryChart : FrameworkElement
         }
 
         drawingContext.PushClip(new RectangleGeometry(plot));
+        var latest = new List<(ChartLine Line, Point At)>();
         foreach (ChartSeriesViewModel series in chart.Series)
         {
-            if (series.IsVisible)
+            if (series.IsVisible &&
+                DrawSeries(drawingContext, series, plot, axis, bounds) is { } endpoint)
             {
-                DrawSeries(drawingContext, series, plot, axis, bounds);
+                latest.Add((series.Line, endpoint));
             }
         }
 
         drawingContext.Pop();
+
+        // Outside the clip: the latest reading sits on the edge, and half a mark has no shape.
+        foreach ((ChartLine line, Point at) in latest)
+        {
+            DrawMark(drawingContext, line, palette.PlotBackground, at, 5);
+            DrawMark(drawingContext, line, GetSeriesVisual(line).Brush, at, 3.5);
+        }
     }
 
     /// <summary>Gives the drawing a text alternative, read when someone lands on it.</summary>
@@ -262,7 +263,7 @@ public sealed class TelemetryChart : FrameworkElement
             chart.Title,
             13.5,
             Palette.PrimaryText,
-            SemiboldTypeface,
+            Palette.Heading,
             pixelsPerDip);
         title.Trimming = TextTrimming.CharacterEllipsis;
         title.MaxTextWidth = Math.Max(1, width - (OuterPadding * 2));
@@ -281,9 +282,9 @@ public sealed class TelemetryChart : FrameworkElement
         {
             FormattedText hidden = CreateText(
                 "All series hidden",
-                10.5,
+                11.5,
                 Palette.MutedText,
-                RegularTypeface,
+                Palette.Text,
                 pixelsPerDip);
             drawingContext.DrawText(hidden, new Point(OuterPadding, 35));
             return 0;
@@ -315,10 +316,21 @@ public sealed class TelemetryChart : FrameworkElement
         foreach ((ChartSeriesViewModel series, FormattedText label, FormattedText value, double needed) in entries)
         {
             double slotWidth = shareUnequally ? needed + (spare / visibleCount) : equalSlot;
-            SeriesVisual visual = GetSeriesVisual(series.ColorHex);
+            SeriesVisual visual = GetSeriesVisual(series.Line);
             double swatchY = 42;
-            drawingContext.DrawLine(visual.Pen, new Point(x, swatchY), new Point(x + 11, swatchY));
-            drawingContext.DrawEllipse(visual.Brush, null, new Point(x + 5.5, swatchY), 2.25, 2.25);
+            var middle = new Point(x + 5.5, swatchY);
+            if (series.Line == ChartLine.Gpu)
+            {
+                // Too short to show the dashes, so the gaps go beside the mark.
+                drawingContext.DrawLine(visual.LegendPen, new Point(x - 1, swatchY), new Point(x + 1, swatchY));
+                drawingContext.DrawLine(visual.LegendPen, new Point(x + 10, swatchY), new Point(x + 12, swatchY));
+            }
+            else
+            {
+                drawingContext.DrawLine(visual.LegendPen, new Point(x, swatchY), new Point(x + 11, swatchY));
+            }
+
+            DrawMark(drawingContext, series.Line, visual.Brush, middle, 3);
 
             if (needed > slotWidth)
             {
@@ -337,9 +349,9 @@ public sealed class TelemetryChart : FrameworkElement
 
         FormattedText CreateLegendText(string text) => CreateText(
             text,
-            10.5,
+            11.5,
             Palette.SecondaryText,
-            RegularTypeface,
+            Palette.Text,
             pixelsPerDip);
     }
 
@@ -366,9 +378,9 @@ public sealed class TelemetryChart : FrameworkElement
             double value = axis.Minimum + (fraction * (axis.Maximum - axis.Minimum));
             FormattedText label = CreateText(
                 FormatAxisValue(value, unit),
-                9.5,
+                11.5,
                 Palette.MutedText,
-                RegularTypeface,
+                Palette.Text,
                 pixelsPerDip);
             label.TextAlignment = TextAlignment.Right;
             drawingContext.DrawText(label, new Point(plot.Left - 6, y - (label.Height / 2)));
@@ -401,9 +413,9 @@ public sealed class TelemetryChart : FrameworkElement
                 .ToString(timeFormat, CultureInfo.CurrentCulture);
             FormattedText label = CreateText(
                 text,
-                9.5,
+                11.5,
                 Palette.MutedText,
-                RegularTypeface,
+                Palette.Text,
                 pixelsPerDip);
             label.TextAlignment = index switch
             {
@@ -416,7 +428,39 @@ public sealed class TelemetryChart : FrameworkElement
         }
     }
 
-    private void DrawSeries(
+    /// <summary>A dot for the CPU, a diamond for the GPU, a square for the fan target.</summary>
+    private static void DrawMark(
+        DrawingContext drawingContext,
+        ChartLine line,
+        Brush brush,
+        Point middle,
+        double size)
+    {
+        if (line == ChartLine.Cpu)
+        {
+            drawingContext.DrawEllipse(brush, null, middle, size, size);
+            return;
+        }
+
+        // The diamond is the square on its corner, a little larger so both look the same size.
+        double half = line == ChartLine.Gpu ? size : size * 0.85;
+        if (line == ChartLine.Gpu)
+        {
+            drawingContext.PushTransform(new RotateTransform(45, middle.X, middle.Y));
+        }
+
+        drawingContext.DrawRectangle(
+            brush,
+            null,
+            new Rect(middle.X - half, middle.Y - half, half * 2, half * 2));
+        if (line == ChartLine.Gpu)
+        {
+            drawingContext.Pop();
+        }
+    }
+
+    /// <returns>Where the latest reading is, or nothing if it is missing.</returns>
+    private Point? DrawSeries(
         DrawingContext drawingContext,
         ChartSeriesViewModel seriesViewModel,
         Rect plot,
@@ -427,12 +471,12 @@ public sealed class TelemetryChart : FrameworkElement
         int count = series.Count;
         if (count == 0)
         {
-            return;
+            return null;
         }
 
         int start = Math.Max(0, count - MaximumRenderedPoints);
         long gapThresholdTicks = GetGapThresholdTicks(series, start, count);
-        SeriesVisual visual = GetSeriesVisual(seriesViewModel.ColorHex);
+        SeriesVisual visual = GetSeriesVisual(seriesViewModel.Line);
         StreamGeometry geometry = new();
         Point? currentPoint = null;
         bool hasPoint = false;
@@ -488,17 +532,12 @@ public sealed class TelemetryChart : FrameworkElement
 
         if (!hasPoint)
         {
-            return;
+            return null;
         }
 
         geometry.Freeze();
         drawingContext.DrawGeometry(null, visual.Pen, geometry);
-
-        if (currentPoint is { } endpoint)
-        {
-            drawingContext.DrawEllipse(Palette.EndpointHalo, null, endpoint, 4, 4);
-            drawingContext.DrawEllipse(visual.Brush, null, endpoint, 2.5, 2.5);
-        }
+        return currentPoint;
     }
 
     private static ChartBounds GetBounds(ChartViewModel chart)
@@ -694,9 +733,9 @@ public sealed class TelemetryChart : FrameworkElement
             double value = axis.Minimum + (fraction * (axis.Maximum - axis.Minimum));
             FormattedText label = CreateText(
                 FormatAxisValue(value, unit),
-                9.5,
+                11.5,
                 Palette.MutedText,
-                RegularTypeface,
+                Palette.Text,
                 pixelsPerDip);
             width = Math.Max(width, label.WidthIncludingTrailingWhitespace);
         }
@@ -728,7 +767,7 @@ public sealed class TelemetryChart : FrameworkElement
             message,
             11,
             Palette.MutedText,
-            RegularTypeface,
+            Palette.Text,
             pixelsPerDip);
         Point origin = new(
             area.Left + Math.Max(0, (area.Width - text.Width) / 2),
@@ -750,59 +789,34 @@ public sealed class TelemetryChart : FrameworkElement
             brush,
             pixelsPerDip);
 
-    private SeriesVisual GetSeriesVisual(string colorHex)
+    private SeriesVisual GetSeriesVisual(ChartLine line)
     {
-        if (_seriesVisuals.TryGetValue(colorHex, out SeriesVisual? visual))
+        if (_seriesVisuals.TryGetValue(line, out SeriesVisual? visual))
         {
             return visual;
         }
 
-        Color color = ParseColor(colorHex, Palette.SeriesFallback);
-        SolidColorBrush brush = new(color);
-        brush.Freeze();
-        Pen pen = new(brush, 1.75)
-        {
-            LineJoin = PenLineJoin.Round,
-            StartLineCap = PenLineCap.Round,
-            EndLineCap = PenLineCap.Round
-        };
-        pen.Freeze();
-        visual = new SeriesVisual(brush, pen);
-        _seriesVisuals[colorHex] = visual;
+        Brush brush = ChartPalette.FindBrush(this, $"{line}Brush");
+        visual = new SeriesVisual(
+            brush,
+            CreatePen(line == ChartLine.Gpu ? new DashStyle([4, 2.5], 0) : DashStyles.Solid),
+            CreatePen(DashStyles.Solid));
+        _seriesVisuals[line] = visual;
         return visual;
-    }
 
-    private static Color ParseColor(string colorHex, Color fallback)
-    {
-        ReadOnlySpan<char> value = colorHex.AsSpan();
-        if (value.Length == 7 && value[0] == '#' &&
-            uint.TryParse(
-                value[1..],
-                NumberStyles.AllowHexSpecifier,
-                CultureInfo.InvariantCulture,
-                out uint rgb))
+        Pen CreatePen(DashStyle dashes)
         {
-            return Color.FromRgb(
-                (byte)(rgb >> 16),
-                (byte)(rgb >> 8),
-                (byte)rgb);
+            Pen pen = new(brush, 2)
+            {
+                DashStyle = dashes,
+                DashCap = PenLineCap.Flat,
+                LineJoin = PenLineJoin.Round,
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round
+            };
+            pen.Freeze();
+            return pen;
         }
-
-        if (value.Length == 9 && value[0] == '#' &&
-            uint.TryParse(
-                value[1..],
-                NumberStyles.AllowHexSpecifier,
-                CultureInfo.InvariantCulture,
-                out uint argb))
-        {
-            return Color.FromArgb(
-                (byte)(argb >> 24),
-                (byte)(argb >> 16),
-                (byte)(argb >> 8),
-                (byte)argb);
-        }
-
-        return fallback;
     }
 
     /// <summary>
@@ -813,79 +827,49 @@ public sealed class TelemetryChart : FrameworkElement
     /// </summary>
     private sealed class ChartPalette
     {
-        private ChartPalette(
-            Brush background,
-            Brush plotBackground,
-            Brush primaryText,
-            Brush secondaryText,
-            Brush mutedText,
-            Pen frame,
-            Pen plotBorder,
-            Pen grid,
-            Color seriesFallback,
-            double frameCornerRadius)
+        public required Brush Background { get; init; }
+
+        public required Brush PlotBackground { get; init; }
+
+        public required Brush PrimaryText { get; init; }
+
+        public required Brush SecondaryText { get; init; }
+
+        public required Brush MutedText { get; init; }
+
+        public required Pen Frame { get; init; }
+
+        public required Pen PlotBorder { get; init; }
+
+        public required Pen Grid { get; init; }
+
+        public required Typeface Heading { get; init; }
+
+        public required Typeface Text { get; init; }
+
+        public required double FrameCornerRadius { get; init; }
+
+        public static ChartPalette Resolve(FrameworkElement element) => new()
         {
-            Background = background;
-            PlotBackground = plotBackground;
-            PrimaryText = primaryText;
-            SecondaryText = secondaryText;
-            MutedText = mutedText;
-            Frame = frame;
-            PlotBorder = plotBorder;
-            Grid = grid;
-            SeriesFallback = seriesFallback;
-            FrameCornerRadius = frameCornerRadius;
-        }
+            Background = FindBrush(element, "WindowBackgroundBrush"),
+            PlotBackground = FindBrush(element, "ChartPlotBackgroundBrush"),
+            PrimaryText = FindBrush(element, "TextPrimaryBrush"),
+            SecondaryText = FindBrush(element, "TextSecondaryBrush"),
+            MutedText = FindBrush(element, "TextMutedBrush"),
+            Frame = FrozenPen(FindBrush(element, "BorderBrush"), 1),
+            PlotBorder = FrozenPen(FindBrush(element, "ChartPlotBorderBrush"), 1),
+            Grid = FrozenPen(FindBrush(element, "ChartGridBrush"), 1, new DashStyle([2, 4], 0)),
+            Heading = FindTypeface(element, "HeadingFontFamily", FontWeights.SemiBold),
+            Text = FindTypeface(element, "TextFontFamily", FontWeights.Normal),
+            FrameCornerRadius = FindDouble(element, "PanelCornerRadius", 10)
+        };
 
-        public Brush Background { get; }
-
-        public Brush PlotBackground { get; }
-
-        public Brush PrimaryText { get; }
-
-        public Brush SecondaryText { get; }
-
-        public Brush MutedText { get; }
-
-        /// <summary>Fills the gap punched behind an endpoint marker.</summary>
-        public Brush EndpointHalo => PlotBackground;
-
-        public Pen Frame { get; }
-
-        public Pen PlotBorder { get; }
-
-        public Pen Grid { get; }
-
-        /// <summary>Used when a series carries an unparsable colour string.</summary>
-        public Color SeriesFallback { get; }
-
-        public double FrameCornerRadius { get; }
-
-        public static ChartPalette Resolve(FrameworkElement element)
-        {
-            Brush plotBackground = FindBrush(element, "ChartPlotBackgroundBrush", Brushes.Black);
-            return new ChartPalette(
-                FindBrush(element, "WindowBackgroundBrush", Brushes.Black),
-                plotBackground,
-                FindBrush(element, "TextPrimaryBrush", Brushes.White),
-                FindBrush(element, "TextSecondaryBrush", Brushes.LightGray),
-                FindBrush(element, "TextMutedBrush", Brushes.Gray),
-                FrozenPen(FindBrush(element, "BorderBrush", Brushes.Gray), 1),
-                FrozenPen(FindBrush(element, "ChartPlotBorderBrush", Brushes.Gray), 1),
-                FrozenPen(
-                    FindBrush(element, "ChartGridBrush", Brushes.Gray),
-                    1,
-                    new DashStyle([2, 4], 0)),
-                (FindBrush(element, "AccentBrush", Brushes.Gray) as SolidColorBrush)?.Color ??
-                    Colors.Gray,
-                FindDouble(element, "PanelCornerRadius", 10));
-        }
-
-        private static Brush FindBrush(FrameworkElement element, string key, Brush fallback)
+        // The tests see to it that the theme has every one of these.
+        public static Brush FindBrush(FrameworkElement element, string key)
         {
             if (element.TryFindResource(key) is not Brush brush)
             {
-                return fallback;
+                return Brushes.Transparent;
             }
 
             if (brush.CanFreeze && !brush.IsFrozen)
@@ -896,6 +880,13 @@ public sealed class TelemetryChart : FrameworkElement
 
             return brush;
         }
+
+        private static Typeface FindTypeface(FrameworkElement element, string key, FontWeight weight) =>
+            new(
+                element.TryFindResource(key) as FontFamily ?? SystemFonts.MessageFontFamily,
+                FontStyles.Normal,
+                weight,
+                FontStretches.Normal);
 
         private static double FindDouble(FrameworkElement element, string key, double fallback) =>
             element.TryFindResource(key) is CornerRadius radius ? radius.TopLeft : fallback;
@@ -916,7 +907,7 @@ public sealed class TelemetryChart : FrameworkElement
         }
     }
 
-    private sealed record SeriesVisual(Brush Brush, Pen Pen);
+    private sealed record SeriesVisual(Brush Brush, Pen Pen, Pen LegendPen);
 
     private readonly record struct AxisRange(double Minimum, double Maximum, double Step);
 

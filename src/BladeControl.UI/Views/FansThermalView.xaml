@@ -26,7 +26,7 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel>
                         <TextBlock Text="SESSION" Style="{StaticResource EyebrowTextStyle}" />
-                        <TextBlock Text="{Binding ThermalSession}" Margin="{StaticResource LabelValueMargin}" FontWeight="SemiBold" Foreground="{Binding ThermalSessionTone, Converter={StaticResource StatusToneBrushConverter}}" />
+                        <TextBlock Text="{Binding ThermalSession}" Margin="{StaticResource LabelValueMargin}" FontWeight="SemiBold" Foreground="{Binding ThermalSessionTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
                     </StackPanel>
                     <StackPanel Grid.Column="1">
                         <TextBlock Text="ACTIVE CURVE" Style="{StaticResource EyebrowTextStyle}" />
@@ -38,7 +38,7 @@
                     </StackPanel>
                     <StackPanel Grid.Column="3">
                         <TextBlock Text="TELEMETRY" Style="{StaticResource EyebrowTextStyle}" />
-                        <TextBlock Text="{Binding TelemetryHealth}" Margin="{StaticResource LabelValueMargin}" FontWeight="SemiBold" Foreground="{Binding TelemetryHealthTone, Converter={StaticResource StatusToneBrushConverter}}" ToolTip="{Binding TelemetryHealthDetail}" />
+                        <TextBlock Text="{Binding TelemetryHealth}" Margin="{StaticResource LabelValueMargin}" FontWeight="SemiBold" Foreground="{Binding TelemetryHealthTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" ToolTip="{Binding TelemetryHealthDetail}" />
                     </StackPanel>
                 </Grid>
             </Border>
@@ -46,7 +46,7 @@
             <Border Style="{StaticResource CardStyle}" Margin="{StaticResource CardGapMargin}">
                 <StackPanel>
                     <TextBlock Text="COOLING MODE" Style="{StaticResource EyebrowTextStyle}" Margin="0,0,0,10" />
-                    <Border Padding="4" CornerRadius="{StaticResource PanelCornerRadius}" Background="{StaticResource SurfaceRaisedBrush}" HorizontalAlignment="Left">
+                    <Border Style="{StaticResource SegmentGroupStyle}" HorizontalAlignment="Left">
                         <StackPanel Orientation="Horizontal">
                             <controls:ChoiceButton x:Name="FirmwareChoice" Content="Firmware Auto" IsChecked="{Binding IsFirmwareAutoSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CoolingMode" />
                             <controls:ChoiceButton x:Name="FixedChoice" Content="Fixed" IsChecked="{Binding IsFixedSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CoolingMode" />
@@ -65,7 +65,7 @@
                     Visibility="{Binding HasFixedNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <StackPanel>
                     <TextBlock Text="{Binding FixedNoticeTitle}"
-                               Foreground="{StaticResource WarningBrush}"
+                               Foreground="{StaticResource WarningTextBrush}"
                                FontWeight="SemiBold"
                                TextWrapping="Wrap" />
                     <TextBlock Text="{Binding FixedNoticeDetail}"
@@ -96,7 +96,7 @@
                         </TextBlock>
                         <TextBlock Text="{Binding ProfileBlockedReason}"
                                    Margin="0,8,20,0"
-                                   Foreground="{StaticResource WarningBrush}"
+                                   Foreground="{StaticResource WarningTextBrush}"
                                    FontSize="11.5"
                                    TextWrapping="Wrap"
                                    Visibility="{Binding HasProfileBlockedReason, Converter={StaticResource BooleanToVisibilityConverter}}" />
@@ -159,7 +159,7 @@
                     <Grid>
                         <TextBlock Text="{Binding ProfileBlockedReason}"
                                    Margin="0,0,190,0"
-                                   Foreground="{StaticResource WarningBrush}"
+                                   Foreground="{StaticResource WarningTextBrush}"
                                    FontSize="11.5"
                                    TextWrapping="Wrap"
                                    VerticalAlignment="Center"
@@ -185,7 +185,7 @@
                                        TextWrapping="Wrap" />
                             <TextBlock Text="{Binding StartBlockedReason}"
                                        Margin="0,8,24,0"
-                                       Foreground="{StaticResource WarningBrush}"
+                                       Foreground="{StaticResource WarningTextBrush}"
                                        FontSize="11.5"
                                        TextWrapping="Wrap"
                                        Visibility="{Binding HasStartBlockedReason, Converter={StaticResource BooleanToVisibilityConverter}}" />
@@ -216,12 +216,12 @@
 
                         <Border Padding="11,9" CornerRadius="{StaticResource ControlCornerRadius}" Background="{StaticResource WarningBackgroundBrush}" Margin="0,0,0,13">
                             <TextBlock Text="{Binding CurveEditor.ApplyBlockedReason}"
-                                       Foreground="{StaticResource WarningBrush}"
+                                       Foreground="{StaticResource WarningTextBrush}"
                                        FontSize="11.5"
                                        TextWrapping="Wrap" />
                         </Border>
 
-                        <Border Padding="4" CornerRadius="{StaticResource PanelCornerRadius}" Background="{StaticResource SurfaceRaisedBrush}" HorizontalAlignment="Left" Margin="0,0,0,12">
+                        <Border Style="{StaticResource SegmentGroupStyle}" HorizontalAlignment="Left" Margin="0,0,0,12">
                             <StackPanel Orientation="Horizontal">
                                 <controls:ChoiceButton Content="CPU curve" IsChecked="{Binding CurveEditor.IsCpuSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CurveTarget" />
                                 <controls:ChoiceButton Content="GPU curve" IsChecked="{Binding CurveEditor.IsGpuSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CurveTarget" />
@@ -278,11 +278,11 @@
                         <ItemsControl ItemsSource="{Binding CurveEditor.Errors}" AutomationProperties.Name="Curve problems" Margin="0,11,0,0">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding}" Foreground="{StaticResource DangerBrush}" FontSize="11.5" Margin="0,2" />
+                                    <TextBlock Text="{Binding}" Foreground="{StaticResource DangerTextBrush}" FontSize="11.5" Margin="0,2" />
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <TextBlock Text="{Binding CurveEditor.LoadError}" Foreground="{StaticResource DangerBrush}" Margin="0,9,0,0" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding CurveEditor.LoadError}" Foreground="{StaticResource DangerTextBrush}" Margin="0,9,0,0" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding CurveEditor.CopyStatus}" Foreground="{StaticResource AccentBrush}" Margin="0,6,0,0" />
                     </StackPanel>
                 </Border>
@@ -310,9 +310,7 @@
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal" Margin="12,0,0,0"
                                                 VerticalAlignment="Center">
-                                        <Ellipse Width="8" Height="8" Margin="0,0,5,0"
-                                                 VerticalAlignment="Center"
-                                                 Fill="{Binding ColorHex}" />
+                                        <Path Style="{StaticResource SeriesMarkStyle}" Margin="0,0,4,0" />
                                         <TextBlock Text="{Binding Label}"
                                                    Style="{StaticResource CaptionTextStyle}"
                                                    VerticalAlignment="Center" />

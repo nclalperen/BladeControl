@@ -23,6 +23,7 @@
         </Style>
         <Style x:Key="PolicyItemStyle" TargetType="ListBoxItem">
             <Setter Property="FocusVisualStyle" Value="{StaticResource InnerFocusMarkStyle}" />
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
             <Setter Property="Margin" Value="0,0,9,0" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -37,9 +38,13 @@
                                 Padding="13,11"
                                 CornerRadius="{StaticResource PanelCornerRadius}"
                                 BorderThickness="1"
-                                BorderBrush="{StaticResource BorderBrush}"
+                                BorderBrush="{StaticResource BorderStrongBrush}"
                                 Background="{StaticResource SurfaceRaisedBrush}">
-                            <ContentPresenter />
+                            <ContentPresenter>
+                                <ContentPresenter.Resources>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource ControlTextStyle}" />
+                                </ContentPresenter.Resources>
+                            </ContentPresenter>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -47,16 +52,23 @@
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="OptionBorder" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
-                                <Setter TargetName="OptionBorder" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                                <Setter TargetName="OptionBorder" Property="Background" Value="{StaticResource AccentBrush}" />
+                                <Setter Property="Foreground" Value="{StaticResource ChosenTextBrush}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+                                <Setter TargetName="OptionBorder" Property="Background" Value="{StaticResource TransparentBrush}" />
+                                <Setter TargetName="OptionBorder" Property="BorderBrush" Value="{StaticResource BorderStrongBrush}" />
                                 <Setter Property="Cursor" Value="Arrow" />
                             </Trigger>
-                            <!-- Not IsEnabled: a card that is switched off fades itself, and
-                                 fading each option again on top left them unreadable. -->
-                            <DataTrigger Binding="{Binding IsAvailable}" Value="False">
-                                <Setter TargetName="OptionBorder" Property="Opacity" Value="0.42" />
-                            </DataTrigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsSelected" Value="True" />
+                                    <Condition Property="IsEnabled" Value="False" />
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="OptionBorder" Property="Background" Value="{StaticResource TextMutedBrush}" />
+                                <Setter Property="Foreground" Value="{StaticResource ChosenTextBrush}" />
+                            </MultiTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -67,16 +79,28 @@
                 <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
                 <TextBlock Text="{Binding Description}"
                            Margin="{StaticResource LabelValueMargin}"
-                           Style="{StaticResource CaptionTextStyle}"
-                           TextWrapping="Wrap" />
+                           TextWrapping="Wrap">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource CaptionTextStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                    <Setter Property="Foreground" Value="{StaticResource ChosenCaptionBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
                 <TextBlock Text="Locked"
                            Margin="{StaticResource LabelValueMargin}"
-                           Foreground="{StaticResource WarningBrush}"
-                           FontSize="10.5">
+                           FontSize="11.5">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{StaticResource WarningTextBrush}" />
                             <Setter Property="Visibility" Value="Visible" />
                             <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                    <Setter Property="Foreground" Value="{StaticResource ChosenCaptionBrush}" />
+                                </DataTrigger>
                                 <DataTrigger Binding="{Binding IsAvailable}" Value="True">
                                     <Setter Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>
@@ -98,7 +122,7 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel>
                         <TextBlock Text="CURRENT POLICY" Style="{StaticResource EyebrowTextStyle}" />
-                        <TextBlock Text="{Binding CurrentSummary}" Margin="0,9,0,0" FontSize="23" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding CurrentSummary}" Margin="0,9,0,0" FontFamily="{StaticResource HeadingFontFamily}" FontSize="23" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <TextBlock Margin="{StaticResource LabelValueMargin}" FontSize="11.5">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock" BasedOn="{StaticResource CaptionTextStyle}">
@@ -106,7 +130,7 @@
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding Connection.IsOnline}" Value="False">
                                             <Setter Property="Text" Value="Last known state · Runtime Core offline" />
-                                            <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                            <Setter Property="Foreground" Value="{StaticResource WarningTextBrush}" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
@@ -147,7 +171,6 @@
                     <Style TargetType="Border" BasedOn="{StaticResource CardStyle}">
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding IsCustomSelected}" Value="False">
-                                <Setter Property="Opacity" Value="0.7" />
                                 <Setter Property="IsEnabled" Value="False" />
                             </DataTrigger>
                         </Style.Triggers>
@@ -200,10 +223,10 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="PENDING" Style="{StaticResource EyebrowTextStyle}" />
-                        <TextBlock Text="{Binding PendingSummary}" Margin="{StaticResource LabelValueMargin}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding PendingSummary}" Margin="{StaticResource LabelValueMargin}" FontFamily="{StaticResource HeadingFontFamily}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding ApplyBlockedReason}"
                                    Margin="0,5,18,0"
-                                   Foreground="{StaticResource WarningBrush}"
+                                   Foreground="{StaticResource WarningTextBrush}"
                                    FontSize="11.5"
                                    TextWrapping="Wrap"
                                    Visibility="{Binding HasApplyBlockedReason, Converter={StaticResource BooleanToVisibilityConverter}}" />
@@ -247,9 +270,7 @@
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal" Margin="12,0,0,0"
                                                 VerticalAlignment="Center">
-                                        <Ellipse Width="8" Height="8" Margin="0,0,5,0"
-                                                 VerticalAlignment="Center"
-                                                 Fill="{Binding ColorHex}" />
+                                        <Path Style="{StaticResource SeriesMarkStyle}" Margin="0,0,4,0" />
                                         <TextBlock Text="{Binding Label}"
                                                    Style="{StaticResource CaptionTextStyle}"
                                                    VerticalAlignment="Center" />

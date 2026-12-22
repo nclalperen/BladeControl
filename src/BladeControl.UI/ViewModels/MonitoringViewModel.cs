@@ -4,20 +4,27 @@ using BladeControl.UI.Services;
 
 namespace BladeControl.UI.ViewModels;
 
+/// <summary>Which line it is. The theme gives each its colour, shape and kind of line.</summary>
+public enum ChartLine
+{
+    Cpu,
+    Gpu,
+    FanTarget
+}
+
 public sealed class ChartSeriesViewModel : ObservableObject
 {
     private bool _isVisible = true;
 
-    public ChartSeriesViewModel(MetricSeries series, string colorHex)
+    public ChartSeriesViewModel(MetricSeries series, ChartLine line)
     {
         Series = series ?? throw new ArgumentNullException(nameof(series));
-        ColorHex = colorHex;
+        Line = line;
     }
 
     public MetricSeries Series { get; }
 
-    /// <summary>Stroke colour as hex. Kept as a string so ViewModels stay free of WPF types.</summary>
-    public string ColorHex { get; }
+    public ChartLine Line { get; }
 
     public string Label => Series.Label;
 
@@ -130,12 +137,6 @@ public sealed class ChartViewModel : ObservableObject
 /// </summary>
 public sealed class MonitoringViewModel : PageViewModel
 {
-    private const string TemperatureCpuColor = "#3FB950";
-    private const string TemperatureGpuColor = "#58A6FF";
-    private const string FanColor = "#D9A441";
-    private const string CpuSecondaryColor = "#3FB950";
-    private const string GpuSecondaryColor = "#58A6FF";
-
     private readonly TelemetryHistory _history;
     private int _windowSeconds = 120;
     private bool _presentationActive;
@@ -159,22 +160,22 @@ public sealed class MonitoringViewModel : PageViewModel
         Temperatures = new ChartViewModel(
             "Temperatures",
             "°C",
-            new ChartSeriesViewModel(_history[TelemetryHistory.CpuTemperatureKey], TemperatureCpuColor),
-            new ChartSeriesViewModel(_history[TelemetryHistory.GpuTemperatureKey], TemperatureGpuColor));
+            new ChartSeriesViewModel(_history[TelemetryHistory.CpuTemperatureKey], ChartLine.Cpu),
+            new ChartSeriesViewModel(_history[TelemetryHistory.GpuTemperatureKey], ChartLine.Gpu));
         FanTarget = new ChartViewModel(
             "Effective fan target",
             "RPM",
-            new ChartSeriesViewModel(_history[TelemetryHistory.FanTargetKey], FanColor));
+            new ChartSeriesViewModel(_history[TelemetryHistory.FanTargetKey], ChartLine.FanTarget));
         Power = new ChartViewModel(
             "Package power",
             "W",
-            new ChartSeriesViewModel(_history[TelemetryHistory.CpuPowerKey], CpuSecondaryColor),
-            new ChartSeriesViewModel(_history[TelemetryHistory.GpuPowerKey], GpuSecondaryColor));
+            new ChartSeriesViewModel(_history[TelemetryHistory.CpuPowerKey], ChartLine.Cpu),
+            new ChartSeriesViewModel(_history[TelemetryHistory.GpuPowerKey], ChartLine.Gpu));
         Utilization = new ChartViewModel(
             "Utilization",
             "%",
-            new ChartSeriesViewModel(_history[TelemetryHistory.CpuLoadKey], CpuSecondaryColor),
-            new ChartSeriesViewModel(_history[TelemetryHistory.GpuUtilizationKey], GpuSecondaryColor));
+            new ChartSeriesViewModel(_history[TelemetryHistory.CpuLoadKey], ChartLine.Cpu),
+            new ChartSeriesViewModel(_history[TelemetryHistory.GpuUtilizationKey], ChartLine.Gpu));
         Charts = [Temperatures, FanTarget, Power, Utilization];
 
         ClearCommand = new RelayCommand(() =>
