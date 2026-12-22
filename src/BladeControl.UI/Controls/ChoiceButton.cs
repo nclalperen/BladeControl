@@ -4,6 +4,7 @@ using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using BladeControl.UI.ViewModels;
 
 namespace BladeControl.UI.Controls;
 
@@ -49,7 +50,10 @@ public sealed class ChoiceButton : RadioButton
     private sealed class Peer(ChoiceButton owner)
         : RadioButtonAutomationPeer(owner), ISelectionItemProvider
     {
-        bool ISelectionItemProvider.IsSelected => owner.IsChecked == true;
+        // "Selected" means the same as the tick. A choice not applied yet says so in its help text.
+        bool ISelectionItemProvider.IsSelected => Choice.GetMark(owner) is ChoiceMark.Plain
+            ? owner.IsChecked == true
+            : Choice.GetMark(owner) is ChoiceMark.InUse;
 
         IRawElementProviderSimple? ISelectionItemProvider.SelectionContainer => null;
 

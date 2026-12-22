@@ -58,7 +58,7 @@
 
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled" MaxHeight="490">
-                <StackPanel Margin="14,0,14,10">
+                <StackPanel Margin="14,0,14,10" controls:Choice.IsLocked="{Binding Connection.IsLocked}">
                     <!--
                         CPU, FAN, GPU. The fan figure is deliberately not called RPM: no physical
                         tachometer has been found on this machine, so what is shown is the target
@@ -117,23 +117,33 @@
 
                     <Border Style="{StaticResource CompactCardStyle}" Margin="{StaticResource CompactCardGapMargin}">
                         <StackPanel>
-                            <TextBlock Text="PERFORMANCE" Style="{StaticResource EyebrowTextStyle}" Margin="{StaticResource CompactEyebrowMargin}" />
+                            <Grid Margin="{StaticResource CompactEyebrowMargin}">
+                                <TextBlock Text="PERFORMANCE" Style="{StaticResource EyebrowTextStyle}" />
+                                <TextBlock Text="{Binding Performance.Note}" HorizontalAlignment="Right" Style="{StaticResource CompactCaptionTextStyle}" />
+                            </Grid>
                             <Border Style="{StaticResource SegmentGroupStyle}" Margin="-4">
                                 <UniformGrid Columns="3">
                                     <controls:ChoiceButton Content="Balanced" GroupName="PerformanceMode"
                                                            Style="{StaticResource SegmentToggleStyle}"
                                                            IsChecked="{Binding IsBalancedSelected, Mode=OneWay}"
+                                                           controls:Choice.Mark="{Binding BalancedMark}"
                                                            Command="{Binding SelectBalancedCommand}" />
                                     <controls:ChoiceButton Content="Silent" GroupName="PerformanceMode"
                                                            Style="{StaticResource SegmentToggleStyle}"
                                                            IsChecked="{Binding IsSilentSelected, Mode=OneWay}"
+                                                           controls:Choice.Mark="{Binding SilentMark}"
                                                            Command="{Binding SelectSilentCommand}" />
                                     <controls:ChoiceButton x:Name="CustomChoice" Content="Custom" GroupName="PerformanceMode"
                                                            Style="{StaticResource SegmentToggleStyle}"
                                                            IsChecked="{Binding IsCustomSelected, Mode=OneWay}"
+                                                           controls:Choice.Mark="{Binding CustomMark}"
                                                            Command="{Binding SelectCustomCommand}" />
                                 </UniformGrid>
                             </Border>
+                            <TextBlock Text="{Binding Performance.Unknown}"
+                                       Margin="{StaticResource CompactSectionGapMargin}"
+                                       Style="{StaticResource CompactCaptionTextStyle}"
+                                       Visibility="{Binding Performance.HasUnknown, Converter={StaticResource BooleanToVisibilityConverter}}" />
                             <!--
                                 CPU and GPU as separate rows, listing every level the protocol
                                 models. The ones this build will not send are shown disabled
@@ -196,7 +206,10 @@
 
                     <Border Style="{StaticResource CompactCardStyle}">
                         <StackPanel>
-                            <TextBlock Text="COOLING" Style="{StaticResource EyebrowTextStyle}" Margin="{StaticResource CompactEyebrowMargin}" />
+                            <Grid Margin="{StaticResource CompactEyebrowMargin}">
+                                <TextBlock Text="COOLING" Style="{StaticResource EyebrowTextStyle}" />
+                                <TextBlock Text="{Binding Fans.Note}" HorizontalAlignment="Right" Style="{StaticResource CompactCaptionTextStyle}" />
+                            </Grid>
                             <!--
                                 The firmware options are named rather than lumped under "Auto".
                                 Firmware's fan curve is the performance mode's curve, so picking
@@ -209,17 +222,32 @@
                                     <controls:ChoiceButton Content="Firmware" GroupName="CoolingMode"
                                                            Style="{StaticResource SegmentToggleStyle}"
                                                            IsChecked="{Binding IsFirmwareSelected, Mode=OneWay}"
+                                                           controls:Choice.Mark="{Binding FirmwareMark}"
                                                            Command="{Binding SelectFirmwareCommand}" />
                                     <controls:ChoiceButton x:Name="FixedChoice" Content="Fixed" GroupName="CoolingMode"
                                                            Style="{StaticResource SegmentToggleStyle}"
                                                            IsChecked="{Binding IsFixedSelected, Mode=OneWay}"
+                                                           controls:Choice.Mark="{Binding FixedMark}"
                                                            Command="{Binding SelectFixedCommand}" />
                                     <controls:ChoiceButton x:Name="DynamicChoice" Content="Dynamic" GroupName="CoolingMode"
                                                            Style="{StaticResource SegmentToggleStyle}"
                                                            IsChecked="{Binding IsDynamicSelected, Mode=OneWay}"
+                                                           controls:Choice.Mark="{Binding DynamicMark}"
                                                            Command="{Binding SelectDynamicCommand}" />
                                 </UniformGrid>
                             </Border>
+
+                            <!-- Whatever is chosen below: the way out must not hide behind a choice. -->
+                            <Grid Margin="{StaticResource CompactSectionGapMargin}"
+                                  Visibility="{Binding ShowsStop, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Fans.Unknown}" Margin="0,0,10,0" VerticalAlignment="Center"
+                                           Style="{StaticResource CompactCaptionTextStyle}" TextWrapping="Wrap" />
+                                <Button x:Name="StopDynamic" Grid.Column="1" Content="Stop Dynamic Cooling" Command="{Binding StopDynamicCommand}"
+                                        controls:FocusKeeper.Counterpart="{Binding ElementName=StartDynamic}"
+                                        controls:FocusKeeper.Home="{Binding ElementName=DynamicChoice}"
+                                        Style="{StaticResource DangerButtonStyle}" />
+                            </Grid>
 
                             <TextBlock Text="{Binding FirmwareDetail}"
                                        Margin="{StaticResource CompactSectionGapMargin}"
@@ -287,10 +315,6 @@
                                         controls:FocusKeeper.Counterpart="{Binding ElementName=StopDynamic}"
                                         Style="{StaticResource PrimaryButtonStyle}"
                                         Visibility="{Binding IsDynamicStopped, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                <Button x:Name="StopDynamic" Content="Stop Dynamic Cooling" Command="{Binding StopDynamicCommand}"
-                                        controls:FocusKeeper.Counterpart="{Binding ElementName=StartDynamic}"
-                                        Style="{StaticResource DangerButtonStyle}"
-                                        Visibility="{Binding IsDynamicRunning, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                 <TextBlock Text="{Binding DynamicBlockedReason}" Margin="0,6,0,0"
                                            Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
                                            Visibility="{Binding HasDynamicBlockedReason, Converter={StaticResource BooleanToVisibilityConverter}}" />

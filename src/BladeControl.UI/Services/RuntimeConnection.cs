@@ -119,6 +119,14 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private RuntimeDoctorReportDto? _doctor;
     private string? _transportError;
     private string? _lastReadError;
+    private long _performanceReadAtTicks;
+
+    /// <summary>
+    /// Changes of the mode or the levels noticed so far, and how many of them the last reading was
+    /// asked for after. While the two are the same, that reading still holds.
+    /// </summary>
+    private long _performanceChanges;
+    private long _performanceReadAfterChanges = -1;
     private int _commandInFlight;
     private volatile bool _doctorRefreshRequired = true;
     private volatile bool _profilesRefreshRequired = true;
@@ -277,11 +285,22 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// Online, and the last status is not too old: a request has no deadline, so a service that
     /// hangs stays online.
     /// </summary>
-    private bool ServiceAnswers =>
+    public bool ServiceAnswers =>
         IsOnline &&
         Elapsed(
             new DateTimeOffset(Interlocked.Read(ref _statusAnsweredAtTicks), TimeSpan.Zero),
             _now()) <= OldestKnownAnswer;
+
+    /// <summary>
+    /// Mode and levels while Dynamic runs, or null when not known. The service reports every change
+    /// made during a session, so a reading holds until it does.
+    /// </summary>
+    public PerformanceStateDto? PerformanceInSession =>
+        ServiceAnswers && RuntimeStateName is "Running" &&
+        Interlocked.Read(ref _performanceReadAfterChanges) ==
+            Interlocked.Read(ref _performanceChanges)
+            ? _performance
+            : null;
 
     /// <summary>The transport failure that took the connection offline, if any.</summary>
     public string? TransportError
@@ -358,6 +377,12 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         RuntimeStateName is "Stopped" &&
         string.Equals(_status?.CurrentProfile, "Fan/Fixed", StringComparison.Ordinal);
 
+    /// <summary>
+    /// True while a Fixed speed is in force, and after a fault or a lost connection for as long as
+    /// nobody can say that it ended.
+    /// </summary>
+    public bool MayFixedBeOn { get; private set; }
+
     /// <summary>The Fixed speeds in force, or null when there are none.</summary>
     /// <remarks>
     /// Status carries one number, the higher of the two fans. The fan state has both, so it is
@@ -395,6 +420,20 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     public bool CanStopThermalControl =>
         CanIssueCommand &&
         RuntimeStateName is "Running" or "Faulted" or "EmergencyHandoff";
+
+    /// <summary>
+    /// Whether Stop belongs on the screen. Unlike <see cref="CanStopThermalControl"/> also while
+    /// another command is on its way, and while Dynamic starts or stops.
+    /// </summary>
+    public bool ShowsStop =>
+        IsOnline &&
+        RuntimeStateName is "Starting" or "Running" or "Stopping" or "Faulted" or "EmergencyHandoff";
+
+    /// <summary>After an emergency or a fault the service takes no change until it restarts.</summary>
+    public bool IsLocked => IsOnline && RuntimeStateName is "Faulted" or "EmergencyHandoff";
+
+    /// <summary>The service refuses to read the laptop in every other state.</summary>
+    public bool CanRefreshProfiles => IsOnline && RuntimeStateName is "Stopped" or "Running";
 
     public long EventCursor => Interlocked.Read(ref _eventCursor);
 
@@ -578,6 +617,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             Performance = null;
         }
 
+        MayFixedBeOn = status.State is not ("Running" or "EmergencyHandoff") &&
+            (status.CurrentProfile is "Fan/Fixed" ||
+             (status.State is not "Stopped" && MayFixedBeOn));
         Interlocked.Exchange(ref _statusAnsweredAtTicks, _now().UtcTicks);
         Status = status;
         if (justFaulted)
@@ -596,7 +638,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     {
         // Cleared before the read, so that a change noticed meanwhile is not lost.
         _profilesRefreshRequired = false;
+        long changes = Interlocked.Read(ref _performanceChanges);
         LaptopLooks.Reading? reading = BeginReading();
+        DateTimeOffset askedAt = _now();
         try
         {
             PerformanceStateDto performance = await _client
@@ -612,6 +656,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
                 // The service can fault while the answer is on its way.
                 Performance = RuntimeStateName is "Faulted" ? null : performance;
+                Interlocked.Exchange(ref _performanceReadAtTicks, askedAt.UtcTicks);
+                Interlocked.Exchange(ref _performanceReadAfterChanges, changes);
                 _fixedFan = fan;
                 Fan = fan;
                 LastReadError = null;
@@ -811,6 +857,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 // How the runtime reports a performance change made during a session, by a
                 // shortcut or other software as much as by the app.
                 _profilesRefreshRequired = true;
+                NoticePerformanceChange();
             }
 
             Publish(() => EventsReceived?.Invoke(fresh, batch.GapDetected));
@@ -870,6 +917,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 }
 
                 Performance = state;
+                Interlocked.Exchange(ref _performanceReadAtTicks, reading.AskedAt.UtcTicks);
                 Fan = fan;
                 RaiseKnowledge();
             });
@@ -955,12 +1003,20 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         }
     }
 
+    private void NoticePerformanceChange() => Interlocked.Increment(ref _performanceChanges);
+
+    private bool WasReadLately() =>
+        Elapsed(
+            new DateTimeOffset(Interlocked.Read(ref _performanceReadAtTicks), TimeSpan.Zero),
+            _now()) <= OldestKnownAnswer;
+
     private void GoOffline(string reason)
     {
         _statusConnected = false;
         _looks.ForgetMode();
         _doctorRefreshRequired = true;
         _profilesRefreshRequired = true;
+        NoticePerformanceChange();
         Publish(() =>
         {
             State = RuntimeConnectionState.Offline;
@@ -1060,11 +1116,18 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 status.State is "Stopped" && _lastPolledState is not (null or "Stopped");
             bool performanceChanged =
                 status.PerformanceApplyCount != _lastPerformanceApplyCount;
+            if (status.State is not "Stopped" && _lastPolledState is "Stopped" && !WasReadLately())
+            {
+                // Only changes made during a session are reported, not one made before it.
+                NoticePerformanceChange();
+            }
+
             _lastPolledState = status.State;
             _lastPerformanceApplyCount = status.PerformanceApplyCount;
             if ((sessionEnded || performanceChanged) && status.State is not "EmergencyHandoff")
             {
                 _profilesRefreshRequired = true;
+                NoticePerformanceChange();
             }
 
             if (reconnected || performanceChanged || status.State is not "Stopped")
@@ -1162,11 +1225,16 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(CanStartThermalControl));
         Raise(nameof(ThermalStartBlockedReason));
         Raise(nameof(CanStopThermalControl));
+        Raise(nameof(MayFixedBeOn));
+        Raise(nameof(ShowsStop));
+        Raise(nameof(IsLocked));
+        Raise(nameof(CanRefreshProfiles));
     }
 
     private void RaiseKnowledge()
     {
         Raise(nameof(KnownState));
+        Raise(nameof(PerformanceInSession));
         Raise(nameof(CpuLimits));
         Raise(nameof(GpuLimits));
         Raise(nameof(StopWouldHandOver));

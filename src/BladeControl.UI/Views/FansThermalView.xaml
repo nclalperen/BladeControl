@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              AutomationProperties.Name="{Binding Title}"
              Background="Transparent"
+             controls:Choice.IsLocked="{Binding Connection.IsLocked}"
              xmlns:controls="clr-namespace:BladeControl.UI.Controls">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="{StaticResource PageContentMargin}">
@@ -45,14 +46,32 @@
 
             <Border Style="{StaticResource CardStyle}" Margin="{StaticResource CardGapMargin}">
                 <StackPanel>
-                    <TextBlock Text="COOLING MODE" Style="{StaticResource EyebrowTextStyle}" Margin="0,0,0,10" />
-                    <Border Style="{StaticResource SegmentGroupStyle}" HorizontalAlignment="Left">
-                        <StackPanel Orientation="Horizontal">
-                            <controls:ChoiceButton x:Name="FirmwareChoice" Content="Firmware Auto" IsChecked="{Binding IsFirmwareAutoSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CoolingMode" />
-                            <controls:ChoiceButton x:Name="FixedChoice" Content="Fixed" IsChecked="{Binding IsFixedSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CoolingMode" />
-                            <controls:ChoiceButton x:Name="DynamicChoice" Content="Dynamic Curve" IsChecked="{Binding IsDynamicSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CoolingMode" />
-                        </StackPanel>
-                    </Border>
+                    <Grid Margin="0,0,0,10">
+                        <TextBlock Text="COOLING MODE" Style="{StaticResource EyebrowTextStyle}" />
+                        <TextBlock Text="{Binding Note}" HorizontalAlignment="Right" Style="{StaticResource CaptionTextStyle}" />
+                    </Grid>
+                    <DockPanel>
+                        <!-- Whatever is chosen: the way out must not hide behind a choice. -->
+                        <Button x:Name="StopDynamic" DockPanel.Dock="Right"
+                                Content="Stop Dynamic"
+                                Command="{Binding StopDynamicCommand}"
+                                controls:FocusKeeper.Counterpart="{Binding ElementName=StartDynamic}"
+                                controls:FocusKeeper.Home="{Binding ElementName=DynamicChoice}"
+                                Style="{StaticResource DangerButtonStyle}"
+                                VerticalAlignment="Center"
+                                Visibility="{Binding ShowsStop, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <Border Style="{StaticResource SegmentGroupStyle}" HorizontalAlignment="Left">
+                            <StackPanel Orientation="Horizontal">
+                                <controls:ChoiceButton x:Name="FirmwareChoice" Content="Firmware Auto" IsChecked="{Binding IsFirmwareAutoSelected}" controls:Choice.Mark="{Binding FirmwareMark}" Style="{StaticResource SegmentToggleStyle}" GroupName="CoolingMode" />
+                                <controls:ChoiceButton x:Name="FixedChoice" Content="Fixed" IsChecked="{Binding IsFixedSelected}" controls:Choice.Mark="{Binding FixedMark}" Style="{StaticResource SegmentToggleStyle}" GroupName="CoolingMode" />
+                                <controls:ChoiceButton x:Name="DynamicChoice" Content="Dynamic Curve" IsChecked="{Binding IsDynamicSelected}" controls:Choice.Mark="{Binding DynamicMark}" Style="{StaticResource SegmentToggleStyle}" GroupName="CoolingMode" />
+                            </StackPanel>
+                        </Border>
+                    </DockPanel>
+                    <TextBlock Text="{Binding Unknown}"
+                               Margin="{StaticResource SectionGapMargin}"
+                               Style="{StaticResource CaptionTextStyle}"
+                               Visibility="{Binding HasUnknown, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 </StackPanel>
             </Border>
 
@@ -191,7 +210,6 @@
                                        Visibility="{Binding HasStartBlockedReason, Converter={StaticResource BooleanToVisibilityConverter}}" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button x:Name="StopDynamic" controls:FocusKeeper.Counterpart="{Binding ElementName=StartDynamic}" Content="Stop" Command="{Binding StopDynamicCommand}" Style="{StaticResource DangerButtonStyle}" Margin="0,0,8,0" />
                             <Button x:Name="StartDynamic" controls:FocusKeeper.Counterpart="{Binding ElementName=StopDynamic}" Content="Start built-in default" Command="{Binding StartDynamicCommand}" Style="{StaticResource PrimaryButtonStyle}" />
                         </StackPanel>
                     </Grid>

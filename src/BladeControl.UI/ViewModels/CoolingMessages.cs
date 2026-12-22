@@ -128,14 +128,14 @@ public static class FixedMessage
         "protection still works.";
 
     public static string Title(RuntimeConnection connection) =>
-        !connection.IsFixedInForce
+        !connection.MayFixedBeOn
             ? "Fixed does not watch temperature."
             : $"{InForce(connection)}. Not watching temperature.";
 
     /// <summary>"Fixed 3,500 RPM", or both speeds when they differ.</summary>
     public static string InForce(RuntimeConnection connection) =>
-        connection.FixedTargetsInForce is not { } targets
-            ? "Fixed is on"
+        InUse.IsFixedDoubtful(connection) || connection.FixedTargetsInForce is not { } targets
+            ? "A Fixed speed may still be on"
             : targets.Fan1 == targets.Fan2
                 ? $"Fixed {Display.Rpm(targets.Fan1)}"
                 : $"Fixed {Display.Rpm(targets.Fan1)} and {Display.Rpm(targets.Fan2)}";
@@ -160,13 +160,42 @@ public static class CurrentStateMessage
 
     /// <summary>Null when the runtime cannot vouch for who has the fans.</summary>
     public static string? Cooling(RuntimeConnection connection) =>
-        !connection.IsOnline ? null
-        : connection.RuntimeStateName is "Running" ? "Dynamic is running."
-        : connection.IsFixedInForce && connection.FixedTargetsInForce is not null
-            ? $"The fans are on {FixedMessage.InForce(connection)}."
-        : connection.RuntimeStateName is "Stopped" &&
-            !connection.IsFixedInForce &&
-            connection.Fan?.Mode is { Zone1FanMode: "Auto", Zone2FanMode: "Auto" }
-            ? "The laptop controls the fans."
-        : null;
+        InUse.Cooling(connection) switch
+        {
+            CoolingMode.DynamicCurve => "Dynamic is running.",
+            CoolingMode.Fixed => $"The fans are on {FixedMessage.InForce(connection)}.",
+            CoolingMode.FirmwareAuto => "The laptop controls the fans.",
+            _ => null
+        };
+}
+
+/// <summary>
+/// A change of the cooling: what to say when it failed, and when it reported an error although what
+/// was asked for is now in use.
+/// </summary>
+public sealed record CoolingChange(
+    string Failure,
+    string WorkedAnyway,
+    Func<RuntimeConnection, bool> IsInUse)
+{
+    public static CoolingChange Firmware { get; } = new(
+        "Firmware was not applied.",
+        "Firmware is on, but the change reported an error.",
+        connection => InUse.Cooling(connection) == CoolingMode.FirmwareAuto);
+
+    public static CoolingChange Start { get; } = new(
+        "Dynamic did not start.",
+        "Dynamic is running, but starting it reported an error.",
+        connection => InUse.Cooling(connection) == CoolingMode.DynamicCurve);
+
+    public static CoolingChange Stop { get; } = new(
+        "Dynamic did not stop.",
+        "Dynamic has stopped, but stopping it reported an error.",
+        connection => InUse.Cooling(connection) == CoolingMode.FirmwareAuto);
+
+    public static CoolingChange Fixed(int fan1, int fan2) => new(
+        "Fixed was not applied.",
+        "Fixed is on, but the change reported an error.",
+        connection => InUse.Cooling(connection) == CoolingMode.Fixed &&
+            connection.FixedTargetsInForce == (fan1, fan2));
 }

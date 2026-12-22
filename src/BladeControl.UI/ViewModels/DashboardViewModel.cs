@@ -333,9 +333,10 @@ public sealed class DashboardViewModel : PageViewModel
     public bool HasStartBlockedReason => !string.IsNullOrEmpty(StartBlockedReason);
 
     /// <summary>
-    /// Fixed holds the fans and ignores heat. Shown for as long as it does, not once.
+    /// Fixed holds the fans, or may still hold them, and ignores heat. Shown for as long as it
+    /// does, not once.
     /// </summary>
-    public bool HasFixedNotice => Connection.IsFixedInForce;
+    public bool HasFixedNotice => Connection.MayFixedBeOn;
 
     public string FixedNoticeTitle => FixedMessage.Title(Connection);
 
@@ -524,7 +525,7 @@ public sealed class DashboardViewModel : PageViewModel
         }
 
         (string cpu, string gpu) = _performance.CustomLevels;
-        await RunPerformanceCommandAsync(mode, async (client, token) =>
+        await RunPerformanceCommandAsync(mode, cpu, gpu, async (client, token) =>
         {
             RuntimeCommandResultDto result = await client.ApplyPerformanceProfileAsync(
                 new ApplyPerformanceProfileRequest(
@@ -542,7 +543,7 @@ public sealed class DashboardViewModel : PageViewModel
     }
 
     private async Task StartCoolingAsync() =>
-        await RunCoolingCommandAsync("Dynamic did not start.", async (client, token) =>
+        await RunCoolingCommandAsync(CoolingChange.Start, async (client, token) =>
         {
             RuntimeStatusDto status = await client
                 .StartThermalControlAsync("default", token).ConfigureAwait(false);
@@ -556,7 +557,7 @@ public sealed class DashboardViewModel : PageViewModel
         }).ConfigureAwait(true);
 
     private async Task StopCoolingAsync() =>
-        await RunCoolingCommandAsync("Dynamic did not stop.", async (client, token) =>
+        await RunCoolingCommandAsync(CoolingChange.Stop, async (client, token) =>
         {
             StopThermalControlResultDto result = await client
                 .StopThermalControlAsync(token).ConfigureAwait(false);

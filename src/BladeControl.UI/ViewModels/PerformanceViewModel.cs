@@ -13,6 +13,7 @@ namespace BladeControl.UI.ViewModels;
 public sealed class PolicyOptionViewModel : ObservableObject
 {
     private bool _isSelected;
+    private ChoiceMark _mark = ChoiceMark.NotInUse;
 
     public PolicyOptionViewModel(
         string value,
@@ -43,13 +44,18 @@ public sealed class PolicyOptionViewModel : ObservableObject
 
     public string Tooltip => IsAvailable ? Description : BlockedReason ?? Description;
 
+    /// <summary>What an apply would send. Says nothing about what is in use.</summary>
     public bool IsSelected
     {
         get => _isSelected;
         internal set => Set(ref _isSelected, value);
     }
 
-    public ChoiceMark Mark => _isSelected ? ChoiceMark.InUse : ChoiceMark.NotInUse;
+    public ChoiceMark Mark
+    {
+        get => _mark;
+        internal set => Set(ref _mark, value);
+    }
 }
 
 public sealed class PerformanceViewModel : PageViewModel
@@ -67,6 +73,10 @@ public sealed class PerformanceViewModel : PageViewModel
     private bool _hasCurrentState;
     private bool _pendingInitialized;
     private bool _modeSelectionConfirmed;
+
+    /// <summary>The selection was made by a person, and not copied from the laptop.</summary>
+    private bool _isChoice;
+    private bool _wasEmergency;
 
     /// <param name="allowsCpu">
     /// Which CPU levels can be chosen. <see cref="PerformanceLevelPolicy"/> unless a test locks
@@ -127,7 +137,7 @@ public sealed class PerformanceViewModel : PageViewModel
 
         ApplyCommand = new AsyncRelayCommand(ApplyAsync, () => CanApply);
         RestoreCommand = new RelayCommand(RestoreFromCurrent, () => _hasCurrentState);
-        RefreshCommand = new AsyncRelayCommand(RefreshFromRuntimeAsync, () => Connection.IsOnline);
+        RefreshCommand = new AsyncRelayCommand(RefreshFromRuntimeAsync, () => Connection.CanRefreshProfiles);
         SyncSelectionFlags();
 
         PolicyOptionViewModel Cpu(RazerCpuPerformanceLevel level, string description) =>
@@ -233,11 +243,28 @@ public sealed class PerformanceViewModel : PageViewModel
 
     public bool HasApplyBlockedReason => !string.IsNullOrEmpty(ApplyBlockedReason);
 
-    public string? Note => null;
+    /// <summary>The few words beside the modes.</summary>
+    public string? Note => StateNote.For(
+        Connection,
+        IsModeKnown,
+        Modes.Concat(CpuLevels).Concat(GpuLevels).Any(option => option.Mark == ChoiceMark.Chosen));
 
-    public string? Unknown => null;
+    /// <summary>For how long the mode stays unknown, after an emergency or a fault.</summary>
+    public string? Unknown => StateNote.Unknown(Connection, IsModeKnown);
 
-    public string? RefreshBlockedReason => null;
+    public bool HasUnknown => Unknown is not null;
+
+    /// <summary>Why the laptop cannot be read again. The service refuses it in these states.</summary>
+    public string? RefreshBlockedReason =>
+        !Connection.IsOnline || Connection.CanRefreshProfiles ? null
+        : Connection.RuntimeStateName is not ("Faulted" or "EmergencyHandoff")
+            ? Connection.StaticProfileBlockedReason
+        : Unknown is { } unknown ? $"{Note}. {unknown}."
+        : $"{Note}.";
+
+    public bool HasRefreshBlockedReason => RefreshBlockedReason is not null;
+
+    private bool IsModeKnown => InUse.Performance(Connection) is not null;
 
     /// <summary>The levels a Custom apply would send. Used by the dashboard quick action.</summary>
     public (string CpuLevel, string GpuLevel) CustomLevels =>
@@ -268,6 +295,7 @@ public sealed class PerformanceViewModel : PageViewModel
         _modeSelectionConfirmed = true;
         if (changed || confirmed)
         {
+            _isChoice = true;
             SyncSelectionFlags();
             NotifyPendingSelectionChanged();
         }
@@ -286,6 +314,7 @@ public sealed class PerformanceViewModel : PageViewModel
 
         if (Set(ref _selectedCpuLevel, value, nameof(SelectedCpuLevel)))
         {
+            _isChoice = true;
             SyncSelectionFlags();
             NotifyPendingSelectionChanged();
         }
@@ -304,6 +333,7 @@ public sealed class PerformanceViewModel : PageViewModel
 
         if (Set(ref _selectedGpuLevel, value, nameof(SelectedGpuLevel)))
         {
+            _isChoice = true;
             SyncSelectionFlags();
             NotifyPendingSelectionChanged();
         }
@@ -315,8 +345,7 @@ public sealed class PerformanceViewModel : PageViewModel
     {
         if (!Connection.IsOnline)
         {
-            _pendingInitialized = false;
-            _modeSelectionConfirmed = false;
+            ClearSelection();
         }
 
         PerformanceStateDto? state = Connection.Performance;
@@ -344,10 +373,25 @@ public sealed class PerformanceViewModel : PageViewModel
             _hasCurrentState = false;
             if (Connection.IsOnline && Connection.RuntimeStateName is "Faulted")
             {
+                ClearCurrent();
                 ClearSelection();
             }
         }
 
+        // Nothing can be applied after an emergency, so no choice waits for it.
+        bool isEmergency = Connection.RuntimeStateName is "EmergencyHandoff";
+        if (isEmergency && !_wasEmergency && Connection.IsOnline && state is not null)
+        {
+            SynchronizePendingFromCurrent(state);
+        }
+
+        _wasEmergency = isEmergency;
+        if (IsModeKnown && !HasPendingChanges)
+        {
+            _isChoice = false;
+        }
+
+        SyncMarks();
         RaiseAll(
             nameof(CurrentSummary),
             nameof(PendingSummary),
@@ -356,6 +400,7 @@ public sealed class PerformanceViewModel : PageViewModel
             nameof(ApplyBlockedReason),
             nameof(HasApplyBlockedReason),
             nameof(CanApplyCustomSelection));
+        RaiseNotes();
         ApplyCommand.RaiseCanExecuteChanged();
         RestoreCommand.RaiseCanExecuteChanged();
         RefreshCommand.RaiseCanExecuteChanged();
@@ -396,7 +441,7 @@ public sealed class PerformanceViewModel : PageViewModel
         string mode = _selectedMode;
         string? cpu = IsCustomSelected ? _selectedCpuLevel : null;
         string? gpu = IsCustomSelected ? _selectedGpuLevel : null;
-        await RunPerformanceCommandAsync(mode, async (client, token) =>
+        await RunPerformanceCommandAsync(mode, cpu, gpu, async (client, token) =>
         {
             RuntimeCommandResultDto result = await client.ApplyPerformanceProfileAsync(
                 new ApplyPerformanceProfileRequest(mode, cpu, gpu),
@@ -452,6 +497,7 @@ public sealed class PerformanceViewModel : PageViewModel
             : $"{state.Mode.Zone1PerformanceMode} / {state.Mode.Zone2PerformanceMode}";
         _selectedCpuLevel = state.CpuLevel;
         _selectedGpuLevel = state.GpuLevel;
+        _isChoice = false;
         _pendingInitialized = Connection.IsOnline;
         _modeSelectionConfirmed = zonesAgree && HasAvailableMode(_selectedMode);
         SyncSelectionFlags();
@@ -459,16 +505,21 @@ public sealed class PerformanceViewModel : PageViewModel
         NotifyPendingSelectionChanged();
     }
 
-    /// <summary>
-    /// Ticks nothing after a fault: the mode is unknown and none can be applied. The next state
-    /// that is read fills the selection again.
-    /// </summary>
-    private void ClearSelection()
+    private void ClearCurrent()
     {
         CurrentMode = Display.Unavailable;
         _currentZone2Mode = Display.Unavailable;
         CurrentCpuLevel = Display.Unavailable;
         CurrentGpuLevel = Display.Unavailable;
+    }
+
+    /// <summary>
+    /// Selects nothing after a fault or without the service: the mode is unknown and none can be
+    /// applied. The next state that is read fills the selection again.
+    /// </summary>
+    private void ClearSelection()
+    {
+        _isChoice = false;
         _selectedMode = string.Empty;
         _selectedCpuLevel = string.Empty;
         _selectedGpuLevel = string.Empty;
@@ -498,7 +549,40 @@ public sealed class PerformanceViewModel : PageViewModel
             nameof(ApplyBlockedReason),
             nameof(HasApplyBlockedReason),
             nameof(CanApplyCustomSelection));
+        RaiseNotes();
         ApplyCommand.RaiseCanExecuteChanged();
+    }
+
+    private void RaiseNotes() => RaiseAll(
+        nameof(Note),
+        nameof(Unknown),
+        nameof(HasUnknown),
+        nameof(RefreshBlockedReason),
+        nameof(HasRefreshBlockedReason));
+
+    /// <summary>
+    /// The tick goes to what is in use, the dashed edge to a choice that is not. The levels apply
+    /// only in Custom.
+    /// </summary>
+    private void SyncMarks()
+    {
+        PerformanceStateDto? inUse = InUse.Performance(Connection);
+        string? mode = inUse?.Mode.Zone1PerformanceMode;
+        bool isCustom = mode is "Custom";
+        Mark(Modes, mode, _isChoice ? _selectedMode : null);
+        bool choosesLevels = _isChoice && IsCustomSelected;
+        Mark(CpuLevels, isCustom ? inUse!.CpuLevel : null, choosesLevels ? _selectedCpuLevel : null);
+        Mark(GpuLevels, isCustom ? inUse!.GpuLevel : null, choosesLevels ? _selectedGpuLevel : null);
+
+        static void Mark(IReadOnlyList<PolicyOptionViewModel> options, string? used, string? chosen)
+        {
+            foreach (PolicyOptionViewModel option in options)
+            {
+                option.Mark = option.Value == used ? ChoiceMark.InUse
+                    : option.Value == chosen ? ChoiceMark.Chosen
+                    : ChoiceMark.NotInUse;
+            }
+        }
     }
 
     private void SyncSelectionFlags()
@@ -519,5 +603,7 @@ public sealed class PerformanceViewModel : PageViewModel
             option.IsSelected =
                 string.Equals(option.Value, _selectedGpuLevel, StringComparison.Ordinal);
         }
+
+        SyncMarks();
     }
 }

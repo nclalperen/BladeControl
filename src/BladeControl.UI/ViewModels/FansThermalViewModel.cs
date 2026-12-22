@@ -18,12 +18,13 @@ public enum CoolingMode
 
 public sealed class FansThermalViewModel : PageViewModel
 {
-    private CoolingMode _mode = CoolingMode.FirmwareAuto;
+    private CoolingMode? _mode;
+    private CoolingMode? _choice;
     private int _fan1Target = 3000;
     private int _fan2Target = 3000;
     private bool _linkFans = true;
     private bool _curveLoaded;
-    private bool _modeInitialized;
+    private string? _lockedBy;
     private (int Fan1, int Fan2)? _shownFixedInForce;
 
     public FansThermalViewModel(
@@ -74,26 +75,37 @@ public sealed class FansThermalViewModel : PageViewModel
 
     public int FanRpmIncrement => RuntimeUiPolicy.FanRpmIncrement;
 
-    public CoolingMode Mode
+    /// <summary>
+    /// The mode whose part of the page is open. Setting it is a person's choice; without one it
+    /// follows what is in use. It never says what is in use: the marks do.
+    /// </summary>
+    public CoolingMode? Mode
     {
         get => _mode;
         set
         {
-            if (Set(ref _mode, value))
-            {
-                if (value == CoolingMode.Fixed)
-                {
-                    // Opening Fixed starts from the speed in force, not from an old edit.
-                    _shownFixedInForce = null;
-                    ShowFixedInForce();
-                }
+            _choice = value;
+            Open(value);
+            RaiseMarks();
+        }
+    }
 
-                RaiseAll(
-                    nameof(IsFirmwareAutoSelected),
-                    nameof(IsFixedSelected),
-                    nameof(IsDynamicSelected),
-                    nameof(HasFixedNotice));
+    private void Open(CoolingMode? mode)
+    {
+        if (Set(ref _mode, mode, nameof(Mode)))
+        {
+            if (mode == CoolingMode.Fixed)
+            {
+                // Opening Fixed starts from the speed in force, not from an old edit.
+                _shownFixedInForce = null;
+                ShowFixedInForce();
             }
+
+            RaiseAll(
+                nameof(IsFirmwareAutoSelected),
+                nameof(IsFixedSelected),
+                nameof(IsDynamicSelected),
+                nameof(HasFixedNotice));
         }
     }
 
@@ -139,11 +151,24 @@ public sealed class FansThermalViewModel : PageViewModel
 
     public ChoiceMark DynamicMark => MarkOf(CoolingMode.DynamicCurve);
 
-    public string? Note => null;
+    /// <summary>The few words beside the modes.</summary>
+    public string? Note
+    {
+        get
+        {
+            CoolingMode? inUse = InUse.Cooling(Connection);
+            return StateNote.For(Connection, inUse is not null, _choice is not null && _choice != inUse);
+        }
+    }
 
-    public string? Unknown => null;
+    /// <summary>For how long it stays unknown who has the fans, after a fault.</summary>
+    public string? Unknown =>
+        StateNote.Unknown(Connection, InUse.Cooling(Connection) is not null);
 
-    public bool ShowsStop => IsDynamicSelected;
+    public bool HasUnknown => Unknown is not null;
+
+    /// <summary>Whatever is chosen: the way out must not hide behind a choice.</summary>
+    public bool ShowsStop => Connection.ShowsStop;
 
     public int Fan1Target
     {
@@ -198,8 +223,8 @@ public sealed class FansThermalViewModel : PageViewModel
 
     public string FixedSummary => $"Fan 1 {_fan1Target:N0} RPM · Fan 2 {_fan2Target:N0} RPM";
 
-    /// <summary>Fixed ignores heat, so say so while it is being chosen and while it is on.</summary>
-    public bool HasFixedNotice => IsFixedSelected || Connection.IsFixedInForce;
+    /// <summary>Fixed ignores heat, so say so while it is being chosen and while it may be on.</summary>
+    public bool HasFixedNotice => IsFixedSelected || Connection.MayFixedBeOn;
 
     public string FixedNoticeTitle => FixedMessage.Title(Connection);
 
@@ -245,17 +270,19 @@ public sealed class FansThermalViewModel : PageViewModel
     /// The firmware's own fan report. The Razer 0x0D81 field has not been proven to be a
     /// physical tachometer, so it is labelled as a firmware-reported value throughout.
     /// </summary>
-    public string FirmwareFan1Value => HasCurrentCoolingSnapshot
+    public string FirmwareFan1Value => HasKnownFans
         ? Display.FirmwareFanValue(Connection.Fan?.Fan1Rpm ?? 0)
         : Display.Unavailable;
 
-    public string FirmwareFan2Value => HasCurrentCoolingSnapshot
+    public string FirmwareFan2Value => HasKnownFans
         ? Display.FirmwareFanValue(Connection.Fan?.Fan2Rpm ?? 0)
         : Display.Unavailable;
 
-    public string FirmwareFanMode => HasCurrentCoolingSnapshot
-        ? Display.Text(Connection.Fan?.Mode.Zone1FanMode)
-        : Display.Unavailable;
+    /// <summary>One word when both fans agree, otherwise each fan by itself.</summary>
+    public string FirmwareFanMode =>
+        !HasKnownFans || Connection.KnownState?.Mode is not { } mode ? Display.Unavailable
+        : mode.Zone1FanMode == mode.Zone2FanMode ? Display.Text(mode.Zone1FanMode)
+        : $"Fan 1 {Display.Text(mode.Zone1FanMode)}, fan 2 {Display.Text(mode.Zone2FanMode)}";
 
     public string? ProfileBlockedReason => Connection.StaticProfileBlockedReason;
 
@@ -267,19 +294,9 @@ public sealed class FansThermalViewModel : PageViewModel
 
     public override void Refresh()
     {
-        if (!_modeInitialized && Connection.IsOnline && Connection.Fan is { } fan)
-        {
-            _modeInitialized = true;
-            Mode = Display.IsDynamicSessionEngaged(
-                Connection.IsOnline,
-                Connection.RuntimeStateName)
-                ? CoolingMode.DynamicCurve
-                : string.Equals(fan.Mode.Zone1FanMode, "Auto", StringComparison.Ordinal)
-                    ? CoolingMode.FirmwareAuto
-                    : CoolingMode.Fixed;
-        }
-
+        FollowWhatIsInUse();
         ShowFixedInForce();
+        RaiseMarks();
 
         RaiseAll(
             nameof(EffectiveFanTarget), nameof(ActiveCurve),
@@ -341,6 +358,32 @@ public sealed class FansThermalViewModel : PageViewModel
     }
 
     /// <summary>
+    /// Opens the part of what is in use, unless the person has chosen another. When it is not known
+    /// what is in use, what is open stays open: that can be over in a second. After a fault or
+    /// without the service it closes, and an emergency ends every choice too.
+    /// </summary>
+    private void FollowWhatIsInUse()
+    {
+        CoolingMode? inUse = InUse.Cooling(Connection);
+        string? lockedBy = !Connection.IsOnline ? "Offline"
+            : Connection.RuntimeStateName is "Faulted" or "EmergencyHandoff"
+                ? Connection.RuntimeStateName
+                : null;
+        if (lockedBy is not null && lockedBy != _lockedBy)
+        {
+            _choice = null;
+            Open(inUse);
+        }
+
+        _lockedBy = lockedBy;
+        if (inUse is not null && (_choice is null || _choice == inUse))
+        {
+            _choice = null;
+            Open(inUse);
+        }
+    }
+
+    /// <summary>
     /// Moves the sliders to the Fixed speeds in force, once each time those change, so that a
     /// poll never fights someone who is moving a slider.
     /// </summary>
@@ -368,36 +411,23 @@ public sealed class FansThermalViewModel : PageViewModel
     }
 
     /// <summary>
-    /// Runs a cooling command and, when it fails, puts the choice back on what the runtime
-    /// reports. When the runtime cannot say, the choice stays where it was.
+    /// Runs a cooling command and, when it fails, drops the choice for what is in use. When that is
+    /// not known, the choice stays where it was.
     /// </summary>
     private async Task RunAndFollowAsync(
-        string failure,
+        CoolingChange change,
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command)
     {
-        await RunCoolingCommandAsync(failure, command).ConfigureAwait(true);
-        if (!StatusIsError || !Connection.IsOnline)
+        await RunCoolingCommandAsync(change, command).ConfigureAwait(true);
+        if (StatusIsError && InUse.Cooling(Connection) is not null)
         {
-            return;
-        }
-
-        if (Display.IsDynamicSessionEngaged(true, Connection.RuntimeStateName))
-        {
-            Mode = CoolingMode.DynamicCurve;
-        }
-        else if (Connection.IsFixedInForce)
-        {
-            Mode = CoolingMode.Fixed;
-        }
-        else if (Connection.RuntimeStateName is "Stopped" &&
-            Connection.Fan?.Mode.Zone1FanMode is "Auto")
-        {
-            Mode = CoolingMode.FirmwareAuto;
+            _choice = null;
+            Refresh();
         }
     }
 
     private async Task ApplyFirmwareAutoAsync() =>
-        await RunAndFollowAsync("Firmware was not applied.", async (client, token) =>
+        await RunAndFollowAsync(CoolingChange.Firmware, async (client, token) =>
         {
             RuntimeCommandResultDto result = await client.ApplyFanProfileAsync(
                 new ApplyFanProfileRequest("Auto", null, null),
@@ -409,7 +439,7 @@ public sealed class FansThermalViewModel : PageViewModel
     {
         int fan1 = _fan1Target;
         int fan2 = _fan2Target;
-        await RunAndFollowAsync("Fixed was not applied.", async (client, token) =>
+        await RunAndFollowAsync(CoolingChange.Fixed(fan1, fan2), async (client, token) =>
         {
             RuntimeCommandResultDto result = await client.ApplyFanProfileAsync(
                 new ApplyFanProfileRequest("Fixed", fan1, fan2),
@@ -419,7 +449,7 @@ public sealed class FansThermalViewModel : PageViewModel
     }
 
     private async Task StartDynamicAsync() =>
-        await RunAndFollowAsync("Dynamic did not start.", async (client, token) =>
+        await RunAndFollowAsync(CoolingChange.Start, async (client, token) =>
         {
             RuntimeStatusDto status = await client
                 .StartThermalControlAsync("default", token).ConfigureAwait(false);
@@ -432,7 +462,7 @@ public sealed class FansThermalViewModel : PageViewModel
         }).ConfigureAwait(true);
 
     private async Task StopDynamicAsync() =>
-        await RunAndFollowAsync("Dynamic did not stop.", async (client, token) =>
+        await RunAndFollowAsync(CoolingChange.Stop, async (client, token) =>
         {
             StopThermalControlResultDto result = await client
                 .StopThermalControlAsync(token).ConfigureAwait(false);
@@ -485,9 +515,7 @@ public sealed class FansThermalViewModel : PageViewModel
         Connection.IsOnline,
         Connection.RuntimeStateName);
 
-    private bool HasCurrentCoolingSnapshot => Display.HasCurrentCoolingSnapshot(
-        Connection.IsOnline,
-        Connection.RuntimeStateName);
+    private bool HasKnownFans => Connection.KnownState is not null;
 
     private static RuntimeCommandOutcome Describe(RuntimeCommandResultDto result, string success)
     {
@@ -500,7 +528,18 @@ public sealed class FansThermalViewModel : PageViewModel
     }
 
     private ChoiceMark MarkOf(CoolingMode mode) =>
-        _mode == mode ? ChoiceMark.InUse : ChoiceMark.NotInUse;
+        InUse.Cooling(Connection) == mode ? ChoiceMark.InUse
+        : _choice == mode ? ChoiceMark.Chosen
+        : ChoiceMark.NotInUse;
+
+    private void RaiseMarks() => RaiseAll(
+        nameof(FirmwareMark),
+        nameof(FixedMark),
+        nameof(DynamicMark),
+        nameof(Note),
+        nameof(Unknown),
+        nameof(HasUnknown),
+        nameof(ShowsStop));
 
     private int Snap(int value)
     {

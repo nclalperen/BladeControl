@@ -524,7 +524,7 @@ public sealed class ViewModelPolicyTests
             new UiSettings { MinimizeToTray = false },
             isDesignPreview: true,
             _ => { });
-        Assert.AreEqual(CoolingMode.FirmwareAuto, shell.FansThermal.Mode);
+        Assert.IsNull(shell.FansThermal.Mode);
 
         client.IsOnline = true;
         await connection.PollOnceAsync(CancellationToken.None);
@@ -542,6 +542,12 @@ public sealed class ViewModelPolicyTests
                 state: "Stopped",
                 currentProfile: "Fan/Fixed",
                 effectiveFanTargetRpm: 4_200),
+            PerformanceState = new PerformanceStateDto(
+                new RuntimeModeDto("Balanced", "Manual", "Balanced", "Manual"),
+                "Medium",
+                "Low",
+                4_200,
+                4_200),
             FanState = new FanStateDto(
                 new RuntimeModeDto("Balanced", "Manual", "Balanced", "Manual"),
                 4_200,
@@ -581,6 +587,12 @@ public sealed class ViewModelPolicyTests
                 state: "Stopped",
                 currentProfile: null,
                 effectiveFanTargetRpm: 4_200),
+            PerformanceState = new PerformanceStateDto(
+                new RuntimeModeDto("Balanced", "Manual", "Balanced", "Manual"),
+                "Medium",
+                "Low",
+                4_200,
+                4_200),
             FanState = new FanStateDto(
                 new RuntimeModeDto("Balanced", "Manual", "Balanced", "Manual"),
                 4_200,
@@ -602,7 +614,7 @@ public sealed class ViewModelPolicyTests
         Assert.AreEqual(Display.Unavailable, shell.Dashboard.FanTarget);
         Assert.AreEqual(Display.Unavailable, shell.FansThermal.EffectiveFanTarget);
         Assert.AreEqual(Display.FirmwareFanValue(4_200), shell.FansThermal.FirmwareFan1Value);
-        Assert.AreEqual("selected target · not applied", compact.FanCaption);
+        Assert.AreEqual("not known", compact.FanCaption);
         Assert.AreEqual("Stopped · no Dynamic session", compact.FooterText);
 
         DiagnosticItem runtime = shell.Diagnostics.Runtime.Items.Single(item =>
@@ -875,6 +887,12 @@ public sealed class ViewModelPolicyTests
                     state: state,
                     currentProfile: state == "Stopped" ? "Fan/Fixed" : "Thermal/default",
                     effectiveFanTargetRpm: 4_200),
+                PerformanceState = new PerformanceStateDto(
+                    new RuntimeModeDto("Balanced", "Manual", "Balanced", "Manual"),
+                    "Medium",
+                    "Low",
+                    4_200,
+                    4_200),
                 FanState = new FanStateDto(
                     new RuntimeModeDto("Balanced", "Manual", "Balanced", "Manual"),
                     4_200,

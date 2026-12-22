@@ -1,0 +1,109 @@
+using BladeControl.Runtime;
+using BladeControl.UI.Services;
+
+namespace BladeControl.UI.ViewModels;
+
+/// <summary>
+/// What is really in use, in the service's own words. Null means not known, and then nothing may
+/// have a tick.
+/// </summary>
+public static class InUse
+{
+    public static CoolingMode? Cooling(RuntimeConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        if (!connection.ServiceAnswers)
+        {
+            return null;
+        }
+
+        return connection.RuntimeStateName switch
+        {
+            "Running" => CoolingMode.DynamicCurve,
+
+            // Reported only once the handover was confirmed. Nothing is read after it.
+            "EmergencyHandoff" => CoolingMode.FirmwareAuto,
+            "Stopped" when connection.KnownState?.Mode is { } fans => connection.IsFixedInForce
+                ? connection.FixedTargetsInForce is not null && AreBoth(fans, "Manual")
+                    ? CoolingMode.Fixed
+                    : null
+                : AreBoth(fans, "Auto")
+                    ? CoolingMode.FirmwareAuto
+                    : null,
+            _ => null
+        };
+    }
+
+    /// <summary>The mode and levels in use. Null also when the two halves of the laptop disagree.</summary>
+    public static PerformanceStateDto? Performance(RuntimeConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        PerformanceStateDto? state = connection.RuntimeStateName switch
+        {
+            "Stopped" => connection.KnownState,
+            "Running" => connection.PerformanceInSession,
+            "EmergencyHandoff" when connection.ServiceAnswers =>
+                connection.Status?.PerformanceAfterEmergency,
+            _ => null
+        };
+        return state?.Mode is { } mode && mode.Zone1PerformanceMode == mode.Zone2PerformanceMode
+            ? state
+            : null;
+    }
+
+    /// <summary>
+    /// The service reports a Fixed, but no speed for it, or a fan was read that is not in Manual.
+    /// </summary>
+    public static bool IsFixedDoubtful(RuntimeConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return connection.IsFixedInForce &&
+            (connection.FixedTargetsInForce is null ||
+             connection.KnownState?.Mode is { } fans && !AreBoth(fans, "Manual"));
+    }
+
+    private static bool AreBoth(RuntimeModeDto mode, string fans) =>
+        mode.Zone1FanMode == fans && mode.Zone2FanMode == fans;
+}
+
+/// <summary>The few words beside a row of choices.</summary>
+public static class StateNote
+{
+    /// <summary>Why nothing can be changed, that it is not known what is in use, or what is not applied.</summary>
+    public static string? For(RuntimeConnection connection, bool isKnown, bool isChosen)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return Lock(connection) ??
+            (isKnown ? isChosen ? "Not applied yet" : null
+            : !connection.IsOnline ? "Not known"
+            : connection.RuntimeStateName switch
+            {
+                "Starting" => "Dynamic is starting",
+                "Stopping" => "Dynamic is stopping",
+                _ => connection.IsCommandInFlight ? "Changing…" : "Not known"
+            });
+    }
+
+    /// <summary>For how long it stays unknown what is in use, after an emergency or a fault.</summary>
+    public static string? Unknown(RuntimeConnection connection, bool isKnown)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return isKnown || !connection.IsLocked ? null
+            : StopCouldEndIt(connection) ? "Not known while this lasts"
+            : "Not known until you restart Windows";
+    }
+
+    private static string? Lock(RuntimeConnection connection) =>
+        !connection.IsLocked ? null
+        : StopCouldEndIt(connection) ? "Locked by a fault"
+        : "Locked, restart Windows";
+
+    /// <summary>
+    /// Without an emergency a new Stop that succeeds ends the fault. Restarting would be the wrong
+    /// advice there.
+    /// </summary>
+    private static bool StopCouldEndIt(RuntimeConnection connection) =>
+        connection.RuntimeStateName is "Faulted" &&
+        string.IsNullOrWhiteSpace(connection.Status?.EmergencyStatus) &&
+        connection.StopWouldHandOver;
+}

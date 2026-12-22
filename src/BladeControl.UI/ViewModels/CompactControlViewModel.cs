@@ -265,29 +265,28 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public ChoiceMark DynamicMark => Fans.DynamicMark;
 
-    public bool ShowsStop => IsDynamicSelected && IsDynamicRunning;
+    public bool ShowsStop => Fans.ShowsStop;
 
-    /// <summary>Firmware owns the fans, whichever profile it is running.</summary>
+    // The selected ones below open a part of the panel. They say nothing about what is in use.
     public bool IsFirmwareSelected => Fans.Mode == CoolingMode.FirmwareAuto;
 
     /// <summary>Which firmware curve is running, named rather than duplicated as a control.</summary>
-    public string FirmwareCurveLabel => Performance.SelectedMode is "Silent" or "Balanced"
-        ? $"{Performance.SelectedMode} curve"
-        : "firmware curve";
+    public string FirmwareCurveLabel =>
+        InUse.Performance(Connection)?.Mode.Zone1PerformanceMode switch
+        {
+            "Silent" => "Silent curve",
+            "Balanced" => "Balanced curve",
+            _ => "firmware curve"
+        };
 
     /// <summary>
-    /// The line under a ticked Firmware. The tick alone does not prove the firmware has the
-    /// fans, so the claim is made only when nothing the runtime reports contradicts it.
+    /// The line under Firmware. It claims the fans for the firmware only when Firmware is in use.
     /// </summary>
-    public string? FirmwareDetail => !Connection.IsOnline
+    public string? FirmwareDetail => EmergencyMessage.For(Connection) is not null
         ? null
-        : Connection.RuntimeStateName is "Stopped" &&
-            !Connection.IsFixedInForce &&
-            Connection.Fan?.Mode is { Zone1FanMode: "Auto", Zone2FanMode: "Auto" }
+        : InUse.Cooling(Connection) == CoolingMode.FirmwareAuto
             ? $"Firmware owns cooling · following the {FirmwareCurveLabel}."
-            : EmergencyMessage.For(Connection) is null
-                ? CurrentStateMessage.Cooling(Connection)
-                : null;
+            : CurrentStateMessage.Cooling(Connection);
 
     public bool HasFirmwareDetail => IsFirmwareSelected && FirmwareDetail is not null;
 
@@ -403,7 +402,8 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
                 Display.HasCurrentCoolingSnapshot(
                     Connection.IsOnline,
                     Connection.RuntimeStateName) &&
-                IsFirmwareSelected)
+                Fans.FirmwareMark == ChoiceMark.InUse &&
+                !IsFixedSelected)
             {
                 // The direct fan profile has no timestamp. Stable Stopped state lets us show
                 // the snapshot as context, but not promote it to a current ownership claim.
@@ -431,6 +431,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
                     "Faulted" => "runtime fault · open Diagnostics",
                     "Starting" => "session starting",
                     "Stopping" => "session stopping",
+                    "Stopped" => "not known",
                     _ => "target unavailable"
                 };
                 return ("FAN", Display.Unavailable, caption,
@@ -439,9 +440,11 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
             if (authoritativeFixed)
             {
+                bool doubtful = InUse.IsFixedDoubtful(Connection);
                 return Connection.Status?.CurrentEffectiveFanTargetRpm is { } target
                     ? ("FAN", target.ToString("N0", CultureInfo.CurrentCulture),
-                        "target", StatusTone.Good)
+                        doubtful ? "target · not confirmed" : "target",
+                        doubtful ? StatusTone.Warning : StatusTone.Good)
                     : ("FAN", Display.Unavailable,
                         "fixed target unavailable", StatusTone.Warning);
             }
@@ -470,6 +473,11 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             }
 
             string? state = Connection.RuntimeStateName;
+            if (InUse.IsFixedDoubtful(Connection))
+            {
+                return ("Fixed may still be on", StatusTone.Warning);
+            }
+
             if (state is "Running" && Fans.EffectiveFanTarget == Display.Unavailable)
             {
                 return ("Dynamic · target unavailable", StatusTone.Warning);
@@ -522,6 +530,8 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             nameof(CpuTemperature), nameof(GpuTemperature),
             nameof(TelemetryCaption), nameof(TelemetryTone),
             nameof(IsBalancedSelected), nameof(IsSilentSelected), nameof(IsCustomSelected),
+            nameof(BalancedMark), nameof(SilentMark), nameof(CustomMark),
+            nameof(FirmwareMark), nameof(FixedMark), nameof(DynamicMark), nameof(ShowsStop),
             nameof(IsFirmwareSelected), nameof(FirmwareCurveLabel),
             nameof(IsFixedSelected), nameof(IsDynamicSelected),
             nameof(IsDynamicRunning), nameof(IsDynamicStopped),

@@ -25,15 +25,18 @@ internal static class LayoutCheck
     /// </summary>
     private static readonly Dictionary<string, Lowest> SmallPanel = new(StringComparer.Ordinal)
     {
-        ["emergency-heat"] = new("Start Dynamic Cooling", IsButton: true),
-        ["emergency-silent"] = new("Start Dynamic Cooling", IsButton: true),
-        ["emergency-no-readings"] = new("Start Dynamic Cooling"),
+        ["emergency-heat"] = new("Stop Dynamic Cooling", IsButton: true),
+        ["emergency-silent"] = new("Stop Dynamic Cooling", IsButton: true),
+        ["emergency-no-readings"] = new("Stop Dynamic Cooling", IsButton: true),
         ["emergency-then-offline"] = new("Not connected to the BladeControl service.", Lines: 2),
-        ["emergency-unconfirmed"] = new("Locked after an emergency."),
+        ["emergency-unconfirmed"] = new("Stop Dynamic Cooling", IsButton: true),
+        ["fault"] = new("Stop Dynamic Cooling", IsButton: true),
+        ["fault-stop-again"] = new("Stop Dynamic Cooling", IsButton: true),
         ["fixed"] = new("Apply Fixed", IsButton: true),
         ["fixed-chosen"] = new("Apply Fixed", IsButton: true),
         ["fixed-dynamic-chosen"] = new("Settings"),
-        ["offline"] = new("Apply Fixed", IsButton: true)
+        ["fixed-unconfirmed"] = new("Settings"),
+        ["offline"] = new("Settings")
     };
 
     public static IReadOnlyCollection<string> Problems => Found;

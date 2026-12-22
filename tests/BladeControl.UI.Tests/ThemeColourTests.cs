@@ -201,6 +201,39 @@ public sealed partial class ThemeColourTests
             yield return new Button { Content = style, Style = (Style)theme[style] };
         }
 
+        foreach (ChoiceMark mark in Enum.GetValues<ChoiceMark>())
+        {
+            foreach (bool open in new[] { false, true })
+            {
+                var segment = new RadioButton
+                {
+                    Content = $"Segment {mark}",
+                    IsChecked = open,
+                    Style = (Style)theme["SegmentToggleStyle"]
+                };
+                Choice.SetMark(segment, mark);
+                yield return segment;
+                var locked = new RadioButton
+                {
+                    Content = $"Locked segment {mark}",
+                    IsChecked = open,
+                    Style = (Style)theme["SegmentToggleStyle"]
+                };
+                Choice.SetMark(locked, mark);
+                Choice.SetIsLocked(locked, true);
+                yield return locked;
+            }
+
+            var level = new ListBoxItem
+            {
+                Content = $"Level {mark}",
+                IsEnabled = true,
+                Style = (Style)theme["CompactPolicyItemStyle"]
+            };
+            Choice.SetMark(level, mark);
+            yield return level;
+        }
+
         foreach (bool chosen in new[] { false, true })
         {
             yield return new RadioButton

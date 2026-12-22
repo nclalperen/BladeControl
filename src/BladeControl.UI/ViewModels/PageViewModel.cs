@@ -194,6 +194,8 @@ public abstract class PageViewModel : ObservableObject
     /// </summary>
     protected Task RunPerformanceCommandAsync(
         string mode,
+        string? cpuLevel,
+        string? gpuLevel,
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command)
     {
         string? before = CurrentStateMessage.Performance(Connection);
@@ -202,14 +204,23 @@ public abstract class PageViewModel : ObservableObject
             $"{mode} was not applied.",
             () => CurrentStateMessage.Performance(Connection) is { } now
                 ? $"The laptop is {(now == before ? "still" : "now")} on {now}."
+                : null,
+            () => InUse.Performance(Connection) is { } state &&
+                state.Mode.Zone1PerformanceMode == mode &&
+                (mode != "Custom" || (state.CpuLevel == cpuLevel && state.GpuLevel == gpuLevel))
+                ? $"{mode} is on, but the change reported an error."
                 : null);
     }
 
     /// <summary>Runs a cooling change, whose failure message also says who has the fans.</summary>
     protected Task RunCoolingCommandAsync(
-        string failure,
+        CoolingChange change,
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command) =>
-        RunCommandAsync(command, failure, () => CurrentStateMessage.Cooling(Connection));
+        RunCommandAsync(
+            command,
+            change.Failure,
+            () => CurrentStateMessage.Cooling(Connection),
+            () => change.IsInUse(Connection) ? change.WorkedAnyway : null);
 
     /// <summary>
     /// Issues one state-changing runtime command, surfaces its result, and re-reads the
@@ -220,16 +231,22 @@ public abstract class PageViewModel : ObservableObject
     /// <param name="describeCurrent">
     /// What the laptop is on instead, read after the failure, or null when that is not known.
     /// </param>
+    /// <param name="describeWorkedAnyway">
+    /// What to say in place of <paramref name="failure"/> when what was asked for is in use after
+    /// all, or null when it is not.
+    /// </param>
     protected async Task RunCommandAsync(
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
         string failure,
-        Func<string?> describeCurrent)
+        Func<string?> describeCurrent,
+        Func<string?> describeWorkedAnyway)
     {
         _commandsRunning++;
         _faultedDuringCommand = false;
         try
         {
-            await RunAndReportAsync(command, failure, describeCurrent).ConfigureAwait(true);
+            await RunAndReportAsync(command, failure, describeCurrent, describeWorkedAnyway)
+                .ConfigureAwait(true);
         }
         finally
         {
@@ -241,7 +258,8 @@ public abstract class PageViewModel : ObservableObject
     private async Task RunAndReportAsync(
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
         string failure,
-        Func<string?> describeCurrent)
+        Func<string?> describeCurrent,
+        Func<string?> describeWorkedAnyway)
     {
         ClearStatus();
         RuntimeCommandOutcome outcome = await Connection
@@ -261,7 +279,11 @@ public abstract class PageViewModel : ObservableObject
                 // A refused command can still have changed the runtime's state, so the message
                 // describes a fresh status rather than the one from before the command.
                 await Connection.PollOnceAsync(Lifetime).ConfigureAwait(true);
-                if (known && describeCurrent() is { } current)
+                if (describeWorkedAnyway() is { } worked)
+                {
+                    StatusMessage = $"{worked} {outcome.Message}";
+                }
+                else if (known && describeCurrent() is { } current)
                 {
                     StatusMessage = $"{failure} {current} {outcome.Message}";
                 }

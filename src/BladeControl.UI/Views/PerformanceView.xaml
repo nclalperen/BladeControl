@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              AutomationProperties.Name="{Binding Title}"
              Background="Transparent"
+             controls:Choice.IsLocked="{Binding Connection.IsLocked}"
              xmlns:controls="clr-namespace:BladeControl.UI.Controls">
     <UserControl.Resources>
         <Style x:Key="PolicyListStyle" TargetType="ListBox">
@@ -28,6 +29,7 @@
             <Setter Property="Padding" Value="0" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="IsEnabled" Value="{Binding IsAvailable}" />
+            <Setter Property="controls:Choice.Mark" Value="{Binding Mark}" />
             <Setter Property="ToolTip" Value="{Binding Tooltip}" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
@@ -47,9 +49,9 @@
                                     </ContentPresenter.Resources>
                                 </ContentPresenter>
                             </Border>
-                            <!-- Locked: the outline is dashed, so it does not rest on a paler colour. -->
-                            <Rectangle x:Name="LockedOutline"
-                                       Stroke="{StaticResource BorderStrongBrush}"
+                            <!-- Chosen, not applied yet. A locked choice has no edge, so the two cannot be mixed up. -->
+                            <Rectangle x:Name="ChosenOutline"
+                                       Stroke="{TemplateBinding Foreground}"
                                        StrokeThickness="1"
                                        StrokeDashArray="4 3"
                                        RadiusX="10"
@@ -61,24 +63,40 @@
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="OptionBorder" Property="Background" Value="{StaticResource SurfaceHoverBrush}" />
                             </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
+                            <Trigger Property="controls:Choice.Mark" Value="InUse">
                                 <Setter TargetName="OptionBorder" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
                                 <Setter TargetName="OptionBorder" Property="Background" Value="{StaticResource AccentBrush}" />
                                 <Setter Property="Foreground" Value="{StaticResource ChosenTextBrush}" />
+                                <Setter Property="AutomationProperties.HelpText" Value="In use" />
+                            </Trigger>
+                            <Trigger Property="controls:Choice.Mark" Value="Chosen">
+                                <Setter TargetName="OptionBorder" Property="BorderBrush" Value="{StaticResource TransparentBrush}" />
+                                <Setter TargetName="ChosenOutline" Property="Visibility" Value="Visible" />
+                                <Setter Property="AutomationProperties.HelpText" Value="Chosen, not applied yet" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
                                 <Setter TargetName="OptionBorder" Property="Background" Value="{StaticResource TransparentBrush}" />
                                 <Setter TargetName="OptionBorder" Property="BorderBrush" Value="{StaticResource TransparentBrush}" />
-                                <Setter TargetName="LockedOutline" Property="Visibility" Value="Visible" />
                                 <Setter Property="Cursor" Value="Arrow" />
                             </Trigger>
                             <MultiTrigger>
                                 <MultiTrigger.Conditions>
-                                    <Condition Property="IsSelected" Value="True" />
+                                    <Condition Property="controls:Choice.Mark" Value="InUse" />
                                     <Condition Property="IsEnabled" Value="False" />
                                 </MultiTrigger.Conditions>
-                                <Setter TargetName="OptionBorder" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                                <Setter TargetName="OptionBorder" Property="BorderBrush" Value="{StaticResource TextMutedBrush}" />
+                                <Setter TargetName="OptionBorder" Property="Background" Value="{StaticResource TextMutedBrush}" />
+                                <Setter Property="Foreground" Value="{StaticResource ChosenTextBrush}" />
+                            </MultiTrigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="controls:Choice.Mark" Value="InUse" />
+                                    <Condition Property="controls:Choice.IsLocked" Value="True" />
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="OptionBorder" Property="BorderBrush" Value="{StaticResource TextMutedBrush}" />
+                                <Setter TargetName="OptionBorder" Property="Background" Value="{StaticResource TextMutedBrush}" />
+                                <Setter Property="Foreground" Value="{StaticResource ChosenTextBrush}" />
                             </MultiTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -87,42 +105,35 @@
         </Style>
         <DataTemplate x:Key="PolicyOptionTemplate">
             <StackPanel>
-                <TextBlock Text="{Binding Label}">
-                    <TextBlock.Style>
-                        <!-- A locked level is written thin, unless it is the chosen one. -->
-                        <Style TargetType="TextBlock" BasedOn="{StaticResource ControlTextStyle}">
-                            <Setter Property="FontWeight" Value="SemiBold" />
-                            <Style.Triggers>
-                                <Trigger Property="IsEnabled" Value="False">
-                                    <Setter Property="FontWeight" Value="Normal" />
-                                </Trigger>
-                                <MultiDataTrigger>
-                                    <MultiDataTrigger.Conditions>
-                                        <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
-                                        <Condition Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="False" />
-                                    </MultiDataTrigger.Conditions>
-                                    <Setter Property="FontWeight" Value="SemiBold" />
-                                </MultiDataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
+                <StackPanel Orientation="Horizontal">
+                    <Path x:Name="Tick" Style="{StaticResource TickStyle}"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" />
+                    <TextBlock Text="{Binding Label}">
+                        <TextBlock.Style>
+                            <!-- A locked level is written thin, unless it is the one in use. -->
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource ControlTextStyle}">
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                                <Style.Triggers>
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter Property="FontWeight" Value="Normal" />
+                                    </Trigger>
+                                    <DataTrigger Binding="{Binding Mark}" Value="InUse">
+                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
                 <TextBlock Text="{Binding Description}"
                            Margin="{StaticResource LabelValueMargin}"
                            TextWrapping="Wrap">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource CaptionTextStyle}">
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                <DataTrigger Binding="{Binding Mark}" Value="InUse">
                                     <Setter Property="Foreground" Value="{StaticResource ChosenCaptionBrush}" />
                                 </DataTrigger>
-                                <MultiDataTrigger>
-                                    <MultiDataTrigger.Conditions>
-                                        <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
-                                        <Condition Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="False" />
-                                    </MultiDataTrigger.Conditions>
-                                    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
-                                </MultiDataTrigger>
                             </Style.Triggers>
                         </Style>
                     </TextBlock.Style>
@@ -135,16 +146,9 @@
                             <Setter Property="Foreground" Value="{StaticResource WarningTextBrush}" />
                             <Setter Property="Visibility" Value="Visible" />
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                <DataTrigger Binding="{Binding Mark}" Value="InUse">
                                     <Setter Property="Foreground" Value="{StaticResource ChosenCaptionBrush}" />
                                 </DataTrigger>
-                                <MultiDataTrigger>
-                                    <MultiDataTrigger.Conditions>
-                                        <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
-                                        <Condition Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="False" />
-                                    </MultiDataTrigger.Conditions>
-                                    <Setter Property="Foreground" Value="{StaticResource WarningTextBrush}" />
-                                </MultiDataTrigger>
                                 <DataTrigger Binding="{Binding IsAvailable}" Value="True">
                                     <Setter Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>
@@ -153,6 +157,11 @@
                     </TextBlock.Style>
                 </TextBlock>
             </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Mark}" Value="InUse">
+                    <Setter TargetName="Tick" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
     </UserControl.Resources>
 
@@ -181,16 +190,28 @@
                             </TextBlock.Style>
                         </TextBlock>
                     </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Content="Restore selection" Command="{Binding RestoreCommand}" Style="{StaticResource GhostButtonStyle}" Margin="0,0,7,0" />
-                        <Button Content="Refresh" Command="{Binding RefreshCommand}" Style="{StaticResource SecondaryButtonStyle}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button Content="Restore selection" Command="{Binding RestoreCommand}" Style="{StaticResource GhostButtonStyle}" Margin="0,0,7,0" />
+                            <Button Content="Refresh" Command="{Binding RefreshCommand}" Style="{StaticResource SecondaryButtonStyle}" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding RefreshBlockedReason}"
+                                   Margin="{StaticResource LabelValueMargin}"
+                                   MaxWidth="250"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   TextAlignment="Right"
+                                   TextWrapping="Wrap"
+                                   Visibility="{Binding HasRefreshBlockedReason, Converter={StaticResource BooleanToVisibilityConverter}}" />
                     </StackPanel>
                 </Grid>
             </Border>
 
             <Border Style="{StaticResource CardStyle}" Margin="{StaticResource CardGapMargin}">
                 <StackPanel>
-                    <TextBlock Text="MODE" Style="{StaticResource EyebrowTextStyle}" />
+                    <Grid>
+                        <TextBlock Text="MODE" Style="{StaticResource EyebrowTextStyle}" />
+                        <TextBlock Text="{Binding Note}" HorizontalAlignment="Right" Style="{StaticResource CaptionTextStyle}" />
+                    </Grid>
                     <TextBlock Text="Choose one of the Runtime Core V1 validated profiles."
                                Margin="0,5,0,12"
                                Style="{StaticResource CaptionTextStyle}" />

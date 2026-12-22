@@ -291,7 +291,7 @@ public sealed class CoolingMessageTests
     }
 
     /// <summary>
-    /// Other software can take one fan while the service is stopped, and Firmware stays ticked.
+    /// Other software can take one fan while the service is stopped. Firmware loses its tick then.
     /// </summary>
     [DataTestMethod]
     [DataRow("Manual", "Auto")]
@@ -303,13 +303,10 @@ public sealed class CoolingMessageTests
         using var compact = new CompactControlViewModel(shell);
         StringAssert.StartsWith(compact.FirmwareDetail!, "Firmware owns cooling");
 
-        client.FanState = client.FanState with
-        {
-            Mode = new RuntimeModeDto("Balanced", zone1, "Balanced", zone2)
-        };
+        SetFans(client, zone1, zone2, 3000, 3000);
         await shell.Connection.RefreshProfilesNowAsync(CancellationToken.None);
 
-        Assert.IsTrue(compact.IsFirmwareSelected);
+        Assert.AreEqual(ChoiceMark.NotInUse, compact.FirmwareMark);
         Assert.IsNull(compact.FirmwareDetail);
         Assert.IsFalse(compact.HasFirmwareDetail);
     }
@@ -350,24 +347,43 @@ public sealed class CoolingMessageTests
     };
 
     /// <summary>A stopped runtime with no speed to name, and the fans as they were read.</summary>
-    private static FakeRuntimeUiClient Cooling(string? profile, string zone1, string zone2) =>
-        new()
-        {
-            Status = RuntimeUiSampleData.Status(currentProfile: profile),
-            FanState = new FanStateDto(
-                new RuntimeModeDto("Balanced", zone1, "Balanced", zone2),
-                3000,
-                3000)
-        };
-
-    private static FakeRuntimeUiClient Fixed(int fan1, int fan2) => new()
+    private static FakeRuntimeUiClient Cooling(string? profile, string zone1, string zone2)
     {
-        Status = RuntimeUiSampleData.Status(
-            currentProfile: "Fan/Fixed",
-            effectiveFanTargetRpm: Math.Max(fan1, fan2)),
-        FanState = new FanStateDto(
-            new RuntimeModeDto("Balanced", "Manual", "Balanced", "Manual"),
-            fan1,
-            fan2)
-    };
+        var client = new FakeRuntimeUiClient
+        {
+            Status = RuntimeUiSampleData.Status(currentProfile: profile)
+        };
+        SetFans(client, zone1, zone2, 3000, 3000);
+        return client;
+    }
+
+    private static FakeRuntimeUiClient Fixed(int fan1, int fan2)
+    {
+        var client = new FakeRuntimeUiClient
+        {
+            Status = RuntimeUiSampleData.Status(
+                currentProfile: "Fan/Fixed",
+                effectiveFanTargetRpm: Math.Max(fan1, fan2))
+        };
+        SetFans(client, "Manual", "Manual", fan1, fan2);
+        return client;
+    }
+
+    /// <summary>One laptop: both of its answers say the same about the fans.</summary>
+    private static void SetFans(
+        FakeRuntimeUiClient client,
+        string zone1,
+        string zone2,
+        int fan1,
+        int fan2)
+    {
+        var mode = new RuntimeModeDto("Balanced", zone1, "Balanced", zone2);
+        client.FanState = new FanStateDto(mode, fan1, fan2);
+        client.PerformanceState = client.PerformanceState with
+        {
+            Mode = mode,
+            Fan1Rpm = fan1,
+            Fan2Rpm = fan2
+        };
+    }
 }
