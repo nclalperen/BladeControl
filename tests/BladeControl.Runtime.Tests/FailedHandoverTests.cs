@@ -421,6 +421,53 @@ public sealed class FailedHandoverTests
         rig.AssertFixedIsOverAndCanBeChosenAgain();
     }
 
+    /// <summary>
+    /// Other software takes a fan again after Auto was confirmed, and one of the two readings of
+    /// the restore shows it. The laptop does not have the fans then, so Fixed is not over.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(1, true, DisplayName = "fan 1, seen by the first reading")]
+    [DataRow(1, false, DisplayName = "fan 2, seen by the first reading")]
+    [DataRow(2, true, DisplayName = "fan 1, seen by the second reading")]
+    [DataRow(2, false, DisplayName = "fan 2, seen by the second reading")]
+    public async Task FirmwareDoesNotEndAFixedWhenAFanIsFoundInManualAgain(
+        int reading,
+        bool fan1)
+    {
+        await using Rig rig = new(RazerPerformanceMode.Custom, Silent);
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(Fixed3000).Succeeded);
+        rig.TakeAFanOnceTheLaptopHasTheFans(afterCalls: reading * CallsPerRead, fan1);
+
+        Exception? refusal = null;
+        try
+        {
+            _ = rig.Runtime.ApplyFanProfile(FanControlProfile.Auto);
+        }
+        catch (Exception exception)
+        {
+            refusal = exception;
+        }
+
+        Assert.AreEqual(
+            RazerFanMode.Manual,
+            fan1 ? rig.Transport.Zone1FanMode : rig.Transport.Zone2FanMode,
+            "The reading was reached.");
+        Assert.IsNotNull(refusal, "Firmware must not be reported as done.");
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual("Fan/Fixed", status.CurrentProfile);
+        Assert.IsFalse(status.RecentEvents.OfType<RecoveryResultEvent>().Any());
+        if (reading == 2)
+        {
+            Assert.AreEqual(RuntimeState.Faulted, status.State);
+            return;
+        }
+
+        Assert.AreEqual(RuntimeState.Stopped, status.State);
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(FanControlProfile.Auto).Succeeded);
+        rig.AssertMachineIs(RazerPerformanceMode.Custom, RazerFanMode.Auto);
+        rig.AssertFixedIsOverAndCanBeChosenAgain();
+    }
+
     // --- A new stop after a handover that was not confirmed ------------------------------------
 
     [DataTestMethod]
@@ -974,6 +1021,34 @@ public sealed class FailedHandoverTests
                 if (forGood ? calls > afterCalls : calls == afterCalls + 1)
                 {
                     Transport.FailCallNumbers.Add(Transport.Requests.Count);
+                }
+            };
+        }
+
+        /// <summary>
+        /// Other software puts one fan into Manual, once, after a number of calls counted like
+        /// those of <see cref="FailOnceTheLaptopHasTheFans"/>.
+        /// </summary>
+        internal void TakeAFanOnceTheLaptopHasTheFans(int afterCalls, bool fan1)
+        {
+            int calls = 0;
+            Transport.AfterRequest = _ =>
+            {
+                if (Transport.Zone1FanMode != RazerFanMode.Auto ||
+                    Transport.Zone2FanMode != RazerFanMode.Auto ||
+                    ++calls <= afterCalls)
+                {
+                    return;
+                }
+
+                Transport.AfterRequest = null;
+                if (fan1)
+                {
+                    Transport.Zone1FanMode = RazerFanMode.Manual;
+                }
+                else
+                {
+                    Transport.Zone2FanMode = RazerFanMode.Manual;
                 }
             };
         }
