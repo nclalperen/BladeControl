@@ -49,6 +49,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
         Connection.PropertyChanged += OnConnectionPropertyChanged;
         Performance.PropertyChanged += OnChildPropertyChanged;
         Fans.PropertyChanged += OnChildPropertyChanged;
+        _shell.PropertyChanged += OnShellPropertyChanged;
         Refresh();
     }
 
@@ -140,6 +141,10 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             ? StatusTone.Warning
             : StatusTone.Danger;
 
+    public string? EmergencyAnnouncement => _shell.EmergencyAnnouncement;
+
+    public string? ResultAnnouncement => _shell.ResultAnnouncement;
+
     public string CpuTemperature => _shell.Dashboard.CpuTemperature;
 
     public string GpuTemperature => _shell.Dashboard.GpuTemperature;
@@ -212,17 +217,21 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     /// Wider than <see cref="IsEmergencyHandoff"/>: also covers an emergency whose handoff could
     /// not be confirmed, which matters more, not less.
     /// </summary>
-    public bool HasEmergency => EmergencyMessage.For(Connection) is not null;
+    public bool HasEmergency => ShownEmergency is not null;
 
-    public string EmergencyTitle => EmergencyMessage.For(Connection)?.Title ?? string.Empty;
+    public string EmergencyTitle => ShownEmergency?.Title ?? string.Empty;
 
-    public string EmergencyDetail => EmergencyMessage.For(Connection)?.Detail ?? string.Empty;
+    public string EmergencyDetail => ShownEmergency?.Detail ?? string.Empty;
 
     /// <summary>Says what the person has to do, because nothing will happen on its own.</summary>
-    public string EmergencyAction => EmergencyMessage.For(Connection)?.Action ?? string.Empty;
+    public string EmergencyAction => ShownEmergency?.Action ?? string.Empty;
 
     public StatusTone EmergencyTone =>
-        EmergencyMessage.For(Connection)?.Tone ?? StatusTone.Muted;
+        ShownEmergency?.Tone ?? StatusTone.Muted;
+
+    /// <summary>The current emergency, or the one that was in force when the service was lost.</summary>
+    private EmergencyMessage? ShownEmergency =>
+        EmergencyMessage.For(Connection) ?? EmergencyMessage.LastReported(Connection);
 
     // --- Performance levels -------------------------------------------------------------
 
@@ -486,10 +495,12 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
         Connection.PropertyChanged -= OnConnectionPropertyChanged;
         Performance.PropertyChanged -= OnChildPropertyChanged;
         Fans.PropertyChanged -= OnChildPropertyChanged;
+        _shell.PropertyChanged -= OnShellPropertyChanged;
     }
 
     public void Refresh()
     {
+        Raise(nameof(EmergencyAnnouncement));
         RaiseAll(
             nameof(ConnectionText), nameof(ConnectionTone),
             nameof(CpuTemperature), nameof(GpuTemperature),
@@ -532,6 +543,14 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     }
 
     private void OnConnectionPropertyChanged(object? sender, PropertyChangedEventArgs args) => Refresh();
+
+    private void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(ResultAnnouncement))
+        {
+            Raise(nameof(ResultAnnouncement));
+        }
+    }
 
     private void OnChildPropertyChanged(object? sender, PropertyChangedEventArgs args) => Refresh();
 }

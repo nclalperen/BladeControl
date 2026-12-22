@@ -17,6 +17,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     private bool _startWithWindows;
     private bool _advancedVisible;
     private bool _disposed;
+    private PageViewModel? _latestResult;
 
     public ShellViewModel(
         RuntimeConnection connection,
@@ -56,6 +57,11 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         Performance.Chart = Monitoring.Power;
 
         Pages = [Dashboard, Performance, FansThermal, Monitoring, Diagnostics];
+        foreach (PageViewModel page in Pages)
+        {
+            page.PropertyChanged += OnPagePropertyChanged;
+        }
+
         _selectedPage = Pages.FirstOrDefault(page =>
                 string.Equals(page.Key, settings.SelectedPage, StringComparison.Ordinal)) ??
             Dashboard;
@@ -184,6 +190,30 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         ? $"Last reported · {Connection.RuntimeStateName}"
         : Display.Text(Connection.RuntimeStateName);
 
+    /// <summary>
+    /// What a screen reader has to say without being asked: a current emergency or fault, in the
+    /// Dashboard's words, or that the service is gone after it had been there. Null otherwise.
+    /// </summary>
+    public string? EmergencyAnnouncement => Connection.State switch
+    {
+        RuntimeConnectionState.Online
+            when Connection.RuntimeStateName is "EmergencyHandoff" or "Faulted" =>
+            Dashboard.RuntimeAlert,
+        RuntimeConnectionState.Offline when Connection.Status is not null =>
+            $"{OfflineTitle}. {OfflineDetail}",
+        _ => null
+    };
+
+    /// <summary>What a screen reader says once a command is over, from whichever page ran it.</summary>
+    public string? ResultAnnouncement => _latestResult?.ResultAnnouncement;
+
+    private const string OfflineTitle = "Not connected to the BladeControl service";
+
+    /// <summary>Keeps an earlier emergency in view: losing the service does not end it.</summary>
+    private string OfflineDetail =>
+        "It can't tell you who controls the fans. Diagnostics has the technical reason." +
+        (EmergencyMessage.LastReported(Connection) is { } last ? $" {last.FullText}" : "");
+
     public bool HasConnectionNotice => IsDesignPreview ||
         Connection.State != RuntimeConnectionState.Online ||
         !string.IsNullOrWhiteSpace(Connection.LastReadError);
@@ -215,7 +245,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
             if (Connection.State == RuntimeConnectionState.Offline)
             {
-                return "Not connected to the BladeControl service";
+                return OfflineTitle;
             }
 
             return "Runtime read failed";
@@ -244,8 +274,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
             if (Connection.State == RuntimeConnectionState.Offline)
             {
-                return "It can't tell you who controls the fans. Diagnostics has the technical " +
-                    "reason.";
+                return OfflineDetail;
             }
 
             return Connection.LastReadError ??
@@ -360,6 +389,15 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         RaiseConnectionProperties();
     }
 
+    private void OnPagePropertyChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(PageViewModel.ResultAnnouncement))
+        {
+            _latestResult = (PageViewModel?)sender;
+            Raise(nameof(ResultAnnouncement));
+        }
+    }
+
     private void OnConnectionPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName is nameof(RuntimeConnection.IsCommandInFlight) or
@@ -381,6 +419,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             nameof(ConnectionLabel),
             nameof(ConnectionTone),
             nameof(RuntimeStateLabel),
+            nameof(EmergencyAnnouncement),
             nameof(HasConnectionNotice),
             nameof(ConnectionNoticeTone),
             nameof(ConnectionNoticeTitle),

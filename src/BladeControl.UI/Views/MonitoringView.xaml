@@ -2,6 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:BladeControl.UI.Controls"
+             AutomationProperties.Name="{Binding Title}"
              Background="Transparent">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="{StaticResource PageContentMargin}">
@@ -28,8 +29,8 @@
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                         <Border Padding="4" CornerRadius="{StaticResource PanelCornerRadius}" Background="{StaticResource SurfaceRaisedBrush}" Margin="0,0,9,0">
                             <StackPanel Orientation="Horizontal">
-                                <RadioButton Content="60 s" IsChecked="{Binding Is60Seconds}" Style="{StaticResource SegmentToggleStyle}" GroupName="GraphRange" />
-                                <RadioButton Content="120 s" IsChecked="{Binding Is120Seconds}" Style="{StaticResource SegmentToggleStyle}" GroupName="GraphRange" />
+                                <controls:ChoiceButton Content="60 s" IsChecked="{Binding Is60Seconds}" Style="{StaticResource SegmentToggleStyle}" GroupName="GraphRange" />
+                                <controls:ChoiceButton Content="120 s" IsChecked="{Binding Is120Seconds}" Style="{StaticResource SegmentToggleStyle}" GroupName="GraphRange" />
                             </StackPanel>
                         </Border>
                         <Button Content="Clear history" Command="{Binding ClearCommand}" Style="{StaticResource GhostButtonStyle}" />
@@ -37,7 +38,7 @@
                 </Grid>
             </Border>
 
-            <ItemsControl ItemsSource="{Binding Charts}">
+            <ItemsControl ItemsSource="{Binding Charts}" AutomationProperties.Name="Charts">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
                         <UniformGrid Columns="2" />
@@ -53,7 +54,8 @@
                         <Border Style="{StaticResource CardStyle}" Padding="14">
                             <StackPanel>
                                 <controls:TelemetryChart Chart="{Binding}" Height="215" />
-                                <ItemsControl ItemsSource="{Binding Series}" Margin="2,9,0,0">
+                                <ItemsControl ItemsSource="{Binding Series}" Margin="2,9,0,0"
+                                              AutomationProperties.Name="Lines shown">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
                                             <WrapPanel />
@@ -62,6 +64,7 @@
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <CheckBox IsChecked="{Binding IsVisible}"
+                                                      AutomationProperties.Name="{Binding Label}"
                                                       Margin="0,0,14,5"
                                                       Style="{StaticResource SubtleCheckBoxStyle}">
                                                 <StackPanel Orientation="Horizontal">

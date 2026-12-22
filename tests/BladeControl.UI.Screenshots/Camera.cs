@@ -38,6 +38,13 @@ internal sealed class Camera(string output)
         Pump.UntilIdle();
     }
 
+    /// <summary>Saves the window as it stands, scrolled to wherever the focus took it.</summary>
+    public void SaveAsIs(Window window, string name)
+    {
+        Pump.UntilIdle();
+        SavePicture(window, name);
+    }
+
     private static bool IsAtEnd(ScrollViewer scroller) =>
         scroller.VerticalOffset >= scroller.ScrollableHeight - 1;
 

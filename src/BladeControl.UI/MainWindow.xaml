@@ -1,7 +1,9 @@
 <Window x:Class="BladeControl.UI.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:BladeControl.UI.Controls"
         xmlns:vm="clr-namespace:BladeControl.UI.ViewModels"
+        controls:FocusKeeper.IsOn="True"
         Title="BladeControl"
         Width="1100"
         Height="720"
@@ -18,6 +20,8 @@
             <ColumnDefinition Width="238" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
+
+        <controls:Announcer Text="{Binding ResultAnnouncement}" />
 
         <Border Grid.Column="0"
                 Background="{StaticResource SidebarBackgroundBrush}"
@@ -54,6 +58,7 @@
                 </StackPanel>
 
                 <ListBox Grid.Row="1"
+                         AutomationProperties.Name="Pages"
                          ItemsSource="{Binding Pages}"
                          SelectedItem="{Binding SelectedPage, Mode=TwoWay}"
                          Style="{StaticResource NavigationListStyle}"
@@ -95,6 +100,7 @@
                                            FontWeight="SemiBold" />
                             </StackPanel>
                             <TextBlock Text="{Binding RuntimeStateLabel}"
+                                       controls:LiveRegion.Announcement="{Binding EmergencyAnnouncement}"
                                        Margin="16,3,0,0"
                                        Style="{StaticResource CaptionTextStyle}" />
                         </StackPanel>
@@ -159,6 +165,7 @@
             </Border>
 
             <ContentControl Grid.Row="2"
+                            Focusable="False"
                             Content="{Binding SelectedPage}"
                             Margin="0" />
         </Grid>
