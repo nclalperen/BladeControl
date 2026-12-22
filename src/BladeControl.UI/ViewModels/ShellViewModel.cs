@@ -89,6 +89,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             ReconnectCommand);
         ReconnectCommand.CanExecuteChanged += (_, _) => FirstLine.Refresh();
         Connection.Updated += OnConnectionUpdated;
+        Connection.TimePassed += EndOldSuccesses;
         Connection.Faulted += OnConnectionFaulted;
         Connection.PropertyChanged += OnConnectionPropertyChanged;
 
@@ -342,6 +343,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
         _disposed = true;
         Connection.Updated -= OnConnectionUpdated;
+        Connection.TimePassed -= EndOldSuccesses;
         Connection.Faulted -= OnConnectionFaulted;
         Connection.PropertyChanged -= OnConnectionPropertyChanged;
         _lifetime.Cancel();
@@ -358,6 +360,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
         _disposed = true;
         Connection.Updated -= OnConnectionUpdated;
+        Connection.TimePassed -= EndOldSuccesses;
         Connection.Faulted -= OnConnectionFaulted;
         Connection.PropertyChanged -= OnConnectionPropertyChanged;
         _lifetime.Cancel();
@@ -385,8 +388,25 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         FansThermal.DropMessageFromBeforeFault();
     }
 
+    private void EndOldSuccesses()
+    {
+        bool ended = false;
+        foreach (PageViewModel page in Pages)
+        {
+            ended |= page.EndOldSuccess();
+        }
+
+        if (ended)
+        {
+            // Empty now, so that the same words are news again the next time, unless something
+            // newer was said meanwhile.
+            Raise(nameof(ResultAnnouncement));
+        }
+    }
+
     private void OnConnectionUpdated()
     {
+        EndOldSuccesses();
         Dashboard.Refresh();
         Performance.Refresh();
         FansThermal.Refresh();

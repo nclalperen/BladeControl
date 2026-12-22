@@ -117,6 +117,9 @@ visible rather than being hidden.
 - **A failed command says what did not happen, what the laptop is on, and the runtime's reason word
   for word.** It is red on every page. The cooling choice returns to what the runtime reports. The
   small panel leaves the reason out; its "Why?" opens the page that has it.
+- **A message that only says something worked goes away by itself** after about eight seconds, in
+  both windows. A failed command's message stays until the next command, and a warning, an
+  emergency, a fault or a lost service for as long as it is so.
 - **A dashed edge means "chosen, not applied"** and nothing else. A locked button is written thin
   and has no frame.
 - **Without a connection, BladeControl says it cannot tell who controls the fans.**

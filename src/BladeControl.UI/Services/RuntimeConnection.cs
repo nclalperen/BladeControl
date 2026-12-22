@@ -182,6 +182,11 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </summary>
     public event Action? Updated;
 
+    /// <summary>
+    /// Raised on the UI thread about once a second, also while a request gets no answer.
+    /// </summary>
+    public event Action? TimePassed;
+
     /// <summary>Raised on the UI thread when the runtime changes to a fault, once per change.</summary>
     public event Action? Faulted;
 
@@ -195,6 +200,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     public event Action<ThermalTelemetrySampleDto>? TelemetryObserved;
 
     public IRuntimeUiClient Client => _client;
+
+    /// <summary>The time by the clock that every age here is judged by.</summary>
+    public DateTimeOffset Now => _now();
 
     public RuntimeConnectionState State
     {
@@ -1053,8 +1061,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>
-    /// Tells the screens when an answer has become too old. The poll loop cannot: it tells them
-    /// something only when a poll ends, and one that gets no answer does not end.
+    /// Tells the screens when an answer has become too old, and that time passes. The poll loop
+    /// cannot: it tells them something only when a poll ends, and one that gets no answer does not
+    /// end.
     /// </summary>
     private async Task WatchAgeAsync(CancellationToken cancellationToken)
     {
@@ -1089,6 +1098,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 Publish(() => Raise(nameof(IsTelemetryStale)));
             }
 
+            Publish(() => TimePassed?.Invoke());
             readingsWereStale = readingsAreStale;
             stateWasKnown = stateIsKnown;
             serviceAnswered = serviceAnswers;

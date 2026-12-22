@@ -5,6 +5,9 @@ namespace BladeControl.UI.ViewModels;
 
 public abstract class PageViewModel : ObservableObject
 {
+    /// <summary>How long a message that only says something worked stays on screen.</summary>
+    public static readonly TimeSpan SuccessMessageTime = TimeSpan.FromSeconds(8);
+
     private static long s_statusRevision;
     private string? _statusMessage;
     private string? _briefMessage;
@@ -12,6 +15,7 @@ public abstract class PageViewModel : ObservableObject
     private bool _claimHolds = true;
     private string? _spokenResult;
     private long _statusMessageRevision;
+    private DateTimeOffset _reportedAt;
     private bool _statusIsError;
     private int _commandsRunning;
     private bool _faultedDuringCommand;
@@ -90,6 +94,7 @@ public abstract class PageViewModel : ObservableObject
         _claim = claim;
         _claimHolds = true;
         _briefMessage = brief;
+        _reportedAt = Connection.Now;
         if (!string.Equals(_statusMessage, message, StringComparison.Ordinal))
         {
             _statusMessage = message;
@@ -205,9 +210,41 @@ public abstract class PageViewModel : ObservableObject
     }
 
     /// <summary>
-    /// A message stays on screen long after its command. What it says about who controls the fans
-    /// goes when that is no longer so, or no longer known; what failed and why stays. Nothing is
-    /// spoken again.
+    /// Takes a message that only says something worked off the screen once it was there long
+    /// enough. An error stays until the next command, however old it is.
+    /// </summary>
+    /// <returns>
+    /// True when it did. <see cref="ResultAnnouncement"/> can have changed then, which is left to
+    /// the shell to raise: from here it would pass for news and silence what is.
+    /// </returns>
+    internal bool EndOldSuccess()
+    {
+        if (_statusMessage is null ||
+            _statusIsError ||
+            RuntimeConnection.Elapsed(_reportedAt, Connection.Now) < SuccessMessageTime)
+        {
+            return false;
+        }
+
+        if (_commandsRunning > 0)
+        {
+            // Not spoken yet: that waits until the laptop's state has been read again.
+            _spokenResult = _statusMessage;
+        }
+
+        // The revision stays, or the compact panel would prefer this page over a newer message.
+        _briefMessage = null;
+        _statusMessage = null;
+        Raise(nameof(StatusMessage));
+        Raise(nameof(BriefStatusMessage));
+        Raise(nameof(HasStatusMessage));
+        return true;
+    }
+
+    /// <summary>
+    /// The message of a failure stays on screen long after its command. What it says about who
+    /// controls the fans goes when that is no longer so, or no longer known; what failed and why
+    /// stays. Nothing is spoken again.
     /// </summary>
     internal void FollowClaim()
     {

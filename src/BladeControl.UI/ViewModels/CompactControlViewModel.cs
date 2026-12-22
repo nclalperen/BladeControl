@@ -194,7 +194,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     /// Not without the service. It is also the first thing to go when the panel has no room for it,
     /// which the panel decides itself.
     /// </summary>
-    /// <remarks>A message is no reason: it stays until the next one, also after a success.</remarks>
+    /// <remarks>A message is no reason: a refusal stays until the next command.</remarks>
     public bool ShowsHistory => Connection.ServiceAnswers && History.HasAnyData;
 
     public string HistoryTitle => HasOldReadings && Connection.Telemetry is { } telemetry
