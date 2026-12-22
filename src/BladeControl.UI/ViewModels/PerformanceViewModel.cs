@@ -415,6 +415,18 @@ public sealed class PerformanceViewModel : PageViewModel
 
     public override void Activate() => Refresh();
 
+    /// <summary>
+    /// Takes back a choice that was not applied. Unlike <see cref="RestoreFromCurrent"/> it leaves
+    /// every message where it is.
+    /// </summary>
+    public void Undo()
+    {
+        if (_hasCurrentState && Connection.Performance is { } state)
+        {
+            SynchronizePendingFromCurrent(state);
+        }
+    }
+
     /// <summary>Discards the pending selection and mirrors what the hardware reports today.</summary>
     public void RestoreFromCurrent()
     {
@@ -423,11 +435,7 @@ public sealed class PerformanceViewModel : PageViewModel
             return;
         }
 
-        if (Connection.Performance is { } state)
-        {
-            SynchronizePendingFromCurrent(state);
-        }
-
+        Undo();
         ClearStatus();
     }
 

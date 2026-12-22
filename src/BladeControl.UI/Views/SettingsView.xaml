@@ -1,0 +1,51 @@
+<UserControl x:Class="BladeControl.UI.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             AutomationProperties.Name="{Binding Title}"
+             Background="Transparent">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="{StaticResource PageContentMargin}">
+            <Border Style="{StaticResource CardStyle}" Margin="{StaticResource CardGapMargin}">
+                <StackPanel>
+                    <TextBlock Text="STARTING" Style="{StaticResource EyebrowTextStyle}" Margin="0,0,0,12" />
+                    <CheckBox Content="Start BladeControl with Windows"
+                              IsChecked="{Binding Shell.StartWithWindows, Mode=TwoWay}"
+                              Style="{StaticResource SubtleCheckBoxStyle}" />
+                    <TextBlock Text="Launch mode" Margin="0,16,0,0" />
+                    <TextBlock Text="The window that opens when BladeControl starts: the small panel (Compact) or this one (Full)."
+                               Margin="{StaticResource ValueCaptionMargin}"
+                               Style="{StaticResource CaptionTextStyle}" />
+                    <ComboBox AutomationProperties.Name="Launch mode"
+                              Width="220"
+                              HorizontalAlignment="Left"
+                              Margin="{StaticResource LabelValueMargin}"
+                              ItemsSource="{Binding LaunchModes}"
+                              SelectedItem="{Binding Shell.LaunchMode, Mode=TwoWay}" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel>
+                    <TextBlock Text="CLOSING" Style="{StaticResource EyebrowTextStyle}" Margin="0,0,0,12" />
+                    <CheckBox Content="Close to notification area"
+                              IsChecked="{Binding Shell.MinimizeToTray, Mode=TwoWay}"
+                              Style="{StaticResource SubtleCheckBoxStyle}"
+                              ToolTip="When enabled, closing this window keeps only the UI in the notification area. Runtime Core continues independently." />
+                    <TextBlock Text="Closing this window keeps BladeControl in the notification area. The BladeControl service runs on in either case."
+                               Margin="{StaticResource ValueCaptionMargin}"
+                               Style="{StaticResource CaptionTextStyle}" />
+                    <TextBlock Text="Compact close" Margin="0,16,0,0" />
+                    <TextBlock Text="What closing the small panel does: hide it, or exit BladeControl."
+                               Margin="{StaticResource ValueCaptionMargin}"
+                               Style="{StaticResource CaptionTextStyle}" />
+                    <ComboBox AutomationProperties.Name="Compact close"
+                              Width="220"
+                              HorizontalAlignment="Left"
+                              Margin="{StaticResource LabelValueMargin}"
+                              ItemsSource="{Binding CloseBehaviors}"
+                              SelectedItem="{Binding Shell.CompactCloseBehavior, Mode=TwoWay}" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

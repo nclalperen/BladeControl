@@ -7,6 +7,7 @@ public abstract class PageViewModel : ObservableObject
 {
     private static long s_statusRevision;
     private string? _statusMessage;
+    private string? _briefMessage;
     private Claim? _claim;
     private bool _claimHolds = true;
     private string? _spokenResult;
@@ -74,20 +75,32 @@ public abstract class PageViewModel : ObservableObject
     public string? StatusMessage
     {
         get => _claim is { } claim && !_claimHolds ? claim.WithoutIt : _statusMessage;
-        protected set
+        protected set => Report(value, null);
+    }
+
+    /// <summary>
+    /// <see cref="StatusMessage"/> without the runtime's own words, for the small panel. The same
+    /// as the message where nothing shorter was given.
+    /// </summary>
+    public string? BriefStatusMessage =>
+        _claim is { } claim && !_claimHolds ? claim.BriefWithoutIt : _briefMessage ?? _statusMessage;
+
+    private void Report(string? message, string? brief, Claim? claim = null)
+    {
+        _claim = claim;
+        _claimHolds = true;
+        _briefMessage = brief;
+        if (!string.Equals(_statusMessage, message, StringComparison.Ordinal))
         {
-            _claim = null;
-            _claimHolds = true;
-            if (!string.Equals(_statusMessage, value, StringComparison.Ordinal))
-            {
-                _statusMessage = value;
-                _spokenResult = null;
-                AdvanceStatusRevision();
-                Raise();
-                Raise(nameof(HasStatusMessage));
-                Raise(nameof(ResultAnnouncement));
-            }
+            _statusMessage = message;
+            _spokenResult = null;
+            AdvanceStatusRevision();
+            Raise(nameof(StatusMessage));
+            Raise(nameof(HasStatusMessage));
+            Raise(nameof(ResultAnnouncement));
         }
+
+        Raise(nameof(BriefStatusMessage));
     }
 
     /// <summary>
@@ -135,6 +148,7 @@ public abstract class PageViewModel : ObservableObject
         if (hadMessage)
         {
             Raise(nameof(StatusMessage));
+            Raise(nameof(BriefStatusMessage));
             Raise(nameof(HasStatusMessage));
         }
 
@@ -179,6 +193,7 @@ public abstract class PageViewModel : ObservableObject
             _statusMessage = null;
             _claim = null;
             Raise(nameof(StatusMessage));
+            Raise(nameof(BriefStatusMessage));
             Raise(nameof(HasStatusMessage));
             StatusIsError = false;
         }
@@ -201,11 +216,12 @@ public abstract class PageViewModel : ObservableObject
         {
             _claimHolds = holds;
             Raise(nameof(StatusMessage));
+            Raise(nameof(BriefStatusMessage));
         }
     }
 
     /// <summary>The part of a message that can stop being true, and the message without it.</summary>
-    private sealed record Claim(Func<bool> Holds, string WithoutIt);
+    private sealed record Claim(Func<bool> Holds, string WithoutIt, string BriefWithoutIt);
 
     private void AdvanceStatusRevision()
     {
@@ -225,9 +241,11 @@ public abstract class PageViewModel : ObservableObject
         string? before = CurrentStateMessage.Performance(Connection);
         return RunCommandAsync(
             command,
+            $"{mode} was applied.",
             $"{mode} was not applied.",
             () => CurrentStateMessage.Performance(Connection) is { } now
-                ? $"The laptop is {(now == before ? "still" : "now")} on {now}."
+                ? ($"The laptop is {(now == before ? "still" : "now")} on {now}.",
+                    $"{(now == before ? "Still" : "Now")} on {now}.")
                 : null,
             () => InUse.Performance(Connection) is { } state &&
                 state.Mode.Zone1PerformanceMode == mode &&
@@ -242,8 +260,9 @@ public abstract class PageViewModel : ObservableObject
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command) =>
         RunCommandAsync(
             command,
+            change.Done,
             change.Failure,
-            () => CurrentStateMessage.Cooling(Connection),
+            () => CurrentStateMessage.Cooling(Connection) is { } now ? (now, now) : null,
             () => change.IsInUse(Connection) ? change.WorkedAnyway : null,
             namesWhoHasTheFans: true);
 
@@ -252,9 +271,11 @@ public abstract class PageViewModel : ObservableObject
     /// resulting hardware state. A failure is reported and never retried automatically.
     /// </summary>
     /// <param name="command">The one request to send.</param>
+    /// <param name="done">What to say in a few words when it worked.</param>
     /// <param name="failure">What did not happen, such as "Silent was not applied."</param>
     /// <param name="describeCurrent">
-    /// What the laptop is on instead, read after the failure, or null when that is not known.
+    /// What the laptop is on instead, read after the failure, in a sentence and in a few words, or
+    /// null when that is not known.
     /// </param>
     /// <param name="describeWorkedAnyway">
     /// What to say in place of <paramref name="failure"/> when what was asked for is in use after
@@ -265,8 +286,9 @@ public abstract class PageViewModel : ObservableObject
     /// </param>
     protected async Task RunCommandAsync(
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
+        string done,
         string failure,
-        Func<string?> describeCurrent,
+        Func<(string Full, string Brief)?> describeCurrent,
         Func<string?> describeWorkedAnyway,
         bool namesWhoHasTheFans = false)
     {
@@ -276,6 +298,7 @@ public abstract class PageViewModel : ObservableObject
         {
             await RunAndReportAsync(
                 command,
+                done,
                 failure,
                 describeCurrent,
                 describeWorkedAnyway,
@@ -290,8 +313,9 @@ public abstract class PageViewModel : ObservableObject
 
     private async Task RunAndReportAsync(
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
+        string done,
         string failure,
-        Func<string?> describeCurrent,
+        Func<(string Full, string Brief)?> describeCurrent,
         Func<string?> describeWorkedAnyway,
         bool namesWhoHasTheFans)
     {
@@ -302,9 +326,17 @@ public abstract class PageViewModel : ObservableObject
         // each child notification; the opposite order briefly rendered a new failure in the
         // previous success tone until the second notification arrived.
         StatusIsError = !outcome.Succeeded;
-        StatusMessage = !outcome.Succeeded ? $"{failure} {outcome.Message}"
-            : _faultedDuringCommand ? null
-            : outcome.Message;
+        if (!outcome.Succeeded)
+        {
+            Report($"{failure} {outcome.Message}", failure);
+        }
+        else
+        {
+            Report(
+                _faultedDuringCommand ? null : outcome.Message,
+                _faultedDuringCommand ? null : done);
+        }
+
         if (Connection.IsOnline)
         {
             bool known = await Connection.RefreshProfilesNowAsync(Lifetime).ConfigureAwait(true);
@@ -316,23 +348,28 @@ public abstract class PageViewModel : ObservableObject
             {
                 if (describeWorkedAnyway() is { } worked)
                 {
-                    StatusMessage = $"{worked} {outcome.Message}";
-                    if (namesWhoHasTheFans)
-                    {
-                        _claim = new Claim(
-                            () => describeWorkedAnyway() is not null,
-                            $"The change reported an error. {outcome.Message}");
-                    }
+                    const string Error = "The change reported an error.";
+                    Report(
+                        $"{worked} {outcome.Message}",
+                        worked,
+                        namesWhoHasTheFans
+                            ? new Claim(
+                                () => describeWorkedAnyway() is not null,
+                                $"{Error} {outcome.Message}",
+                                Error)
+                            : null);
                 }
                 else if (known && describeCurrent() is { } current)
                 {
-                    StatusMessage = $"{failure} {current} {outcome.Message}";
-                    if (namesWhoHasTheFans)
-                    {
-                        _claim = new Claim(
-                            () => describeCurrent() == current,
-                            $"{failure} {outcome.Message}");
-                    }
+                    Report(
+                        $"{failure} {current.Full} {outcome.Message}",
+                        $"{failure} {current.Brief}",
+                        namesWhoHasTheFans
+                            ? new Claim(
+                                () => describeCurrent() == current,
+                                $"{failure} {outcome.Message}",
+                                failure)
+                            : null);
                 }
             }
         }

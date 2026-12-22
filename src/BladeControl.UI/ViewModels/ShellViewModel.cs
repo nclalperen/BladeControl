@@ -4,7 +4,7 @@ using BladeControl.UI.Services;
 namespace BladeControl.UI.ViewModels;
 
 /// <summary>
-/// Application shell and composition root for the five pages. Hardware access is not
+/// Application shell and composition root for the six pages. Hardware access is not
 /// represented here: every page shares the one <see cref="RuntimeConnection"/> IPC client.
 /// </summary>
 public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDisposable
@@ -59,6 +59,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             _lifetime.Token,
             copyToClipboard);
 
+        Settings = new SettingsViewModel(this, connection, _lifetime.Token);
+
         // The pages that draw a chart take one from Monitoring's history. Each gets the series
         // that page is actually about: temperature on the dashboard, the fan target beside the
         // fan controls, and package power on Performance, which is where a mode or level change
@@ -67,7 +69,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         FansThermal.Chart = Monitoring.FanTarget;
         Performance.Chart = Monitoring.Power;
 
-        Pages = [Dashboard, Performance, FansThermal, Monitoring, Diagnostics];
+        Pages = [Dashboard, Performance, FansThermal, Monitoring, Diagnostics, Settings];
         foreach (PageViewModel page in Pages)
         {
             page.PropertyChanged += OnPagePropertyChanged;
@@ -108,6 +110,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     public MonitoringViewModel Monitoring { get; }
 
     public DiagnosticsViewModel Diagnostics { get; }
+
+    public SettingsViewModel Settings { get; }
 
     public IReadOnlyList<PageViewModel> Pages { get; }
 

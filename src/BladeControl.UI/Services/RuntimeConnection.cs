@@ -420,9 +420,10 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         : ServiceAnswers && RuntimeStateName is "Running"
             ? "Dynamic is already running."
             : StaticProfileBlockedReason ??
-                (IsFixedInForce
+                (!IsFixedInForce ? ThermalReadinessReason
+                : InUse.NamesFixed(this)
                     ? "Fixed is on. Return to Firmware first, then start Dynamic."
-                    : ThermalReadinessReason);
+                    : "A Fixed speed may still be on. Return to Firmware first, then start Dynamic.");
 
     public bool CanStopThermalControl =>
         CanIssueCommand &&

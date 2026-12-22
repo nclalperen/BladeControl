@@ -440,7 +440,7 @@ public sealed class CompactControlTests
     // --- The FAN tile is the part most able to lie ----------------------------------------
 
     /// <summary>
-    /// Under firmware Auto the fan tile shows no number and names who owns cooling.
+    /// Under firmware Auto the fan tile shows no number and says that the laptop decides.
     /// </summary>
     /// <remarks>
     /// There is no measured fan speed on this machine — 0x0D81 echoes the commanded target,
@@ -457,8 +457,8 @@ public sealed class CompactControlTests
         {
             compact.Fans.Mode = CoolingMode.FirmwareAuto;
 
-            Assert.AreEqual(Display.Unavailable, compact.FanValue);
-            Assert.AreEqual("FIRMWARE", compact.FanHeading);
+            Assert.AreEqual("Auto", compact.FanValue);
+            Assert.AreEqual("the laptop decides", compact.FanCaption);
             Assert.IsTrue(compact.IsFirmwareSelected);
         }
         finally
@@ -467,9 +467,9 @@ public sealed class CompactControlTests
         }
     }
 
-    /// <summary>An unapplied fixed target is shown as a selection, never current fan state.</summary>
+    /// <summary>An unapplied Fixed is on its slider, and the fan tile still says who decides now.</summary>
     [TestMethod]
-    public async Task FixedModeLabelsTheNumberAsATargetNotASpeed()
+    public async Task AFixedThatIsOnlyChosenDoesNotReachTheFanTile()
     {
         (ShellViewModel shell, _) = await CreateOnlineShellAsync();
         using var compact = new CompactControlViewModel(shell);
@@ -478,11 +478,16 @@ public sealed class CompactControlTests
             compact.SelectFixedCommand.Execute(null);
             compact.FanTarget = 3400;
 
-            Assert.AreEqual("FAN", compact.FanHeading);
-            StringAssert.Contains(compact.FanValue, "3");
-            Assert.AreEqual("selected target · not applied", compact.FanCaption);
-            Assert.IsFalse(
-                compact.FanCaption.Contains("RPM", StringComparison.OrdinalIgnoreCase),
+            Assert.AreEqual(3400, compact.FanTarget);
+            Assert.AreEqual("Auto", compact.FanValue);
+            Assert.AreEqual("the laptop decides", compact.FanCaption);
+
+            compact.ApplyFixedCommand.Execute(null);
+            await UiTestWait.UntilAsync(() => !compact.ApplyFixedCommand.IsRunning);
+            Assert.AreEqual($"{3400:N0}", compact.FanValue);
+            Assert.AreEqual(
+                "RPM, asked for",
+                compact.FanCaption,
                 "No measured-speed claim: nothing here is a tachometer reading.");
         }
         finally

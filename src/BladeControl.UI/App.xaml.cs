@@ -45,8 +45,7 @@ public partial class App : Application
         _startupRegistration?.RepairIfEnabled();
         _compactViewModel = new CompactControlViewModel(_shell);
         _compactWindow = new CompactControlWindow(_compactViewModel);
-        _compactWindow.FullAppRequested += ShowFullWindow;
-        _compactWindow.DiagnosticsRequested += ShowDiagnostics;
+        _compactWindow.FullWindowRequested += ShowFullWindowOn;
         _compactWindow.CloseRequested += CloseCompactWindow;
 
         _windowsOnScreen = new WindowsOnScreen(connection.SetWindowOnScreen);
@@ -128,11 +127,12 @@ public partial class App : Application
         _fullWindow.ShowAndActivate();
     }
 
-    private void ShowDiagnostics()
+    /// <param name="page">Null for the page that was open last.</param>
+    private void ShowFullWindowOn(PageViewModel? page)
     {
-        if (_shell is not null)
+        if (_shell is not null && page is not null)
         {
-            _shell.SelectedPage = _shell.Diagnostics;
+            _shell.SelectedPage = page;
         }
 
         ShowFullWindow();

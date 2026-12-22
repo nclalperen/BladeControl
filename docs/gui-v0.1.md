@@ -34,12 +34,12 @@ curves, performance/fan applies, and thermal-session start/stop. Diagnostics is 
 and there is no raw, force, unsafe, or debug-console surface.
 
 The GUI presents two surfaces over one shell. The compact daily-use control panel is the
-default; the sidebar application described below is the Advanced / Full App surface. Both
+default; the sidebar application described below is the full window. Both
 share a single `ShellViewModel`, a single `RuntimeConnection`, and therefore a single
 polling loop — see [Compact control panel](#compact-control-panel).
 
-The Full App shell uses a persistent sidebar for Dashboard, Performance, Fans &
-Thermal, Monitoring, and Diagnostics. Its near-black/charcoal theme uses restrained green
+The full window uses a persistent sidebar for Dashboard, Performance, Fans & Thermal,
+Monitoring, Diagnostics, and Settings. Its near-black/charcoal theme uses restrained green
 accents, rounded cards, and distinct good, warning, danger, selected, pending, and disabled
 states. The window defaults to 1100 x 720 and resizes down to 900 x 600.
 
@@ -115,7 +115,10 @@ visible rather than being hidden.
   verify the return to firmware Auto, the message says BladeControl cannot confirm who controls the
   fans.
 - **A failed command says what did not happen, what the laptop is on, and the runtime's reason word
-  for word.** It is red on every page. The cooling choice returns to what the runtime reports.
+  for word.** It is red on every page. The cooling choice returns to what the runtime reports. The
+  small panel leaves the reason out; its "Why?" opens the page that has it.
+- **A dashed edge means "chosen, not applied"** and nothing else. A locked button is written thin
+  and has no frame.
 - **Without a connection, BladeControl says it cannot tell who controls the fans.**
 
 ## Pages
@@ -240,29 +243,35 @@ Copy Diagnostics creates a text snapshot. There is no hardware-write console.
 
 ## Compact control panel
 
-The compact panel is the default launch surface: a 400-px wide, at most 692-px high,
-borderless rounded window placed at the bottom-right of the work area of the monitor under
-the cursor. Placement is computed in physical pixels from the per-monitor effective DPI, so
+The compact panel is the default launch surface: a 400-px wide, 692-px high, borderless
+rounded window placed at the bottom-right of the work area of the monitor under the cursor. It
+keeps that height in every state. On a screen with less room it is lower and its middle part
+scrolls; the first line, the row that applies something and the bottom line stay in view. Placement is computed in physical pixels from the per-monitor effective DPI, so
 it is DPI- and multi-monitor-aware. It is hidden from the taskbar, Escape hides it, and the
 header is drag-movable.
 
-It shows the BladeControl identity, Runtime Online/Offline, CPU and GPU temperature, and a
-telemetry caption that distinguishes live monitoring from stale or last-session data.
+It shows the BladeControl identity, Runtime Online/Offline, temperature, power and load of CPU
+and GPU, the fan target that was asked for, and a telemetry caption that distinguishes live
+monitoring from stale or last-session data.
+
+Only one part is open at a time: the Custom levels, the Fixed speed, or Dynamic. The one asked for
+last opens, and the other becomes one line with a button that opens it. The newest result, the
+warning about a Fixed that is only chosen, and the button that applies the open part have their own
+place below the part that scrolls, so nothing can cover them.
 
 Performance offers Balanced, Silent, and Custom. Balanced and Silent apply immediately
 through one typed request; Custom shows the same CPU and GPU levels as the
 [Performance page](#performance), of which Runtime Core accepts the same few, and requires an
-explicit Apply. Every apply is single-flight, permitted only while Runtime State is Stopped, never retried
+explicit Apply; Undo takes back a Custom that was not applied. Every apply is single-flight, permitted only while Runtime State is Stopped, never retried
 automatically, followed by an authoritative refresh, and — on failure — reverted to the
 state Runtime Core actually reports.
 
 Cooling offers Firmware, Fixed, and Dynamic. Fixed has one slider for both fans, over
-2000–5000 RPM in 100-RPM increments; dragging it performs no hardware write and the explicit
+2000–5000 RPM in 100-RPM increments, or one for each fan while they have different speeds; dragging it performs no hardware write and the explicit
 Apply sends exactly one typed request. Dynamic exposes readiness-gated
-Start/Stop with the current runtime target and state; the GUI runs no thermal algorithm of
-its own.
+Start; Stop is in the first line. The GUI runs no thermal algorithm of its own.
 
-The Full App is created lazily on first request, so there is never a second `MainWindow`,
+Settings, Diagnostics and Full window at the bottom open the full window there. The full window is created lazily on first request, so there is never a second `MainWindow`,
 `RuntimeConnection`, or polling loop. While the advanced surface is hidden, the Monitoring
 charts stop repainting but telemetry history keeps recording, so switching surfaces loses
 no samples. Hiding or exiting the GUI never stops Runtime thermal control.
@@ -301,7 +310,8 @@ UI-only preferences are stored as version-2 JSON at:
 
 The file contains window width/height and maximized state, selected page, close-to-tray
 preference, the 60/120-second monitoring range, `LaunchMode` (Compact or Full), and
-`CompactCloseBehavior` (Hide or Exit). Defaults are 1100 x 720, Dashboard, close to tray
+`CompactCloseBehavior` (Hide or Exit). The Settings page of the full window changes the last two,
+the close-to-tray preference and the start with Windows. Defaults are 1100 x 720, Dashboard, close to tray
 enabled, a 120-second graph window, `LaunchMode = Compact`, and
 `CompactCloseBehavior = Hide`; the window minimum is 900 x 600.
 Values are sanitized when loaded, and a missing, corrupt, or unwritable preference file
@@ -315,7 +325,9 @@ saves a PNG of each state: every cooling mode, the emergencies, a refused comman
 connection. It uses the in-memory client, so it needs no service and cannot reach hardware.
 
 CI runs it on every push and keeps the result for 14 days as the `interface-pictures` artifact.
-Nothing compares the pictures; the job fails only if a window does not draw. The same artifact has
+Nothing compares the pictures. The job fails if a window does not draw, if the small panel is not
+692 high, or if a warning, a message or the button that applies something is not whole and in view,
+in every mix of choices and refusals. The same artifact has
 `names.md`, which lists every control a screen reader would announce with no name, a bare symbol,
 or an internal type name.
 

@@ -103,6 +103,11 @@ public sealed class WpfViewSmokeTests
                         () => { },
                         DispatcherPriority.ApplicationIdle);
 
+                    if (page is SettingsViewModel)
+                    {
+                        AssertTheSettingsAreThere(window, shell);
+                    }
+
                     if (page is FansThermalViewModel)
                     {
                         AssertFansThermalEditorsUseTheThemedTextBox(window, application);
@@ -260,6 +265,34 @@ public sealed class WpfViewSmokeTests
                 yield return nested;
             }
         }
+    }
+
+    /// <summary>Changes each setting on its page, as a person would, and asks the shell.</summary>
+    private static void AssertTheSettingsAreThere(
+        BladeControl.UI.MainWindow window,
+        ShellViewModel shell)
+    {
+        ComboBox Box(string name) => AllDescendants(window).OfType<ComboBox>().Single(item =>
+            item.IsVisible && System.Windows.Automation.AutomationProperties.GetName(item) == name);
+        CheckBox Check(string name) => AllDescendants(window).OfType<CheckBox>()
+            .Single(item => item.IsVisible && Equals(item.Content, name));
+
+        UiSettings before = shell.CaptureSettings(1100, 720, false);
+        Box("Launch mode").SelectedItem = UiLaunchMode.Full;
+        Box("Compact close").SelectedItem = CompactCloseBehavior.Exit;
+        CheckBox start = Check("Start BladeControl with Windows");
+        start.IsChecked = !before.StartWithWindows;
+        CheckBox tray = Check("Close to notification area");
+        tray.IsChecked = !before.MinimizeToTray;
+        Assert.AreEqual(
+            before with
+            {
+                LaunchMode = UiLaunchMode.Full,
+                CompactCloseBehavior = CompactCloseBehavior.Exit,
+                StartWithWindows = !before.StartWithWindows,
+                MinimizeToTray = !before.MinimizeToTray
+            },
+            shell.CaptureSettings(1100, 720, false));
     }
 
     private static void AssertFansThermalEditorsUseTheThemedTextBox(

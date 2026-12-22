@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using BladeControl.UI.Controls;
 using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
 
@@ -23,6 +24,11 @@ public partial class CompactControlWindow : Window
         ArgumentNullException.ThrowIfNull(viewModel);
         InitializeComponent();
         DataContext = viewModel;
+        Panel.FullWindowRequested += page => FullWindowRequested?.Invoke(page);
+
+        // Stop is in the first line, what it ends and what started it are below.
+        FocusKeeper.SetHome(FirstLine, Panel.DynamicChoice);
+        FocusKeeper.SetCounterpart(Panel.StartDynamic, FirstLine.Stop);
         ContentRendered += (_, _) => PositionAtBottomRight();
 
         // Later, because Windows gets the new size only after the layout.
@@ -37,10 +43,6 @@ public partial class CompactControlWindow : Window
 
     /// <summary>Asks for the full window, on this page or on the one it showed last.</summary>
     public event Action<PageViewModel?>? FullWindowRequested;
-
-    public event Action? FullAppRequested;
-
-    public event Action? DiagnosticsRequested;
 
     public event Action? CloseRequested;
 
@@ -93,11 +95,11 @@ public partial class CompactControlWindow : Window
             dpiScaleY = dpiY / 96d;
         }
 
-        double desiredHeight = Math.Min(MaxHeight, Math.Max(1, ActualHeight));
+        // Always from the whole height: the last screen may have had room for less.
         PixelRect target = CompactWindowPlacement.Calculate(
             ToPixelRect(info.Work),
             ActualWidth > 0 ? ActualWidth : Width,
-            desiredHeight,
+            CompactWindowPlacement.PanelHeight,
             dpiScaleX,
             dpiScaleY);
         _ = SetWindowPos(
@@ -160,14 +162,6 @@ public partial class CompactControlWindow : Window
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
-
-    private void OnFullAppClick(object sender, RoutedEventArgs e)
-    {
-        FullAppRequested?.Invoke();
-        FullWindowRequested?.Invoke(null);
-    }
-
-    private void OnDiagnosticsClick(object sender, RoutedEventArgs e) => DiagnosticsRequested?.Invoke();
 
     [StructLayout(LayoutKind.Sequential)]
     private struct PointNative

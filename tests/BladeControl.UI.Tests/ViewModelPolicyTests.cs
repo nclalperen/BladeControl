@@ -421,7 +421,6 @@ public sealed class ViewModelPolicyTests
         Assert.IsNull(dashboard.TelemetryHealthDetail);
         Assert.AreEqual(Display.Unavailable, shell.FansThermal.TelemetryHealth);
         Assert.IsNull(shell.FansThermal.TelemetryHealthDetail);
-        Assert.AreEqual("FAN", compact.FanHeading);
         Assert.AreEqual("runtime offline", compact.FanCaption);
         Assert.AreEqual("FIRMWARE MODE", dashboard.FirmwareFanModeLabel);
 

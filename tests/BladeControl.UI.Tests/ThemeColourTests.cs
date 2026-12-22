@@ -299,7 +299,8 @@ public sealed partial class ThemeColourTests
         foreach (string style in new[]
         {
             "PrimaryButtonStyle", "SecondaryButtonStyle", "DangerButtonStyle", "GhostButtonStyle",
-            "CompactPrimaryButtonStyle", "CompactGhostButtonStyle", "CompactIconButtonStyle"
+            "CompactPrimaryButtonStyle", "CompactSecondaryButtonStyle", "CompactGhostButtonStyle",
+            "CompactIconButtonStyle"
         })
         {
             yield return new Button { Content = style, Style = (Style)theme[style] };

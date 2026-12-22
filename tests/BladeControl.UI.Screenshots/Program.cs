@@ -172,12 +172,14 @@ internal static class Program
         compact.Show();
         try
         {
+            Pump.UntilIdle();
             if (scenario.PanelHeight is { } less)
             {
+                // After the panel has placed itself, which gives it its whole height.
                 compact.Height = less;
+                Pump.UntilIdle();
             }
 
-            Pump.UntilIdle();
             camera.Save(compact, $"compact-{scenario.Name}");
             names.Inspect(compact, "Compact", scenario.Name);
             Settle();

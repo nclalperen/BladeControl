@@ -342,7 +342,8 @@ public sealed class FirstLineTests
             foreach (PropertyInfo property in model.GetType().GetProperties()
                 .Where(item => item.PropertyType == typeof(string) &&
                     item.GetIndexParameters().Length == 0 &&
-                    item.Name is not ("FixedSummary" or "FirmwareFan1Value" or "FirmwareFan2Value" or
+                    item.Name is not ("FixedSummary" or "CoolingLine" or
+                        "FirmwareFan1Value" or "FirmwareFan2Value" or
                         nameof(ShellViewModel.EmergencySubject))))
             {
                 if (property.GetValue(model) is string text)

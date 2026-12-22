@@ -350,27 +350,33 @@ public static class CurrentStateMessage
 /// A change of the cooling: what to say when it failed, and when it reported an error although what
 /// was asked for is now in use.
 /// </summary>
+/// <param name="Done">What to say in a few words when it worked.</param>
 public sealed record CoolingChange(
+    string Done,
     string Failure,
     string WorkedAnyway,
     Func<RuntimeConnection, bool> IsInUse)
 {
     public static CoolingChange Firmware { get; } = new(
+        "Firmware was applied.",
         "Firmware was not applied.",
         "Firmware is on, but the change reported an error.",
         connection => InUse.Cooling(connection) == CoolingMode.FirmwareAuto);
 
     public static CoolingChange Start { get; } = new(
+        "Dynamic was started.",
         "Dynamic did not start.",
         "Dynamic is running, but starting it reported an error.",
         connection => InUse.Cooling(connection) == CoolingMode.DynamicCurve);
 
     public static CoolingChange Stop { get; } = new(
+        "Dynamic was stopped.",
         "Dynamic did not stop.",
         "Dynamic has stopped, but stopping it reported an error.",
         connection => InUse.Cooling(connection) == CoolingMode.FirmwareAuto);
 
     public static CoolingChange Fixed(int fan1, int fan2) => new(
+        "Fixed was applied.",
         "Fixed was not applied.",
         "Fixed is on, but the change reported an error.",
         connection => InUse.Cooling(connection) == CoolingMode.Fixed &&

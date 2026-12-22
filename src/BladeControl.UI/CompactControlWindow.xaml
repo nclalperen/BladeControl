@@ -2,12 +2,12 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:BladeControl.UI.Controls"
+        xmlns:services="clr-namespace:BladeControl.UI.Services"
         xmlns:views="clr-namespace:BladeControl.UI.Views"
         controls:FocusKeeper.IsOn="True"
         Title="BladeControl"
         Width="400"
-        MaxHeight="692"
-        SizeToContent="Height"
+        Height="{x:Static services:CompactWindowPlacement.PanelHeight}"
         WindowStyle="None"
         ResizeMode="NoResize"
         AllowsTransparency="True"
@@ -31,341 +31,44 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <controls:Announcer Text="{Binding ResultAnnouncement}" />
 
-            <Grid Margin="18,14,12,10" MouseLeftButtonDown="OnHeaderMouseLeftButtonDown">
+            <Grid Margin="18,12,12,9" MouseLeftButtonDown="OnHeaderMouseLeftButtonDown">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel>
                     <TextBlock Text="BladeControl" Style="{StaticResource CompactTitleTextStyle}" />
-                    <StackPanel Orientation="Horizontal" Margin="{StaticResource MetricValueMargin}">
+                    <DockPanel Margin="0,2,0,0">
                         <Ellipse Style="{StaticResource StatusDotStyle}"
-                                 Fill="{Binding ConnectionTone, Converter={StaticResource StatusToneBrushConverter}}" />
-                        <TextBlock Text="{Binding ConnectionText}" Style="{StaticResource CaptionTextStyle}" />
-                    </StackPanel>
+                                 Fill="{Binding FooterTone, Converter={StaticResource StatusToneBrushConverter}}" />
+                        <!-- A fault can bring a long reason. The first line below has what counts. -->
+                        <TextBlock Text="{Binding FooterText}"
+                                   controls:LiveRegion.Subject="{Binding EmergencySubject}"
+                                   controls:LiveRegion.Announcement="{Binding EmergencyAnnouncement}"
+                                   Style="{StaticResource CompactStatusTextStyle}"
+                                   TextWrapping="NoWrap"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding FooterText}"
+                                   Foreground="{Binding FooterTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
+                    </DockPanel>
                 </StackPanel>
-                <Button Grid.Column="1" Content="↗" AutomationProperties.Name="Open Full App"
-                        ToolTip="Open Full App" Style="{StaticResource CompactIconButtonStyle}"
-                        Click="OnFullAppClick" />
-                <Button Grid.Column="2" Content="×" AutomationProperties.Name="Hide BladeControl"
+                <Button Grid.Column="1" Content="×" AutomationProperties.Name="Hide BladeControl"
                         ToolTip="Hide BladeControl" Style="{StaticResource CompactIconButtonStyle}"
                         Click="OnCloseClick" />
             </Grid>
 
             <!-- Outside the part that scrolls: who controls the fans is always in view. -->
-            <views:FirstLineView Grid.Row="1"
+            <views:FirstLineView x:Name="FirstLine"
+                                 Grid.Row="1"
                                  Margin="14,0,14,10"
                                  DataContext="{Binding FirstLine}"
-                                 IsNarrow="True"
-                                 controls:FocusKeeper.Home="{Binding ElementName=DynamicChoice}" />
+                                 IsNarrow="True" />
 
-            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled" MaxHeight="490">
-                <StackPanel Margin="14,0,14,10" controls:Choice.IsLocked="{Binding Connection.IsLocked}">
-                    <!--
-                        CPU, FAN, GPU. The fan figure is deliberately not called RPM: no physical
-                        tachometer has been found on this machine, so what is shown is the target
-                        BladeControl asked for, labelled as a target. Under firmware Auto there is
-                        no BladeControl target at all and the heading says so.
-                    -->
-                    <Grid Margin="4,0,4,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="CPU" Style="{StaticResource EyebrowTextStyle}" />
-                            <TextBlock Text="{Binding CpuTemperature}" Style="{StaticResource CompactMetricTextStyle}" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" HorizontalAlignment="Center">
-                            <TextBlock Text="{Binding FanHeading}" Style="{StaticResource EyebrowTextStyle}"
-                                       HorizontalAlignment="Center" />
-                            <TextBlock Text="{Binding FanValue}" Style="{StaticResource CompactMetricTextStyle}"
-                                       HorizontalAlignment="Center"
-                                       Foreground="{Binding FanTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
-                            <TextBlock Text="{Binding FanCaption}" Style="{StaticResource CompactCaptionTextStyle}"
-                                       HorizontalAlignment="Center" TextAlignment="Center" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="2" HorizontalAlignment="Right">
-                            <TextBlock Text="GPU" Style="{StaticResource EyebrowTextStyle}" HorizontalAlignment="Right" />
-                            <TextBlock Text="{Binding GpuTemperature}" Style="{StaticResource CompactMetricTextStyle}" />
-                        </StackPanel>
-                    </Grid>
-                    <TextBlock Text="{Binding TelemetryCaption}" Margin="4,-6,4,8"
-                               Style="{StaticResource CompactCaptionTextStyle}"
-                               Foreground="{Binding TelemetryTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
-
-                    <Border Style="{StaticResource CompactCardStyle}" Margin="{StaticResource CompactCardGapMargin}">
-                        <StackPanel>
-                            <Grid Margin="{StaticResource CompactEyebrowMargin}">
-                                <TextBlock Text="PERFORMANCE" Style="{StaticResource EyebrowTextStyle}" />
-                                <TextBlock Text="{Binding Performance.Note}" HorizontalAlignment="Right" Style="{StaticResource CompactCaptionTextStyle}" />
-                            </Grid>
-                            <Border Style="{StaticResource SegmentGroupStyle}" Margin="-4">
-                                <UniformGrid Columns="3">
-                                    <controls:ChoiceButton Content="Balanced" GroupName="PerformanceMode"
-                                                           Style="{StaticResource SegmentToggleStyle}"
-                                                           IsChecked="{Binding IsBalancedSelected, Mode=OneWay}"
-                                                           controls:Choice.Mark="{Binding BalancedMark}"
-                                                           Command="{Binding SelectBalancedCommand}" />
-                                    <controls:ChoiceButton Content="Silent" GroupName="PerformanceMode"
-                                                           Style="{StaticResource SegmentToggleStyle}"
-                                                           IsChecked="{Binding IsSilentSelected, Mode=OneWay}"
-                                                           controls:Choice.Mark="{Binding SilentMark}"
-                                                           Command="{Binding SelectSilentCommand}" />
-                                    <controls:ChoiceButton x:Name="CustomChoice" Content="Custom" GroupName="PerformanceMode"
-                                                           Style="{StaticResource SegmentToggleStyle}"
-                                                           IsChecked="{Binding IsCustomSelected, Mode=OneWay}"
-                                                           controls:Choice.Mark="{Binding CustomMark}"
-                                                           Command="{Binding SelectCustomCommand}" />
-                                </UniformGrid>
-                            </Border>
-                            <TextBlock Text="{Binding Performance.Unknown}"
-                                       Margin="{StaticResource CompactSectionGapMargin}"
-                                       Style="{StaticResource CompactCaptionTextStyle}"
-                                       Visibility="{Binding Performance.HasUnknown, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                            <TextBlock Text="{Binding LockedLevels}"
-                                       Margin="{StaticResource CompactSectionGapMargin}"
-                                       Style="{StaticResource CompactCaptionTextStyle}"
-                                       Visibility="{Binding HasLockedLevels, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                            <!--
-                                CPU and GPU as separate rows, listing every level the protocol
-                                models. The ones this build will not send are shown disabled
-                                rather than omitted: an absent level looks like hardware that
-                                does not have it, while a greyed one says the protocol models it
-                                and it has not been validated here — which is what is true. Their
-                                tooltip carries the reason.
-                            -->
-                            <StackPanel Margin="0,10,0,0"
-                                        controls:FocusKeeper.Home="{Binding ElementName=CustomChoice}"
-                                        Visibility="{Binding ShowsLevels, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <Grid Margin="0,0,0,5">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="32" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="CPU" VerticalAlignment="Center"
-                                               Style="{StaticResource CompactCaptionTextStyle}" />
-                                    <ListBox Grid.Column="1"
-                                             ItemsSource="{Binding CpuLevels}"
-                                             AutomationProperties.Name="CPU level"
-                                             SelectedValuePath="Value"
-                                             SelectedValue="{Binding Performance.SelectedCpuLevel, Mode=TwoWay}"
-                                             ItemTemplate="{StaticResource CompactPolicyOptionTemplate}"
-                                             ItemContainerStyle="{StaticResource CompactPolicyItemStyle}"
-                                             Style="{StaticResource CompactPolicyListStyle}">
-                                        <ListBox.ItemsPanel>
-                                            <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
-                                        </ListBox.ItemsPanel>
-                                    </ListBox>
-                                </Grid>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="32" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="GPU" VerticalAlignment="Center"
-                                               Style="{StaticResource CompactCaptionTextStyle}" />
-                                    <ListBox Grid.Column="1"
-                                             ItemsSource="{Binding GpuLevels}"
-                                             AutomationProperties.Name="GPU level"
-                                             SelectedValuePath="Value"
-                                             SelectedValue="{Binding Performance.SelectedGpuLevel, Mode=TwoWay}"
-                                             ItemTemplate="{StaticResource CompactPolicyOptionTemplate}"
-                                             ItemContainerStyle="{StaticResource CompactPolicyItemStyle}"
-                                             Style="{StaticResource CompactPolicyListStyle}">
-                                        <ListBox.ItemsPanel>
-                                            <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
-                                        </ListBox.ItemsPanel>
-                                    </ListBox>
-                                </Grid>
-                                <Button Content="Apply" HorizontalAlignment="Right" Margin="0,8,0,0"
-                                        Command="{Binding ApplyCustomCommand}"
-                                        Style="{StaticResource CompactPrimaryButtonStyle}" />
-                            </StackPanel>
-                            <TextBlock Text="{Binding Performance.ApplyBlockedReason}" Margin="0,7,0,0"
-                                       Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource CompactCardStyle}">
-                        <StackPanel>
-                            <Grid Margin="{StaticResource CompactEyebrowMargin}">
-                                <TextBlock Text="COOLING" Style="{StaticResource EyebrowTextStyle}" />
-                                <TextBlock Text="{Binding Fans.Note}" HorizontalAlignment="Right" Style="{StaticResource CompactCaptionTextStyle}" />
-                            </Grid>
-                            <!--
-                                The firmware options are named rather than lumped under "Auto".
-                                Firmware's fan curve is the performance mode's curve, so picking
-                                Silent or Balanced hands the fans back and says which curve takes
-                                over - one operation, since applying a performance mode already
-                                writes fan mode Auto.
-                            -->
-                            <Border Style="{StaticResource SegmentGroupStyle}" Margin="-4">
-                                <UniformGrid Columns="3">
-                                    <controls:ChoiceButton Content="Firmware" GroupName="CoolingMode"
-                                                           Style="{StaticResource SegmentToggleStyle}"
-                                                           IsChecked="{Binding IsFirmwareSelected, Mode=OneWay}"
-                                                           controls:Choice.Mark="{Binding FirmwareMark}"
-                                                           Command="{Binding SelectFirmwareCommand}" />
-                                    <controls:ChoiceButton x:Name="FixedChoice" Content="Fixed" GroupName="CoolingMode"
-                                                           Style="{StaticResource SegmentToggleStyle}"
-                                                           IsChecked="{Binding IsFixedSelected, Mode=OneWay}"
-                                                           controls:Choice.Mark="{Binding FixedMark}"
-                                                           Command="{Binding SelectFixedCommand}" />
-                                    <controls:ChoiceButton x:Name="DynamicChoice" Content="Dynamic" GroupName="CoolingMode"
-                                                           Style="{StaticResource SegmentToggleStyle}"
-                                                           IsChecked="{Binding IsDynamicSelected, Mode=OneWay}"
-                                                           controls:Choice.Mark="{Binding DynamicMark}"
-                                                           Command="{Binding SelectDynamicCommand}" />
-                                </UniformGrid>
-                            </Border>
-
-                            <!-- Whatever is chosen below: the way out must not hide behind a choice. -->
-                            <Grid Margin="{StaticResource CompactSectionGapMargin}"
-                                  Visibility="{Binding ShowsStop, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <TextBlock Text="{Binding Fans.Unknown}" Margin="0,0,10,0" VerticalAlignment="Center"
-                                           Style="{StaticResource CompactCaptionTextStyle}" TextWrapping="Wrap" />
-                                <Button x:Name="StopDynamic" Grid.Column="1" Content="Stop Dynamic Cooling" Command="{Binding StopDynamicCommand}"
-                                        controls:FocusKeeper.Counterpart="{Binding ElementName=StartDynamic}"
-                                        controls:FocusKeeper.Home="{Binding ElementName=DynamicChoice}"
-                                        Style="{StaticResource DangerButtonStyle}" />
-                            </Grid>
-
-                            <TextBlock Text="{Binding FirmwareDetail}"
-                                       Margin="{StaticResource CompactSectionGapMargin}"
-                                       Style="{StaticResource CompactCaptionTextStyle}"
-                                       Visibility="{Binding HasFirmwareDetail, Converter={StaticResource BooleanToVisibilityConverter}}" />
-
-                            <Border Margin="{StaticResource CompactSectionGapMargin}"
-                                    Padding="10,7"
-                                    CornerRadius="{StaticResource ControlCornerRadius}"
-                                    BorderThickness="1"
-                                    Background="{StaticResource WarningBackgroundBrush}"
-                                    BorderBrush="{StaticResource WarningBrush}"
-                                    Visibility="{Binding Fans.HasFixedNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <StackPanel>
-                                    <TextBlock Text="{Binding Fans.FixedNoticeTitle}"
-                                               Foreground="{StaticResource WarningTextBrush}"
-                                               FontWeight="SemiBold"
-                                               TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding Fans.FixedNoticeDetail}"
-                                               Margin="{StaticResource ValueCaptionMargin}"
-                                               Style="{StaticResource CompactCaptionTextStyle}"
-                                               Foreground="{StaticResource TextSecondaryBrush}"
-                                               TextWrapping="Wrap" />
-                                </StackPanel>
-                            </Border>
-
-                            <StackPanel Margin="{StaticResource CompactSectionGapMargin}"
-                                        controls:FocusKeeper.Home="{Binding ElementName=FixedChoice}"
-                                        Visibility="{Binding IsFixedSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <!--
-                                    One fan control. The machine has two fans and the protocol
-                                    addresses them separately, which the runtime keeps doing and
-                                    still verifies per zone. Asking the user to set them
-                                    independently offered a decision with no basis for making it
-                                    and an easy way to desynchronise the zones for no benefit.
-                                -->
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="Fan target" />
-                                    <TextBlock Grid.Column="1" Text="{Binding FanTarget, StringFormat={}{0:N0}}"
-                                               FontWeight="SemiBold" />
-                                </Grid>
-                                <Slider AutomationProperties.Name="Fan target in RPM"
-                                        Minimum="{Binding MinimumFanRpm}" Maximum="{Binding MaximumFanRpm}"
-                                        TickFrequency="{Binding FanRpmIncrement}" IsSnapToTickEnabled="True"
-                                        Value="{Binding FanTarget, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                                <TextBlock Text="Both fans receive this target. It is a command, not a measured speed."
-                                           Style="{StaticResource CompactCaptionTextStyle}" Margin="0,2,0,0" />
-                                <Button Content="Apply Fixed" HorizontalAlignment="Right" Margin="0,6,0,0"
-                                        Command="{Binding ApplyFixedCommand}"
-                                        Style="{StaticResource CompactPrimaryButtonStyle}" />
-                            </StackPanel>
-
-                            <StackPanel Margin="{StaticResource CompactSectionGapMargin}"
-                                        controls:FocusKeeper.Home="{Binding ElementName=DynamicChoice}"
-                                        Visibility="{Binding IsDynamicSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="Dynamic Cooling" FontWeight="SemiBold" />
-                                    <TextBlock Grid.Column="1" Text="{Binding DynamicState}" />
-                                </Grid>
-                                <TextBlock Text="{Binding DynamicTarget, StringFormat=Current target: {0}}"
-                                           Margin="0,3,0,7" Style="{StaticResource CaptionTextStyle}" />
-                                <Button x:Name="StartDynamic" Content="Start Dynamic Cooling" Command="{Binding StartDynamicCommand}"
-                                        controls:FocusKeeper.Counterpart="{Binding ElementName=StopDynamic}"
-                                        Style="{StaticResource PrimaryButtonStyle}"
-                                        Visibility="{Binding IsDynamicStopped, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                <TextBlock Text="{Binding DynamicBlockedReason}" Margin="0,6,0,0"
-                                           Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
-                                           Visibility="{Binding HasDynamicBlockedReason, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                            </StackPanel>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Margin="{StaticResource CompactSectionGapMargin}" Padding="10,7" CornerRadius="{StaticResource ControlCornerRadius}"
-                            Background="{Binding OperationTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Background}"
-                            Visibility="{Binding HasOperationMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <TextBlock Text="{Binding OperationMessage}" TextWrapping="Wrap"
-                                   Foreground="{Binding OperationTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
-                    </Border>
-
-                    <Expander Header="Settings" AutomationProperties.Name="Settings" Margin="2,8,2,0" Foreground="{StaticResource TextMutedBrush}">
-                        <Grid Margin="0,7,0,0">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                            <StackPanel Margin="0,0,5,0">
-                                <TextBlock Text="Launch mode" Style="{StaticResource CaptionTextStyle}" />
-                                <ComboBox AutomationProperties.Name="Launch mode" Margin="{StaticResource LabelValueMargin}"
-                                          ItemsSource="{Binding LaunchModes}" SelectedItem="{Binding LaunchMode}" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Margin="5,0,0,0">
-                                <TextBlock Text="Compact close" Style="{StaticResource CaptionTextStyle}" />
-                                <ComboBox AutomationProperties.Name="Compact close" Margin="{StaticResource LabelValueMargin}"
-                                          ItemsSource="{Binding CloseBehaviors}" SelectedItem="{Binding CompactCloseBehavior}" />
-                            </StackPanel>
-                            <CheckBox Grid.Row="1" Grid.ColumnSpan="2"
-                                      Margin="{StaticResource CompactSectionGapMargin}"
-                                      Content="Start BladeControl with Windows"
-                                      IsChecked="{Binding StartWithWindows, Mode=TwoWay}"
-                                      Style="{StaticResource SubtleCheckBoxStyle}" />
-                        </Grid>
-                    </Expander>
-                </StackPanel>
-            </ScrollViewer>
-
-            <Border Grid.Row="3" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,9">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Ellipse Style="{StaticResource StatusDotStyle}"
-                                 Fill="{Binding FooterTone, Converter={StaticResource StatusToneBrushConverter}}" />
-                        <TextBlock Text="{Binding FooterText}"
-                                   controls:LiveRegion.Subject="{Binding EmergencySubject}"
-                                   controls:LiveRegion.Announcement="{Binding EmergencyAnnouncement}"
-                                   Style="{StaticResource CompactStatusTextStyle}"
-                                   Foreground="{Binding FooterTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
-                    </StackPanel>
-                    <Button Grid.Column="1" Content="Diagnostics" Click="OnDiagnosticsClick"
-                            Style="{StaticResource CompactGhostButtonStyle}" />
-                    <Button Grid.Column="2" Content="Full App" Click="OnFullAppClick"
-                            Style="{StaticResource CompactGhostButtonStyle}" />
-                </Grid>
-            </Border>
+            <views:PanelView x:Name="Panel" Grid.Row="2" />
         </Grid>
     </Border>
 </Window>

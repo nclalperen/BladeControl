@@ -239,6 +239,10 @@ public sealed class SmallPanelTests
         Assert.AreEqual("Settings", shell.Pages[^1].Key);
         shell.SelectedPage = shell.Pages[^1];
         Assert.AreEqual("Settings", shell.CaptureSettings(1100, 720, false).SelectedPage);
+        CollectionAssert.AreEqual(Enum.GetValues<UiLaunchMode>(), shell.Settings.LaunchModes.ToArray());
+        CollectionAssert.AreEqual(
+            Enum.GetValues<CompactCloseBehavior>(),
+            shell.Settings.CloseBehaviors.ToArray());
     }
 
     private static async Task RunAsync(AsyncRelayCommand command)

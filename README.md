@@ -60,39 +60,39 @@ with `Escape`.
 
 ```
 ┌──────────────────────────────────────┐
-│ BladeControl                    ↗  × │
-│ ● Online                             │
+│ BladeControl                       × │
+│ ● Stopped · no Dynamic session       │
+│ ┌──────────────────────────────────┐ │
+│ │ The laptop controls the fans.    │ │
+│ └──────────────────────────────────┘ │
+│  CPU         GPU         Fan target  │
+│  61.5 °C     52.0 °C     Auto        │
+│  34.2 W,     21.7 W,     the laptop  │
+│  13 % busy   4 % busy    decides     │
+│ ──────────────────────────────────── │
+│ Performance                          │
+│ [✓ Balanced ] Silent    Custom       │
+│ ──────────────────────────────────── │
+│ Cooling                              │
+│ [✓ Firmware ] Fixed    Dynamic       │
 │                                      │
-│  CPU          FIRMWARE         GPU   │
-│  61.5 °C          —         52.0 °C  │
-│            profile snapshot ·        │
-│             Balanced curve           │
-│ ┌──────────────────────────────────┐ │
-│ │ PERFORMANCE                      │ │
-│ │ [ Balanced ] Silent    Custom    │ │
-│ └──────────────────────────────────┘ │
-│ ┌──────────────────────────────────┐ │
-│ │ COOLING                          │ │
-│ │ [ Firmware ] Fixed    Dynamic    │ │
-│ └──────────────────────────────────┘ │
-│ ⌄ Settings                           │
-│ ● Stopped    Diagnostics   Full App  │
+│ ● Online  Diagnostics Settings  Full │
 └──────────────────────────────────────┘
 ```
 
-The middle column is the one worth explaining. **There is no measured fan speed on this
+It is always 692 px high; on a screen with less room its middle part scrolls. The fan target is the
+column worth explaining. **There is no measured fan speed on this
 machine** — the controller's fan register echoes the last commanded target, LibreHardwareMonitor
 exposes no fan sensors, NVML reports fan speed unavailable, and `Win32_Fan` leaves its speed
 fields empty. So the panel shows the *target* under Fixed and Dynamic, labelled as a target, and
-under firmware Auto it shows nothing at all: there is no BladeControl target then, and the last
-one is a leftover from a mode you have already left. The heading changes to `FIRMWARE` to say who
-is in charge.
+under firmware Auto it shows no number: there is no BladeControl target then, and the last one is a
+leftover from a mode you have already left.
 
-One fan control is offered, not two. The machine has two fans and the runtime addresses and
+One fan control is offered, not two, unless the fans were given different speeds. The machine has two fans and the runtime addresses and
 verifies each zone separately, but setting them independently is a decision with no basis and an
 easy way to desynchronise them.
 
-The full sidebar application remains available as the **Advanced / Full App** surface — same
+The full sidebar application remains available as the **full window** — same
 shell, same connection, created only when asked for. Both share one runtime connection and one
 polling loop.
 

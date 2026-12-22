@@ -19,7 +19,17 @@ public enum PanelPart
 /// </summary>
 public sealed class CompactControlViewModel : ObservableObject, IDisposable
 {
+    /// <summary>Two lines beside the button. The service can give reasons of any length.</summary>
+    private const int LongestNote = 90;
+
     private readonly ShellViewModel _shell;
+
+    /// <summary>Which part was asked for last: the levels, the cooling, or null for neither.</summary>
+    private bool? _asksForLevels;
+
+    /// <summary>One of the two sliders was moved to the speed of the other.</summary>
+    private bool _keepsTwoFans;
+    private (int Fan1, int Fan2)? _fixedInForce;
     private bool _disposed;
 
     public CompactControlViewModel(ShellViewModel shell)
@@ -32,7 +42,11 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             () => ApplyPerformance("Silent"),
             () => Connection.CanApplyStaticProfile);
         SelectCustomCommand = new RelayCommand(
-            () => Performance.TrySelectMode("Custom"),
+            () =>
+            {
+                Ask(levels: true);
+                Performance.TrySelectMode("Custom");
+            },
             () => Connection.CanApplyStaticProfile);
         ApplyCustomCommand = Performance.ApplyCommand;
 
@@ -45,14 +59,21 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             ApplyFirmwareAuto,
             () => Connection.CanApplyStaticProfile);
         SelectFixedCommand = new RelayCommand(
-            () => Fans.Mode = CoolingMode.Fixed,
+            () => ChooseCooling(CoolingMode.Fixed),
             () => Connection.CanIssueCommand && Connection.CanChoose);
         SelectDynamicCommand = new RelayCommand(
-            () => Fans.Mode = CoolingMode.DynamicCurve,
+            () => ChooseCooling(CoolingMode.DynamicCurve),
             () => Connection.CanIssueCommand && Connection.CanChoose);
         ApplyFixedCommand = Fans.ApplyFixedCommand;
         StartDynamicCommand = Fans.StartDynamicCommand;
         StopDynamicCommand = Fans.StopDynamicCommand;
+        ShowLevelsCommand = new RelayCommand(() => Ask(levels: true));
+        ShowCoolingCommand = new RelayCommand(() => Ask(levels: false));
+        UndoCommand = new RelayCommand(
+            Performance.Undo,
+            () => Performance.HasPendingChanges &&
+                Connection.CanIssueCommand &&
+                Connection.CanChoose);
 
         Connection.Updated += Refresh;
         Connection.PropertyChanged += OnConnectionPropertyChanged;
@@ -90,55 +111,6 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public AsyncRelayCommand StopDynamicCommand { get; }
 
-    public IReadOnlyList<UiLaunchMode> LaunchModes { get; } = Enum.GetValues<UiLaunchMode>();
-
-    public IReadOnlyList<CompactCloseBehavior> CloseBehaviors { get; } =
-        Enum.GetValues<CompactCloseBehavior>();
-
-    public UiLaunchMode LaunchMode
-    {
-        get => _shell.LaunchMode;
-        set
-        {
-            if (_shell.LaunchMode != value)
-            {
-                _shell.LaunchMode = value;
-                Raise();
-            }
-        }
-    }
-
-    /// <summary>
-    /// Sign-in launch preference, surfaced in the compact Settings expander because that is
-    /// where a daily-use utility's own behaviour belongs. Delegates to the shell so the
-    /// registry write and the persisted setting stay in step.
-    /// </summary>
-    public bool StartWithWindows
-    {
-        get => _shell.StartWithWindows;
-        set
-        {
-            if (_shell.StartWithWindows != value)
-            {
-                _shell.StartWithWindows = value;
-                Raise();
-            }
-        }
-    }
-
-    public CompactCloseBehavior CompactCloseBehavior
-    {
-        get => _shell.CompactCloseBehavior;
-        set
-        {
-            if (_shell.CompactCloseBehavior != value)
-            {
-                _shell.CompactCloseBehavior = value;
-                Raise();
-            }
-        }
-    }
-
     public string ConnectionText => Connection.State == RuntimeConnectionState.Online
         ? "Online"
         : Connection.IsAwaitingRuntimeStartup ? "Starting…"
@@ -162,6 +134,12 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public string GpuTemperature => _shell.Dashboard.GpuTemperature;
 
+    /// <summary>How much the chip draws and how busy it is, as far as either is known.</summary>
+    public string CpuCaption => PowerAndLoad(_shell.Dashboard.CpuPower, _shell.Dashboard.CpuLoad);
+
+    public string GpuCaption =>
+        PowerAndLoad(_shell.Dashboard.GpuPower, _shell.Dashboard.GpuUtilization);
+
     public string TelemetryCaption => TelemetryPresentation.Text;
 
     public StatusTone TelemetryTone => TelemetryPresentation.Tone;
@@ -179,36 +157,56 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     // plainly to be a target. Under firmware Auto there is no BladeControl target at all, and
     // the last one is meaningless, so the tile shows nothing rather than a stale number.
 
-    /// <summary>The number under FAN, or an em dash when there is nothing truthful to show.</summary>
+    private const string AskedFor = "RPM, asked for";
+
+    /// <summary>The number under "Fan target", or an em dash when there is nothing truthful to show.</summary>
     public string FanValue => FanPresentation.Value;
 
     /// <summary>What the number above it is, in the user's words rather than the protocol's.</summary>
     public string FanCaption => FanPresentation.Caption;
 
-    /// <summary>Reads "Firmware Auto" where a measured speed would otherwise sit.</summary>
-    public string FanHeading => FanPresentation.Heading;
-
     public StatusTone FanTone => FanPresentation.Tone;
 
     /// <summary>
-    /// One fan control for the user; both zones still travel over IPC explicitly.
+    /// One speed for both fans; both zones still travel over IPC explicitly.
     /// </summary>
     /// <remarks>
     /// This machine has two fans and the protocol addresses them separately, which the runtime
-    /// keeps doing. Exposing that as two sliders asked the user to make a decision they have no
-    /// basis for, and invited them to desynchronise the zones for no benefit. The compact window
-    /// offers one number and keeps the zones together.
+    /// keeps doing. The panel offers one number and keeps the zones together, unless the full
+    /// window or the command line gave them two speeds: see <see cref="ShowsTwoFans"/>.
     /// </remarks>
     public int FanTarget
     {
         get => Fans.Fan1Target;
         set
         {
+            // A slider that is only shown can hand back what it was given.
+            if (value == Fans.Fan1Target)
+            {
+                return;
+            }
+
             Fans.LinkFans = true;
             Fans.Fan1Target = value;
-            Raise(nameof(FanTarget));
-            Raise(nameof(FanValue));
         }
+    }
+
+    /// <summary>
+    /// A slider for each fan, while they have different speeds. A slider that is moved to the speed
+    /// of the other does not vanish under the hand.
+    /// </summary>
+    public bool ShowsTwoFans => _keepsTwoFans || Fans.Fan1Target != Fans.Fan2Target;
+
+    public int Fan1Target
+    {
+        get => Fans.Fan1Target;
+        set => MoveOneFan(() => Fans.Fan1Target = value, value != Fans.Fan1Target);
+    }
+
+    public int Fan2Target
+    {
+        get => Fans.Fan2Target;
+        set => MoveOneFan(() => Fans.Fan2Target = value, value != Fans.Fan2Target);
     }
 
     public int MinimumFanRpm => Fans.MinimumFanRpm;
@@ -316,32 +314,87 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public bool HasDynamicBlockedReason => !string.IsNullOrWhiteSpace(DynamicBlockedReason);
 
-    // The new layout is not built yet. These keep what the panel does today.
-    public PanelPart OpenPart => PanelPart.None;
+    // --- One part open, and one place to apply it ---------------------------------------
 
-    public RelayCommand ShowLevelsCommand { get; } = new(() => { }, () => false);
+    /// <summary>
+    /// The levels, the Fixed speed or Dynamic: there is room for one. The one asked for last wins,
+    /// and before anyone asked, a change of the levels that still waits.
+    /// </summary>
+    public PanelPart OpenPart =>
+        CoolingPart == PanelPart.None ? ShowsLevels ? PanelPart.Levels : PanelPart.None
+        : !ShowsLevels ? CoolingPart
+        : _asksForLevels ?? Performance.HasPendingChanges ? PanelPart.Levels
+        : CoolingPart;
 
-    public RelayCommand ShowCoolingCommand { get; } = new(() => { }, () => false);
+    public bool IsLevelsOpen => OpenPart == PanelPart.Levels;
 
-    public RelayCommand UndoCommand { get; } = new(() => { }, () => false);
+    public bool IsFixedOpen => OpenPart == PanelPart.Fixed;
 
-    public bool ShowsTwoFans => false;
+    public bool IsDynamicOpen => OpenPart == PanelPart.Dynamic;
 
-    public int Fan1Target
+    /// <summary>The levels are a line, because the cooling is open.</summary>
+    public bool IsLevelsFolded => ShowsLevels && !IsLevelsOpen;
+
+    /// <summary>The Fixed speed or Dynamic is a line, because the levels are open.</summary>
+    public bool IsCoolingFolded => IsLevelsOpen && CoolingPart != PanelPart.None;
+
+    public string LevelsLine =>
+        $"CPU {Performance.SelectedCpuLevel} · GPU {Performance.SelectedGpuLevel}";
+
+    /// <summary>The speed that an apply would send, or that Dynamic waits to be started.</summary>
+    public string CoolingLine => CoolingPart == PanelPart.Dynamic ? DynamicState
+        : ShowsTwoFans ? $"Fan 1 {Fan1Target:N0} · Fan 2 {Fan2Target:N0} RPM"
+        : $"Both fans {FanTarget:N0} RPM";
+
+    public string ShowCoolingText =>
+        CoolingPart == PanelPart.Dynamic ? "Show Dynamic" : "Show speed";
+
+    public RelayCommand ShowLevelsCommand { get; }
+
+    public RelayCommand ShowCoolingCommand { get; }
+
+    /// <summary>Takes back a Custom, or levels, that were not applied.</summary>
+    public RelayCommand UndoCommand { get; }
+
+    public bool ShowsUndo => IsLevelsOpen && Performance.HasPendingChanges;
+
+    /// <summary>
+    /// What stands beside the button that applies something: why it is locked, or what it sends.
+    /// </summary>
+    public string? ApplyNote =>
+        IsFixedOpen ? Fans.ProfileBlockedReason ?? "Asked for, not a measured speed."
+        : !IsDynamicOpen ? Performance.ApplyBlockedReason
+        : DynamicBlockedReason is { Length: > LongestNote }
+            ? "Dynamic can't start here. Diagnostics has the reason."
+            : DynamicBlockedReason;
+
+    public bool HasApplyRow => OpenPart != PanelPart.None || ApplyNote is not null;
+
+    /// <summary>Why no mode can be applied, where <see cref="ApplyNote"/> speaks of something else.</summary>
+    public string? ModeBlockedReason =>
+        Performance.ApplyBlockedReason is { } reason && reason != ApplyNote ? reason : null;
+
+    public bool HasModeBlockedReason => ModeBlockedReason is not null;
+
+    private PanelPart CoolingPart => Fans.Mode switch
     {
-        get => FanTarget;
-        set => FanTarget = value;
-    }
+        CoolingMode.Fixed => PanelPart.Fixed,
+        CoolingMode.DynamicCurve when IsDynamicStopped => PanelPart.Dynamic,
+        _ => PanelPart.None
+    };
 
-    public int Fan2Target
-    {
-        get => FanTarget;
-        set => FanTarget = value;
-    }
+    /// <summary>The newest result in a few words. The page it came from has all of them.</summary>
+    public string? OperationBrief => LatestPage.BriefStatusMessage;
 
-    public string? ApplyNote => DynamicBlockedReason;
+    /// <summary>An error whose reason is longer than what the panel shows of it.</summary>
+    public bool HasOperationReason => OperationIsError && OperationMessage != OperationBrief;
 
-    public string? OperationBrief => OperationMessage;
+    /// <summary>The page that has the whole message.</summary>
+    public PageViewModel OperationPage => LatestPage;
+
+    public PageViewModel SettingsPage => _shell.Settings;
+
+    public PageViewModel DiagnosticsPage => _shell.Diagnostics;
 
     public string? OperationMessage => OperationPresentation.Message;
 
@@ -397,38 +450,37 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
         }
     }
 
+    private PageViewModel LatestPage =>
+        Performance.StatusMessageRevision >= Fans.StatusMessageRevision ? Performance : Fans;
+
     private (string? Message, bool IsError) OperationPresentation
     {
         get
         {
-            PageViewModel latest = Performance.StatusMessageRevision >=
-                Fans.StatusMessageRevision
-                ? Performance
-                : Fans;
+            PageViewModel latest = LatestPage;
             return string.IsNullOrWhiteSpace(latest.StatusMessage)
                 ? (null, false)
                 : (latest.StatusMessage, latest.StatusIsError);
         }
     }
 
-    private (string Heading, string Value, string Caption, StatusTone Tone) FanPresentation
+    private (string Value, string Caption, StatusTone Tone) FanPresentation
     {
         get
         {
             if (!Connection.IsOnline)
             {
-                return ("FAN", Display.Unavailable, "runtime offline", StatusTone.Danger);
+                return (Display.Unavailable, "runtime offline", StatusTone.Danger);
             }
 
             if (IsSilent && Connection.RuntimeStateName is not "Stopped")
             {
-                return ("FAN", Display.Unavailable, "not known", StatusTone.Warning);
+                return (Display.Unavailable, "not known", StatusTone.Warning);
             }
 
             if (IsEmergencyHandoff)
             {
-                return ("FIRMWARE", Display.Unavailable, "firmware owns cooling",
-                    StatusTone.Warning);
+                return (Display.Unavailable, "firmware owns cooling", StatusTone.Warning);
             }
 
             bool authoritativeFixed = string.Equals(
@@ -439,23 +491,10 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
                 Display.HasCurrentCoolingSnapshot(
                     Connection.IsOnline,
                     Connection.RuntimeStateName) &&
-                Fans.FirmwareMark == ChoiceMark.InUse &&
-                !IsFixedSelected)
+                Fans.FirmwareMark == ChoiceMark.InUse)
             {
-                // The direct fan profile has no timestamp. Stable Stopped state lets us show
-                // the snapshot as context, but not promote it to a current ownership claim.
-                return ("FIRMWARE", Display.Unavailable,
-                    $"profile snapshot · {FirmwareCurveLabel}", StatusTone.Muted);
-            }
-
-            if (!authoritativeFixed &&
-                Connection.RuntimeStateName is "Stopped" &&
-                Fans.Mode == CoolingMode.Fixed)
-            {
-                // This is the editor value, not a command known to be in force. Keep the useful
-                // preview but name it as unapplied so it cannot impersonate the current target.
-                return ("FAN", Fans.Fan1Target.ToString("N0", CultureInfo.CurrentCulture),
-                    "selected target · not applied", StatusTone.Neutral);
+                // Also while Fixed is only chosen: its speed is on the slider, not on the fans.
+                return ("Auto", "the laptop decides", StatusTone.Neutral);
             }
 
             if (!Display.HasCurrentFanTarget(
@@ -471,7 +510,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
                     "Stopped" => "not known",
                     _ => "target unavailable"
                 };
-                return ("FAN", Display.Unavailable, caption,
+                return (Display.Unavailable, caption,
                     Display.RuntimeStateTone(Connection.RuntimeStateName));
             }
 
@@ -479,17 +518,15 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             {
                 bool doubtful = !InUse.NamesFixed(Connection);
                 return Connection.Status?.CurrentEffectiveFanTargetRpm is { } target
-                    ? ("FAN", target.ToString("N0", CultureInfo.CurrentCulture),
-                        doubtful ? "target · not confirmed" : "target",
+                    ? (target.ToString("N0", CultureInfo.CurrentCulture),
+                        doubtful ? "target · not confirmed" : AskedFor,
                         doubtful ? StatusTone.Warning : StatusTone.Good)
-                    : ("FAN", Display.Unavailable,
-                        "fixed target unavailable", StatusTone.Warning);
+                    : (Display.Unavailable, "fixed target unavailable", StatusTone.Warning);
             }
 
             return Connection.Status?.CurrentEffectiveFanTargetRpm is { } dynamicTarget
-                ? ("FAN", Display.Rpm(dynamicTarget), "dynamic target", StatusTone.Good)
-                : ("FAN", Display.Unavailable,
-                    "dynamic target unavailable", StatusTone.Warning);
+                ? (dynamicTarget.ToString("N0", CultureInfo.CurrentCulture), AskedFor, StatusTone.Good)
+                : (Display.Unavailable, "dynamic target unavailable", StatusTone.Warning);
         }
     }
 
@@ -575,6 +612,12 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public void Refresh()
     {
+        if (Connection.FixedTargetsInForce is var inForce && inForce != _fixedInForce)
+        {
+            _fixedInForce = inForce;
+            _keepsTwoFans = false;
+        }
+
         Raise(nameof(EmergencySubject));
         Raise(nameof(EmergencyAnnouncement));
         RaiseAll(
@@ -593,9 +636,15 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             nameof(OperationMessage), nameof(OperationIsError), nameof(OperationTone),
             nameof(HasOperationMessage),
             nameof(FooterText), nameof(FooterTone),
-            nameof(StartWithWindows),
-            nameof(FanValue), nameof(FanCaption), nameof(FanHeading), nameof(FanTone),
-            nameof(FanTarget),
+            nameof(FanValue), nameof(FanCaption), nameof(FanTone),
+            nameof(FanTarget), nameof(ShowsTwoFans), nameof(Fan1Target), nameof(Fan2Target),
+            nameof(CpuCaption), nameof(GpuCaption),
+            nameof(OpenPart), nameof(IsLevelsOpen), nameof(IsFixedOpen), nameof(IsDynamicOpen),
+            nameof(IsLevelsFolded), nameof(IsCoolingFolded), nameof(LevelsLine),
+            nameof(CoolingLine), nameof(ShowCoolingText), nameof(ShowsUndo),
+            nameof(ApplyNote), nameof(HasApplyRow),
+            nameof(ModeBlockedReason), nameof(HasModeBlockedReason),
+            nameof(OperationBrief), nameof(HasOperationReason),
             nameof(FirmwareDetail), nameof(HasFirmwareDetail),
             nameof(IsEmergencyHandoff));
         SelectBalancedCommand.RaiseCanExecuteChanged();
@@ -604,10 +653,40 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
         SelectFirmwareCommand.RaiseCanExecuteChanged();
         SelectFixedCommand.RaiseCanExecuteChanged();
         SelectDynamicCommand.RaiseCanExecuteChanged();
+        UndoCommand.RaiseCanExecuteChanged();
     }
 
     private ChoiceMark MarkOf(string mode) =>
         Performance.Modes.Single(option => option.Value == mode).Mark;
+
+    private void Ask(bool levels)
+    {
+        _asksForLevels = levels;
+        Refresh();
+    }
+
+    private void ChooseCooling(CoolingMode mode)
+    {
+        _keepsTwoFans = false;
+        Ask(levels: false);
+        Fans.Mode = mode;
+    }
+
+    private void MoveOneFan(Action move, bool isMoved)
+    {
+        if (isMoved)
+        {
+            _keepsTwoFans = true;
+            Fans.LinkFans = false;
+            move();
+        }
+    }
+
+    private static string PowerAndLoad(string power, string load) => string.Join(", ", new[]
+    {
+        power,
+        load == Display.Unavailable ? load : $"{load} busy"
+    }.Where(text => text != Display.Unavailable));
 
     private void ApplyPerformance(string mode)
     {

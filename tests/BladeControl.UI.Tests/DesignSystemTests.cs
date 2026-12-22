@@ -365,6 +365,7 @@ public sealed class DesignSystemTests
             ResourceDictionary theme = LoadTheme();
 
             AssertBasedOn(theme, "CompactPrimaryButtonStyle", "PrimaryButtonStyle");
+            AssertBasedOn(theme, "CompactSecondaryButtonStyle", "SecondaryButtonStyle");
             AssertBasedOn(theme, "CompactGhostButtonStyle", "GhostButtonStyle");
             AssertBasedOn(theme, "CompactIconButtonStyle", "GhostButtonStyle");
             AssertBasedOn(theme, "CompactTitleTextStyle", "SectionTitleTextStyle");
