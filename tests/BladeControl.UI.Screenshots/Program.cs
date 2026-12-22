@@ -13,7 +13,8 @@ namespace BladeControl.UI.Screenshots;
 
 /// <summary>
 /// Opens the real windows on sample data, saves a picture of each state, and fails if a
-/// window does not draw or a screen reader could not name one of its controls. It never opens the runtime pipe.
+/// window does not draw, a screen reader could not name one of its controls, or something in it is too
+/// faint to read. It never opens the runtime pipe.
 /// </summary>
 internal static class Program
 {
@@ -55,7 +56,14 @@ internal static class Program
             Console.Error.WriteLine($"FAILED  focus: {problem}");
         }
 
+        foreach (string problem in ContrastCheck.Problems)
+        {
+            failures++;
+            Console.Error.WriteLine($"FAILED  contrast: {problem}");
+        }
+
         Console.WriteLine($"{camera.Count} pictures in {output}");
+        Console.WriteLine(FontCheck.WriteReport(output));
         Console.WriteLine(names.WriteReport());
         return failures == 0 && names.ProblemCount == 0 ? 0 : 1;
     }
@@ -141,6 +149,7 @@ internal static class Program
             Pump.UntilIdle();
             camera.Save(compact, $"compact-{scenario.Name}");
             names.Inspect(compact, "Compact", scenario.Name);
+            ContrastCheck.Inspect(compact, "Compact");
             SaveFocused(compact, "Compact");
             if (scenario.Name == "firmware")
             {
@@ -149,6 +158,7 @@ internal static class Program
                 Pump.UntilIdle();
                 camera.Save(compact, "compact-settings");
                 names.Inspect(compact, "Compact", "settings");
+                ContrastCheck.Inspect(compact, "Compact");
                 Focus(compact, "Launch mode");
                 camera.SaveAsIs(compact, "focus-compact-settings-launch-mode");
             }
@@ -175,6 +185,7 @@ internal static class Program
                 Pump.UntilIdle();
                 camera.Save(full, $"full-{scenario.Name}-{key.ToLowerInvariant()}");
                 names.Inspect(full, key, scenario.Name);
+                ContrastCheck.Inspect(full, key);
                 SaveFocused(full, key);
                 if (scenario.Name == "firmware" && key == "Monitoring")
                 {

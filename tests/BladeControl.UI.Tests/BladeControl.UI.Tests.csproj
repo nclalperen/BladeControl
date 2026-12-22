@@ -20,6 +20,11 @@
     <ProjectReference Include="..\..\src\BladeControl.UI\BladeControl.UI.csproj" />
   </ItemGroup>
 
+  <!-- The picture job measures the real windows with the same calculation. -->
+  <ItemGroup>
+    <Compile Include="..\BladeControl.UI.Screenshots\Contrast.cs" Link="Contrast.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
   </ItemGroup>
