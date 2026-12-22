@@ -1,5 +1,6 @@
 using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
+using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
 
 namespace BladeControl.UI.Tests;
