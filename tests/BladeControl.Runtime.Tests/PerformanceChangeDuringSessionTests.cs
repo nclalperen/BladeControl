@@ -288,6 +288,133 @@ public sealed class PerformanceChangeDuringSessionTests
         await rig.AssertLimitsInForceAre(Silent);
     }
 
+    // --- What the status says about the limits -------------------------------------------------
+
+    /// <summary>
+    /// The seconds in which the stricter set counts, although the driver already names the other.
+    /// </summary>
+    [TestMethod]
+    public async Task TheStatusNamesTheStricterGpuLimitsWhileTheyCount()
+    {
+        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        rig.ChangeOutside(RazerPerformanceMode.Balanced, Balanced);
+        await rig.RunFor(5.5);
+
+        rig.AssertStatusNames(Silent);
+        await rig.AssertLimitsInForceAre(Silent);
+    }
+
+    [TestMethod]
+    public async Task TheStatusNamesTheHigherGpuLimitsOnceTheyAreConfirmed()
+    {
+        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        rig.ChangeOutside(RazerPerformanceMode.Balanced, Balanced);
+        await rig.RunFor(11);
+
+        rig.AssertStatusNames(Balanced);
+        await rig.AssertLimitsInForceAre(Balanced);
+    }
+
+    [TestMethod]
+    public async Task TheStatusNamesLowerGpuLimitsAtOnce()
+    {
+        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        rig.AssertStatusNames(Balanced);
+        rig.Telemetry.GpuThermalLimits = Silent;
+        _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Silent);
+
+        rig.AssertStatusNames(Silent);
+        await rig.AssertLimitsInForceAre(Silent);
+    }
+
+    /// <summary>The driver still names Balanced's limits, but the session does not use them.</summary>
+    [TestMethod]
+    public async Task TheStatusNamesTheStrictestGpuLimitsAfterAStartOutsideBalanced()
+    {
+        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Balanced);
+
+        rig.AssertStatusNames(Silent);
+        await rig.AssertLimitsInForceAre(Silent);
+    }
+
+    /// <summary>When neither set is stricter throughout, what counts is a mix of both.</summary>
+    [TestMethod]
+    public async Task TheStatusNamesAMixWhenThatIsWhatCounts()
+    {
+        GpuThermalLimits first = FakeRuntimeTelemetry.Build(80, 88, 92);
+        GpuThermalLimits second = FakeRuntimeTelemetry.Build(83, 85, 94);
+        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, first);
+        rig.ChangeOutside(RazerPerformanceMode.Custom, second);
+        await rig.RunFor(5.5);
+
+        rig.AssertStatusNames(GpuThermalLimits.Stricter(first, second));
+        Assert.AreEqual(new HandoverLimits(80, 85, 91), rig.Status.GpuLimits);
+    }
+
+    [TestMethod]
+    public async Task TheStatusNamesNoGpuLimitsWithoutARunningSession()
+    {
+        await using Rig rig = new(RazerPerformanceMode.Balanced, Balanced);
+        Assert.IsNull(rig.Status.GpuLimits);
+        rig.Runtime.StartThermalControl();
+        rig.AssertStatusNames(Balanced);
+        _ = await rig.Runtime.StopThermalControlAsync();
+        Assert.IsNull(rig.Status.GpuLimits, "Stopped.");
+
+        rig.Runtime.StartThermalControl();
+        rig.Telemetry.FixedCpuTemperature = 100;
+        await rig.RunFor(1);
+        Assert.AreEqual("EmergencyHandoff", rig.Status.State);
+        Assert.IsNull(rig.Status.GpuLimits, "After an emergency.");
+    }
+
+    [TestMethod]
+    public async Task TheStatusNamesTheCpuLimitsInEveryState()
+    {
+        var expected = new HandoverLimits(90, 95, 100);
+        await using Rig rig = new(RazerPerformanceMode.Balanced, Balanced);
+        Assert.AreEqual(expected, rig.Status.CpuLimits, "Stopped.");
+        rig.Runtime.StartThermalControl();
+        Assert.AreEqual(expected, rig.Status.CpuLimits, "Running.");
+        rig.Telemetry.FixedCpuTemperature = 100;
+        await rig.RunFor(1);
+        Assert.AreEqual("EmergencyHandoff", rig.Status.State);
+        Assert.AreEqual(expected, rig.Status.CpuLimits, "After an emergency.");
+
+        await using Rig faulted = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await faulted.RunFor(4);
+        faulted.Transport.Zone1FanMode = RazerFanMode.Auto;
+        faulted.Transport.Zone2FanMode = RazerFanMode.Auto;
+        await faulted.RunFor(2);
+        Assert.AreEqual("Faulted", faulted.Status.State);
+        Assert.AreEqual(expected, faulted.Status.CpuLimits, "After a fault.");
+    }
+
+    /// <summary>The numbers have to be the ones the loop acts on, not a copy of them.</summary>
+    [DataTestMethod]
+    [DataRow(false, -0.1, 10, false, DisplayName = "just below 95 for long")]
+    [DataRow(false, 0, 3, true, DisplayName = "at 95 for long")]
+    [DataRow(true, -0.1, 0.5, false, DisplayName = "just below 100, once")]
+    [DataRow(true, 0, 0.5, true, DisplayName = "at 100, once")]
+    public async Task TheSessionHandsOverWhereTheStatusSaysForTheCpu(
+        bool atOnce,
+        double offset,
+        double seconds,
+        bool handsOver)
+    {
+        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        HandoverLimits? limits = rig.Status.CpuLimits;
+        Assert.IsNotNull(limits);
+
+        rig.Telemetry.FixedCpuTemperature =
+            (atOnce ? limits.HandsOverAtOnce : limits.HandsOverIfItStays) + offset;
+        await rig.RunFor(seconds);
+
+        Assert.AreEqual(
+            handsOver ? RuntimeState.EmergencyHandoff : RuntimeState.Running,
+            rig.Runtime.State);
+    }
+
     // --- A mode that does not qualify ----------------------------------------------------------
 
     [TestMethod]
@@ -517,6 +644,16 @@ public sealed class PerformanceChangeDuringSessionTests
                 await Runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 1);
             }
         }
+
+        /// <summary>What a client is told.</summary>
+        internal RuntimeStatusDto Status => RuntimeIpcDtoMapper.ToSummaryDto(Runtime.GetStatus());
+
+        internal void AssertStatusNames(GpuThermalLimits expected) => Assert.AreEqual(
+            new HandoverLimits(
+                expected.CriticalCoolingCelsius,
+                expected.SustainedEmergencyCelsius,
+                expected.ImmediateEmergencyCelsius),
+            Status.GpuLimits);
 
         internal async Task AssertLimitsInForceAre(GpuThermalLimits expected)
         {

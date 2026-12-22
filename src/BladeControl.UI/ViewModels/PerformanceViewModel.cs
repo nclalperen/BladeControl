@@ -315,9 +315,10 @@ public sealed class PerformanceViewModel : PageViewModel
         if (state is not null)
         {
             // Something else changed the mode. The selection follows it, unless it is a choice
-            // the person has made and not yet applied.
+            // the person has made and not yet applied. The fans are read with it, regularly, and
+            // are no reason to touch the selection.
             bool followsChange = _hasCurrentState &&
-                state != _lastState &&
+                !HasSameModeAndLevels(state, _lastState) &&
                 (!HasPendingChanges || !_modeSelectionConfirmed);
             _lastState = state;
             _hasCurrentState = true;
@@ -351,6 +352,13 @@ public sealed class PerformanceViewModel : PageViewModel
         RestoreCommand.RaiseCanExecuteChanged();
         RefreshCommand.RaiseCanExecuteChanged();
     }
+
+    private static bool HasSameModeAndLevels(PerformanceStateDto state, PerformanceStateDto? other) =>
+        other is not null &&
+        state.Mode.Zone1PerformanceMode == other.Mode.Zone1PerformanceMode &&
+        state.Mode.Zone2PerformanceMode == other.Mode.Zone2PerformanceMode &&
+        state.CpuLevel == other.CpuLevel &&
+        state.GpuLevel == other.GpuLevel;
 
     public override void Activate() => Refresh();
 

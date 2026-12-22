@@ -174,6 +174,16 @@ public sealed record RuntimeStatusDto(
     /// What an emergency handoff left the laptop on, or null when there was none.
     /// </summary>
     public PerformanceStateDto? PerformanceAfterEmergency { get; init; }
+
+    /// <inheritdoc cref="RuntimeStatus.CpuLimits"/>
+    /// <remarks>Null from a service that is too old to say.</remarks>
+    public HandoverLimits? CpuLimits { get; init; }
+
+    /// <inheritdoc cref="RuntimeStatus.GpuLimits"/>
+    public HandoverLimits? GpuLimits { get; init; }
+
+    /// <inheritdoc cref="RuntimeStatus.StopWouldHandOver"/>
+    public bool StopWouldHandOver { get; init; }
 }
 
 internal static class RuntimeIpcDtoMapper
@@ -258,7 +268,10 @@ internal static class RuntimeIpcDtoMapper
                 left.GpuLevel.ToString(),
                 left.FirmwareReportedFan1Rpm,
                 left.FirmwareReportedFan2Rpm)
-            : null
+            : null,
+        CpuLimits = status.CpuLimits,
+        GpuLimits = status.GpuLimits,
+        StopWouldHandOver = status.StopWouldHandOver
     };
 
     internal static PerformanceStateDto ToDto(PerformanceState state) => new(

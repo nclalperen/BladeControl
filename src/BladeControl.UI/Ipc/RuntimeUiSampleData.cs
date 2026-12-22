@@ -8,6 +8,12 @@ namespace BladeControl.UI.Ipc;
 /// </summary>
 public static class RuntimeUiSampleData
 {
+    /// <summary>Where Dynamic acts on the CPU.</summary>
+    public static HandoverLimits CpuLimits { get; } = new(90, 95, 100);
+
+    /// <summary>Where Dynamic acts on the GPU in Balanced, which the samples are on.</summary>
+    public static HandoverLimits GpuLimits { get; } = new(87, 89, 91);
+
     public static TelemetryMetricDto<double> Metric(
         double? value,
         DateTimeOffset? timestamp = null,
@@ -132,35 +138,43 @@ public static class RuntimeUiSampleData
         string? emergencyStatus = null,
         long totalEventCount = 0,
         string? startRejectionReason = null,
-        IReadOnlyList<RuntimeEventDto>? recentEvents = null) => new(
-        // Named, for the same reason the production mapper is: this record has runs of
-        // same-typed neighbours where a transposition compiles and passes.
-        State: state,
-        SessionId: sessionId,
-        StartTimestamp: sessionId.HasValue ? DateTimeOffset.UtcNow.AddMinutes(-3) : null,
-        CurrentProfile: currentProfile,
-        CapturedOriginalPerformanceState: sessionId.HasValue ? MachineState() : null,
-        CurrentEffectiveFanTargetRpm: effectiveFanTargetRpm,
-        LatestAuthoritativeTelemetry: telemetry,
-        TelemetryHealth: health,
-        Scheduler: scheduler ?? Scheduler(),
-        SchedulerHealth: schedulerHealth,
-        RuntimeBuild: "0.1.0+sample",
-        LastRazerWatchdogState: watchdog,
-        LastRazerWatchdogObservedAt: watchdog is null ? null : DateTimeOffset.UtcNow,
-        LastFailureReason: lastFailureReason,
-        LastStartRejectionReason: startRejectionReason,
-        EmergencyStatus: emergencyStatus,
-        LastTelemetryAcquisitionDuration: TimeSpan.FromMilliseconds(38),
-        TelemetryAcquisition: DurationStatistics.Empty,
-        ActuatorDuration: DurationStatistics.Empty,
-        CpuAcquisition: DurationStatistics.Empty,
-        GpuAcquisition: DurationStatistics.Empty,
-        WatchdogCoalescedCount: 0,
-        TotalEventCount: totalEventCount,
-        RetainedThermalDecisionCount: 0,
-        RetainedThermalTraceCount: 0,
-        RecentEvents: recentEvents ?? []);
+        IReadOnlyList<RuntimeEventDto>? recentEvents = null)
+    {
+        return new RuntimeStatusDto(
+            // Named, for the same reason the production mapper is: this record has runs of
+            // same-typed neighbours where a transposition compiles and passes.
+            State: state,
+            SessionId: sessionId,
+            StartTimestamp: sessionId.HasValue ? DateTimeOffset.UtcNow.AddMinutes(-3) : null,
+            CurrentProfile: currentProfile,
+            CapturedOriginalPerformanceState: sessionId.HasValue ? MachineState() : null,
+            CurrentEffectiveFanTargetRpm: effectiveFanTargetRpm,
+            LatestAuthoritativeTelemetry: telemetry,
+            TelemetryHealth: health,
+            Scheduler: scheduler ?? Scheduler(),
+            SchedulerHealth: schedulerHealth,
+            RuntimeBuild: "0.1.0+sample",
+            LastRazerWatchdogState: watchdog,
+            LastRazerWatchdogObservedAt: watchdog is null ? null : DateTimeOffset.UtcNow,
+            LastFailureReason: lastFailureReason,
+            LastStartRejectionReason: startRejectionReason,
+            EmergencyStatus: emergencyStatus,
+            LastTelemetryAcquisitionDuration: TimeSpan.FromMilliseconds(38),
+            TelemetryAcquisition: DurationStatistics.Empty,
+            ActuatorDuration: DurationStatistics.Empty,
+            CpuAcquisition: DurationStatistics.Empty,
+            GpuAcquisition: DurationStatistics.Empty,
+            WatchdogCoalescedCount: 0,
+            TotalEventCount: totalEventCount,
+            RetainedThermalDecisionCount: 0,
+            RetainedThermalTraceCount: 0,
+            RecentEvents: recentEvents ?? [])
+        {
+            CpuLimits = CpuLimits,
+            GpuLimits = state == "Running" ? GpuLimits : null,
+            StopWouldHandOver = state == "Running" || currentProfile == "Fan/Fixed"
+        };
+    }
 
     public static RuntimeEventDto Event(
         string kind,
@@ -175,50 +189,56 @@ public static class RuntimeUiSampleData
     public static RuntimeDoctorReportDto Doctor(
         bool thermalOwnershipReady = true,
         IReadOnlyList<string>? reasons = null,
-        bool gpuThermalLimitsKnown = true) => new(
-        new RuntimeTelemetryCapabilitiesDto(
+        bool gpuThermalLimitsKnown = true)
+    {
+        return new RuntimeDoctorReportDto(
+            new RuntimeTelemetryCapabilitiesDto(
+                true,
+                true,
+                new RuntimeGpuIdentityDto(
+                    "NVIDIA GeForce RTX 4090 Laptop GPU",
+                    "GPU-00000000-0000-0000-0000-000000000000",
+                    "00000000:01:00.0"),
+                true,
+                true,
+                "0.9.6.0",
+                true,
+                true,
+                true,
+                true,
+                false,
+                [],
+                []),
+            new RuntimePawnIoProvenanceDto(
+                true,
+                "1.2.0",
+                @"C:\Windows\System32\drivers\PawnIO.sys",
+                "Running",
+                "1.2.0.0",
+                "Valid",
+                "Microsoft Windows Hardware Compatibility Publisher",
+                "Namazso",
+                "DigiCert Timestamp",
+                "WindowsTrustedSigner",
+                "0000000000000000000000000000000000000000000000000000000000000000",
+                true,
+                []),
             true,
             true,
-            new RuntimeGpuIdentityDto(
-                "NVIDIA GeForce RTX 4090 Laptop GPU",
-                "GPU-00000000-0000-0000-0000-000000000000",
-                "00000000:01:00.0"),
-            true,
-            true,
-            "0.9.6.0",
             true,
             true,
             true,
-            true,
-            false,
-            [],
-            []),
-        new RuntimePawnIoProvenanceDto(
-            true,
-            "1.2.0",
-            @"C:\Windows\System32\drivers\PawnIO.sys",
-            "Running",
-            "1.2.0.0",
-            "Valid",
-            "Microsoft Windows Hardware Compatibility Publisher",
-            "Namazso",
-            "DigiCert Timestamp",
-            "WindowsTrustedSigner",
-            "0000000000000000000000000000000000000000000000000000000000000000",
-            true,
-            []),
-        true,
-        true,
-        true,
-        true,
-        true,
-        gpuThermalLimitsKnown,
-        gpuThermalLimitsKnown
-            ? "max operating 75 C, hardware slowdown 77 C, hardware shutdown 80 C"
-            : "GPU thermal limits could not be established.",
-        thermalOwnershipReady,
-        reasons ?? [],
-        DateTimeOffset.UtcNow);
+            gpuThermalLimitsKnown,
+            gpuThermalLimitsKnown
+                ? "max operating 87 C, hardware slowdown 89 C, hardware shutdown 92 C"
+                : "GPU thermal limits could not be established.",
+            thermalOwnershipReady,
+            reasons ?? [],
+            DateTimeOffset.UtcNow)
+        {
+            GpuLimits = gpuThermalLimitsKnown ? GpuLimits : null
+        };
+    }
 
     public static StoredThermalCurveDocument DefaultCurve() => new(
         1,

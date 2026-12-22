@@ -58,6 +58,27 @@ public sealed record RuntimeStatus(
     /// </summary>
     /// <remarks>Reads are refused after a handoff, so this is the only account of it.</remarks>
     public ThermalMachineState? StateAfterEmergency { get; init; }
+
+    /// <summary>Where a session acts on the CPU. The same in every state.</summary>
+    public HandoverLimits? CpuLimits { get; init; }
+
+    /// <summary>
+    /// Where the running session acts on the GPU at this moment, or null when none is running.
+    /// </summary>
+    /// <remarks>
+    /// Not always what the driver reports: for some seconds after a performance change the
+    /// stricter of two sets counts.
+    /// </remarks>
+    public HandoverLimits? GpuLimits { get; init; }
+
+    /// <summary>
+    /// Whether a new stop would hand the fans to the laptop, or try again to.
+    /// </summary>
+    /// <remarks>
+    /// False means that a stop writes nothing. After a fault it then changes nothing either, and
+    /// only a restart helps.
+    /// </remarks>
+    public bool StopWouldHandOver { get; init; }
 }
 
 public sealed class RuntimeOwnershipException : Exception
@@ -213,6 +234,12 @@ public sealed class BladeRuntime : IAsyncDisposable
     private bool _serviceEndStopRequested;
     private bool _initialized;
     private bool _emergencyLatched;
+
+    /// <summary>
+    /// True while a regular look of the app reads the laptop, whose exchanges are not logged.
+    /// Only written under <c>_operationGate</c>, which every later exchange needs as well.
+    /// </summary>
+    private bool _lookInProgress;
     private bool _disposed;
 
     public BladeRuntime(
@@ -574,11 +601,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             // its existence says nothing about who holds the fans. Only one in Manual does. A
             // Fixed profile applied after a finished or refused session used to be skipped here,
             // which left the fans in Manual with nothing driving them once the service exited.
-            ThermalRuntimeController? controller = _controller;
-            bool sessionHoldsFans = controller?.State == ThermalControllerStateKind.Manual;
-            if (controller is null ||
-                controller.State == ThermalControllerStateKind.Created ||
-                (!sessionHoldsFans && _standaloneManualOriginal is not null))
+            if (SessionToStop() is not { } controller)
             {
                 return StopStandaloneManual(handOverAgain);
             }
@@ -641,6 +664,20 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
     }
 
+    /// <summary>The session a stop is about, or null when it is about a Fixed profile.</summary>
+    private ThermalRuntimeController? SessionToStop() =>
+        _controller is { } controller &&
+        controller.State != ThermalControllerStateKind.Created &&
+        (controller.State == ThermalControllerStateKind.Manual ||
+         _standaloneManualOriginal is null)
+            ? controller
+            : null;
+
+    /// <summary>What <see cref="StopThermalControlAsync"/> would do if it were asked now.</summary>
+    private bool StopWouldHandOver() => SessionToStop() is { } controller
+        ? controller.WouldHandOver(handOverAgain: true)
+        : !StandaloneStopIsOver(handOverAgain: true) && _standaloneManualOriginal is not null;
+
     public RuntimeStatus GetStatus()
     {
         ThrowIfDisposed();
@@ -684,7 +721,12 @@ public sealed class BladeRuntime : IAsyncDisposable
                     PerformanceApplyCount = _performanceApplyCount,
                     StateAfterEmergency = _state == RuntimeState.EmergencyHandoff
                         ? _controller?.FinalState
-                        : null
+                        : null,
+                    CpuLimits = HandoverLimits.Cpu,
+                    GpuLimits = _state == RuntimeState.Running
+                        ? HandoverLimits.From(_sessionGpuLimits)
+                        : null,
+                    StopWouldHandOver = StopWouldHandOver()
                 };
             }
         }
@@ -772,6 +814,29 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
         finally
         {
+            _operationGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// The same reading as <see cref="GetPerformanceState"/>, without a line in the event log.
+    /// </summary>
+    /// <remarks>
+    /// For the app, which looks every few seconds while one of its windows is open. Six lines
+    /// each time would push everything else out of the log.
+    /// </remarks>
+    public PerformanceState LookAtPerformanceState()
+    {
+        EnsureReadOperationAllowed();
+        _operationGate.Wait();
+        try
+        {
+            _lookInProgress = true;
+            return _hardware.GetPerformanceState();
+        }
+        finally
+        {
+            _lookInProgress = false;
             _operationGate.Release();
         }
     }
@@ -1534,12 +1599,19 @@ public sealed class BladeRuntime : IAsyncDisposable
             duration));
     }
 
-    private void OnExchangeCompleted(RazerExchangeTrace exchange) =>
+    private void OnExchangeCompleted(RazerExchangeTrace exchange)
+    {
+        if (_lookInProgress)
+        {
+            return;
+        }
+
         AddEvent((sequence, timestamp) => new ProtocolExchangeEvent(
             sequence,
             timestamp,
             $"Razer command 0x{exchange.CombinedCommand:X4}, Tx 0x{exchange.TransactionId:X2}.",
             exchange));
+    }
 
     private void OnSchedulerOverrun(SchedulerCycle cycle, TimeSpan overrun) =>
         AddEvent((sequence, timestamp) => new SchedulerOverrunEvent(
@@ -1770,10 +1842,14 @@ public sealed class BladeRuntime : IAsyncDisposable
             ? Convert(state)
             : null;
 
+    /// <summary>A stop of the Fixed profile was tried, and there is nothing to try again.</summary>
+    private bool StandaloneStopIsOver(bool handOverAgain) =>
+        _standaloneShutdownAttempted &&
+        !(handOverAgain && _standaloneHandoverUnconfirmed);
+
     private ThermalSessionResult? StopStandaloneManual(bool handOverAgain)
     {
-        if (_standaloneShutdownAttempted &&
-            !(handOverAgain && _standaloneHandoverUnconfirmed))
+        if (StandaloneStopIsOver(handOverAgain))
         {
             return _standaloneStopResult;
         }

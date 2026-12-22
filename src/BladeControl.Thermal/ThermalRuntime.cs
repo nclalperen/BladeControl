@@ -441,6 +441,10 @@ public sealed class ThermalRuntimeController
         return decision;
     }
 
+    /// <summary>Whether <see cref="Stop"/> would hand the fans over if it were called now.</summary>
+    public bool WouldHandOver(bool handOverAgain) =>
+        State == ThermalControllerStateKind.Manual || (handOverAgain && HandoverUnconfirmed);
+
     /// <summary>Ends the session: fans to firmware first, then the performance state.</summary>
     /// <param name="handOverAgain">
     /// Whether an earlier handover that was not confirmed is tried once more. Only for a new
@@ -449,7 +453,7 @@ public sealed class ThermalRuntimeController
     public ThermalSessionResult Stop(bool handOverAgain = false)
     {
         bool holdsFans = State == ThermalControllerStateKind.Manual;
-        if (holdsFans || (handOverAgain && HandoverUnconfirmed))
+        if (WouldHandOver(handOverAgain))
         {
             _autoAttempted = false;
             ReturnToAutoOnce(holdsFans
