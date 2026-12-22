@@ -31,7 +31,9 @@ function Write-Step { param([string]$Message) Write-Host "`n=== $Message ===" -F
 
 function Invoke-ComMethod {
     param($Target, [string]$Name, [object[]]$Arguments)
-    $Target.GetType().InvokeMember($Name, 'InvokeMethod', $null, $Target, $Arguments)
+    # COM refuses values that PowerShell has wrapped, such as the result of Join-Path.
+    $plain = [object[]]@(foreach ($argument in $Arguments) { $argument.PSObject.BaseObject })
+    $Target.GetType().InvokeMember($Name, 'InvokeMethod', $null, $Target, $plain)
 }
 
 # --- Counting starts ------------------------------------------------------------------------
@@ -63,9 +65,9 @@ Copy-Item -LiteralPath $msi.FullName -Destination $copy -Force
 $installer = New-Object -ComObject WindowsInstaller.Installer
 $database = Invoke-ComMethod $installer 'OpenDatabase' @($copy, 1)
 $view = Invoke-ComMethod $database 'OpenView' @("DELETE FROM ``InstallExecuteSequence`` WHERE ``Action`` = 'StartServices'")
-Invoke-ComMethod $view 'Execute' $null | Out-Null
-Invoke-ComMethod $view 'Close' $null | Out-Null
-Invoke-ComMethod $database 'Commit' $null | Out-Null
+Invoke-ComMethod $view 'Execute' @() | Out-Null
+Invoke-ComMethod $view 'Close' @() | Out-Null
+Invoke-ComMethod $database 'Commit' @() | Out-Null
 foreach ($object in $view, $database, $installer) {
     [Runtime.InteropServices.Marshal]::FinalReleaseComObject($object) | Out-Null
 }
