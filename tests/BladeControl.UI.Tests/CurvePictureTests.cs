@@ -39,7 +39,7 @@ public sealed class CurvePictureTests
         Assert.AreEqual(3400, picture.Now?.Rpm);
         Assert.AreEqual(61.5, picture.Now?.Temperature);
         Assert.AreEqual("3,400 RPM", picture.Speed);
-        Assert.AreEqual("CPU 61.5 Â°C asks for more, so it wins.", picture.Why);
+        Assert.AreEqual("CPU 61.5 °C asks for more, so it wins.", picture.Why);
 
         // Silent has other limits, and they are there at once.
         bench.Client.Status = bench.Client.Status with { GpuLimits = new HandoverLimits(75, 77, 79) };
@@ -111,8 +111,8 @@ public sealed class CurvePictureTests
 
     /// <summary>These sentences come from what the engine decided, so the engine decides here.</summary>
     [DataTestMethod]
-    [DataRow(70.0, 50.0, 3800, 70.0, "CPU 70.0 Â°C asks for more, so it wins.")]
-    [DataRow(50.0, 65.0, 3800, 65.0, "GPU 65.0 Â°C asks for more, so it wins.")]
+    [DataRow(70.0, 50.0, 3800, 70.0, "CPU 70.0 °C asks for more, so it wins.")]
+    [DataRow(50.0, 65.0, 3800, 65.0, "GPU 65.0 °C asks for more, so it wins.")]
     [DataRow(60.0, 55.0, 3300, 60.0, "CPU and GPU ask for the same.")]
     [DataRow(92.0, 50.0, 5000, 92.0, "Full fans until the CPU has cooled down.")]
     [DataRow(60.0, 87.5, 5000, 87.5, "Full fans until the GPU has cooled down.")]
@@ -138,7 +138,7 @@ public sealed class CurvePictureTests
         Assert.AreEqual(4400, now?.Rpm, "Still the speed from before.");
         Assert.AreEqual(70d, now?.Temperature);
         Assert.AreEqual(
-            "CPU 70.0 Â°C asks for 3,800 RPM. The fans wait, then slow down step by step.",
+            "CPU 70.0 °C asks for 3,800 RPM. The fans wait, then slow down step by step.",
             now?.Words);
     }
 
@@ -226,7 +226,7 @@ public sealed class CurvePictureTests
         await bench.PollFor(0.5);
         Assert.AreSame(bench.Client.Curve.Cpu, bench.Page.Picture?.Cpu);
         Assert.AreSame(bench.Client.Curve.Gpu, bench.Page.Picture?.Gpu);
-        StringAssert.Contains(bench.Page.Picture?.Summary, "CPU: 3,000 RPM at 50 Â°C, 3,300 RPM at 60 Â°C");
+        StringAssert.Contains(bench.Page.Picture?.Summary, "CPU: 3,000 RPM at 50 °C, 3,300 RPM at 60 °C");
     }
 
     [TestMethod]
