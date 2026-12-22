@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BladeControl.Razer;
 using BladeControl.Runtime;
 using BladeControl.Service;
 
@@ -70,7 +71,12 @@ internal static partial class Program
         // changing a power ceiling without giving up cooling.
         if (args.Length >= 2 && args[0].Equals("perf", StringComparison.OrdinalIgnoreCase))
         {
-            return RunRuntimePerformanceCommand(args[1]);
+            return RunRuntimePerformanceAsync(
+                    args.Skip(1).ToArray(),
+                    new NamedPipeRuntimeIpcClient(),
+                    Console.Out,
+                    Console.Error)
+                .GetAwaiter().GetResult();
         }
 
         bool verbose = args.Length == 2 &&
@@ -81,7 +87,7 @@ internal static partial class Program
         {
             Console.Error.WriteLine(
                 "Expected: runtime status [--verbose] OR runtime doctor [--verbose] " +
-                "OR runtime stop-thermal OR runtime perf balanced|silent");
+                $"OR runtime stop-thermal OR {RuntimePerformanceUsage}");
             return 2;
         }
 
@@ -142,38 +148,138 @@ internal static partial class Program
     }
 
     /// <summary>Applies a performance mode over IPC, session running or not.</summary>
-    private static int RunRuntimePerformanceCommand(string mode)
+    internal static async Task<int> RunRuntimePerformanceAsync(
+        string[] args,
+        IRuntimeIpcClient ipc,
+        TextWriter output,
+        TextWriter error)
     {
-        if (!mode.Equals("balanced", StringComparison.OrdinalIgnoreCase) &&
-            !mode.Equals("silent", StringComparison.OrdinalIgnoreCase))
+        if (!TryParsePerformanceProfile(args, out PerformanceProfile? profile, out _))
         {
-            Console.Error.WriteLine("Expected: runtime perf balanced|silent");
+            error.WriteLine($"Expected: {RuntimePerformanceUsage}");
             return 2;
         }
 
-        string normalized = char.ToUpperInvariant(mode[0]) + mode[1..].ToLowerInvariant();
+        string mode = profile!.PerformanceMode.ToString();
         try
         {
-            RuntimeIpcResponse response = RuntimePipeClient.SendAsync(
-                    RuntimeIpcOperation.ApplyPerformanceProfile,
-                    new ApplyPerformanceProfileRequest(normalized, null, null))
-                .GetAwaiter().GetResult();
-            if (!response.Succeeded)
+            RuntimeIpcResponse applied = await ipc.SendAsync(
+                RuntimeIpcOperation.ApplyPerformanceProfile,
+                new ApplyPerformanceProfileRequest(
+                    mode,
+                    profile.CpuLevel?.ToString(),
+                    profile.GpuLevel?.ToString())).ConfigureAwait(false);
+
+            // The request succeeding only means the service answered. Whether the firmware took
+            // the change is in the answer.
+            string? failure = applied.Succeeded
+                ? DescribeFailure(ReadRuntimeData<RuntimePerformanceResult>(applied))
+                : applied.Error ?? "The service gave no reason.";
+            if (failure is not null)
             {
-                Console.Error.WriteLine($"Performance apply failed: {response.Error}");
+                error.WriteLine($"Performance apply failed: {failure}");
+            }
+
+            // A change made while Dynamic runs can be taken and still end it, when the GPU's
+            // limits in the new state are not known.
+            RuntimeIpcResponse answer = await ipc.SendAsync(
+                RuntimeIpcOperation.GetRuntimeStatus).ConfigureAwait(false);
+            RuntimeStatusDto? status = answer.Succeeded
+                ? ReadRuntimeData<RuntimeStatusDto>(answer)
+                : null;
+            bool stopped = status?.State is "EmergencyHandoff" or "Faulted";
+            if (stopped)
+            {
+                if (failure is null)
+                {
+                    error.WriteLine("The service applied the change, and then stopped for safety.");
+                }
+
+                error.WriteLine(status!.State is "EmergencyHandoff"
+                    ? "The laptop now controls the fans."
+                    : "The service cannot confirm who controls the fans.");
+                error.WriteLine($"Reason: {status.EmergencyStatus ?? status.LastFailureReason}");
+                error.WriteLine("Restart Windows. Choose Restart, not Shut down.");
+            }
+
+            PerformanceStateDto? state = status?.PerformanceAfterEmergency;
+            if (state is null)
+            {
+                RuntimeIpcResponse read = await ipc.SendAsync(
+                    RuntimeIpcOperation.GetPerformanceState).ConfigureAwait(false);
+                if (!read.Succeeded)
+                {
+                    error.WriteLine(
+                        $"What the laptop is on now could not be read: {read.Error}");
+                    return 1;
+                }
+
+                state = ReadRuntimeData<PerformanceStateDto>(read);
+            }
+
+            output.WriteLine($"Read back: {DescribePerformance(state)}");
+            if (failure is not null || stopped)
+            {
                 return 1;
             }
 
-            Console.WriteLine($"Performance mode {normalized} applied.");
+            string zone1 = state.Mode.Zone1PerformanceMode;
+            string zone2 = state.Mode.Zone2PerformanceMode;
+            bool matches = zone1 == mode && zone2 == mode &&
+                (!profile.IsCustom ||
+                 (state.CpuLevel == profile.CpuLevel.ToString() &&
+                  state.GpuLevel == profile.GpuLevel.ToString()));
+            if (!matches)
+            {
+                error.WriteLine("That is not what was asked for.");
+                return 1;
+            }
+
             return 0;
         }
         catch (Exception exception) when (exception is IOException or TimeoutException)
         {
-            Console.Error.WriteLine(
+            error.WriteLine(
                 $"BladeControl runtime service is unavailable: {exception.Message}");
             return 1;
         }
     }
+
+    /// <summary>Null when the change was taken.</summary>
+    private static string? DescribeFailure(RuntimePerformanceResult result) =>
+        result.Succeeded
+            ? null
+            : result.Outcome switch
+            {
+                "Restored" => $"{result.Message} The state from before was put back.",
+                "RestorationFailed" =>
+                    $"{result.Message} The state from before could not be put back.",
+                _ => result.Message ?? "The service gave no reason."
+            };
+
+    /// <summary>
+    /// Names the levels only in Custom. Outside it they are left over from the last time it was
+    /// used, and say nothing about the laptop.
+    /// </summary>
+    private static string DescribePerformance(PerformanceStateDto state)
+    {
+        string zone1 = state.Mode.Zone1PerformanceMode;
+        string zone2 = state.Mode.Zone2PerformanceMode;
+        string mode = zone1 == zone2 ? zone1 : $"{zone1}/{zone2} (zones differ)";
+        return zone1 is "Custom" || zone2 is "Custom"
+            ? $"{mode}, CPU {state.CpuLevel}, GPU {state.GpuLevel}"
+            : mode;
+    }
+
+    private static string RuntimePerformanceUsage =>
+        "runtime perf balanced|silent OR runtime perf custom " +
+        $"--cpu {Choices(PerformanceLevelPolicy.CpuLevels)} " +
+        $"--gpu {Choices(PerformanceLevelPolicy.GpuLevels)}";
+
+    private sealed record RuntimePerformanceResult(
+        bool Succeeded,
+        string? Outcome,
+        string? Message);
 
     /// <summary>
     /// Ends whatever holds the fans, and says who has them afterwards.

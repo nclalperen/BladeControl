@@ -240,8 +240,8 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     /// </summary>
     /// <remarks>
     /// Shown disabled rather than omitted. A level that is simply absent looks like the hardware
-    /// does not have it; a level that is present and greyed out says the protocol models it and
-    /// this build has not validated it, which is what is actually true.
+    /// does not have it; a level that is present and greyed out says it exists and this build
+    /// does not set it.
     /// </remarks>
     public IReadOnlyList<PolicyOptionViewModel> CpuLevels => Performance.CpuLevels;
 
@@ -267,7 +267,9 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     /// </summary>
     public string? FirmwareDetail => !Connection.IsOnline
         ? null
-        : Connection.RuntimeStateName is "Stopped" && !Connection.IsFixedInForce
+        : Connection.RuntimeStateName is "Stopped" &&
+            !Connection.IsFixedInForce &&
+            Connection.Fan?.Mode is { Zone1FanMode: "Auto", Zone2FanMode: "Auto" }
             ? $"Firmware owns cooling · following the {FirmwareCurveLabel}."
             : EmergencyMessage.For(Connection) is null
                 ? CurrentStateMessage.Cooling(Connection)

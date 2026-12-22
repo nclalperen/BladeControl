@@ -247,7 +247,12 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 request.GpuLevel ?? PerformanceState.GpuLevel,
                 PerformanceState.Fan1Rpm,
                 PerformanceState.Fan2Rpm);
-            Append("RecoveryResult", $"Performance profile applied: {request.Mode}.");
+            Status = Status with { PerformanceApplyCount = Status.PerformanceApplyCount + 1 };
+            if (Status.State == "Running")
+            {
+                Append("RecoveryResult", $"Performance state changed to {request.Mode}.");
+            }
+
             return new RuntimeCommandResultDto(true, "Applied", "Verified against firmware.");
         }
     }

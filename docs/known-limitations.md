@@ -411,6 +411,11 @@ release cycle for a layering improvement with no safety consequence.
 
 ## Not yet done
 
+- **CPU High and Boost, and GPU Medium and High, have not been validated on hardware.** They can be
+  chosen and are written and read back like the others, but tested only against a simulated
+  controller. The thermal target the driver uses at these levels is unknown. If it is not one of
+  the two validated for this GPU, Dynamic refuses to start, and a running session hands the fans
+  back to firmware.
 - The GPU thermal ladders have never been exercised live. The GPU stayed at or below 48 °C
   throughout every session run here, and manufacturing a thermal emergency to reach them is
   deliberately out of scope. The CPU ladders have been exercised; the GPU ones are tested only

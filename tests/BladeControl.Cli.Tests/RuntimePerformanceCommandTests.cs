@@ -1,0 +1,229 @@
+using System.Text.Json;
+using BladeControl.Razer;
+using BladeControl.Runtime;
+
+namespace BladeControl.Cli.Tests;
+
+/// <summary>
+/// <c>runtime perf</c> goes through the service, and reports what the firmware then said rather
+/// than what was asked for.
+/// </summary>
+[TestClass]
+public sealed class RuntimePerformanceCommandTests
+{
+    [TestMethod]
+    public async Task EveryAllowedPairIsSentAndReadBack()
+    {
+        foreach (RazerCpuPerformanceLevel cpu in PerformanceLevelPolicy.CpuLevels)
+        {
+            foreach (RazerGpuPerformanceLevel gpu in PerformanceLevelPolicy.GpuLevels)
+            {
+                var service = new FakeService();
+
+                Outcome outcome = await Run(
+                    service,
+                    "custom",
+                    "--cpu",
+                    cpu.ToString().ToLowerInvariant(),
+                    "--gpu",
+                    gpu.ToString().ToLowerInvariant());
+
+                Assert.AreEqual(0, outcome.ExitCode, outcome.Error);
+                Assert.AreEqual(
+                    new ApplyPerformanceProfileRequest("Custom", cpu.ToString(), gpu.ToString()),
+                    service.Applied.Single());
+                StringAssert.Contains(outcome.Output, $"Read back: Custom, CPU {cpu}, GPU {gpu}");
+            }
+        }
+    }
+
+    [DataTestMethod]
+    [DataRow("balanced", "Balanced")]
+    [DataRow("SILENT", "Silent")]
+    public async Task AModeWithoutLevelsIsReadBackToo(string typed, string mode)
+    {
+        var service = new FakeService();
+
+        Outcome outcome = await Run(service, typed);
+
+        Assert.AreEqual(0, outcome.ExitCode, outcome.Error);
+        Assert.AreEqual(
+            new ApplyPerformanceProfileRequest(mode, null, null),
+            service.Applied.Single());
+
+        // The levels the laptop still reports are left over from Custom.
+        Assert.AreEqual($"Read back: {mode}", outcome.Output.Trim());
+    }
+
+    [DataTestMethod]
+    [DataRow("custom")]
+    [DataRow("custom", "--cpu", "high")]
+    [DataRow("custom", "--cpu", "overclock", "--gpu", "low")]
+    [DataRow("custom", "--cpu", "low", "--gpu", "boost")]
+    [DataRow("turbo")]
+    public async Task ARefusedChoiceNeverReachesTheService(params string[] args)
+    {
+        var service = new FakeService();
+
+        Outcome outcome = await Run(service, args);
+
+        Assert.AreEqual(2, outcome.ExitCode);
+        Assert.AreEqual(0, service.Applied.Count);
+    }
+
+    /// <summary>
+    /// The request can succeed while the change does not: the service answers, and says that
+    /// the firmware did not take it. That used to be printed as applied.
+    /// </summary>
+    [TestMethod]
+    public async Task AChangeTheFirmwareDidNotTakeIsAFailure()
+    {
+        var service = new FakeService { Verified = false };
+
+        Outcome outcome = await Run(service, "silent");
+
+        Assert.AreEqual(1, outcome.ExitCode);
+        StringAssert.Contains(outcome.Error, "verification mismatch");
+        Assert.IsFalse(outcome.Output.Contains("applied", StringComparison.Ordinal));
+    }
+
+    [DataTestMethod]
+    [DataRow("Restored", "The state from before was put back.")]
+    [DataRow("RestorationFailed", "The state from before could not be put back.")]
+    public async Task AFailureSaysWhatBecameOfTheOldStateAndWhatIsInForce(
+        string result,
+        string expected)
+    {
+        var service = new FakeService
+        {
+            Verified = false,
+            FailedOutcome = result,
+            ReportedCpu = "High"
+        };
+
+        Outcome outcome = await Run(service, "custom", "--cpu", "low", "--gpu", "low");
+
+        Assert.AreEqual(1, outcome.ExitCode);
+        StringAssert.Contains(outcome.Error, expected);
+        StringAssert.Contains(outcome.Output, "Read back: Custom, CPU High, GPU Low");
+    }
+
+    /// <summary>
+    /// A level with unknown limits ends Dynamic and stays in force. Reads are refused by then,
+    /// so the command used to say only that it could not read back.
+    /// </summary>
+    [TestMethod]
+    public async Task AChangeThatEndsDynamicSaysSoAndNamesTheLevelInForce()
+    {
+        var service = new FakeService
+        {
+            Status = ThermalIpcCommandTests.Status("EmergencyHandoff") with
+            {
+                EmergencyStatus = "the new state does not qualify",
+                PerformanceAfterEmergency = new PerformanceStateDto(
+                    new RuntimeModeDto("Custom", "Auto", "Custom", "Auto"),
+                    "Medium",
+                    "Low",
+                    0,
+                    0)
+            }
+        };
+
+        Outcome outcome = await Run(service, "custom", "--cpu", "medium", "--gpu", "low");
+
+        Assert.AreEqual(1, outcome.ExitCode);
+        StringAssert.Contains(outcome.Error, "applied the change, and then stopped for safety");
+        StringAssert.Contains(outcome.Error, "The laptop now controls the fans.");
+        StringAssert.Contains(outcome.Error, "the new state does not qualify");
+        StringAssert.Contains(outcome.Output, "Read back: Custom, CPU Medium, GPU Low");
+    }
+
+    /// <summary>The level matches here, which must not hide that the fans are unaccounted for.</summary>
+    [TestMethod]
+    public async Task AFaultAfterTheChangeIsAFailureThatNamesNoOwner()
+    {
+        var service = new FakeService { Status = ThermalIpcCommandTests.Status("Faulted") };
+
+        Outcome outcome = await Run(service, "custom", "--cpu", "medium", "--gpu", "low");
+
+        Assert.AreEqual(1, outcome.ExitCode);
+        StringAssert.Contains(outcome.Error, "cannot confirm who controls the fans");
+        Assert.IsFalse(outcome.Error.Contains("The laptop now controls", StringComparison.Ordinal));
+        StringAssert.Contains(outcome.Output, "Read back: Custom, CPU Medium, GPU Low");
+    }
+
+    [TestMethod]
+    public async Task AReadBackThatDiffersIsAFailure()
+    {
+        var service = new FakeService { ReportedCpu = "Low" };
+
+        Outcome outcome = await Run(service, "custom", "--cpu", "medium", "--gpu", "low");
+
+        Assert.AreEqual(1, outcome.ExitCode);
+        StringAssert.Contains(outcome.Output, "Read back: Custom, CPU Low, GPU Low");
+        StringAssert.Contains(outcome.Error, "not what was asked for");
+    }
+
+    private static async Task<Outcome> Run(IRuntimeIpcClient ipc, params string[] args)
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        int exitCode = await Program.RunRuntimePerformanceAsync(args, ipc, output, error);
+        return new Outcome(exitCode, output.ToString(), error.ToString());
+    }
+
+    private sealed record Outcome(int ExitCode, string Output, string Error);
+
+    /// <summary>Answers in JSON, as the pipe does, and remembers what it was asked.</summary>
+    private sealed class FakeService : IRuntimeIpcClient
+    {
+        internal List<ApplyPerformanceProfileRequest> Applied { get; } = [];
+
+        internal bool Verified { get; init; } = true;
+
+        internal string FailedOutcome { get; init; } = "Failed";
+
+        internal string? ReportedCpu { get; init; }
+
+        internal RuntimeStatusDto Status { get; init; } = ThermalIpcCommandTests.Status("Stopped");
+
+        public Task<RuntimeIpcResponse> SendAsync(
+            RuntimeIpcOperation operation,
+            object? payload = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (operation == RuntimeIpcOperation.ApplyPerformanceProfile)
+            {
+                Applied.Add((ApplyPerformanceProfileRequest)payload!);
+                return Answer(new
+                {
+                    Succeeded = Verified,
+                    Outcome = Verified ? "Applied" : FailedOutcome,
+                    Message = Verified ? "Target state verified." : "verification mismatch"
+                });
+            }
+
+            if (operation == RuntimeIpcOperation.GetRuntimeStatus)
+            {
+                return Answer(Status);
+            }
+
+            Assert.AreEqual(RuntimeIpcOperation.GetPerformanceState, operation);
+            ApplyPerformanceProfileRequest last = Applied[^1];
+            return Answer(new PerformanceStateDto(
+                new RuntimeModeDto(last.Mode, "Auto", last.Mode, "Auto"),
+                ReportedCpu ?? last.CpuLevel ?? "Low",
+                last.GpuLevel ?? "Low",
+                0,
+                0));
+        }
+
+        private static Task<RuntimeIpcResponse> Answer(object data) =>
+            Task.FromResult(new RuntimeIpcResponse(
+                1,
+                Guid.NewGuid(),
+                true,
+                JsonSerializer.SerializeToElement(data),
+                null));
+    }
+}

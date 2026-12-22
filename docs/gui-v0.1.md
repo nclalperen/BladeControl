@@ -138,20 +138,23 @@ The page shows current and pending policy, initializes pending state from the fi
 Runtime report, and supports explicit refresh and restore-from-current. Synchronization is
 read-only and never applies a profile. A mode or level changed by a shortcut or other
 software while Dynamic runs is read again, and the selection follows it unless a choice is
-waiting to be applied. After an emergency, when the runtime refuses reads, the page shows
-the mode named in the emergency status.
+waiting to be applied. A change made by another client, such as the command line, is read
+again whether or not Dynamic runs. A read that fails is tried again on the next poll. After an
+emergency, when the runtime refuses reads, the page shows the state the handoff read back. After
+a fault it refuses them too and names no state, so both windows show the mode and levels as
+unknown and tick none.
 
-What the page lists and what Runtime Core accepts are not the same:
+What the page offers and what Runtime Core accepts are the same list, `PerformanceLevelPolicy`:
 
-| Choice | Listed and selectable | Accepted by Runtime Core |
-| --- | --- | --- |
-| Mode | Balanced, Silent, Custom | Balanced, Silent, Custom |
-| Custom CPU level | Low, Medium, High, Boost | Low, Medium |
-| Custom GPU level | Low, Medium, High | Low |
+| Choice | Selectable and accepted |
+| --- | --- |
+| Mode | Balanced, Silent, Custom |
+| Custom CPU level | Low, Medium, High, Boost |
+| Custom GPU level | Low, Medium, High |
 
-Applying any other level is refused before anything is written, and the refusal is shown on the
-page. Dynamic also refuses to start while the laptop is in Custom with a level outside the last
-column.
+A level that list leaves out is shown disabled as **Locked**, and any other level is refused
+before anything is written. Dynamic also refuses to start while the laptop is in Custom with a
+level outside the list.
 
 Overclock is not listed. If Runtime Core reports it, or the two zones disagree, the actual state
 is shown without substituting Balanced and Apply remains blocked until the user deliberately

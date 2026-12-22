@@ -161,7 +161,10 @@ internal static partial class Program
         Console.WriteLine("  BladeControl.Cli perf status [--verbose]");
         Console.WriteLine("  BladeControl.Cli perf apply balanced [--verbose]");
         Console.WriteLine("  BladeControl.Cli perf apply silent [--verbose]");
-        Console.WriteLine("  BladeControl.Cli perf apply custom --cpu low|medium|high|boost --gpu low|medium|high [--verbose]");
+        Console.WriteLine(
+            "  BladeControl.Cli perf apply custom " +
+            $"--cpu {Choices(PerformanceLevelPolicy.CpuLevels)} " +
+            $"--gpu {Choices(PerformanceLevelPolicy.GpuLevels)} [--verbose]");
         Console.WriteLine("  BladeControl.Cli perf selftest --verbose");
         Console.WriteLine("  BladeControl.Cli fan status [--verbose]");
         Console.WriteLine("  BladeControl.Cli fan apply auto [--verbose]");
@@ -181,6 +184,10 @@ internal static partial class Program
         Console.WriteLine("  BladeControl.Cli runtime doctor [--verbose]");
         Console.WriteLine("  BladeControl.Cli runtime stop-thermal");
         Console.WriteLine("  BladeControl.Cli runtime perf balanced|silent");
+        Console.WriteLine(
+            "  BladeControl.Cli runtime perf custom " +
+            $"--cpu {Choices(PerformanceLevelPolicy.CpuLevels)} " +
+            $"--gpu {Choices(PerformanceLevelPolicy.GpuLevels)}");
         Console.WriteLine("  BladeControl.Cli service console [--verbose]");
         Console.WriteLine();
         Console.WriteLine(
@@ -713,7 +720,7 @@ internal static partial class Program
         return RunPerformanceApply(profile!, applyVerbose);
     }
 
-    private static bool TryParsePerformanceProfile(
+    internal static bool TryParsePerformanceProfile(
         string[] args,
         out PerformanceProfile? profile,
         out bool verbose)
@@ -792,13 +799,23 @@ internal static partial class Program
         if (cpu is null || gpu is null)
         {
             Console.Error.WriteLine(
-                "Custom requires both --cpu low|medium and --gpu low.");
+                $"Custom requires both --cpu {Choices(PerformanceLevelPolicy.CpuLevels)} " +
+                $"and --gpu {Choices(PerformanceLevelPolicy.GpuLevels)}.");
             return false;
         }
 
-        if (!TryParseCpuLevel(cpu, out RazerCpuPerformanceLevel cpuLevel) ||
-            !TryParseGpuLevel(gpu, out RazerGpuPerformanceLevel gpuLevel))
+        if (!PerformanceLevelPolicy.TryParseCpu(
+                cpu,
+                StringComparison.OrdinalIgnoreCase,
+                out RazerCpuPerformanceLevel cpuLevel,
+                out string? rejection) ||
+            !PerformanceLevelPolicy.TryParseGpu(
+                gpu,
+                StringComparison.OrdinalIgnoreCase,
+                out RazerGpuPerformanceLevel gpuLevel,
+                out rejection))
         {
+            Console.Error.WriteLine(rejection);
             return false;
         }
 
@@ -806,64 +823,9 @@ internal static partial class Program
         return true;
     }
 
-    private static bool TryParseCpuLevel(
-        string value,
-        out RazerCpuPerformanceLevel level)
-    {
-        if (value.Equals("low", StringComparison.OrdinalIgnoreCase))
-        {
-            level = RazerCpuPerformanceLevel.Low;
-            return true;
-        }
-
-        if (value.Equals("medium", StringComparison.OrdinalIgnoreCase))
-        {
-            level = RazerCpuPerformanceLevel.Medium;
-            return true;
-        }
-
-        level = default;
-        if (value.Equals("high", StringComparison.OrdinalIgnoreCase) ||
-            value.Equals("boost", StringComparison.OrdinalIgnoreCase) ||
-            value.Equals("overclock", StringComparison.OrdinalIgnoreCase))
-        {
-            Console.Error.WriteLine(
-                $"CPU level '{value}' is known by the protocol but is not yet " +
-                "hardware-validated on this device.");
-        }
-        else
-        {
-            Console.Error.WriteLine($"Unknown CPU performance level: {value}");
-        }
-
-        return false;
-    }
-
-    private static bool TryParseGpuLevel(
-        string value,
-        out RazerGpuPerformanceLevel level)
-    {
-        if (value.Equals("low", StringComparison.OrdinalIgnoreCase))
-        {
-            level = RazerGpuPerformanceLevel.Low;
-            return true;
-        }
-
-        level = default;
-        if (value.Equals("medium", StringComparison.OrdinalIgnoreCase) ||
-            value.Equals("high", StringComparison.OrdinalIgnoreCase))
-        {
-            Console.Error.WriteLine(
-                $"GPU level '{value}' is known by the protocol but is not yet " +
-                "hardware-validated on this device.");
-        }
-        else
-        {
-            Console.Error.WriteLine($"Unknown GPU performance level: {value}");
-        }
-
-        return false;
-    }
+    /// <summary>The levels as they are typed, for help and errors: <c>low|medium</c>.</summary>
+    private static string Choices<T>(IEnumerable<T> levels) =>
+        string.Join('|', levels.Select(level => level!.ToString()!.ToLowerInvariant()));
 
     private static bool IsVerbose(string option) =>
         option.Equals("--verbose", StringComparison.OrdinalIgnoreCase) ||

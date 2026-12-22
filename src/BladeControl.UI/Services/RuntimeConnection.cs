@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
-using BladeControl.UI.ViewModels;
 
 namespace BladeControl.UI.Services;
 
@@ -62,6 +61,13 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </remarks>
     public static readonly TimeSpan StartupGracePeriod = TimeSpan.FromSeconds(90);
 
+    /// <summary>How long a "not ready to start Dynamic" answer stands before it is asked again.</summary>
+    /// <remarks>
+    /// What blocks a start can go away by itself: the CPU cools down, or the driver catches up
+    /// with a performance change. The answer costs a full qualification, so not on every poll.
+    /// </remarks>
+    public static readonly TimeSpan ReadinessRetryInterval = TimeSpan.FromSeconds(10);
+
     private const int EventTickDivisor = 2;
 
     private const string NotConnected =
@@ -95,6 +101,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private volatile bool _profilesRefreshRequired = true;
     private volatile bool _statusConnected;
     private string? _lastPolledState;
+    private long _lastPerformanceApplyCount;
+    private DateTimeOffset _doctorAskedAt;
     private volatile bool _hasEverConnected;
     private DateTimeOffset? _startedAt;
     private bool _disposed;
@@ -135,6 +143,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     /// <summary>Raised on the UI thread after every poll tick, successful or not.</summary>
     public event Action? Updated;
+
+    /// <summary>Raised on the UI thread when the runtime changes to a fault, once per change.</summary>
+    public event Action? Faulted;
 
     /// <summary>Raised on the UI thread with newly observed runtime events, in order.</summary>
     public event Action<IReadOnlyList<RuntimeEventDto>, bool>? EventsReceived;
@@ -465,15 +476,42 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         ArgumentNullException.ThrowIfNull(status);
         Publish(() =>
         {
-            Status = status;
+            ShowStatus(status);
             LastReadError = null;
             State = RuntimeConnectionState.Online;
         });
     }
 
+    /// <remarks>
+    /// After a fault the runtime refuses reads and names no mode. Whatever was read before may
+    /// have changed since without being reported, so it is dropped rather than shown.
+    /// </remarks>
+    private void ShowStatus(RuntimeStatusDto status)
+    {
+        bool justFaulted = status.State is "Faulted" && RuntimeStateName is not "Faulted";
+        if (status.State is "Faulted")
+        {
+            // First, so that whoever reacts to the status does not find the old mode.
+            Performance = null;
+        }
+
+        Status = status;
+        if (justFaulted)
+        {
+            Faulted?.Invoke();
+        }
+    }
+
     /// <summary>Re-reads the performance and fan state after a state change.</summary>
+    /// <remarks>
+    /// A change is reported once, so a read that fails stays due and the next poll tries again.
+    /// Not after an emergency or a fault, when the runtime refuses these reads until it restarts.
+    /// After an emergency its status names the state. After a fault nothing does.
+    /// </remarks>
     public async Task<bool> RefreshProfilesNowAsync(CancellationToken cancellationToken)
     {
+        // Cleared before the read, so that a change noticed meanwhile is not lost.
+        _profilesRefreshRequired = false;
         try
         {
             PerformanceStateDto performance = await _client
@@ -482,15 +520,16 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 .ConfigureAwait(false);
             Publish(() =>
             {
-                Performance = performance;
+                // The service can fault while the answer is on its way.
+                Performance = RuntimeStateName is "Faulted" ? null : performance;
                 Fan = fan;
                 LastReadError = null;
             });
-            _profilesRefreshRequired = false;
             return true;
         }
         catch (OperationCanceledException)
         {
+            _profilesRefreshRequired = true;
             throw;
         }
         catch (RuntimeUiException exception) when (exception.IsDisconnect)
@@ -500,7 +539,11 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         }
         catch (RuntimeUiException exception)
         {
-            _profilesRefreshRequired = false;
+            if (_lastPolledState is not ("Faulted" or "EmergencyHandoff"))
+            {
+                _profilesRefreshRequired = true;
+            }
+
             Publish(() => LastReadError = exception.Message);
             return false;
         }
@@ -696,6 +739,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             return;
         }
 
+        _doctorAskedAt = _now();
         try
         {
             RuntimeDoctorReportDto doctor = await _client.GetDoctorAsync(cancellationToken)
@@ -778,13 +822,28 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 _profilesRefreshRequired = true;
             }
 
-            // Ending a session puts a performance state back, whoever ended it.
-            if (status.State is "Stopped" && _lastPolledState is not (null or "Stopped"))
+            // Ending a session puts a performance state back, whoever ended it, and without a
+            // session the count is the only sign that something else changed one.
+            bool sessionEnded =
+                status.State is "Stopped" && _lastPolledState is not (null or "Stopped");
+            bool performanceChanged =
+                status.PerformanceApplyCount != _lastPerformanceApplyCount;
+            _lastPolledState = status.State;
+            _lastPerformanceApplyCount = status.PerformanceApplyCount;
+            if ((sessionEnded || performanceChanged) && status.State is not "EmergencyHandoff")
             {
                 _profilesRefreshRequired = true;
             }
 
-            _lastPolledState = status.State;
+            // Whether Dynamic may start depends on the performance state. Only asked while
+            // stopped: during a session it would hold up the control loop for an answer nobody
+            // needs.
+            if (status.State is "Stopped" &&
+                (sessionEnded || performanceChanged ||
+                 (!IsThermalOwnershipReady && _now() - _doctorAskedAt >= ReadinessRetryInterval)))
+            {
+                _doctorRefreshRequired = true;
+            }
 
             Publish(() =>
             {
@@ -793,11 +852,16 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                     Doctor = null;
                 }
 
-                Status = status;
+                ShowStatus(status);
                 TransportError = null;
                 LastReadError = null;
                 State = RuntimeConnectionState.Online;
-                TakeModeFromEmergency(status);
+                if (status.PerformanceAfterEmergency is { } left)
+                {
+                    // The runtime refuses to read the performance state after an emergency, but
+                    // reports what the handoff itself read back.
+                    Performance = left;
+                }
             });
 
             await RefreshTelemetryAsync(status, cancellationToken).ConfigureAwait(false);
@@ -819,26 +883,6 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         }
 
         Publish(() => Updated?.Invoke());
-    }
-
-    /// <summary>
-    /// After an emergency the runtime refuses to read the performance state, but its status names
-    /// the mode it left. The levels are not in there, so the old ones must not stand beside it.
-    /// </summary>
-    private void TakeModeFromEmergency(RuntimeStatusDto status)
-    {
-        if (status.State is "EmergencyHandoff" &&
-            EmergencyMessage.ModeLeftIn(status.EmergencyStatus) is { } mode &&
-            _performance is { } known &&
-            (known.Mode.Zone1PerformanceMode != mode || known.Mode.Zone2PerformanceMode != mode))
-        {
-            Performance = known with
-            {
-                Mode = new RuntimeModeDto(mode, "Auto", mode, "Auto"),
-                CpuLevel = Display.Unavailable,
-                GpuLevel = Display.Unavailable
-            };
-        }
     }
 
     private void NotifyCommandStateChanged()

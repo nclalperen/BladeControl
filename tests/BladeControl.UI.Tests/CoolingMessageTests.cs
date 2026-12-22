@@ -290,6 +290,30 @@ public sealed class CoolingMessageTests
         Assert.IsFalse(compact.HasFirmwareDetail);
     }
 
+    /// <summary>
+    /// Other software can take one fan while the service is stopped, and Firmware stays ticked.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("Manual", "Auto")]
+    [DataRow("Auto", "Manual")]
+    public async Task ATickedFirmwareDoesNotClaimAFanThatWasReadAsManual(string zone1, string zone2)
+    {
+        FakeRuntimeUiClient client = Cooling(null, "Auto", "Auto");
+        using ShellViewModel shell = await OpenAsync(client);
+        using var compact = new CompactControlViewModel(shell);
+        StringAssert.StartsWith(compact.FirmwareDetail!, "Firmware owns cooling");
+
+        client.FanState = client.FanState with
+        {
+            Mode = new RuntimeModeDto("Balanced", zone1, "Balanced", zone2)
+        };
+        await shell.Connection.RefreshProfilesNowAsync(CancellationToken.None);
+
+        Assert.IsTrue(compact.IsFirmwareSelected);
+        Assert.IsNull(compact.FirmwareDetail);
+        Assert.IsFalse(compact.HasFirmwareDetail);
+    }
+
     [TestMethod]
     public async Task WithoutAConnectionItSaysItCannotTellWhoControlsTheFans()
     {

@@ -10,8 +10,9 @@ public abstract class PageViewModel : ObservableObject
     private string? _spokenResult;
     private long _statusMessageRevision;
     private bool _statusIsError;
+    private int _commandsRunning;
+    private bool _faultedDuringCommand;
     private bool _isSelected;
-    private bool _commandRunning;
 
     protected PageViewModel(
         RuntimeConnection connection,
@@ -90,7 +91,7 @@ public abstract class PageViewModel : ObservableObject
     /// its full wording only after the laptop's state has been read again, and must be said once.
     /// </summary>
     public string? ResultAnnouncement =>
-        _commandRunning ? null : _spokenResult ?? _statusMessage;
+        _commandsRunning > 0 ? null : _spokenResult ?? _statusMessage;
 
     /// <summary>
     /// Application-wide presentation order for page operation messages. Compact mode projects
@@ -152,6 +153,27 @@ public abstract class PageViewModel : ObservableObject
         Raise(nameof(ResultAnnouncement));
     }
 
+    /// <summary>
+    /// Takes away the result of an earlier command when the runtime faults: it can name a mode
+    /// that is no longer known. The refusal of a command still running stays, because that
+    /// command may be what caused the fault.
+    /// </summary>
+    internal void DropMessageFromBeforeFault()
+    {
+        _faultedDuringCommand = _commandsRunning > 0;
+        if (_statusMessage is null || (_faultedDuringCommand && _statusIsError))
+        {
+            return;
+        }
+
+        // The revision stays: nothing new happened here, and a newer one would make the compact
+        // panel prefer this page over the one whose message is kept.
+        _statusMessage = null;
+        Raise(nameof(StatusMessage));
+        Raise(nameof(HasStatusMessage));
+        StatusIsError = false;
+    }
+
     private void AdvanceStatusRevision()
     {
         _statusMessageRevision = Interlocked.Increment(ref s_statusRevision);
@@ -194,14 +216,15 @@ public abstract class PageViewModel : ObservableObject
         string failure,
         Func<string?> describeCurrent)
     {
-        _commandRunning = true;
+        _commandsRunning++;
+        _faultedDuringCommand = false;
         try
         {
             await RunAndReportAsync(command, failure, describeCurrent).ConfigureAwait(true);
         }
         finally
         {
-            _commandRunning = false;
+            _commandsRunning--;
             Raise(nameof(ResultAnnouncement));
         }
     }
@@ -218,7 +241,9 @@ public abstract class PageViewModel : ObservableObject
         // each child notification; the opposite order briefly rendered a new failure in the
         // previous success tone until the second notification arrived.
         StatusIsError = !outcome.Succeeded;
-        StatusMessage = outcome.Succeeded ? outcome.Message : $"{failure} {outcome.Message}";
+        StatusMessage = !outcome.Succeeded ? $"{failure} {outcome.Message}"
+            : _faultedDuringCommand ? null
+            : outcome.Message;
         if (Connection.IsOnline)
         {
             bool known = await Connection.RefreshProfilesNowAsync(Lifetime).ConfigureAwait(true);

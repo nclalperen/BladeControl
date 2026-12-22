@@ -42,7 +42,23 @@ public sealed record RuntimeStatus(
     long TotalEventCount,
     int RetainedThermalDecisionCount,
     int RetainedThermalTraceCount,
-    IReadOnlyList<RuntimeEvent> RecentEvents);
+    IReadOnlyList<RuntimeEvent> RecentEvents)
+{
+    /// <summary>
+    /// How many performance changes have been attempted, whatever came of them.
+    /// </summary>
+    /// <remarks>
+    /// Lets a client notice that another one changed something and read the state again. Without
+    /// a session nothing else would tell it.
+    /// </remarks>
+    public long PerformanceApplyCount { get; init; }
+
+    /// <summary>
+    /// The state a completed emergency handoff read back last, or null when there was none.
+    /// </summary>
+    /// <remarks>Reads are refused after a handoff, so this is the only account of it.</remarks>
+    public ThermalMachineState? StateAfterEmergency { get; init; }
+}
 
 public sealed class RuntimeOwnershipException : Exception
 {
@@ -170,6 +186,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// next watchdog must examine the machine even if the mode looks the same.
     /// </summary>
     private bool _performanceStateUncertain;
+    private long _performanceApplyCount;
     private Guid? _sessionId;
     private DateTimeOffset? _startTimestamp;
     private TimeSpan _nextWatchdog;
@@ -612,7 +629,13 @@ public sealed class BladeRuntime : IAsyncDisposable
                     _events.TotalCount,
                     _controller?.Decisions.Count ?? 0,
                     _controller?.Trace.Count ?? 0,
-                    _events.Snapshot());
+                    _events.Snapshot())
+                {
+                    PerformanceApplyCount = _performanceApplyCount,
+                    StateAfterEmergency = _state == RuntimeState.EmergencyHandoff
+                        ? _controller?.FinalState
+                        : null
+                };
             }
         }
         finally
@@ -720,6 +743,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             // handover that ended in an emergency or a fault.
             EnsurePerformanceOperationAllowed();
 
+            _performanceApplyCount++;
             PerformanceApplyResult result;
             try
             {
