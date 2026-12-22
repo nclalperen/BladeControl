@@ -173,7 +173,7 @@ public sealed class ChoiceKeyTests
         Lock(reconnect);
         reconnect.Visibility = Visibility.Collapsed;
         Settle();
-        Assert.AreSame(pages.ItemContainerGenerator.ContainerFromIndex(1), Keyboard.FocusedElement);
+        Assert.AreSame<object>(pages.ItemContainerGenerator.ContainerFromIndex(1), Keyboard.FocusedElement);
 
         void Lock(Button button)
         {
