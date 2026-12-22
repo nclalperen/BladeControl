@@ -203,6 +203,24 @@ internal static class LayoutCheck
             (graph is null ? string.Empty : $", graph {graph.ActualHeight:0} high"));
     }
 
+    /// <summary>With the next reading the graph of the small panel is drawn anew.</summary>
+    public static void InspectGraphMoves(Window window, Action nextReading)
+    {
+        string before = Lines();
+        nextReading();
+        if (before.Length == 0 || before == Lines())
+        {
+            Found.Add("small panel: the last two minutes stand still");
+        }
+
+        string Lines() => string.Concat(window.Descendants().OfType<HistoryGraph>()
+            .Where(graph => graph.IsVisible)
+            .SelectMany(graph => VisualTreeHelper.GetDrawing(graph)?.Children
+                .OfType<GeometryDrawing>()
+                .Where(drawing => drawing.Geometry is StreamGeometry) ?? [])
+            .Select(drawing => drawing.Geometry.ToString()));
+    }
+
     private static IEnumerable<Brush> BrushesOf(Drawing? drawing) => drawing switch
     {
         DrawingGroup group => group.Children.SelectMany(BrushesOf),

@@ -203,6 +203,12 @@ internal static class Program
             Settle();
             LayoutCheck.InspectSmallPanel(compact, scenario, compactModel);
             LayoutCheck.InspectLimits(compact, scenario, connection);
+            if (scenario.Name == "firmware")
+            {
+                // The full window has never been open here.
+                LayoutCheck.InspectGraphMoves(compact, Settle);
+            }
+
             LayoutCheck.InspectLocked(compact, $"small panel, {scenario.Name}", connection);
             LayoutCheck.InspectMarks(compact, $"small panel, {scenario.Name}", shell);
             LayoutCheck.InspectStop(compact, $"small panel, {scenario.Name}", connection);
