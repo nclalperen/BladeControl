@@ -270,14 +270,21 @@ public sealed class SuccessMessageTests
         Assert.IsNotNull(words);
         Assert.IsNull(bench.Shell.ResultAnnouncement);
 
-        bench.Shell.Connection.Start();
-        bench.Advance(8);
-        await UiTestWait.UntilAsync(() => !bench.Shell.FansThermal.HasStatusMessage);
-        Assert.IsNull(bench.Shell.ResultAnnouncement);
+        try
+        {
+            bench.Shell.Connection.Start();
+            bench.Advance(8);
+            await UiTestWait.UntilAsync(() => !bench.Shell.FansThermal.HasStatusMessage);
+            Assert.IsNull(bench.Shell.ResultAnnouncement);
+        }
+        finally
+        {
+            // A command still held when the bench goes would take the whole test run with it.
+            bench.Client.StatusGate = null;
+            gate.SetResult();
+            await UiTestWait.UntilAsync(() => !command.IsRunning);
+        }
 
-        bench.Client.StatusGate = null;
-        gate.SetResult();
-        await UiTestWait.UntilAsync(() => !command.IsRunning);
         Assert.AreEqual(words, bench.Shell.ResultAnnouncement);
         Assert.IsFalse(bench.Panel.HasOperationMessage);
     }
