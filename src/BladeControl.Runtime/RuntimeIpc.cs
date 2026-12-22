@@ -173,7 +173,7 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await StopThermalAsync().ConfigureAwait(false);
+        await StopThermalAsync(serviceEnds: true).ConfigureAwait(false);
         _thermalCancellation?.Dispose();
     }
 
@@ -253,7 +253,7 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
         return RuntimeIpcDtoMapper.ToSummaryDto(_runtime.GetStatus());
     }
 
-    private async ValueTask<object?> StopThermalAsync()
+    private async ValueTask<object?> StopThermalAsync(bool serviceEnds = false)
     {
         CancellationTokenSource? cancellation;
         Task? task;
@@ -272,7 +272,9 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
                 await task.ConfigureAwait(false);
             }
 
-            result = await _runtime.StopThermalControlAsync().ConfigureAwait(false);
+            result = serviceEnds
+                ? await _runtime.StopForServiceEndAsync().ConfigureAwait(false)
+                : await _runtime.StopThermalControlAsync().ConfigureAwait(false);
         }
         finally
         {

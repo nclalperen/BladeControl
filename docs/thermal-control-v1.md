@@ -91,7 +91,10 @@ the GPU's are derived per device and follow the performance mode. The values are
 in [safety-model.md](safety-model.md); the flat "CPU 90 C or GPU 80 C" this
 document originally specified is not what runs.
 Performance restoration is attempted once only after Auto is verified. There is
-no SET retry.
+no SET retry inside a handover: a failed write ends it, and the second fan is not
+written after the first one failed. The runtime never starts another handover by
+itself. If the last one was not confirmed, each new stop request (the Stop button,
+`stop-thermal`, or the end of the service) is a new handover with one try of its own.
 
 The `thermal run --curve default [--verbose]` command is only a Runtime Core IPC client.
 It does not instantiate the thermal controller or telemetry providers and does not

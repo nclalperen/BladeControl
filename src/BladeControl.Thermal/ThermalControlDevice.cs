@@ -222,9 +222,9 @@ public sealed class RazerThermalControlDevice : IThermalControlDevice
 
     /// <inheritdoc/>
     /// <remarks>
-    /// The ordinary way reads first and refuses, before any write, when that read fails, the
-    /// zones differ or the mode is unknown. Those are the states a handover is most needed in,
-    /// so Auto is then written once all the same, and the read afterwards decides.
+    /// The ordinary way reads first and refuses, before any write, when that read fails, a mode
+    /// is unknown, or the modes differ with no fan in Manual. A handover may still be needed
+    /// then, so Auto is written once all the same, and the read afterwards decides.
     /// </remarks>
     public ThermalControlOperationResult ReturnToFirmwareAuto()
     {

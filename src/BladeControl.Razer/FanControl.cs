@@ -23,7 +23,7 @@ public sealed partial class RazerClient
         ValidateFanProfile(profile);
 
         FanControlState initialState = GetFanControlState();
-        ValidateFanControlState(initialState);
+        ValidateFanControlState(initialState, profile);
         FanApplyAttempt attempt = ExecuteFanApply(initialState, profile);
         if (attempt.Succeeded)
         {
@@ -42,7 +42,7 @@ public sealed partial class RazerClient
         }
 
         FanAutoRecoveryResult? autoRecovery = null;
-        bool manualSafetyApplies = initialState.IsManual ||
+        bool manualSafetyApplies = initialState.HasFanInManual ||
             attempt.ManualMayHaveBeenEntered;
         if (manualSafetyApplies)
         {
@@ -177,7 +177,7 @@ public sealed partial class RazerClient
     {
         FanControlPlan plan = BuildFanControlPlan(initialState, profile);
         var operations = new List<FanControlOperationResult>(plan.Operations.Count);
-        bool manualMayHaveBeenEntered = initialState.IsManual;
+        bool manualMayHaveBeenEntered = initialState.HasFanInManual;
 
         foreach (FanControlOperation operation in plan.Operations)
         {
@@ -700,10 +700,24 @@ public sealed partial class RazerClient
         }
     }
 
-    private static void ValidateFanControlState(FanControlState state)
+    private static void ValidateFanControlState(
+        FanControlState state,
+        FanControlProfile profile)
     {
         if (!state.ZonesAgree)
         {
+            // Auto is the way out of a handover that stopped halfway, and that leaves the fans
+            // different. Refusing it there kept the one fan at its old speed. The plan keeps
+            // the performance mode if both zones report the same one, and writes Balanced
+            // otherwise. An unknown mode is refused here as below.
+            if (!profile.IsFixed &&
+                state.HasFanInManual &&
+                state.Zone1Mode.PerformanceMode.IsKnown &&
+                state.Zone2Mode.PerformanceMode.IsKnown)
+            {
+                return;
+            }
+
             throw new FanControlStateException(
                 "Current performance or fan mode differs between zones. No SET command was sent.");
         }

@@ -201,6 +201,16 @@ session. A change is treated as the new choice, and stopping keeps it. That hold
 emergency handoff too, including one caused by the change itself. If the new state is one
 BladeControl cannot write back, the earlier state is restored and the event log says why.
 
+**One handover is one try.** Inside it no write is repeated, and after a failed write to the first
+fan nothing is written to the second. The service never tries again by itself. Only a new request
+does: after a handover that was not confirmed, each press of Stop and each `stop-thermal` tries
+once more, and so does the end of the service, once in all. If other software has taken the fans,
+or only the performance state could not be restored, a new stop writes nothing.
+
+**Firmware** also works when only one fan is still in Manual, as a failed Fixed can leave it. It
+gives both fans back, keeps the performance mode if both zones report the same one, and otherwise
+goes to Balanced. If a mode is unknown, nothing is written.
+
 The captured *fan mode* is never restored. If a session began while the machine happened to be
 in Manual, it does not put it back into Manual — it leaves firmware in control.
 
@@ -218,8 +228,10 @@ If the laptop cannot be read first, Auto is still written once, and only a read 
 as success.
 
 The runtime latches in that state and will not resume on its own. The lock stays until the service
-starts anew, which normally needs a person. If the service itself fails after an emergency, Windows
-starts it again without the lock; Dynamic then stays off until someone starts it.
+starts anew, which normally needs a person. A later Stop that gets the fans back to the laptop
+turns `Faulted` into `EmergencyHandoff`, but does not open the lock. If the service itself fails
+after an emergency, Windows starts it again without the lock; Dynamic then stays off until someone
+starts it.
 
 ---
 

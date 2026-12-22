@@ -175,12 +175,25 @@ public sealed class BladeRuntime : IAsyncDisposable
     private TimeSpan _nextWatchdog;
     private string? _lastFailure;
     private string? _emergencyStatus;
+
+    /// <summary>
+    /// Why the runtime is locked, so that a later handover can still name the cause.
+    /// </summary>
+    private string? _emergencyReason;
     private long _eventSequence;
     private int? _currentTarget;
     private string? _currentProfile;
     private ThermalMachineState? _standaloneManualOriginal;
     private ThermalSessionResult? _standaloneStopResult;
     private bool _standaloneShutdownAttempted;
+
+    /// <summary>
+    /// True when the last stop of a Fixed profile did not confirm that the laptop has the fans.
+    /// </summary>
+    private bool _standaloneHandoverUnconfirmed;
+
+    /// <summary>The end of the service has already asked for its stop.</summary>
+    private bool _serviceEndStopRequested;
     private bool _initialized;
     private bool _emergencyLatched;
     private bool _disposed;
@@ -513,7 +526,28 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
     }
 
-    public async ValueTask<ThermalSessionResult?> StopThermalControlAsync()
+    /// <summary>Gives the fans back to the laptop, whoever took them last.</summary>
+    /// <remarks>
+    /// A handover is one try. If it was not confirmed, each new call here is a new request and
+    /// tries once more; the runtime never does so by itself. After an emergency a try that works
+    /// gives the fans back but does not open the lock.
+    /// </remarks>
+    public ValueTask<ThermalSessionResult?> StopThermalControlAsync() =>
+        StopAsync(handOverAgain: true);
+
+    /// <summary>The stop at the end of the service.</summary>
+    /// <remarks>
+    /// The dispatcher and then the runtime itself ask for it. Both are the same request, so only
+    /// the first may try an unconfirmed handover again.
+    /// </remarks>
+    internal ValueTask<ThermalSessionResult?> StopForServiceEndAsync()
+    {
+        bool first = !_serviceEndStopRequested;
+        _serviceEndStopRequested = true;
+        return StopAsync(handOverAgain: first);
+    }
+
+    private async ValueTask<ThermalSessionResult?> StopAsync(bool handOverAgain)
     {
         ThrowIfDisposed();
         await _operationGate.WaitAsync().ConfigureAwait(false);
@@ -529,7 +563,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                 controller.State == ThermalControllerStateKind.Created ||
                 (!sessionHoldsFans && _standaloneManualOriginal is not null))
             {
-                return StopStandaloneManual();
+                return StopStandaloneManual(handOverAgain);
             }
 
             RuntimeState stateBeforeStop;
@@ -542,10 +576,26 @@ public sealed class BladeRuntime : IAsyncDisposable
                 }
             }
 
-            ThermalSessionResult result = controller.Stop();
+            bool wasUnconfirmed = controller.HandoverUnconfirmed;
+            ThermalSessionResult result = controller.Stop(handOverAgain);
+            bool confirmedNow = wasUnconfirmed && !controller.HandoverUnconfirmed;
             lock (_sync)
             {
-                if (stateBeforeStop is not RuntimeState.Faulted and
+                if (confirmedNow)
+                {
+                    _lastFailure = null;
+                }
+
+                if (confirmedNow && _emergencyLatched)
+                {
+                    // The laptop has the fans after all. That ends the fault, not the lock.
+                    _state = RuntimeState.EmergencyHandoff;
+                    _emergencyStatus = DescribeCompletedHandoff(
+                        controller.FinalState!,
+                        _emergencyReason);
+                }
+                else if (confirmedNow ||
+                    stateBeforeStop is not RuntimeState.Faulted and
                     not RuntimeState.EmergencyHandoff)
                 {
                     _state = result.Succeeded ? RuntimeState.Stopped : RuntimeState.Faulted;
@@ -787,6 +837,13 @@ public sealed class BladeRuntime : IAsyncDisposable
                         profile.Fan2Rpm!.Value.Value)
                     : null;
             }
+            else if (profile.IsFixed &&
+                     result.Outcome == FanControlApplyOutcome.AutoRestored)
+            {
+                // The laptop has both fans, so an earlier Fixed is over as well. Nothing has to
+                // be put back: Fixed does not change the performance mode.
+                ForgetStandaloneManual();
+            }
             else if (!profile.IsFixed && result.Succeeded &&
                      _standaloneManualOriginal is not null)
             {
@@ -795,6 +852,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                 if (!restore.Succeeded)
                 {
                     _standaloneShutdownAttempted = true;
+                    _standaloneHandoverUnconfirmed = false;
                     _standaloneStopResult = new ThermalSessionResult(
                         ThermalControllerStateKind.EmergencyStopped,
                         false,
@@ -807,10 +865,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                     throw new InvalidOperationException(_lastFailure);
                 }
 
-                _standaloneManualOriginal = null;
-                _currentProfile = null;
-                _sessionPerformanceMode = null;
-                _currentTarget = null;
+                ForgetStandaloneManual();
             }
 
             return result;
@@ -830,7 +885,7 @@ public sealed class BladeRuntime : IAsyncDisposable
 
         if (_controller is not null || _standaloneManualOriginal is not null)
         {
-            await StopThermalControlAsync().ConfigureAwait(false);
+            await StopForServiceEndAsync().ConfigureAwait(false);
         }
 
         _hardware.ExchangeCompleted -= OnExchangeCompleted;
@@ -888,6 +943,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                 bool auto = _controller.FinalState?.IsAuto == true;
                 _emergencyLatched = true;
                 _emergencyStatus = decision.Reason;
+                _emergencyReason = decision.Reason;
                 lock (_sync)
                 {
                     _state = auto ? RuntimeState.EmergencyHandoff : RuntimeState.Faulted;
@@ -1352,9 +1408,9 @@ public sealed class BladeRuntime : IAsyncDisposable
         _controller!.EmergencyHandoff(reason);
         bool auto = _controller.FinalState?.IsAuto == true;
         _emergencyLatched = true;
+        _emergencyReason = reason;
         _emergencyStatus = auto
-            ? $"Emergency handoff to {_controller.FinalState!.Zone1PerformanceMode} + Auto " +
-                $"completed: {reason}"
+            ? DescribeCompletedHandoff(_controller.FinalState!, reason)
             : $"Emergency handoff to firmware Auto failed: {reason}";
         lock (_sync)
         {
@@ -1378,6 +1434,10 @@ public sealed class BladeRuntime : IAsyncDisposable
         return false;
     }
 
+    /// <summary>The interface reads the mode and the cause out of this sentence.</summary>
+    private static string DescribeCompletedHandoff(ThermalMachineState state, string? reason) =>
+        $"Emergency handoff to {state.Zone1PerformanceMode} + Auto completed: {reason}";
+
     private async ValueTask EmergencyFromUnexpectedExceptionAsync(Exception exception)
     {
         await _operationGate.WaitAsync().ConfigureAwait(false);
@@ -1389,7 +1449,11 @@ public sealed class BladeRuntime : IAsyncDisposable
             }
             else
             {
-                Fault($"Unexpected runtime exception: {exception.Message}");
+                // Locked like any other emergency, so that a later stop which gets the fans back
+                // to the laptop does not open the runtime again.
+                _emergencyLatched = true;
+                _emergencyReason = $"Unexpected runtime exception: {exception.Message}";
+                Fault(_emergencyReason);
             }
         }
         finally
@@ -1605,9 +1669,19 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
     }
 
-    private ThermalSessionResult? StopStandaloneManual()
+    /// <summary>A standalone Fixed profile no longer holds the fans.</summary>
+    private void ForgetStandaloneManual()
     {
-        if (_standaloneShutdownAttempted)
+        _standaloneManualOriginal = null;
+        _currentProfile = null;
+        _sessionPerformanceMode = null;
+        _currentTarget = null;
+    }
+
+    private ThermalSessionResult? StopStandaloneManual(bool handOverAgain)
+    {
+        if (_standaloneShutdownAttempted &&
+            !(handOverAgain && _standaloneHandoverUnconfirmed))
         {
             return _standaloneStopResult;
         }
@@ -1619,6 +1693,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
 
         _standaloneShutdownAttempted = true;
+        _standaloneHandoverUnconfirmed = true;
 
         lock (_sync)
         {
@@ -1629,6 +1704,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         ThermalControlOperationResult? restore = null;
         if (auto.Succeeded && auto.FinalState?.IsKnownAuto == true)
         {
+            _standaloneHandoverUnconfirmed = false;
             try
             {
                 restore = _hardware.RestorePerformance(original);
@@ -1653,10 +1729,7 @@ public sealed class BladeRuntime : IAsyncDisposable
 
         if (succeeded)
         {
-            _standaloneManualOriginal = null;
-            _currentProfile = null;
-            _sessionPerformanceMode = null;
-            _currentTarget = null;
+            ForgetStandaloneManual();
         }
 
         AddEvent((sequence, timestamp) => new SessionStoppedEvent(
