@@ -35,6 +35,9 @@ public partial class CompactControlWindow : Window
         };
     }
 
+    /// <summary>Asks for the full window, on this page or on the one it showed last.</summary>
+    public event Action<PageViewModel?>? FullWindowRequested;
+
     public event Action? FullAppRequested;
 
     public event Action? DiagnosticsRequested;
@@ -158,7 +161,11 @@ public partial class CompactControlWindow : Window
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 
-    private void OnFullAppClick(object sender, RoutedEventArgs e) => FullAppRequested?.Invoke();
+    private void OnFullAppClick(object sender, RoutedEventArgs e) 
+    {
+        FullAppRequested?.Invoke();
+        FullWindowRequested?.Invoke(null);
+    }
 
     private void OnDiagnosticsClick(object sender, RoutedEventArgs e) => DiagnosticsRequested?.Invoke();
 

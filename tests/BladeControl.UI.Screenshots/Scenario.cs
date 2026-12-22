@@ -38,8 +38,17 @@ internal sealed record Scenario(
     /// <summary>Also pictures every page in the smallest window.</summary>
     public bool AlsoSmallest { get; init; }
 
+    /// <summary>What is then pressed in the small panel, one after the other.</summary>
+    public Action<FakeRuntimeUiClient, CompactControlViewModel>? Panel { get; init; }
+
+    /// <summary>The button that must be there to apply what is open in the small panel.</summary>
+    public string? Applies { get; init; }
+
+    /// <summary>The height of the small panel on a screen that has no room for all of it.</summary>
+    public double? PanelHeight { get; init; }
+
     private static readonly string[] AllPages =
-        ["Dashboard", "Performance", "Fans", "Monitoring", "Diagnostics"];
+        ["Dashboard", "Performance", "Fans", "Monitoring", "Diagnostics", "Settings"];
 
     public static IReadOnlyList<Scenario> All { get; } =
     [
@@ -48,9 +57,10 @@ internal sealed record Scenario(
             Focused =
             [
                 ("Compact", "Silent"),
-                ("Compact", "Full App"),
+                ("Compact", "Full window"),
                 ("Dashboard", "Start Dynamic Cooling"),
-                ("Dashboard", "Close to notification area"),
+                ("Settings", "Launch mode"),
+                ("Settings", "Close to notification area"),
                 ("Performance", "Performance"),
                 ("Performance", "Silent"),
                 ("Performance", "Apply performance policy"),
@@ -282,8 +292,148 @@ internal sealed record Scenario(
                 fake.RejectCommandsWith = "The firmware did not confirm the change.";
                 shell.FansThermal.StopDynamicCommand.Execute(null);
             },
-            ["Monitoring", "Fans"])
+            ["Monitoring", "Fans"]),
+
+        // Every mix that has to share the room above the bottom line, each with a refusal.
+        new("mix-fixed-refused-again", null, null, [])
+        {
+            Panel = (fake, panel) =>
+            {
+                RefuseFixed(fake, panel);
+                panel.SelectFixedCommand.Execute(null);
+            },
+            Applies = "Apply Fixed"
+        },
+        new("mix-custom-refused-fixed-chosen", null, null, [])
+        {
+            Panel = (fake, panel) =>
+            {
+                RefuseCustom(fake, panel);
+                panel.SelectFixedCommand.Execute(null);
+            },
+            Applies = "Apply Fixed"
+        },
+        new("mix-custom-changed-fixed-refused", fake => SetPerformance(fake, "Custom"), null, [])
+        {
+            Panel = (fake, panel) =>
+            {
+                panel.Performance.SelectedCpuLevel = "High";
+                RefuseFixed(fake, panel);
+            },
+            Applies = "Apply"
+        },
+        new("mix-fixed-chosen-custom-open", null, null, [])
+        {
+            Panel = (fake, panel) =>
+            {
+                RefuseCustom(fake, panel);
+                panel.SelectFixedCommand.Execute(null);
+                panel.SelectCustomCommand.Execute(null);
+            },
+            Applies = "Apply"
+        },
+        new("mix-two-speeds-custom-open", SetTwoSpeeds, null, [])
+        {
+            Panel = (fake, panel) =>
+            {
+                RefuseCustom(fake, panel);
+                panel.SelectCustomCommand.Execute(null);
+            },
+            Applies = "Apply"
+        },
+        new("mix-two-speeds-refused", SetTwoSpeeds, null, ["Fans"])
+        {
+            Panel = RefuseFixed,
+            Applies = "Apply Fixed"
+        },
+        new("mix-fixed-custom-open-dynamic-chosen", SetFixed, null, [])
+        {
+            Panel = (fake, panel) =>
+            {
+                RefuseCustom(fake, panel);
+                panel.SelectCustomCommand.Execute(null);
+                panel.SelectDynamicCommand.Execute(null);
+            },
+            Applies = "Start Dynamic Cooling"
+        },
+        new("mix-fixed-dynamic-chosen-custom-open", SetFixed, null, [])
+        {
+            Panel = (fake, panel) =>
+            {
+                RefuseCustom(fake, panel);
+                panel.SelectDynamicCommand.Execute(null);
+                panel.SelectCustomCommand.Execute(null);
+            },
+            Applies = "Apply"
+        },
+        new(
+            "mix-dynamic-not-possible",
+            fake => fake.Doctor = fake.Doctor with { ThermalOwnershipReady = false, Reasons = [Longest] },
+            null,
+            [])
+        {
+            Panel = (fake, panel) =>
+            {
+                RefuseCustom(fake, panel);
+                panel.SelectDynamicCommand.Execute(null);
+            },
+            Applies = "Start Dynamic Cooling"
+        },
+        new("low-fixed-refused-again", null, null, [])
+        {
+            Panel = (fake, panel) =>
+            {
+                RefuseFixed(fake, panel);
+                panel.SelectFixedCommand.Execute(null);
+            },
+            Applies = "Apply Fixed",
+            PanelHeight = 560
+        },
+        new("low-fault-after-fixed", SetFixed, (fake, _) => SetFault(fake, stopWouldHandOver: true), [])
+        {
+            PanelHeight = 560
+        }
     ];
+
+    /// <summary>Longer than any sentence found in the service's code.</summary>
+    private const string Longest =
+        "Razer HID transaction failed: the controller answered with status 0x03 for command 0x0D01 " +
+            "on zone 2 after three attempts, and the read-back of fan mode Manual did not match the " +
+            "requested value. The previous fan mode was restored and confirmed on both zones. No " +
+            "further SET was sent. Check that no other software uses the laptop's fan controls, and " +
+            "see the event list for the exchange that failed.";
+
+    private static void RefuseFixed(FakeRuntimeUiClient fake, CompactControlViewModel panel)
+    {
+        panel.SelectFixedCommand.Execute(null);
+        Refuse(fake, panel.ApplyFixedCommand);
+    }
+
+    private static void RefuseCustom(FakeRuntimeUiClient fake, CompactControlViewModel panel)
+    {
+        panel.SelectCustomCommand.Execute(null);
+        Refuse(fake, panel.ApplyCustomCommand);
+    }
+
+    private static void Refuse(FakeRuntimeUiClient fake, AsyncRelayCommand command)
+    {
+        fake.RejectCommandsWith = Longest;
+        command.Execute(null);
+        while (command.IsRunning)
+        {
+            Pump.UntilIdle();
+        }
+
+        fake.RejectCommandsWith = null;
+    }
+
+    private static void SetTwoSpeeds(FakeRuntimeUiClient fake)
+    {
+        SetFixed(fake);
+        fake.Status = fake.Status with { CurrentEffectiveFanTargetRpm = 4200 };
+        fake.PerformanceState = fake.PerformanceState with { Fan2Rpm = 4200 };
+        fake.FanState = fake.FanState with { Fan2Rpm = 4200 };
+    }
 
     private static TimeSpan TooOld => TimeSpan.FromSeconds(26);
 

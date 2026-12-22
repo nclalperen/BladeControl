@@ -141,6 +141,98 @@ public sealed partial class ThemeColourTests
             ["WarningBrush", "DangerBrush"],
             theme => [new Button { Content = "Stop Dynamic", Style = (Style)theme["FilledLineButtonStyle"] }]));
 
+    /// <summary>
+    /// Around a choice a dashed edge says "chosen, not applied". A locked button is thin and has no
+    /// frame at all, so that nobody reads one as the other.
+    /// </summary>
+    [TestMethod]
+    public void OnlyWhatIsChosenAndNotAppliedHasADashedEdge() => OnStaThread(() =>
+    {
+        ResourceDictionary theme = LoadTheme();
+        var panel = new StackPanel();
+        foreach (Control control in OneOfEach(theme).Append(
+            new Button { Content = "Stop Dynamic", Style = (Style)theme["FilledLineButtonStyle"] }))
+        {
+            _ = panel.Children.Add(control);
+        }
+
+        var window = new Window
+        {
+            Width = 400,
+            Height = 1500,
+            Content = panel,
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = -10_000,
+            Top = -10_000,
+            ShowInTaskbar = false,
+            ShowActivated = false
+        };
+        window.Resources.MergedDictionaries.Add(theme);
+        var wrong = new List<string>();
+        try
+        {
+            window.Show();
+            foreach (bool enabled in new[] { true, false })
+            {
+                foreach (Control control in panel.Children.OfType<Control>())
+                {
+                    control.IsEnabled = enabled;
+                }
+
+                window.UpdateLayout();
+                foreach (Control control in panel.Children.OfType<Control>())
+                {
+                    Look(control, enabled ? "open" : "locked");
+                }
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        Assert.AreEqual(0, wrong.Count, string.Join(Environment.NewLine, wrong));
+
+        void Look(Control control, string state)
+        {
+            string name = $"{control.GetType().Name} {(control as ContentControl)?.Content}, {state}";
+            if (Below(control).OfType<System.Windows.Shapes.Shape>()
+                    .Any(shape => shape.IsVisible && shape.StrokeDashArray.Count > 0) &&
+                Choice.GetMark(control) != ChoiceMark.Chosen)
+            {
+                wrong.Add($"{name}: a dashed edge");
+            }
+
+            if (control is Button { IsEnabled: false } button)
+            {
+                if (button.FontWeight != FontWeights.Normal)
+                {
+                    wrong.Add($"{name}: as heavy as one that can be pressed");
+                }
+
+                if (Below(button).OfType<Border>().Any(border =>
+                    border.BorderBrush is SolidColorBrush { Color.A: > 0 } ||
+                    border.Background is SolidColorBrush { Color.A: > 0 }))
+                {
+                    wrong.Add($"{name}: a frame or a filling");
+                }
+            }
+        }
+
+        static IEnumerable<DependencyObject> Below(DependencyObject root)
+        {
+            for (int index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+            {
+                DependencyObject child = VisualTreeHelper.GetChild(root, index);
+                yield return child;
+                foreach (DependencyObject nested in Below(child))
+                {
+                    yield return nested;
+                }
+            }
+        }
+    });
+
     private static void MeasureOn(
         IEnumerable<string> surfaces,
         Func<ResourceDictionary, IEnumerable<Control>> controls)

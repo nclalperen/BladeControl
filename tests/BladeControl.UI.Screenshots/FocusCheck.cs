@@ -25,7 +25,7 @@ internal static class FocusCheck
 
         // A refused Fixed closes the section the button is in.
         Try("Apply Fixed", "Fixed", refuse: true, CoolingMode.Fixed),
-        Try("Start Dynamic Cooling", "Stop Dynamic Cooling", refuse: false, CoolingMode.DynamicCurve),
+        Try("Start Dynamic Cooling", "Stop Dynamic", refuse: false, CoolingMode.DynamicCurve),
 
         // The button is gone once the service is back; the open page in the side bar is not.
         Try("\"Reconnect\" worked", "Performance", () => Reconnect(serviceIsBack: true)),

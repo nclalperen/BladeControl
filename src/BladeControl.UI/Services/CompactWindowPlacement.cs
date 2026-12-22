@@ -3,6 +3,9 @@ namespace BladeControl.UI.Services;
 /// <summary>Pure, DPI-aware compact-window positioning in physical screen pixels.</summary>
 public static class CompactWindowPlacement
 {
+    /// <summary>The panel is this high in every state, unless the screen has less room.</summary>
+    public const double PanelHeight = 692;
+
     public static PixelRect Calculate(
         PixelRect workArea,
         double widthDip,

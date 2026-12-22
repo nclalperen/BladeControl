@@ -20,7 +20,10 @@ public sealed class ScreenReaderTextTests
         await shell.Connection.PollOnceAsync(CancellationToken.None);
 
         CollectionAssert.AreEqual(
-            new[] { "Dashboard", "Performance", "Fans & Thermal", "Monitoring", "Diagnostics" },
+            new[]
+            {
+                "Dashboard", "Performance", "Fans & Thermal", "Monitoring", "Diagnostics", "Settings"
+            },
             shell.Pages.Select(page => page.ToString()).ToArray());
         CollectionAssert.AreEqual(
             new[] { "Balanced", "Silent", "Custom" },

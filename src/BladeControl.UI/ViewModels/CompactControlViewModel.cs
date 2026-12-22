@@ -4,6 +4,15 @@ using BladeControl.UI.Services;
 
 namespace BladeControl.UI.ViewModels;
 
+/// <summary>The part of the small panel that is open. Its button is the one below everything.</summary>
+public enum PanelPart
+{
+    None,
+    Levels,
+    Fixed,
+    Dynamic
+}
+
 /// <summary>
 /// Compact projection of the application-level session. It owns no IPC client, poll loop,
 /// hardware object or timer; commands delegate to the same validated view models as Full App.
@@ -306,6 +315,33 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     public string? DynamicBlockedReason => Fans.StartBlockedReason;
 
     public bool HasDynamicBlockedReason => !string.IsNullOrWhiteSpace(DynamicBlockedReason);
+
+    // The new layout is not built yet. These keep what the panel does today.
+    public PanelPart OpenPart => PanelPart.None;
+
+    public RelayCommand ShowLevelsCommand { get; } = new(() => { }, () => false);
+
+    public RelayCommand ShowCoolingCommand { get; } = new(() => { }, () => false);
+
+    public RelayCommand UndoCommand { get; } = new(() => { }, () => false);
+
+    public bool ShowsTwoFans => false;
+
+    public int Fan1Target
+    {
+        get => FanTarget;
+        set => FanTarget = value;
+    }
+
+    public int Fan2Target
+    {
+        get => FanTarget;
+        set => FanTarget = value;
+    }
+
+    public string? ApplyNote => DynamicBlockedReason;
+
+    public string? OperationBrief => OperationMessage;
 
     public string? OperationMessage => OperationPresentation.Message;
 

@@ -14,8 +14,8 @@ namespace BladeControl.UI.Tests;
 [DoNotParallelize]
 public sealed class WpfViewSmokeTests
 {
-    /// <summary>Only one app can exist in a test run, so both tests share one run of it.</summary>
-    private static readonly Lazy<(Exception? Pages, Exception? Warnings)> Run = new(OpenTheApp);
+    /// <summary>Only one app can exist in a test run, so these tests share one run of it.</summary>
+    private static readonly Lazy<(Exception? Pages, Exception? Warnings, Exception? Links)> Run = new(OpenTheApp);
 
     [TestMethod]
     public void ShellAndEveryPageCreateTheirVisualTreesWithoutBindingFailures() =>
@@ -28,10 +28,29 @@ public sealed class WpfViewSmokeTests
     public void BothWindowsShowTheWarningsOnEveryPageAndWithoutScrolling() =>
         Assert.IsNull(Run.Value.Warnings, Run.Value.Warnings?.ToString());
 
-    private static (Exception? Pages, Exception? Warnings) OpenTheApp()
+    [TestMethod]
+    public void TheButtonsAtTheBottomOfTheSmallPanelLeadToTheirPages() =>
+        Assert.IsNull(Run.Value.Links, Run.Value.Links?.ToString());
+
+    private static void AssertThePanelLeadsToThePages(BladeControl.UI.CompactControlWindow window)
+    {
+        var asked = new List<string>();
+        window.FullWindowRequested += page => asked.Add(page?.Key ?? "the last one");
+        foreach (string name in new[] { "Settings", "Diagnostics", "Full window" })
+        {
+            Button button = AllDescendants(window).OfType<Button>()
+                .Single(item => item.IsVisible && Equals(item.Content, name));
+            button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        }
+
+        CollectionAssert.AreEqual(new[] { "Settings", "Diagnostics", "the last one" }, asked);
+    }
+
+    private static (Exception? Pages, Exception? Warnings, Exception? Links) OpenTheApp()
     {
         Exception? failure = null;
         Exception? warnings = null;
+        Exception? links = null;
         var thread = new Thread(() =>
         {
             BladeControl.UI.App? application = null;
@@ -92,6 +111,15 @@ public sealed class WpfViewSmokeTests
 
                 try
                 {
+                    AssertThePanelLeadsToThePages(compactWindow);
+                }
+                catch (Exception exception)
+                {
+                    links = exception;
+                }
+
+                try
+                {
                     AssertWarningsAreInTheWindows();
                 }
                 catch (Exception exception)
@@ -115,7 +143,7 @@ public sealed class WpfViewSmokeTests
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(60)), "WPF smoke test timed out.");
-        return (failure, warnings ?? failure);
+        return (failure, warnings ?? failure, links ?? failure);
     }
 
     private static void AssertWarningsAreInTheWindows()
@@ -145,10 +173,10 @@ public sealed class WpfViewSmokeTests
             const string onlyChosen = "Fixed does not watch temperature.";
             shell.SelectedPage = shell.FansThermal;
             Assert.IsFalse(Shows(full, onlyChosen, scrolls: true));
-            Assert.IsFalse(Shows(compact, onlyChosen, scrolls: true));
+            Assert.IsFalse(Shows(compact, onlyChosen, scrolls: false));
             shell.FansThermal.Mode = CoolingMode.Fixed;
             Assert.IsTrue(Shows(full, onlyChosen, scrolls: true), "Fans page, Fixed only chosen");
-            Assert.IsTrue(Shows(compact, onlyChosen, scrolls: true), "small panel, Fixed only chosen");
+            Assert.IsTrue(Shows(compact, onlyChosen, scrolls: false), "small panel, Fixed only chosen");
             Assert.IsTrue(
                 Shows(full, "The laptop controls the fans.", scrolls: false),
                 "What is only chosen does not hide who controls the fans.");

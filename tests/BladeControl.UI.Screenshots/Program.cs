@@ -157,6 +157,8 @@ internal static class Program
             Poll();
         }
 
+        scenario.Panel?.Invoke(fake, compactModel);
+        Pump.UntilIdle();
         if (scenario.FallsSilent)
         {
             passed = TimeSpan.FromSeconds(26);
@@ -170,10 +172,16 @@ internal static class Program
         compact.Show();
         try
         {
+            if (scenario.PanelHeight is { } less)
+            {
+                compact.Height = less;
+            }
+
             Pump.UntilIdle();
             camera.Save(compact, $"compact-{scenario.Name}");
             names.Inspect(compact, "Compact", scenario.Name);
-            LayoutCheck.InspectSmallPanel(compact, scenario.Name);
+            Settle();
+            LayoutCheck.InspectSmallPanel(compact, scenario, compactModel);
             LayoutCheck.InspectLocked(compact, $"small panel, {scenario.Name}", connection);
             LayoutCheck.InspectMarks(compact, $"small panel, {scenario.Name}", shell);
             LayoutCheck.InspectStop(compact, $"small panel, {scenario.Name}", connection);
@@ -181,17 +189,6 @@ internal static class Program
             LayoutCheck.InspectFirstLine(compact, $"small panel, {scenario.Name}", shell);
             ContrastCheck.Inspect(compact, "Compact");
             SaveFocused(compact, "Compact");
-            if (scenario.Name == "firmware")
-            {
-                // Closed everywhere else, and what is in it cannot be checked while it is closed.
-                compact.Descendants().OfType<Expander>().Single().IsExpanded = true;
-                Pump.UntilIdle();
-                camera.Save(compact, "compact-settings");
-                names.Inspect(compact, "Compact", "settings");
-                ContrastCheck.Inspect(compact, "Compact");
-                Focus(compact, "Launch mode");
-                camera.SaveAsIs(compact, "focus-compact-settings-launch-mode");
-            }
         }
         finally
         {

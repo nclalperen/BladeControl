@@ -15,83 +15,107 @@ namespace BladeControl.UI.Screenshots;
 /// </summary>
 internal static class LayoutCheck
 {
-    /// <summary>A line of text has this much empty space under its letters.</summary>
-    private const double EmptyUnderText = 1;
-
     private static readonly SortedSet<string> Found = new(StringComparer.Ordinal);
-
-    /// <summary>
-    /// The lowest thing in the small panel that must be whole before anyone scrolls, in every state
-    /// that is too tall for it. Taken from the pictures of version 3.
-    /// </summary>
-    private static readonly Dictionary<string, Lowest> SmallPanel = new(StringComparer.Ordinal)
-    {
-        ["dynamic-no-answer"] = new("Stop Dynamic Cooling", IsButton: true),
-        ["dynamic-custom"] = new("Stop Dynamic Cooling", IsButton: true),
-        ["emergency-custom"] = new("Stop Dynamic Cooling", IsButton: true),
-        ["emergency-custom-clicked"] = new("Stop Dynamic Cooling", IsButton: true),
-        ["emergency-custom-no-readings"] = new("Stop Dynamic Cooling", IsButton: true),
-        ["emergency-heat"] = new("Stop Dynamic Cooling", IsButton: true),
-        ["emergency-silent"] = new("Stop Dynamic Cooling", IsButton: true),
-        ["emergency-no-answer"] = new("Dynamic"),
-        ["emergency-no-readings"] = new("Stop Dynamic Cooling", IsButton: true),
-        ["emergency-then-offline"] = new("Not connected to the BladeControl service.", Lines: 2),
-        ["emergency-unconfirmed"] = new("Stop Dynamic Cooling", IsButton: true),
-        ["fault"] = new("Stop Dynamic Cooling", IsButton: true),
-
-        // The longest first line. Its own Stop is whole, so the one in the card may be cut.
-        ["fault-after-fixed"] = new("Dynamic"),
-        ["fault-stop-again"] = new("Stop Dynamic Cooling", IsButton: true),
-        ["fixed"] = new("Apply Fixed", IsButton: true),
-        ["fixed-chosen"] = new("Apply Fixed", IsButton: true),
-        ["fixed-dynamic-chosen"] = new("Settings"),
-        ["fixed-no-answer"] = new("Apply Fixed", IsButton: true),
-        ["fixed-not-known"] = new("Apply Fixed", IsButton: true),
-        ["fixed-unconfirmed"] = new("Settings"),
-        ["offline"] = new("Settings")
-    };
 
     public static IReadOnlyCollection<string> Problems => Found;
 
-    /// <summary>Call it with the panel scrolled to the top.</summary>
-    public static void InspectSmallPanel(Window window, string scenario)
+    /// <summary>
+    /// The small panel has one height, and the warning, the message, the button that applies
+    /// something and the bottom line are whole and in view without scrolling, with nothing on top.
+    /// </summary>
+    public static void InspectSmallPanel(
+        Window window,
+        Scenario scenario,
+        CompactControlViewModel panel)
     {
-        ScrollViewer? scroller = window.Descendants().OfType<ScrollViewer>()
-            .FirstOrDefault(item => item.IsVisible && item.ScrollableHeight > 0);
-        if (scroller is null)
+        string place = $"small panel, {scenario.Name}";
+        var content = (FrameworkElement)VisualTreeHelper.GetChild(window, 0);
+        double height = scenario.PanelHeight ?? CompactWindowPlacement.PanelHeight;
+        if (Math.Abs(content.ActualHeight - height) > 0.5)
         {
-            return;
+            Found.Add($"{place}: {content.ActualHeight:0.#} high instead of {height}");
         }
 
-        if (!SmallPanel.TryGetValue(scenario, out Lowest? lowest))
+        Rect screen = SystemParameters.WorkArea;
+        if (screen.Height >= height &&
+            (window.Top < screen.Top - 0.5 || window.Top + window.ActualHeight > screen.Bottom + 0.5))
         {
-            Found.Add($"small panel, {scenario}: it scrolls now, and nobody said what must stay whole");
-            return;
+            Found.Add($"{place}: from {window.Top:0.#} to {window.Top + window.ActualHeight:0.#}, " +
+                $"but the screen has {screen.Top:0.#} to {screen.Bottom:0.#}");
         }
 
-        // The same sentence can stand in both cards; the lower one is the one at the edge.
-        TextBlock text = scroller.Descendants().OfType<TextBlock>()
-            .Last(item => item.IsVisible && item.Text.StartsWith(lowest.Text, StringComparison.Ordinal));
-        double bottom;
-        if (lowest.IsButton)
+        foreach (string? words in new[]
         {
-            Button button = scroller.Descendants().OfType<Button>()
-                .Single(item => item.IsVisible && item.Descendants().Contains(text));
-            bottom = button.TranslatePoint(new Point(0, button.ActualHeight), scroller).Y;
-        }
-        else
+            panel.Fans.HasFixedNotice ? panel.Fans.FixedNoticeTitle : null,
+            panel.Fans.HasFixedNotice ? panel.Fans.FixedNoticeDetail : null,
+            panel.OperationBrief,
+            panel.ConnectionText
+        })
         {
-            double line = text.FontSize * text.FontFamily.LineSpacing;
-            double height = Math.Min(text.ActualHeight, line * lowest.Lines);
-            bottom = text.TranslatePoint(new Point(0, height), scroller).Y - EmptyUnderText;
+            if (words is not null &&
+                !window.Descendants().OfType<TextBlock>().Any(text =>
+                    text.Text == words && IsAlwaysInView(window, text) && !IsCovered(window, text)))
+            {
+                Found.Add($"{place}: \"{words}\" is not whole and in view");
+            }
         }
 
-        if (bottom > scroller.ViewportHeight)
+        string[] apply = ["Apply", "Apply Fixed", "Start Dynamic Cooling"];
+        Button[] shown = [.. window.Descendants().OfType<Button>().Where(button => button.IsVisible)];
+        string[] applies = [.. shown.Select(button => button.Content as string ?? string.Empty)
+            .Where(name => apply.Contains(name))];
+        if (applies.Length > 1 ||
+            (scenario.Applies is not null && !applies.Contains(scenario.Applies)))
         {
-            Found.Add(
-                $"small panel, {scenario}: the bottom edge cuts \"{lowest.Text}\" " +
-                $"by {bottom - scroller.ViewportHeight:0.0}");
+            Found.Add($"{place}: shows [{string.Join(", ", applies)}] to apply, " +
+                $"instead of only \"{scenario.Applies ?? "one"}\"");
         }
+
+        foreach (string name in applies.Concat(["Settings", "Diagnostics", "Full window"]))
+        {
+            if (!shown.Any(button => button.Content as string == name &&
+                IsAlwaysInView(window, button) && !IsCovered(window, button)))
+            {
+                Found.Add($"{place}: the button \"{name}\" is not whole and in view");
+            }
+        }
+
+        ScrollViewer[] scrollers = [.. window.Descendants().OfType<ScrollViewer>()
+            .Where(item => item.IsVisible && item.ScrollableHeight > 0)];
+        Console.WriteLine($"room    {place}: " + (scrollers.Length > 0
+            ? $"{scrollers[0].ScrollableHeight:0.#} too little"
+            : $"{Empty(window):0.#} left"));
+    }
+
+    /// <summary>What stays empty between the part that can scroll and what is below it.</summary>
+    private static double Empty(Window window) => window.Descendants().OfType<ScrollViewer>()
+        .Where(item => item.IsVisible && item.Content is FrameworkElement)
+        .Select(item => item.ViewportHeight - ((FrameworkElement)item.Content).DesiredSize.Height)
+        .DefaultIfEmpty(0)
+        .First();
+
+    /// <summary>Whether something else is drawn on top of one of its corners or its middle.</summary>
+    private static bool IsCovered(Window window, FrameworkElement element)
+    {
+        var content = (FrameworkElement)VisualTreeHelper.GetChild(window, 0);
+        Rect place = element.TransformToAncestor(content)
+            .TransformBounds(new Rect(element.RenderSize));
+        foreach (double x in new[] { 0.02, 0.5, 0.98 })
+        {
+            foreach (double y in new[] { 0.1, 0.5, 0.9 })
+            {
+                var at = new Point(place.X + (place.Width * x), place.Y + (place.Height * y));
+                if (VisualTreeHelper.HitTest(content, at)?.VisualHit is Visual top &&
+                    top != element &&
+                    !top.IsDescendantOf(element) &&
+                    !top.IsAncestorOf(element))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Each chart's names must show at least the letters they showed in version 3.</summary>
@@ -116,6 +140,7 @@ internal static class LayoutCheck
     /// </summary>
     public static void InspectMarks(Window window, string place, ShellViewModel shell)
     {
+        InspectLockedButtons(window, place);
         foreach (Control choice in window.Descendants().OfType<Control>().Where(item => item.IsVisible))
         {
             (string Name, ChoiceMark Mark)? expected = choice switch
@@ -143,6 +168,27 @@ internal static class LayoutCheck
                 Found.Add(
                     $"{place}: \"{item.Name}\" is {item.Mark}, but shows " +
                     $"{(ticked ? "a" : "no")} tick and {(dashed ? "a" : "no")} dashed edge");
+            }
+        }
+    }
+
+    /// <summary>
+    /// A dashed edge is around nothing but a choice, and a locked button is written thin. A choice
+    /// with the wrong edge is found by <see cref="InspectMarks"/>.
+    /// </summary>
+    private static void InspectLockedButtons(Window window, string place)
+    {
+        foreach (Button button in window.Descendants().OfType<Button>().Where(item => item.IsVisible))
+        {
+            if (button.Descendants().OfType<Shape>().Any(shape =>
+                shape.IsVisible && shape.StrokeDashArray.Count > 0))
+            {
+                Found.Add($"{place}: the button \"{button.Content}\" has a dashed edge");
+            }
+
+            if (!button.IsEnabled && button.FontWeight != FontWeights.Normal)
+            {
+                Found.Add($"{place}: the locked button \"{button.Content}\" is as heavy as an open one");
             }
         }
     }
@@ -226,7 +272,8 @@ internal static class LayoutCheck
         [
             "owns cooling", "the laptop controls the fans", "the laptop now controls the fans",
             "holds a", "Dynamic is running", "Dynamic is already running", "Dynamic · ", "Fixed · ",
-            "dynamic target", $"Fixed {3500:N0}", $"{3400:N0} RPM"
+            "dynamic target", "Fixed is on", "the laptop decides", "RPM, asked for",
+            $"Fixed {3500:N0}", $"{3400:N0} RPM"
         ];
         foreach (string words in window.Descendants().OfType<TextBlock>()
             .Where(text => text.IsVisible)
@@ -344,6 +391,4 @@ internal static class LayoutCheck
         GlyphRunDrawing { GlyphRun.Characters: { } letters } => string.Concat(letters),
         _ => string.Empty
     };
-
-    private sealed record Lowest(string Text, int Lines = 1, bool IsButton = false);
 }

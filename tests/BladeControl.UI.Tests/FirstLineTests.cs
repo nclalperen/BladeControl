@@ -319,7 +319,8 @@ public sealed class FirstLineTests
         return new[]
         {
             "owns cooling", "controls the fans", "holds a", "Dynamic is running",
-            "Dynamic is already running", "Dynamic · ", "Fixed · ", "dynamic target",
+            "Dynamic is already running", "Dynamic · ", "Fixed · ", "dynamic target", "Fixed is on",
+            "the laptop decides", "RPM, asked for",
             3500.ToString("N0", CultureInfo.CurrentCulture)
         }.Any(name => rest.Contains(name, StringComparison.OrdinalIgnoreCase));
     }

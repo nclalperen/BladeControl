@@ -76,6 +76,24 @@ public sealed class CompactControlTests
         Assert.IsTrue(result.Top >= work.Top && result.Bottom <= work.Bottom);
     }
 
+    /// <summary>A small screen with a taskbar at the bottom, and ones with less room than that.</summary>
+    [DataTestMethod]
+    [DataRow(1024, 728, 1.0, 692, DisplayName = "1024 x 768, taskbar of 40")]
+    [DataRow(1024, 720, 1.0, 692, DisplayName = "1024 x 768, taskbar of 48")]
+    [DataRow(1024, 560, 1.0, 560, DisplayName = "1024 x 600, lower")]
+    [DataRow(1920, 1020, 1.5, 1020, DisplayName = "1080 lines at 150 %, lower")]
+    [DataRow(2560, 1540, 2.0, 1384, DisplayName = "1600 lines at 200 %")]
+    public void ThePanelIsWholeOnTheScreen(int width, int height, double scale, int panelHeight)
+    {
+        var work = new PixelRect(0, 0, width, height);
+        PixelRect result = CompactWindowPlacement.Calculate(
+            work, 400, CompactWindowPlacement.PanelHeight, scale, scale);
+
+        Assert.AreEqual(panelHeight, result.Height);
+        Assert.IsTrue(result.Left >= work.Left && result.Right <= work.Right);
+        Assert.IsTrue(result.Top >= work.Top && result.Bottom <= work.Bottom);
+    }
+
     [DataTestMethod]
     [DataRow(100, 500, 100, 500, DisplayName = "fits where it is")]
     [DataRow(500, 692, 348, 692, DisplayName = "grew over the edge")]
