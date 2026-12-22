@@ -397,9 +397,10 @@ release cycle for a layering improvement with no safety consequence.
   and its driver is Authenticode-verified before its readings are trusted. Removing it disables
   closed-loop thermal control; it does not disable the rest of the application.
 - **Elevation is required** for service control and installation, as for any Windows service.
-- **Recovery from an emergency handoff is deliberate.** The runtime latches and will not resume
-  on its own; a person restarts it. This is intentional — an automatic retry after a thermal
-  emergency is how you get a loop.
+- **An emergency handoff locks fan control until the service starts anew.** Normally that needs a
+  person. This is intentional — an automatic retry after a thermal emergency is how you get a loop.
+  The exception: if the service itself fails after an emergency, Windows starts it again without
+  the lock. Dynamic still does not resume on its own; someone has to start it.
 - The MSI installs the service, GUI and diagnostic CLI. The portable archive also carries the
   CLI under `Diagnostics\`; neither package adds it to the machine-wide `PATH`. The shipped
   command surface is not read-only: it includes direct hardware writes and self-tests as well

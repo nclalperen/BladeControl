@@ -212,8 +212,9 @@ and conflating them made a correct safety action look like a broken runtime.
 If the laptop cannot be read first, Auto is still written once, and only a read afterwards counts
 as success.
 
-The runtime latches in that state and will not resume on its own. Recovery is a deliberate human
-action.
+The runtime latches in that state and will not resume on its own. The lock stays until the service
+starts anew, which normally needs a person. If the service itself fails after an emergency, Windows
+starts it again without the lock; Dynamic then stays off until someone starts it.
 
 ---
 
