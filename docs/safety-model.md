@@ -202,19 +202,29 @@ Auto.
 
 A handover is the try to give both fans back to firmware **Auto**. Besides the cases in rule 1, one may
 come when Fixed or Dynamic fails while taking the fans, when **Firmware** is chosen, and when the
-service finds a fan in Manual at its start. "Stop" below means Stop in the app and the command
-`stop-thermal`.
+service finds a fan in Manual at its start.
+
+"Stop" below means the request to the service that Stop in the app and the command `stop-thermal` both
+send. The app offers Stop only while the service says `Running`, `Faulted` or `EmergencyHandoff`. While
+Fixed is on, and after a Fixed that failed and left a fan in Manual, the service normally says
+`Stopped`. The app then offers **Firmware** and no Stop; a Stop can be sent with `stop-thermal`.
+(`EveryNonStoppedStateGatesStaticWrites`, `DynamicCannotBeStartedWhileFixedIsInForce`,
+`AFixedThatFailsInManualIsRememberedAndFirmwareEndsIt`. Read in the code, not shown by a test: the app
+offers no Stop in `Stopped`.)
 
 ### The rules
 
 1. **BladeControl tries to give the fans back.** While Dynamic or Fixed holds the fans, a Stop and an
    orderly end of the service each try to give them back. That also holds for a Fixed that follows a
-   finished Dynamic. An emergency of a running Dynamic tries it too.
+   finished Dynamic. With Fixed on, the app normally offers **Firmware** and no Stop: Firmware tries it
+   too, and so does `stop-thermal`. An emergency of a running Dynamic tries it too.
    (Stop: `NormalStopReturnsAutoBeforeRestoringPerformance`,
    `StandaloneFixedFanProfileIsRecoveredOnRuntimeShutdown`,
    `FixedAfterAFinishedSessionIsReturnedToAutoOnStop`. End of the service:
    `TheEndOfTheServiceTriesOnceInAll`, `FixedAfterAFinishedSessionIsReturnedToAutoOnDispose`.
-   Emergency: `TwoMissingSensorSamplesCauseOneEmergencyHandoff`,
+   Firmware: `DynamicCannotBeStartedWhileFixedIsInForce` for the app,
+   `FirmwareGivesBackASingleFanAndOpensTheRestAgain` for the service. Emergency:
+   `TwoMissingSensorSamplesCauseOneEmergencyHandoff`,
    `TjunctionTemperatureCausesImmediateEmergencyHandoff`, `AFailedWatchdogReadStillWritesAuto`.)
 2. **The fans come first.** The step that puts the performance state back runs only after both fans
    were read in Auto.
@@ -230,12 +240,14 @@ service finds a fan in Manual at its start. "Stop" below means Stop in the app a
 4. **One request is one try.** A failed write that was to give a fan back is not repeated in it. If
    that was the write for the first fan, the second fan is not tried. Another try comes only with a
    new request such as Stop or Firmware, at the end of the service, or at its next start. After a Stop
-   whose handover failed the service is `Faulted`. The new try there is another Stop, and Firmware may
-   be refused.
+   whose handover failed the service is `Faulted`. The new try there is another Stop, which the app
+   offers in that state.
    (`EachNewStopTriesAFailedHandoverOnceMore`, `AHandoverThatFailsInTheLoopEndsFaultedAndLocked`,
    `FailedAutoRecoveryStopsAfterFirstFailedRecoveryWrite`,
    `FirmwareThatFailsForASingleFanCanBeChosenAgain`, `TheEndOfTheServiceTriesOnceInAll`,
-   `AStartThatCannotGiveASingleFanBackEndsFaulted`, `AStartGivesBackASingleFanAndKeepsTheMode`)
+   `AStartThatCannotGiveASingleFanBackEndsFaulted`, `AStartGivesBackASingleFanAndKeepsTheMode`. For the
+   app: `EveryNonStoppedStateGatesStaticWrites`. Read in the code, not shown by a test: in `Faulted` the
+   app does not offer Firmware, and the service refuses it.)
 5. **A new Stop is a new try.** After a handover of Fixed or Dynamic that was not confirmed, each new
    Stop tries once more, and so does an orderly end of the service, once in all. If a Stop of Fixed got
    Auto confirmed and only restoring the performance state failed, a new Stop writes nothing.
