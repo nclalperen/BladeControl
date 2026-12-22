@@ -49,8 +49,10 @@ jobs:
       - name: Build (Release)
         run: dotnet build BladeControl.sln -c Release --no-restore
 
+      # No fixed file name: each test project writes its own result file. With one name for
+      # all of them, every project overwrote the results of the one before.
       - name: Test (Release)
-        run: dotnet test BladeControl.sln -c Release --no-build --logger "trx;LogFileName=results.trx" --results-directory artifacts/test-results
+        run: dotnet test BladeControl.sln -c Release --no-build --logger trx --results-directory artifacts/test-results
 
       - name: Upload test results
         if: always()
