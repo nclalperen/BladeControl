@@ -93,8 +93,11 @@ document originally specified is not what runs.
 Performance restoration is attempted once only after Auto is verified. There is
 no SET retry inside a handover: a failed write ends it, and the second fan is not
 written after the first one failed. The runtime never starts another handover by
-itself. If the last one was not confirmed, each new stop request (the Stop button,
-`stop-thermal`, or the end of the service) is a new handover with one try of its own.
+itself. If the last handover of Fixed or Dynamic was not confirmed, each new stop
+request (the Stop button, `stop-thermal`, or the end of the service) is a new
+handover with one try of its own. Once that try has verified Auto, the performance
+state is restored as after a normal stop. A handover that failed at the start of the
+service gets no new try from a stop request.
 
 The `thermal run --curve default [--verbose]` command is only a Runtime Core IPC client.
 It does not instantiate the thermal controller or telemetry providers and does not

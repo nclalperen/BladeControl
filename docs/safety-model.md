@@ -203,13 +203,26 @@ BladeControl cannot write back, the earlier state is restored and the event log 
 
 **One handover is one try.** Inside it no write is repeated, and after a failed write to the first
 fan nothing is written to the second. The service never tries again by itself. Only a new request
-does: after a handover that was not confirmed, each press of Stop and each `stop-thermal` tries
-once more, and so does the end of the service, once in all. If other software has taken the fans,
-or only the performance state could not be restored, a new stop writes nothing.
+does: after a handover of Fixed or Dynamic that was not confirmed, each press of Stop and each
+`stop-thermal` tries once more, and so does the end of the service, once in all. A handover that
+fails at the start of the service gets no new try from a stop or from the end of that service; the
+next start tries again.
+
+Once such a new try has read Auto back, it also restores the performance state described above: the
+mode and, for Custom, the CPU and GPU levels. If Auto was confirmed before and only that restore
+failed, a new stop writes nothing.
+
+After a handover that was not confirmed, nothing watches the fans any more. The new try cannot tell
+whether other software has set them since. If that software put them in Manual, the new try writes
+Auto over it. If it chose another performance mode, the restore writes the old one over it. Only
+when a running Dynamic itself finds that other software has put both fans in Auto does a later stop
+write nothing.
 
 **Firmware** also works when only one fan is still in Manual, as a failed Fixed can leave it. It
-gives both fans back, keeps the performance mode if both zones report the same one, and otherwise
-goes to Balanced. If a mode is unknown, nothing is written.
+gives both fans back. For that it writes the performance mode both zones report, or Balanced if they
+report different ones. If the service still remembers a Fixed, it then restores the performance
+state from before that Fixed, or the one chosen in BladeControl since. If a mode is unknown, nothing
+is written.
 
 The captured *fan mode* is never restored. If a session began while the machine happened to be
 in Manual, it does not put it back into Manual — it leaves firmware in control.
