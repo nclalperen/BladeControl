@@ -436,7 +436,7 @@ public sealed partial class RazerClient
     /// in, so a failure in Silent does not silently move the machine to Balanced. Balanced is
     /// the default only for callers that have no mode to preserve.
     /// </param>
-    private FanAutoRecoveryResult AttemptEmergencyAuto(RazerPerformanceMode? mode = null)
+    internal FanAutoRecoveryResult AttemptEmergencyAuto(RazerPerformanceMode? mode = null)
     {
         RazerPerformanceMode target = mode ?? RazerPerformanceMode.Balanced;
         var operations = new List<FanControlOperationResult>(capacity: 2);
@@ -751,7 +751,7 @@ public sealed partial class RazerClient
         }
     }
 
-    private FanControlState? TryReadFanControlState()
+    internal FanControlState? TryReadFanControlState()
     {
         try
         {
