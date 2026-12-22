@@ -222,8 +222,6 @@ public sealed class PerformanceViewModel : PageViewModel
                         "GPU levels that are not locked before applying."
                     : null);
 
-    public bool HasApplyBlockedReason => !string.IsNullOrEmpty(ApplyBlockedReason);
-
     /// <summary>The few words beside the modes.</summary>
     public string? Note => StateNote.For(
         Connection,
@@ -242,8 +240,6 @@ public sealed class PerformanceViewModel : PageViewModel
             ? Connection.StaticProfileBlockedReason
         : Unknown is { } unknown ? $"{Note}. {unknown}."
         : $"{Note}.";
-
-    public bool HasRefreshBlockedReason => RefreshBlockedReason is not null;
 
     private bool IsModeKnown => InUse.Performance(Connection) is not null;
 
@@ -375,7 +371,6 @@ public sealed class PerformanceViewModel : PageViewModel
             nameof(HasPendingChanges),
             nameof(CanApply),
             nameof(ApplyBlockedReason),
-            nameof(HasApplyBlockedReason),
             nameof(CanApplyCustomSelection));
         RaiseNotes();
         ApplyCommand.RaiseCanExecuteChanged();
@@ -518,7 +513,6 @@ public sealed class PerformanceViewModel : PageViewModel
             nameof(HasPendingChanges),
             nameof(CanApply),
             nameof(ApplyBlockedReason),
-            nameof(HasApplyBlockedReason),
             nameof(CanApplyCustomSelection));
         RaiseNotes();
         ApplyCommand.RaiseCanExecuteChanged();
@@ -528,8 +522,7 @@ public sealed class PerformanceViewModel : PageViewModel
         nameof(Note),
         nameof(Unknown),
         nameof(HasUnknown),
-        nameof(RefreshBlockedReason),
-        nameof(HasRefreshBlockedReason));
+        nameof(RefreshBlockedReason));
 
     /// <summary>
     /// The tick goes to what is in use, the dashed edge to a choice that is not. The levels apply

@@ -42,7 +42,6 @@
 
     <!-- On a chosen, light surface. -->
     <SolidColorBrush x:Key="ChosenTextBrush" Color="#0C1E24" />
-    <SolidColorBrush x:Key="ChosenCaptionBrush" Color="#24434B" />
 
     <Color x:Key="ShadowColor">#061418</Color>
 
@@ -213,12 +212,6 @@
     <Style x:Key="CompactCardStyle" TargetType="Border" BasedOn="{StaticResource CardStyle}">
         <Setter Property="CornerRadius" Value="{StaticResource PanelCornerRadius}" />
         <Setter Property="Padding" Value="12,10" />
-    </Style>
-
-    <Style x:Key="StatusPillStyle" TargetType="Border">
-        <Setter Property="CornerRadius" Value="{StaticResource PillCornerRadius}" />
-        <Setter Property="Padding" Value="9,4" />
-        <Setter Property="BorderThickness" Value="1" />
     </Style>
 
     <Style x:Key="ActionButtonStyle" TargetType="Button">
