@@ -198,6 +198,8 @@ internal static class Program
                 Pump.UntilIdle();
             }
 
+            // Opening the first window can take longer than a reading stays fresh.
+            Settle();
             camera.Save(compact, $"compact-{scenario.Name}");
             names.Inspect(compact, "Compact", scenario.Name);
             Settle();
