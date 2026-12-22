@@ -441,7 +441,7 @@ public sealed class ThermalRuntimeController
             }
         }
 
-        bool restored = OriginalState is not null && FinalState is not null &&
+        bool restored = OriginalState is not null && FinalState?.IsAuto == true &&
             NonTelemetryStateEquals(OriginalState, FinalState);
         if (State != ThermalControllerStateKind.EmergencyStopped || restored)
         {
@@ -592,18 +592,34 @@ public sealed class ThermalRuntimeController
         }
 
         _restoreAttempted = true;
-        ThermalControlOperationResult restore = _control.RestorePerformance(OriginalState);
+        ThermalControlOperationResult restore;
+        try
+        {
+            restore = _control.RestorePerformance(OriginalState);
+        }
+        catch (Exception exception) when (IsRecoverable(exception))
+        {
+            AddRestorationFailure(exception.Message);
+            return;
+        }
+
         AddProtocolTrace(restore.Exchanges, "Restore captured performance state after Auto verification");
-        FinalState = restore.FinalState;
+
+        // A restore that could not read the laptop back says nothing about the fans. It never
+        // changes the fan mode, so the Auto that was read before it still stands.
+        FinalState = restore.FinalState ?? FinalState;
         if (!restore.Succeeded)
         {
-            AddTrace(new ThermalTraceEntry(
-                ThermalTraceKind.State,
-                0,
-                _clock.UtcNow,
-                $"PERFORMANCE RESTORATION FAILED: {restore.Message}"));
+            AddRestorationFailure(restore.Message);
         }
     }
+
+    private void AddRestorationFailure(string message) =>
+        AddTrace(new ThermalTraceEntry(
+            ThermalTraceKind.State,
+            0,
+            _clock.UtcNow,
+            $"PERFORMANCE RESTORATION FAILED: {message}"));
 
     private void AddProtocolTrace(
         IEnumerable<RazerExchangeTrace> exchanges,

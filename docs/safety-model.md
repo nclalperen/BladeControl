@@ -209,6 +209,8 @@ in Manual, it does not put it back into Manual — it leaves firmware in control
 A handoff that reached verified firmware Auto is reported as `EmergencyHandoff`, distinct from
 `Faulted`. The protection working is not the same event as the protection being unable to run,
 and conflating them made a correct safety action look like a broken runtime.
+If the laptop cannot be read first, Auto is still written once, and only a read afterwards counts
+as success.
 
 The runtime latches in that state and will not resume on its own. Recovery is a deliberate human
 action.

@@ -56,7 +56,11 @@ internal static partial class Program
         // a headless machine could be diagnosed but not returned to firmware control.
         if (args.Length >= 1 && args[0].Equals("stop-thermal", StringComparison.OrdinalIgnoreCase))
         {
-            return RunThermalStopCommand();
+            return RunThermalStopAsync(
+                    new NamedPipeRuntimeIpcClient(),
+                    Console.Out,
+                    Console.Error)
+                .GetAwaiter().GetResult();
         }
 
         // perf goes through the same IPC operation the interface uses, so a performance mode can
@@ -137,15 +141,6 @@ internal static partial class Program
         }
     }
 
-    /// <summary>
-    /// Ends a running thermal session, handing the fans back to firmware.
-    /// </summary>
-    /// <remarks>
-    /// A thin wrapper over the existing <see cref="RuntimeIpcOperation.StopThermalControl"/>
-    /// operation — the same one the GUI issues. It introduces no new protocol and changes no
-    /// safety behaviour: the runtime still establishes firmware Auto first and then restores
-    /// the captured performance state.
-    /// </remarks>
     /// <summary>Applies a performance mode over IPC, session running or not.</summary>
     private static int RunRuntimePerformanceCommand(string mode)
     {
@@ -180,25 +175,59 @@ internal static partial class Program
         }
     }
 
-    private static int RunThermalStopCommand()
+    /// <summary>
+    /// Ends whatever holds the fans, and says who has them afterwards.
+    /// </summary>
+    /// <remarks>
+    /// The same operation the interface issues. The service answering proves nothing about the
+    /// fans: there may have been nothing to stop, or the stop may have failed. The laptop is
+    /// named only after a completed emergency handoff, which verified it, or a fresh read.
+    /// </remarks>
+    internal static async Task<int> RunThermalStopAsync(
+        IRuntimeIpcClient ipc,
+        TextWriter output,
+        TextWriter error)
     {
         try
         {
-            RuntimeIpcResponse response =
-                RuntimePipeClient.SendAsync(RuntimeIpcOperation.StopThermalControl)
-                    .GetAwaiter().GetResult();
-            if (!response.Succeeded)
+            RuntimeIpcResponse response = await ipc.SendAsync(
+                RuntimeIpcOperation.StopThermalControl).ConfigureAwait(false);
+            StopThermalControlResultDto? result = response.Succeeded
+                ? ReadRuntimeData<StopThermalControlResultDto>(response)
+                : null;
+            if (result is null)
             {
-                Console.Error.WriteLine($"Stop request failed: {response.Error}");
+                error.WriteLine($"Stop request failed: {response.Error}");
+            }
+            else
+            {
+                (result.Succeeded ? output : error).WriteLine(result.Message);
+            }
+
+            bool confirmed = result?.FinalStatus.State is "EmergencyHandoff";
+            if (!confirmed)
+            {
+                RuntimeIpcResponse read = await ipc.SendAsync(
+                    RuntimeIpcOperation.GetFanState).ConfigureAwait(false);
+                confirmed = read.Succeeded &&
+                    ReadRuntimeData<FanStateDto>(read).Mode is
+                    { Zone1FanMode: "Auto", Zone2FanMode: "Auto" };
+            }
+
+            if (!confirmed)
+            {
+                error.WriteLine(
+                    "The service did not confirm that the laptop controls the fans. " +
+                    "Restart Windows. Choose Restart, not Shut down.");
                 return 1;
             }
 
-            Console.WriteLine("Thermal control stop requested; firmware Auto handoff performed.");
-            return 0;
+            output.WriteLine("The laptop controls the fans.");
+            return result?.Succeeded == true ? 0 : 1;
         }
         catch (Exception exception) when (exception is IOException or TimeoutException)
         {
-            Console.Error.WriteLine(
+            error.WriteLine(
                 $"BladeControl runtime service is unavailable: {exception.Message}");
             return 1;
         }
