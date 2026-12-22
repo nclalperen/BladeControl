@@ -332,6 +332,25 @@ internal sealed record Scenario(
             },
             Applies = "Apply"
         },
+        new("mix-old-readings", null, null, [])
+        {
+            HasOldReadings = true,
+            Panel = (fake, panel) =>
+            {
+                RefuseCustom(fake, panel);
+                panel.SelectFixedCommand.Execute(null);
+                panel.SelectCustomCommand.Execute(null);
+            },
+            Applies = "Apply"
+        },
+        new(
+            "fault-old-readings",
+            SetFixed,
+            (fake, _) => SetFault(fake, stopWouldHandOver: true),
+            [])
+        {
+            HasOldReadings = true
+        },
         new("mix-two-speeds-custom-open", SetTwoSpeeds, null, [])
         {
             Panel = (fake, panel) =>
