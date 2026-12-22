@@ -869,7 +869,7 @@ public sealed class ViewModelPolicyTests
                 {
                     "Starting" => "session starting",
                     "Stopping" => "session stopping",
-                    "Faulted" => "runtime fault · open Diagnostics",
+                    "Faulted" => "runtime fault",
                     "EmergencyHandoff" => "firmware owns cooling",
                     _ => throw new AssertInconclusiveException($"Unhandled state '{state}'.")
                 },

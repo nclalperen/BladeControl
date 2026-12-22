@@ -54,7 +54,7 @@ internal static class LayoutCheck
         {
             if (words is not null &&
                 !window.Descendants().OfType<TextBlock>().Any(text =>
-                    text.Text == words && IsAlwaysInView(window, text) && !IsCovered(window, text)))
+                    text.Text == words && IsAlwaysInView(window, text) && WhatCovers(window, text) is null))
             {
                 Found.Add($"{place}: \"{words}\" is not whole and in view");
             }
@@ -73,15 +73,24 @@ internal static class LayoutCheck
 
         foreach (string name in applies.Concat(["Settings", "Diagnostics", "Full window"]))
         {
-            if (!shown.Any(button => button.Content as string == name &&
-                IsAlwaysInView(window, button) && !IsCovered(window, button)))
+            Button? button = shown.FirstOrDefault(item => item.Content as string == name);
+            if (button is null || !IsAlwaysInView(window, button))
             {
                 Found.Add($"{place}: the button \"{name}\" is not whole and in view");
+            }
+            else if (WhatCovers(window, button) is { } top)
+            {
+                Found.Add($"{place}: the button \"{name}\" is under {top}");
             }
         }
 
         ScrollViewer[] scrollers = [.. window.Descendants().OfType<ScrollViewer>()
             .Where(item => item.IsVisible && item.ScrollableHeight > 0)];
+        if (scenario.PanelHeight is null && scrollers.Length > 0)
+        {
+            Found.Add($"{place}: has to be scrolled although it has its whole height");
+        }
+
         Console.WriteLine($"room    {place}: " + (scrollers.Length > 0
             ? $"{scrollers[0].ScrollableHeight:0.#} too little"
             : $"{Empty(window):0.#} left"));
@@ -94,8 +103,8 @@ internal static class LayoutCheck
         .DefaultIfEmpty(0)
         .First();
 
-    /// <summary>Whether something else is drawn on top of one of its corners or its middle.</summary>
-    private static bool IsCovered(Window window, FrameworkElement element)
+    /// <summary>What else is drawn on top of one of its corners or its middle, or null.</summary>
+    private static string? WhatCovers(Window window, FrameworkElement element)
     {
         var content = (FrameworkElement)VisualTreeHelper.GetChild(window, 0);
         Rect place = element.TransformToAncestor(content)
@@ -110,12 +119,12 @@ internal static class LayoutCheck
                     !top.IsDescendantOf(element) &&
                     !top.IsAncestorOf(element))
                 {
-                    return true;
+                    return $"{top.GetType().Name} \"{(top as FrameworkElement)?.Name}\" at {x}, {y}";
                 }
             }
         }
 
-        return false;
+        return null;
     }
 
     /// <summary>Each chart's names must show at least the letters they showed in version 3.</summary>

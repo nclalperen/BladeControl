@@ -165,6 +165,12 @@ internal static class Program
             fake.RejectReadsWith = "The service did not answer.";
             connection.SetWindowOnScreen(false);
             connection.SetWindowOnScreen(true);
+
+            // The app does this as soon as an answer is too old. Nothing here watches the clock.
+            shell.Dashboard.Refresh();
+            shell.Performance.Refresh();
+            shell.FansThermal.Refresh();
+            compactModel.Refresh();
             Pump.UntilIdle();
         }
 

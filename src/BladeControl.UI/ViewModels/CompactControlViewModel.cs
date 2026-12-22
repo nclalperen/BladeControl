@@ -342,7 +342,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
         $"CPU {Performance.SelectedCpuLevel} · GPU {Performance.SelectedGpuLevel}";
 
     /// <summary>The speed that an apply would send, or that Dynamic waits to be started.</summary>
-    public string CoolingLine => CoolingPart == PanelPart.Dynamic ? DynamicState
+    public string CoolingLine => CoolingPart == PanelPart.Dynamic ? $"Dynamic Cooling: {DynamicState}"
         : ShowsTwoFans ? $"Fan 1 {Fan1Target:N0} · Fan 2 {Fan2Target:N0} RPM"
         : $"Both fans {FanTarget:N0} RPM";
 
@@ -504,7 +504,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             {
                 string caption = Connection.RuntimeStateName switch
                 {
-                    "Faulted" => "runtime fault · open Diagnostics",
+                    "Faulted" => "runtime fault",
                     "Starting" => "session starting",
                     "Stopping" => "session stopping",
                     "Stopped" => "not known",
