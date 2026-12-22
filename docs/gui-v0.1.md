@@ -124,8 +124,11 @@ visible rather than being hidden.
   small panel leaves the reason out; its "Why?" opens the page that has it.
 - **A change that ends Dynamic is an error too, although it was applied.** The new mode has to
   qualify like a new session, so on a laptop that is too warm the service takes the change, hands the
-  fans back and locks. The message then says that Dynamic ended, with the service's reason, and the
-  mode shown is the one the service says it left.
+  fans back and locks. That can also come a second later, when the laptop is above the new mode's
+  limits. The message then says that Dynamic ended, with the service's reason, and the mode shown is
+  the one the service says it left. This holds for as long as the message of the change stands.
+- **An emergency or a fault leaves no older success on the panel.** Any other message that something
+  worked goes with it.
 - **A message that only says something worked goes away by itself** after about eight seconds, in
   both windows. A failed command's message stays until the next command, and a warning, an
   emergency, a fault or a lost service for as long as it is so.

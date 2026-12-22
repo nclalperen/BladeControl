@@ -195,8 +195,11 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </summary>
     public event Action? TimePassed;
 
-    /// <summary>Raised on the UI thread when the runtime changes to a fault, once per change.</summary>
-    public event Action? Faulted;
+    /// <summary>
+    /// Raised on the UI thread when the runtime changes to an emergency or a fault, once per change,
+    /// with everything its status says already in place.
+    /// </summary>
+    public event Action? Locked;
 
     /// <summary>Raised on the UI thread with newly observed runtime events, in order.</summary>
     public event Action<IReadOnlyList<RuntimeEventDto>, bool>? EventsReceived;
@@ -671,8 +674,6 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Publish(() =>
         {
             ShowStatus(status, commands);
-            LastReadError = null;
-            State = RuntimeConnectionState.Online;
         });
     }
 
@@ -684,7 +685,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// <param name="performanceCommands">How many had ended when it was asked.</param>
     private void ShowStatus(RuntimeStatusDto status, long performanceCommands)
     {
-        bool justFaulted = status.State is "Faulted" && RuntimeStateName is not "Faulted";
+        bool justLocked = status.State is "Faulted" or "EmergencyHandoff" &&
+            RuntimeStateName != status.State;
         if (status.State is "Faulted")
         {
             // First, so that whoever reacts to the status does not find the old mode.
@@ -697,9 +699,18 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Interlocked.Exchange(ref _statusAnsweredAtTicks, _now().UtcTicks);
         Interlocked.Exchange(ref _statusAskedAfterCommands, performanceCommands);
         Status = status;
-        if (justFaulted)
+        LastReadError = null;
+        State = RuntimeConnectionState.Online;
+        if (status.PerformanceAfterEmergency is { } left)
         {
-            Faulted?.Invoke();
+            // The runtime refuses to read the performance state after an emergency, but
+            // reports what the handoff itself read back.
+            Performance = left;
+        }
+
+        if (justLocked)
+        {
+            Locked?.Invoke();
         }
     }
 
@@ -1238,16 +1249,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                     Doctor = null;
                 }
 
-                ShowStatus(status, performanceCommands);
                 TransportError = null;
-                LastReadError = null;
-                State = RuntimeConnectionState.Online;
-                if (status.PerformanceAfterEmergency is { } left)
-                {
-                    // The runtime refuses to read the performance state after an emergency, but
-                    // reports what the handoff itself read back.
-                    Performance = left;
-                }
+                ShowStatus(status, performanceCommands);
             });
 
             await LookAsync(status, cancellationToken).ConfigureAwait(false);

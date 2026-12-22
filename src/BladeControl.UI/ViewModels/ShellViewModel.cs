@@ -90,7 +90,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         ReconnectCommand.CanExecuteChanged += (_, _) => FirstLine.Refresh();
         Connection.Updated += OnConnectionUpdated;
         Connection.TimePassed += EndOldSuccesses;
-        Connection.Faulted += OnConnectionFaulted;
+        Connection.Locked += OnConnectionLocked;
         Connection.PropertyChanged += OnConnectionPropertyChanged;
 
         // The shell can be built after the connection already holds an authoritative
@@ -342,7 +342,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         _disposed = true;
         Connection.Updated -= OnConnectionUpdated;
         Connection.TimePassed -= EndOldSuccesses;
-        Connection.Faulted -= OnConnectionFaulted;
+        Connection.Locked -= OnConnectionLocked;
         Connection.PropertyChanged -= OnConnectionPropertyChanged;
         _lifetime.Cancel();
         Connection.Dispose();
@@ -359,7 +359,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         _disposed = true;
         Connection.Updated -= OnConnectionUpdated;
         Connection.TimePassed -= EndOldSuccesses;
-        Connection.Faulted -= OnConnectionFaulted;
+        Connection.Locked -= OnConnectionLocked;
         Connection.PropertyChanged -= OnConnectionPropertyChanged;
         _lifetime.Cancel();
         await Connection.StopAsync().ConfigureAwait(false);
@@ -379,10 +379,11 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         }
     }
 
-    private void OnConnectionFaulted()
+    private void OnConnectionLocked()
     {
-        Performance.DropMessageFromBeforeFault();
-        FansThermal.DropMessageFromBeforeFault();
+        // A Stop or a Start that is under way says itself how it went.
+        Performance.FollowLock(isOtherCommandRunning: FansThermal.IsCommandRunning);
+        FansThermal.FollowLock(isOtherCommandRunning: Performance.IsCommandRunning);
     }
 
     private void EndOldSuccesses()
