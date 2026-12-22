@@ -22,8 +22,8 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel>
-                        <TextBlock Text="{Binding SourceLabel}" FontWeight="SemiBold" />
+                    <StackPanel Margin="0,0,14,0">
+                        <TextBlock Text="{Binding SourceLabel}" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding SampleCountLabel}" Margin="{StaticResource LabelValueMargin}" Style="{StaticResource CaptionTextStyle}" />
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">

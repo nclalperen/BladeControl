@@ -26,9 +26,6 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     private readonly ShellViewModel _shell;
 
-    /// <summary>Which part was asked for last: the levels, the cooling, or null for neither.</summary>
-    private bool? _asksForLevels;
-
     /// <summary>One of the two sliders was moved to the speed of the other.</summary>
     private bool _keepsTwoFans;
     private (int Fan1, int Fan2)? _fixedInForce;
@@ -414,12 +411,15 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     public PanelPart OpenPart =>
         CoolingPart == PanelPart.None ? ShowsLevels ? PanelPart.Levels : PanelPart.None
         : !ShowsLevels ? CoolingPart
-        : _asksForLevels ?? Performance.HasPendingChanges ? PanelPart.Levels
+        : _shell.AsksForLevels ?? Performance.HasPendingChanges ? PanelPart.Levels
         : CoolingPart;
 
     public bool IsLevelsOpen => OpenPart == PanelPart.Levels;
 
     public bool IsFixedOpen => OpenPart == PanelPart.Fixed;
+
+    /// <summary>"Link fans" belongs to the speed, and only the full window has it.</summary>
+    public bool ShowsLinkFans => IsInFullWindow && IsFixedOpen;
 
     public bool IsDynamicOpen => OpenPart == PanelPart.Dynamic;
 
@@ -694,7 +694,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             nameof(FanValue), nameof(FanCaption), nameof(FanTone),
             nameof(FanTarget), nameof(ShowsTwoFans), nameof(Fan1Target), nameof(Fan2Target),
             nameof(CpuCaption), nameof(GpuCaption),
-            nameof(OpenPart), nameof(IsLevelsOpen), nameof(IsFixedOpen), nameof(IsDynamicOpen),
+            nameof(OpenPart), nameof(IsLevelsOpen), nameof(IsFixedOpen), nameof(ShowsLinkFans), nameof(IsDynamicOpen),
             nameof(IsLevelsFolded), nameof(IsCoolingFolded), nameof(LevelsLine),
             nameof(CoolingLine), nameof(ShowCoolingText), nameof(ShowsUndo),
             nameof(ApplyNote), nameof(HasApplyRow),
@@ -717,7 +717,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     private void Ask(bool levels)
     {
-        _asksForLevels = levels;
+        _shell.AsksForLevels = levels;
         Refresh();
     }
 
@@ -787,6 +787,10 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
         if (args.PropertyName is nameof(ResultAnnouncement))
         {
             Raise(nameof(ResultAnnouncement));
+        }
+        else if (args.PropertyName is nameof(ShellViewModel.AsksForLevels))
+        {
+            Refresh();
         }
     }
 

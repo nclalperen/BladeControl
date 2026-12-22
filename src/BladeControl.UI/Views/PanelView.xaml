@@ -240,6 +240,14 @@
                         controls:RoomStack.From="3" />
                 <Grid Margin="0,0,0,6">
                     <TextBlock Text="Cooling" Style="{StaticResource SectionTitleTextStyle}" />
+                    <!-- Up here it takes no height: below the slider the graph would have to go. -->
+                    <CheckBox Content="Link fans" Margin="76,-3,0,-3"
+                              HorizontalAlignment="Left" VerticalAlignment="Center"
+                              IsChecked="{Binding LinkFans, Mode=TwoWay}"
+                              ToolTip="One speed for both fans"
+                              Style="{StaticResource SubtleCheckBoxStyle}"
+                              controls:FocusKeeper.Home="{Binding ElementName=FixedChoice}"
+                              Visibility="{Binding ShowsLinkFans, Converter={StaticResource BooleanToVisibilityConverter}}" />
                     <TextBlock Text="{Binding Fans.Note}" HorizontalAlignment="Right" VerticalAlignment="Center"
                                Style="{StaticResource CompactCaptionTextStyle}" />
                 </Grid>
@@ -338,11 +346,6 @@
                                        FontWeight="SemiBold" />
                         </Grid>
                     </StackPanel>
-                    <CheckBox Content="Link fans" Margin="0,4,0,0" HorizontalAlignment="Left"
-                              IsChecked="{Binding LinkFans, Mode=TwoWay}"
-                              ToolTip="One speed for both fans"
-                              Style="{StaticResource SubtleCheckBoxStyle}"
-                              Visibility="{Binding IsInFullWindow, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 </StackPanel>
                 <Grid Margin="0,8,0,0" Visibility="{Binding IsDynamicOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <TextBlock Text="Dynamic Cooling" FontWeight="SemiBold" />

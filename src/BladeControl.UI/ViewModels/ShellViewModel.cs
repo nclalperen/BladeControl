@@ -20,6 +20,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     private bool _startWithWindows;
     private readonly StartupRegistration? _startupRegistrar;
     private bool _advancedVisible;
+    private bool? _asksForLevels;
     private bool _disposed;
     private PageViewModel? _latestResult;
     private bool _serviceSeen;
@@ -228,6 +229,16 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         Connection.RuntimeStateName) == SessionObservationScope.LastReported
         ? $"Last reported · {Display.RuntimeState(Connection.RuntimeStateName)}"
         : Display.RuntimeState(Connection.RuntimeStateName);
+
+    /// <summary>
+    /// Which part of the panel was asked for last: the levels, the cooling, or null for neither. Both
+    /// windows open the same one.
+    /// </summary>
+    public bool? AsksForLevels
+    {
+        get => _asksForLevels;
+        set => Set(ref _asksForLevels, value);
+    }
 
     /// <summary>The state at the top of the full window, or the connection while none is known.</summary>
     public string StateText => string.IsNullOrWhiteSpace(Connection.RuntimeStateName)

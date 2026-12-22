@@ -12,8 +12,8 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel>
-                        <TextBlock Text="Read-only Runtime Core report" Style="{StaticResource SectionTitleTextStyle}" />
+                    <StackPanel Margin="0,0,14,0">
+                        <TextBlock Text="Read-only Runtime Core report" TextWrapping="Wrap" Style="{StaticResource SectionTitleTextStyle}" />
                         <TextBlock Text="No write console or direct hardware path is exposed here."
                                    Margin="{StaticResource LabelValueMargin}"
                                    Style="{StaticResource CaptionTextStyle}" />
