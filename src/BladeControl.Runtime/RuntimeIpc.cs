@@ -19,7 +19,14 @@ public enum RuntimeIpcOperation
     GetRuntimeEvents,
     GetThermalCurve,
     ListBuiltInCurves,
-    GetTelemetrySample
+    GetTelemetrySample,
+
+    /// <summary>
+    /// <see cref="GetPerformanceState"/> for the app's regular looks, which are not logged. A
+    /// service from before it refuses the name; <see cref="GetPerformanceState"/> then says the
+    /// same.
+    /// </summary>
+    LookAtPerformanceState
 }
 
 public sealed record RuntimeIpcRequest(
@@ -140,6 +147,8 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
                     RuntimeIpcDtoMapper.ToDto(_runtime.GetTelemetrySample()),
                 RuntimeIpcOperation.GetPerformanceState =>
                     RuntimeIpcDtoMapper.ToDto(_runtime.GetPerformanceState()),
+                RuntimeIpcOperation.LookAtPerformanceState =>
+                    RuntimeIpcDtoMapper.ToDto(_runtime.LookAtPerformanceState()),
                 RuntimeIpcOperation.ApplyPerformanceProfile => ApplyPerformance(request),
                 RuntimeIpcOperation.GetFanState =>
                     RuntimeIpcDtoMapper.ToDto(_runtime.GetFanState()),

@@ -8,6 +8,12 @@ namespace BladeControl.UI.Ipc;
 /// </summary>
 public static class RuntimeUiSampleData
 {
+    /// <summary>Where Dynamic acts on the CPU.</summary>
+    public static HandoverLimits CpuLimits { get; } = new(90, 95, 100);
+
+    /// <summary>Where Dynamic acts on the GPU in Balanced, which the samples are on.</summary>
+    public static HandoverLimits GpuLimits { get; } = new(87, 89, 91);
+
     public static TelemetryMetricDto<double> Metric(
         double? value,
         DateTimeOffset? timestamp = null,
@@ -160,7 +166,12 @@ public static class RuntimeUiSampleData
         TotalEventCount: totalEventCount,
         RetainedThermalDecisionCount: 0,
         RetainedThermalTraceCount: 0,
-        RecentEvents: recentEvents ?? []);
+        RecentEvents: recentEvents ?? [])
+    {
+        CpuLimits = CpuLimits,
+        GpuLimits = state == "Running" ? GpuLimits : null,
+        StopWouldHandOver = state == "Running" || currentProfile == "Fan/Fixed"
+    };
 
     public static RuntimeEventDto Event(
         string kind,
@@ -218,7 +229,10 @@ public static class RuntimeUiSampleData
             : "GPU thermal limits could not be established.",
         thermalOwnershipReady,
         reasons ?? [],
-        DateTimeOffset.UtcNow);
+        DateTimeOffset.UtcNow)
+    {
+        GpuLimits = null
+    };
 
     public static StoredThermalCurveDocument DefaultCurve() => new(
         1,

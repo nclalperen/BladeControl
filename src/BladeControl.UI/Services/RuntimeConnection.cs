@@ -113,8 +113,10 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         TimeSpan? pollInterval = null,
         TimeSpan? reconnectInterval = null,
         Func<DateTimeOffset>? now = null,
-        TimeSpan? startupGracePeriod = null)
+        TimeSpan? startupGracePeriod = null,
+        TimeSpan? ageCheckInterval = null)
     {
+        _ = ageCheckInterval;
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _now = now ?? (() => DateTimeOffset.UtcNow);
@@ -208,6 +210,16 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         get => _doctor;
         private set => Set(ref _doctor, value);
     }
+
+    public PerformanceStateDto? KnownState => null;
+
+    public HandoverLimits? CpuLimits => null;
+
+    public HandoverLimits? GpuLimits => null;
+
+    public bool StopWouldHandOver => false;
+
+    public void SetWindowOnScreen(bool onScreen) => _ = onScreen;
 
     /// <summary>The transport failure that took the connection offline, if any.</summary>
     public string? TransportError

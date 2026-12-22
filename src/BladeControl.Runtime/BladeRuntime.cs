@@ -58,6 +58,12 @@ public sealed record RuntimeStatus(
     /// </summary>
     /// <remarks>Reads are refused after a handoff, so this is the only account of it.</remarks>
     public ThermalMachineState? StateAfterEmergency { get; init; }
+
+    public HandoverLimits? CpuLimits { get; init; }
+
+    public HandoverLimits? GpuLimits { get; init; }
+
+    public bool StopWouldHandOver { get; init; }
 }
 
 public sealed class RuntimeOwnershipException : Exception
@@ -775,6 +781,8 @@ public sealed class BladeRuntime : IAsyncDisposable
             _operationGate.Release();
         }
     }
+
+    public PerformanceState LookAtPerformanceState() => GetPerformanceState();
 
     /// <summary>Applies a performance profile, with or without a session running.</summary>
     /// <remarks>

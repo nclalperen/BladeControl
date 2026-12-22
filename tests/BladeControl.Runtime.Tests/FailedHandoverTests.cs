@@ -692,6 +692,64 @@ public sealed class FailedHandoverTests
         Assert.AreEqual(calls, rig.Transport.Requests.Count, "Neither read nor written.");
     }
 
+    // --- What the status says about a new stop -------------------------------------------------
+
+    /// <summary>
+    /// For every kind of fault, and for the states without one: the status says beforehand
+    /// whether a stop writes, and then the stop is made.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("Dynamic, handover not confirmed", "Faulted", true)]
+    [DataRow("Fixed, handover not confirmed", "Faulted", true)]
+    [DataRow("emergency, handover not confirmed", "Faulted", true)]
+    [DataRow("start failed, handover not confirmed", "Faulted", true)]
+    [DataRow("start failed, laptop has the fans", "Faulted", false)]
+    [DataRow("Dynamic stopped, mode not restored", "Faulted", false)]
+    [DataRow("Fixed stopped, mode not restored", "Faulted", false)]
+    [DataRow("Firmware chosen, mode not restored", "Faulted", false)]
+    [DataRow("other software took the fans", "Faulted", false)]
+    [DataRow("emergency, laptop has the fans", "EmergencyHandoff", false)]
+    [DataRow("Fixed failed and could not be taken back", "Stopped", true)]
+    [DataRow("Fixed is on", "Stopped", true)]
+    [DataRow("Dynamic runs", "Running", true)]
+    [DataRow("nothing was started", "Stopped", false)]
+    public async Task TheStatusSaysWhetherANewStopWouldHandOver(
+        string situation,
+        string state,
+        bool expected)
+    {
+        await using Rig rig = await Rig.InSituationAsync(situation);
+        rig.LetEverythingWork();
+        RuntimeStatusDto status = RuntimeIpcDtoMapper.ToSummaryDto(rig.Runtime.GetStatus());
+        Assert.AreEqual(state, status.State);
+        int writes = rig.Transport.WriteCount;
+
+        _ = await rig.Runtime.StopThermalControlAsync();
+
+        Assert.AreEqual(expected, rig.Transport.WriteCount > writes, "What the stop did.");
+        Assert.AreEqual(expected, status.StopWouldHandOver, "What the status said before.");
+
+        writes = rig.Transport.WriteCount;
+        Assert.IsFalse(rig.Runtime.GetStatus().StopWouldHandOver, "Nothing is left to hand back.");
+        _ = await rig.Runtime.StopThermalControlAsync();
+        Assert.AreEqual(writes, rig.Transport.WriteCount);
+    }
+
+    /// <summary>A stop that fails again leaves the same way out as before.</summary>
+    [DataTestMethod]
+    [DataRow(false, DisplayName = "Fixed")]
+    [DataRow(true, DisplayName = "Dynamic")]
+    public async Task TheStatusOffersANewStopForAsLongAsNoneWorked(bool dynamic)
+    {
+        await using Rig rig = Rig.Holding(dynamic);
+        rig.FailEveryCall();
+        for (int stop = 1; stop <= 3; stop++)
+        {
+            _ = await rig.Runtime.StopThermalControlAsync();
+            Assert.IsTrue(rig.Runtime.GetStatus().StopWouldHandOver, $"After stop {stop}.");
+        }
+    }
+
     // --- A second Fixed that fails -------------------------------------------------------------
 
     /// <summary>
@@ -986,6 +1044,103 @@ public sealed class FailedHandoverTests
             rig.Transport.CpuLevel = RazerCpuPerformanceLevel.Overclock;
             Assert.IsTrue(rig.Runtime.ApplyFanProfile(Fixed3000).Succeeded);
             return rig;
+        }
+
+        internal static async Task<Rig> InSituationAsync(string situation)
+        {
+            Rig rig;
+            switch (situation)
+            {
+                case "Dynamic, handover not confirmed":
+                case "Fixed, handover not confirmed":
+                    rig = Holding(dynamic: situation.StartsWith("Dynamic", StringComparison.Ordinal));
+                    rig.FailEveryCall();
+                    _ = await rig.Runtime.StopThermalControlAsync();
+                    return rig;
+
+                case "emergency, handover not confirmed":
+                    rig = Holding(dynamic: true);
+                    await rig.RunFor(4);
+                    rig.FailEveryCall();
+                    await rig.RunFor(2);
+                    return rig;
+
+                // Write 3 is the first fan speed, 4 the return of zone 1 to Auto.
+                case "start failed, handover not confirmed":
+                    rig = new(RazerPerformanceMode.Silent, Silent);
+                    rig.Transport.FailWriteNumbers.UnionWith([3, 4]);
+                    Assert.ThrowsException<InvalidOperationException>(
+                        rig.Runtime.StartThermalControl);
+                    return rig;
+
+                case "start failed, laptop has the fans":
+                    rig = new(RazerPerformanceMode.Silent, Silent);
+                    rig.Transport.FailWriteNumbers.Add(3);
+                    Assert.ThrowsException<InvalidOperationException>(
+                        rig.Runtime.StartThermalControl);
+                    rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Auto);
+                    return rig;
+
+                // Something else changed the mode, so there is one to put back.
+                case "Dynamic stopped, mode not restored":
+                case "Fixed stopped, mode not restored":
+                    rig = Holding(dynamic: situation.StartsWith("Dynamic", StringComparison.Ordinal));
+                    rig.Transport.Zone1Mode = RazerPerformanceMode.Balanced;
+                    rig.Transport.Zone2Mode = RazerPerformanceMode.Balanced;
+                    rig.FailOnceTheLaptopHasTheFans(afterCalls: CallsPerRead, forGood: false);
+                    _ = await rig.Runtime.StopThermalControlAsync();
+                    rig.AssertMachineIs(RazerPerformanceMode.Balanced, RazerFanMode.Auto);
+                    return rig;
+
+                // The first two writes give the fans back, the next ones restore the mode.
+                case "Firmware chosen, mode not restored":
+                    rig = Holding(dynamic: false);
+                    rig.Transport.Zone1Mode = RazerPerformanceMode.Balanced;
+                    rig.Transport.Zone2Mode = RazerPerformanceMode.Balanced;
+                    for (int write = 3; write <= 12; write++)
+                    {
+                        rig.Transport.FailWriteNumbers.Add(rig.Transport.WriteCount + write);
+                    }
+
+                    Assert.ThrowsException<InvalidOperationException>(
+                        () => rig.Runtime.ApplyFanProfile(FanControlProfile.Auto));
+                    Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone1FanMode);
+                    Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone2FanMode);
+                    return rig;
+
+                case "other software took the fans":
+                    rig = Holding(dynamic: true);
+                    await rig.RunFor(4);
+                    rig.Transport.Zone1FanMode = RazerFanMode.Auto;
+                    rig.Transport.Zone2FanMode = RazerFanMode.Auto;
+                    await rig.RunFor(2);
+                    return rig;
+
+                case "emergency, laptop has the fans":
+                    rig = Holding(dynamic: true);
+                    rig.Telemetry.FixedCpuTemperature = 100;
+                    await rig.RunFor(1);
+                    return rig;
+
+                case "Fixed failed and could not be taken back":
+                    rig = new(RazerPerformanceMode.Custom, Silent);
+                    rig.FailFixed(3, 4);
+                    return rig;
+
+                case "Fixed is on":
+                    return Holding(dynamic: false);
+
+                case "Dynamic runs":
+                    return Holding(dynamic: true);
+
+                case "nothing was started":
+                    rig = new(RazerPerformanceMode.Silent, Silent);
+                    Assert.IsTrue(rig.Runtime.InitializeHost());
+                    return rig;
+
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(situation), situation, null);
+            }
         }
 
         /// <summary>In the order in which the service host does it.</summary>

@@ -83,6 +83,13 @@ public sealed class NamedPipeRuntimeUiClient : IRuntimeUiClient, IDisposable
             payload: null,
             cancellationToken);
 
+    public Task<PerformanceStateDto> LookAtPerformanceStateAsync(
+        CancellationToken cancellationToken) =>
+        SendAsync<PerformanceStateDto>(
+            RuntimeIpcOperation.LookAtPerformanceState,
+            payload: null,
+            cancellationToken);
+
     public Task<FanStateDto> GetFanStateAsync(CancellationToken cancellationToken) =>
         SendAsync<FanStateDto>(RuntimeIpcOperation.GetFanState, payload: null, cancellationToken);
 

@@ -76,6 +76,9 @@ internal sealed class ScriptedRuntimeUiClient : IRuntimeUiClient
         return Task.FromResult(Performance);
     }
 
+    public Task<PerformanceStateDto> LookAtPerformanceStateAsync(
+        CancellationToken cancellationToken) => GetPerformanceStateAsync(cancellationToken);
+
     public Task<FanStateDto> GetFanStateAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

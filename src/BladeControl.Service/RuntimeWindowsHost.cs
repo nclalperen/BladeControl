@@ -119,13 +119,18 @@ public static class RuntimeWindowsHost
 
     private static object CreateDoctorReport(
         WindowsTelemetrySession telemetry,
-        BladeRuntime runtime)
+        BladeRuntime runtime) =>
+        DescribeQualification(runtime.QualifyThermalOwnership(), telemetry.PawnIoProvenance);
+
+    /// <summary>The report itself, separate from the hardware so that a test can read it.</summary>
+    internal static object DescribeQualification(
+        ThermalOwnershipQualification qualification,
+        PawnIoProvenance? pawnIoProvenance)
     {
-        ThermalOwnershipQualification qualification = runtime.QualifyThermalOwnership();
         return new
         {
             qualification.Capabilities,
-            telemetry.PawnIoProvenance,
+            PawnIoProvenance = pawnIoProvenance,
             qualification.CpuProviderProvenanceSafe,
             qualification.CpuPackageTemperatureHealthy,
             qualification.GpuTemperatureHealthy,

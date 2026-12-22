@@ -87,7 +87,14 @@ public sealed record RuntimeDoctorReportDto(
     string? GpuThermalLimitDiagnostic,
     bool ThermalOwnershipReady,
     IReadOnlyList<string>? Reasons,
-    DateTimeOffset? QualificationTimestamp);
+    DateTimeOffset? QualificationTimestamp)
+{
+    /// <summary>
+    /// What <see cref="GpuThermalLimitDiagnostic"/> says in words, as the temperatures at which
+    /// Dynamic would act. Names no mode, so ask <c>RuntimeConnection.GpuLimits</c> instead.
+    /// </summary>
+    public HandoverLimits? GpuLimits { get; init; }
+}
 
 /// <summary>
 /// The only channel the GUI has to the machine. Every implementation is an IPC client:
@@ -109,6 +116,13 @@ public interface IRuntimeUiClient
     Task<TelemetrySnapshotDto> GetTelemetrySnapshotAsync(CancellationToken cancellationToken);
 
     Task<PerformanceStateDto> GetPerformanceStateAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The same reading for the regular looks, which the service keeps out of its event log. An
+    /// older service does not know it, which is a <see cref="RuntimeUiFailureKind.Protocol"/>
+    /// failure.
+    /// </summary>
+    Task<PerformanceStateDto> LookAtPerformanceStateAsync(CancellationToken cancellationToken);
 
     Task<FanStateDto> GetFanStateAsync(CancellationToken cancellationToken);
 

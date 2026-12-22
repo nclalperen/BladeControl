@@ -69,11 +69,17 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     /// <summary>When set, reading the status awaits this, as when the service is slow to answer.</summary>
     public TaskCompletionSource? StatusGate { get; set; }
 
+    /// <summary>True once a status request has reached <see cref="StatusGate"/>.</summary>
+    public bool IsStatusHeld { get; private set; }
+
     /// <summary>When set, the next state-changing command is rejected with this message.</summary>
     public string? RejectCommandsWith { get; set; }
 
     /// <summary>When set, read operations are rejected (mirrors a runtime state transition).</summary>
     public string? RejectReadsWith { get; set; }
+
+    /// <summary>Behaves like a service from before the regular looks, which refuses them.</summary>
+    public bool RefusesLooks { get; set; }
 
     public int StatusRequestCount { get; private set; }
 
@@ -89,6 +95,9 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     public int DoctorRequestCount { get; private set; }
 
     public int PerformanceStateRequestCount { get; private set; }
+
+    /// <summary>The regular looks alone. <see cref="PerformanceStateRequestCount"/> has them too.</summary>
+    public int LookRequestCount { get; private set; }
 
     public int FanStateRequestCount { get; private set; }
 
@@ -107,6 +116,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         cancellationToken.ThrowIfCancellationRequested();
         if (StatusGate is { } gate)
         {
+            IsStatusHeld = true;
             await gate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
 
@@ -171,6 +181,20 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         EnsureReadable();
         PerformanceStateRequestCount++;
         return Task.FromResult(PerformanceState);
+    }
+
+    public Task<PerformanceStateDto> LookAtPerformanceStateAsync(
+        CancellationToken cancellationToken)
+    {
+        if (RefusesLooks)
+        {
+            throw new RuntimeUiException(
+                RuntimeUiFailureKind.Protocol,
+                "Runtime Core returned a mismatched response envelope.");
+        }
+
+        LookRequestCount++;
+        return GetPerformanceStateAsync(cancellationToken);
     }
 
     public Task<FanStateDto> GetFanStateAsync(CancellationToken cancellationToken)
@@ -257,7 +281,11 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         lock (_sync)
         {
             PerformanceState = new PerformanceStateDto(
-                new RuntimeModeDto(request.Mode, "Auto", request.Mode, "Auto"),
+                PerformanceState.Mode with
+                {
+                    Zone1PerformanceMode = request.Mode,
+                    Zone2PerformanceMode = request.Mode
+                },
                 request.CpuLevel ?? PerformanceState.CpuLevel,
                 request.GpuLevel ?? PerformanceState.GpuLevel,
                 PerformanceState.Fan1Rpm,
@@ -293,12 +321,25 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                     request.Mode == "Auto" ? "Auto" : "Manual"),
                 request.Fan1Rpm ?? 0,
                 request.Fan2Rpm ?? 0);
+
+            // One laptop: the regular looks read the fans from here.
+            PerformanceState = PerformanceState with
+            {
+                Mode = PerformanceState.Mode with
+                {
+                    Zone1FanMode = FanState.Mode.Zone1FanMode,
+                    Zone2FanMode = FanState.Mode.Zone2FanMode
+                },
+                Fan1Rpm = FanState.Fan1Rpm,
+                Fan2Rpm = FanState.Fan2Rpm
+            };
             Status = Status with
             {
                 CurrentProfile = request.Mode == "Auto" ? null : "Fan/Fixed",
                 CurrentEffectiveFanTargetRpm = request.Mode == "Auto"
                     ? null
-                    : Math.Max(request.Fan1Rpm ?? 0, request.Fan2Rpm ?? 0)
+                    : Math.Max(request.Fan1Rpm ?? 0, request.Fan2Rpm ?? 0),
+                StopWouldHandOver = request.Mode != "Auto"
             };
             Append("FanTargetChanged", $"Fan profile applied: {request.Mode}.");
             return new RuntimeCommandResultDto(true, "Applied", "Verified against firmware.");
@@ -337,6 +378,8 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 StartTimestamp = DateTimeOffset.UtcNow,
                 CurrentProfile = curve,
                 CurrentEffectiveFanTargetRpm = 3300,
+                GpuLimits = Doctor.GpuLimits,
+                StopWouldHandOver = true,
                 LatestAuthoritativeTelemetry =
                     Status.LatestAuthoritativeTelemetry ?? RuntimeUiSampleData.Telemetry(),
                 TelemetryHealth = new TelemetryHealthDto("Healthy", "Telemetry is live.", true)
@@ -364,7 +407,9 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 SessionId = null,
                 StartTimestamp = null,
                 CurrentProfile = null,
-                CurrentEffectiveFanTargetRpm = null
+                CurrentEffectiveFanTargetRpm = null,
+                GpuLimits = null,
+                StopWouldHandOver = false
             };
             Append("SessionStopped", "Thermal session stopped; cooling returned to firmware Auto.");
             return new StopThermalControlResultDto(
