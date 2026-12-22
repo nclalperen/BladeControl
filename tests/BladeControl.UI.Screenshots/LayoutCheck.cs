@@ -60,6 +60,11 @@ internal static class LayoutCheck
             }
         }
 
+        if (scenario.HasMessage is { } wanted && wanted != panel.HasOperationMessage)
+        {
+            Found.Add($"{place}: has {(wanted ? "no" : "a")} message");
+        }
+
         string[] apply = ["Apply", "Apply Fixed", "Start Dynamic Cooling"];
         Button[] shown = [.. window.Descendants().OfType<Button>().Where(button => button.IsVisible)];
         string[] applies = [.. shown.Select(button => button.Content as string ?? string.Empty)

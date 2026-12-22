@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
 using BladeControl.Runtime;
+using BladeControl.UI.Controls;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
@@ -15,7 +16,7 @@ namespace BladeControl.UI.Tests;
 public sealed class WpfViewSmokeTests
 {
     /// <summary>Only one app can exist in a test run, so these tests share one run of it.</summary>
-    private static readonly Lazy<(Exception? Pages, Exception? Warnings, Exception? Links)> Run = new(OpenTheApp);
+    private static readonly Lazy<(Exception? Pages, Exception? Warnings, Exception? Links, Exception? Success)> Run = new(OpenTheApp);
 
     [TestMethod]
     public void ShellAndEveryPageCreateTheirVisualTreesWithoutBindingFailures() =>
@@ -32,6 +33,10 @@ public sealed class WpfViewSmokeTests
     public void TheButtonsAtTheBottomOfTheSmallPanelLeadToTheirPages() =>
         Assert.IsNull(Run.Value.Links, Run.Value.Links?.ToString());
 
+    [TestMethod]
+    public void TheGraphIsBackOnceTheSuccessIsGone() =>
+        Assert.IsNull(Run.Value.Success, Run.Value.Success?.ToString());
+
     private static void AssertThePanelLeadsToThePages(BladeControl.UI.CompactControlWindow window)
     {
         var asked = new List<string>();
@@ -46,11 +51,12 @@ public sealed class WpfViewSmokeTests
         CollectionAssert.AreEqual(new[] { "Settings", "Diagnostics", "the last one" }, asked);
     }
 
-    private static (Exception? Pages, Exception? Warnings, Exception? Links) OpenTheApp()
+    private static (Exception? Pages, Exception? Warnings, Exception? Links, Exception? Success) OpenTheApp()
     {
         Exception? failure = null;
         Exception? warnings = null;
         Exception? links = null;
+        Exception? success = null;
         var thread = new Thread(() =>
         {
             BladeControl.UI.App? application = null;
@@ -131,6 +137,15 @@ public sealed class WpfViewSmokeTests
                 {
                     warnings = exception;
                 }
+
+                try
+                {
+                    AssertASuccessGivesTheGraphItsPlaceBack();
+                }
+                catch (Exception exception)
+                {
+                    success = exception;
+                }
             }
             catch (Exception exception)
             {
@@ -148,7 +163,7 @@ public sealed class WpfViewSmokeTests
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(60)), "WPF smoke test timed out.");
-        return (failure, warnings ?? failure, links ?? failure);
+        return (failure, warnings ?? failure, links ?? failure, success ?? failure);
     }
 
     private static void AssertWarningsAreInTheWindows()
@@ -232,6 +247,82 @@ public sealed class WpfViewSmokeTests
             }
         }
     }
+
+    /// <summary>
+    /// After "Fixed was applied." there is no room for the graph, so it has to wait for the end of
+    /// the message.
+    /// </summary>
+    private static void AssertASuccessGivesTheGraphItsPlaceBack()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var fake = new FakeRuntimeUiClient();
+        var connection = new RuntimeConnection(fake, new ImmediateUiDispatcher(), now: () => now);
+        connection.SetWindowOnScreen(true);
+        var settings = new UiSettings { MinimizeToTray = false };
+        using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { });
+        using var panel = new CompactControlViewModel(shell);
+        PollFor(12);
+        var full = new BladeControl.UI.MainWindow(shell, settings)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = -10_000,
+            Top = -10_000,
+            ShowInTaskbar = false,
+            ShowActivated = false
+        };
+        var compact = new BladeControl.UI.CompactControlWindow(panel) { ShowActivated = false };
+        full.Show();
+        compact.Show();
+        try
+        {
+            shell.SelectedPage = shell.FansThermal;
+            Assert.IsTrue(ShowsGraph(), "before");
+
+            panel.SelectFixedCommand.Execute(null);
+            panel.ApplyFixedCommand.Execute(null);
+            while (panel.ApplyFixedCommand.IsRunning)
+            {
+                compact.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            }
+
+            const string brief = "Fixed was applied.";
+            string whole = shell.FansThermal.StatusMessage!;
+            PollFor(7.5);
+            Assert.IsTrue(ShowsAnywhere(compact, brief), "small panel, message");
+            Assert.IsTrue(ShowsAnywhere(full, whole), "Fans page, message");
+            Assert.IsFalse(ShowsGraph(), "There is room for the message alone.");
+
+            PollFor(0.5);
+            Assert.IsFalse(ShowsAnywhere(compact, brief), "small panel, message over");
+            Assert.IsFalse(ShowsAnywhere(full, whole), "Fans page, message over");
+            Assert.IsTrue(ShowsGraph(), "after");
+        }
+        finally
+        {
+            full.CloseExplicitly();
+            compact.CloseExplicitly();
+        }
+
+        bool ShowsGraph()
+        {
+            compact.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            compact.UpdateLayout();
+            return AllDescendants(compact).OfType<HistoryGraph>().Any(graph => graph.IsVisible);
+        }
+
+        void PollFor(double seconds)
+        {
+            for (double passed = 0; passed < seconds; passed += 0.5)
+            {
+                now += TimeSpan.FromSeconds(0.5);
+                fake.TelemetrySample = RuntimeUiSampleData.Telemetry(timestamp: now);
+                connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
+            }
+        }
+    }
+
+    private static bool ShowsAnywhere(Window window, string words) =>
+        Shows(window, words, scrolls: true) || Shows(window, words, scrolls: false);
 
     /// <summary>Whether a window shows these words, in or outside the part of it that scrolls.</summary>
     private static bool Shows(Window window, string words, bool scrolls)

@@ -127,12 +127,14 @@ internal static class Program
     {
         var fake = new FakeRuntimeUiClient();
         scenario.Arrange?.Invoke(fake);
-        TimeSpan passed = TimeSpan.Zero;
+
+        // Stands still between two steps: a slow machine must not end a message or make a reading old.
+        DateTimeOffset now = DateTimeOffset.UtcNow;
         bool isSilent = false;
         var connection = new RuntimeConnection(
             fake,
             new WpfUiDispatcher(Dispatcher.CurrentDispatcher),
-            now: () => DateTimeOffset.UtcNow + passed);
+            now: () => now);
         connection.SetWindowOnScreen(true);
         var settings = new UiSettings { MinimizeToTray = false };
         using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { });
@@ -146,33 +148,30 @@ internal static class Program
         // Before the first poll: the history ignores a sample older than the last one it holds.
         if (fake.IsOnline)
         {
-            SeedHistory(shell, scenario);
+            SeedHistory(shell, scenario, now);
         }
 
         Poll();
         if (fake.IsOnline)
         {
             // The GPU limits are known only once two looks, ten seconds apart, agree.
-            for (int half = 0; half < 22; half++)
-            {
-                passed += TimeSpan.FromSeconds(0.5);
-                Poll();
-            }
+            PollFor(TimeSpan.FromSeconds(11));
         }
 
         if (scenario.Change is { } change)
         {
             change(fake, shell);
             Pump.UntilIdle();
-            passed += scenario.Later;
+            now += scenario.Later;
             Poll();
         }
 
         scenario.Panel?.Invoke(fake, compactModel);
         Pump.UntilIdle();
+        PollFor(scenario.PanelLater);
         if (scenario.FallsSilent)
         {
-            passed += TimeSpan.FromSeconds(26);
+            now += TimeSpan.FromSeconds(26);
             isSilent = true;
             fake.RejectReadsWith = "The service did not answer.";
             connection.SetWindowOnScreen(false);
@@ -198,7 +197,6 @@ internal static class Program
                 Pump.UntilIdle();
             }
 
-            // Opening the first window can take longer than a reading stays fresh.
             Settle();
             camera.Save(compact, $"compact-{scenario.Name}");
             names.Inspect(compact, "Compact", scenario.Name);
@@ -312,14 +310,23 @@ internal static class Program
             Keyboard.Focus(window);
         }
 
-        // Saving the pictures of a long page takes seconds, and the readings age meanwhile.
+        // The next reading, half a second later.
         void Settle()
         {
+            now += TimeSpan.FromSeconds(0.5);
             Poll();
             Pump.UntilIdle();
         }
 
-        // Readings go stale after three seconds, which would put a warning in every picture.
+        void PollFor(TimeSpan time)
+        {
+            for (DateTimeOffset end = now + time; now < end;)
+            {
+                now += TimeSpan.FromSeconds(0.5);
+                Poll();
+            }
+        }
+
         void Poll()
         {
             if (isSilent)
@@ -327,11 +334,10 @@ internal static class Program
                 return;
             }
 
-            DateTimeOffset now = DateTimeOffset.UtcNow + passed + AgeOf(scenario);
             fake.TelemetrySample = RuntimeUiSampleData.Telemetry(
                 cpuTemperature: scenario.Temperatures.Cpu ?? 0,
                 gpuTemperature: scenario.Temperatures.Gpu ?? 0,
-                timestamp: now);
+                timestamp: now + AgeOf(scenario));
             if (scenario.Temperatures.Cpu is null)
             {
                 fake.TelemetrySample = fake.TelemetrySample with
@@ -389,10 +395,10 @@ internal static class Program
         TimeSpan.FromSeconds(scenario.HasOldReadings ? -10 : 0);
 
     /// <summary>Two minutes that end at the temperatures of this state.</summary>
-    private static void SeedHistory(ShellViewModel shell, Scenario scenario)
+    private static void SeedHistory(ShellViewModel shell, Scenario scenario, DateTimeOffset now)
     {
         const int Samples = 238;
-        DateTimeOffset end = DateTimeOffset.UtcNow + AgeOf(scenario);
+        DateTimeOffset end = now + AgeOf(scenario);
         double cpu = (scenario.Temperatures.Cpu ?? 61.5) - 8.5;
         double gpu = (scenario.Temperatures.Gpu ?? 52) - 5;
         for (int age = Samples; age >= 1; age--)

@@ -286,7 +286,7 @@ public sealed class TakeoverTests
         Assert.AreEqual(bench.Now(), cpu.TimestampAt(1));
     }
 
-    /// <summary>A message stays until the next one, so the graph would be gone for good.</summary>
+    /// <summary>Not even for the eight seconds of the message, when there is room for both.</summary>
     [TestMethod]
     public async Task TheGraphStaysAfterASuccessfulStart()
     {

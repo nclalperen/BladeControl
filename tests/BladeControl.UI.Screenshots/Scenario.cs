@@ -41,6 +41,12 @@ internal sealed record Scenario(
     /// <summary>What is then pressed in the small panel, one after the other.</summary>
     public Action<FakeRuntimeUiClient, CompactControlViewModel>? Panel { get; init; }
 
+    /// <summary>How much time passes, by the app's clock, after <see cref="Panel"/>.</summary>
+    public TimeSpan PanelLater { get; init; }
+
+    /// <summary>Whether the small panel must show a message, or must not. Null for either.</summary>
+    public bool? HasMessage { get; init; }
+
     /// <summary>The button that must be there to apply what is open in the small panel.</summary>
     public string? Applies { get; init; }
 
@@ -351,28 +357,28 @@ internal sealed record Scenario(
             },
             ["Monitoring", "Fans"]),
 
-        // What a success leaves behind: its message stays until the next one.
-        new("dynamic-started", null, null, [])
+        // What a success leaves behind: a message for eight seconds, and then nothing.
+        new("dynamic-started", null, null, []) { Panel = StartDynamic, HasMessage = true, HasGraph = true },
+        new("dynamic-started-message-over", null, null, [])
         {
-            Panel = (_, panel) =>
-            {
-                panel.SelectDynamicCommand.Execute(null);
-                Press(panel.StartDynamicCommand);
-            },
+            Panel = StartDynamic,
+            PanelLater = MessageTime,
+            HasMessage = false,
             HasGraph = true
         },
         new("dynamic-stopped", SetDynamic, null, [])
         {
             Panel = (_, panel) => Press(panel.StopDynamicCommand),
+            HasMessage = true,
             HasGraph = true
         },
-        new("fixed-applied", null, null, [])
+        new("fixed-applied", null, null, []) { Panel = ApplyFixed, HasMessage = true, HasGraph = false },
+        new("fixed-applied-message-over", null, null, [])
         {
-            Panel = (_, panel) =>
-            {
-                panel.SelectFixedCommand.Execute(null);
-                Press(panel.ApplyFixedCommand);
-            }
+            Panel = ApplyFixed,
+            PanelLater = MessageTime,
+            HasMessage = false,
+            HasGraph = true
         },
 
         // Every mix that has to share the room above the bottom line, each with a refusal.
@@ -507,6 +513,20 @@ internal sealed record Scenario(
             "requested value. The previous fan mode was restored and confirmed on both zones. No " +
             "further SET was sent. Check that no other software uses the laptop's fan controls, and " +
             "see the event list for the exchange that failed.";
+
+    private static TimeSpan MessageTime => TimeSpan.FromSeconds(8);
+
+    private static void StartDynamic(FakeRuntimeUiClient fake, CompactControlViewModel panel)
+    {
+        panel.SelectDynamicCommand.Execute(null);
+        Press(panel.StartDynamicCommand);
+    }
+
+    private static void ApplyFixed(FakeRuntimeUiClient fake, CompactControlViewModel panel)
+    {
+        panel.SelectFixedCommand.Execute(null);
+        Press(panel.ApplyFixedCommand);
+    }
 
     private static void RefuseFixed(FakeRuntimeUiClient fake, CompactControlViewModel panel)
     {

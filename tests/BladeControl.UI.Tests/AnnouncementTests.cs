@@ -77,6 +77,27 @@ public sealed class AnnouncementTests
         ear.Expect(ear.Shell.FansThermal.CurveEditor.LoadError);
     });
 
+    /// <summary>Said once, and its end is no news. The same words are news again after it.</summary>
+    [TestMethod]
+    public void ASuccessIsSpokenOnceAndItsEndIsSilent() => Listen(ear =>
+    {
+        ear.Shell.Performance.TrySelectMode("Silent");
+        ear.Shell.Performance.ApplyCommand.Execute(null);
+        ear.Expect(ear.Shell.Performance.StatusMessage);
+        ear.LetPass(8);
+        ear.ExpectNothing();
+        Assert.IsFalse(ear.Shell.Performance.HasStatusMessage);
+
+        for (int time = 0; time < 2; time++)
+        {
+            ear.Shell.Diagnostics.CopyDiagnosticsCommand.Execute(null);
+            ear.Expect("Diagnostics copied to the clipboard.");
+            ear.LetPass(8);
+            ear.ExpectNothing();
+            Assert.IsFalse(ear.Shell.Diagnostics.HasStatusMessage);
+        }
+    });
+
     /// <summary>The service hangs during an emergency and answers again.</summary>
     [TestMethod]
     public void ASilentServiceDoesNotRepeatTheEmergency() => Listen(ear =>
@@ -309,6 +330,12 @@ public sealed class AnnouncementTests
 
         internal void Poll() =>
             _connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
+
+        internal void LetPass(double seconds)
+        {
+            _passed += TimeSpan.FromSeconds(seconds);
+            Poll();
+        }
 
         /// <summary>The service gives no answer for longer than its last one counts.</summary>
         internal void FallSilent()
