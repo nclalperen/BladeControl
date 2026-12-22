@@ -41,6 +41,21 @@ public sealed class SmallPanelTests
     }
 
     [TestMethod]
+    public async Task ThePartAskedForLastIsOpenInBothWindows()
+    {
+        using ShellViewModel shell = await OpenAsync(new FakeRuntimeUiClient());
+        using var small = new CompactControlViewModel(shell);
+        small.SelectCustomCommand.Execute(null);
+        small.SelectDynamicCommand.Execute(null);
+
+        // The full window opens only now.
+        using var full = new CompactControlViewModel(shell, isInFullWindow: true);
+        Assert.AreEqual(PanelPart.Dynamic, full.OpenPart);
+        full.ShowLevelsCommand.Execute(null);
+        Assert.AreEqual(PanelPart.Levels, small.OpenPart);
+    }
+
+    [TestMethod]
     public async Task ARefusedFixedLeavesTheLevelsOpen()
     {
         FakeRuntimeUiClient client = InCustom();

@@ -1065,7 +1065,7 @@ public sealed class ViewModelPolicyTests
         foreach (string label in new[]
         {
             "Freshness", "Session telemetry", "Thermal session", "Fan target", "Reported fan state",
-            "Watchdog fan mode"
+            "Last watchdog fan mode"
         })
         {
             _ = shell.Row(label);

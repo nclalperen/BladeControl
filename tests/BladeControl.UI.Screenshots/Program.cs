@@ -252,7 +252,7 @@ internal static class Program
                 Pump.UntilIdle();
                 camera.Save(full, $"full-{scenario.Name}-{key.ToLowerInvariant()}");
                 names.Inspect(full, key, scenario.Name);
-                InspectFull($"{key}, {scenario.Name}", isLow: false);
+                InspectFull($"{key}, {scenario.Name}");
                 LayoutCheck.InspectLocked(full, $"{key}, {scenario.Name}", connection);
                 LayoutCheck.InspectMarks(full, $"{key}, {scenario.Name}", shell);
                 LayoutCheck.InspectStop(full, $"{key}, {scenario.Name}", connection);
@@ -299,7 +299,7 @@ internal static class Program
                 camera.Save(full, $"smallest-{scenario.Name}-{page.Key.ToLowerInvariant()}");
                 string place = $"{page.Key} in the smallest window, {scenario.Name}";
                 Settle();
-                InspectFull(place, isLow: true);
+                InspectFull(place);
                 LayoutCheck.InspectFirstLine(full, place, shell);
                 LayoutCheck.InspectStop(full, place, connection);
             }
@@ -309,7 +309,7 @@ internal static class Program
             full.CloseExplicitly();
         }
 
-        void InspectFull(string place, bool isLow)
+        void InspectFull(string place)
         {
             PanelView panel = full.Descendants().OfType<PanelView>().Single();
             LayoutCheck.InspectPanel(
@@ -318,7 +318,7 @@ internal static class Program
                 place,
                 scenario,
                 (CompactControlViewModel)panel.DataContext);
-            LayoutCheck.InspectLimits(panel, place, scenario, connection, isLow);
+            LayoutCheck.InspectLimits(panel, place, scenario, connection, isSmallPanel: false);
             LayoutCheck.InspectOnce(full, place);
             LayoutCheck.InspectWholeTexts(full, place);
         }

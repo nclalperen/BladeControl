@@ -136,15 +136,15 @@ internal static class LayoutCheck
     /// <param name="place">Names it in a problem.</param>
     /// <param name="scenario">What it has to show.</param>
     /// <param name="connection">What the service answered.</param>
-    /// <param name="isLow">
-    /// Whether it has the height the scenarios speak of. With more, there is always room for the graph.
+    /// <param name="isSmallPanel">
+    /// The scenarios speak of its height. The full window has more, so the graph may stay longer there.
     /// </param>
     public static void InspectLimits(
         FrameworkElement window,
         string place,
         Scenario scenario,
         RuntimeConnection connection,
-        bool isLow = true)
+        bool isSmallPanel = true)
     {
         bool runs = connection.ServiceAnswers && connection.RuntimeStateName == "Running";
         (string Chip, double? Mark)[] chips =
@@ -213,11 +213,10 @@ internal static class LayoutCheck
 
         HistoryGraph? graph = window.Descendants().OfType<HistoryGraph>()
             .FirstOrDefault(item => item.IsVisible);
-        bool? hasGraph = !isLow ? null
-            : scenario.Name.StartsWith("mix-", StringComparison.Ordinal)
+        bool? hasGraph = scenario.Name.StartsWith("mix-", StringComparison.Ordinal)
             ? false
             : scenario.HasGraph;
-        if (hasGraph is { } wanted && wanted != (graph is not null))
+        if (hasGraph is { } wanted && wanted != (graph is not null) && (wanted || isSmallPanel))
         {
             Found.Add($"{place}: {(wanted ? "does not show" : "shows")} the last two minutes");
         }
