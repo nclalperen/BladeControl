@@ -27,6 +27,11 @@ internal sealed record Scenario(
     /// <summary>The service still answers, but its temperatures are from ten seconds ago.</summary>
     public bool HasOldReadings { get; init; }
 
+    /// <summary>
+    /// The service stops answering after <see cref="Change"/>, for longer than its last word counts.
+    /// </summary>
+    public bool FallsSilent { get; init; }
+
     /// <summary>The app was started a moment ago, as at sign-in.</summary>
     public bool JustStarted { get; init; }
 
@@ -240,6 +245,16 @@ internal sealed record Scenario(
                 RejectReads(fake, shell);
             },
             ["Dashboard", "Fans"]),
+        new(
+            "emergency-no-answer",
+            SetDynamic,
+            (fake, _) => SetEmergency(fake, "EmergencyHandoff", Heat),
+            AllPages)
+        {
+            FallsSilent = true
+        },
+        new("dynamic-no-answer", SetDynamic, null, AllPages) { FallsSilent = true },
+        new("fixed-no-answer", SetFixed, null, AllPages) { FallsSilent = true },
         new("old-readings", SetDynamic, null, ["Dashboard", "Fans"]) { HasOldReadings = true },
         new(
             "changing",

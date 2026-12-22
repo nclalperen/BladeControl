@@ -21,6 +21,21 @@ public static class LiveRegion
             typeof(LiveRegion),
             new PropertyMetadata(null, OnAnnouncementChanged));
 
+    public static readonly DependencyProperty SubjectProperty =
+        DependencyProperty.RegisterAttached("Subject", typeof(string), typeof(LiveRegion));
+
+    public static string? GetSubject(DependencyObject element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        return (string?)element.GetValue(SubjectProperty);
+    }
+
+    public static void SetSubject(DependencyObject element, string? value)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        element.SetValue(SubjectProperty, value);
+    }
+
     public static string? GetAnnouncement(DependencyObject element)
     {
         ArgumentNullException.ThrowIfNull(element);

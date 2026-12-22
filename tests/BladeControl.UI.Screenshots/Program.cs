@@ -157,6 +157,15 @@ internal static class Program
             Poll();
         }
 
+        if (scenario.FallsSilent)
+        {
+            passed = TimeSpan.FromSeconds(26);
+            fake.RejectReadsWith = "The service did not answer.";
+            connection.SetWindowOnScreen(false);
+            connection.SetWindowOnScreen(true);
+            Pump.UntilIdle();
+        }
+
         var compact = new CompactControlWindow(compactModel);
         compact.Show();
         try
@@ -287,6 +296,11 @@ internal static class Program
         // Readings go stale after three seconds, which would put a warning in every picture.
         void Poll()
         {
+            if (passed > TimeSpan.Zero && scenario.FallsSilent)
+            {
+                return;
+            }
+
             fake.TelemetrySample = RuntimeUiSampleData.Telemetry(
                 timestamp: DateTimeOffset.UtcNow.AddSeconds(scenario.HasOldReadings ? -10 : 0));
             fake.Status = fake.Status with { LatestAuthoritativeTelemetry = fake.TelemetrySample };

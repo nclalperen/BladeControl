@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Reflection;
 using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
@@ -190,6 +192,171 @@ public sealed class FirstLineTests
         }
     }
 
+    /// <summary>
+    /// While the line says that nobody knows who has the fans, no other text in either window may
+    /// name someone, or show a fan target as the one in force.
+    /// </summary>
+    [TestMethod]
+    public async Task NothingElseNamesSomeoneWhileTheLineDoesNot()
+    {
+        var wrong = new SortedSet<string>(StringComparer.Ordinal);
+        int looked = 0;
+        foreach ((string state, string? profile) in new (string, string?)[]
+        {
+            ("Stopped", null), ("Stopped", "Fan/Fixed"), ("Starting", null),
+            ("Running", "Thermal/default"), ("Stopping", null), ("EmergencyHandoff", null),
+            ("Faulted", null), ("Odd", null)
+        })
+        {
+            foreach (string fans in new[] { "Auto Auto", "Auto Manual", "Manual Manual" })
+            {
+                foreach (string trouble in new[] { "", "old look", "failed look", "no answer" })
+                {
+                    using var bench = new Bench();
+                    string[] fan = fans.Split(' ');
+                    Set(bench.Client, "Stopped", null, 0, "Auto", "Auto");
+                    await bench.PollFor(1);
+
+                    // Also where the service still names the speed that it commanded last.
+                    Set(bench.Client, state, profile, 3500, fan[0], fan[1]);
+                    await bench.PollFor(11);
+                    await bench.Suffer(trouble);
+
+                    string title = bench.Shell.FirstLine.Title;
+                    if (title is not ("Not known who controls the fans." or
+                        "BladeControl can't confirm who controls the fans."))
+                    {
+                        continue;
+                    }
+
+                    looked++;
+                    foreach ((string place, string text) in Texts(bench))
+                    {
+                        if (NamesSomeone(text) && !(place == "Compact.FanValue" &&
+                            bench.Compact.FanCaption == "target · not confirmed"))
+                        {
+                            wrong.Add($"{state} {profile}, {trouble}: {place}: {text}");
+                        }
+                    }
+
+                    if (trouble == "no answer")
+                    {
+                        foreach (string label in new[]
+                        {
+                            bench.Shell.RuntimeStateLabel, bench.Shell.Dashboard.RuntimeState,
+                            bench.Shell.Dashboard.ThermalSession,
+                            bench.Shell.FansThermal.ThermalSession, bench.Compact.DynamicState
+                        })
+                        {
+                            if (label != Display.Unavailable &&
+                                !label.StartsWith("Last reported · ", StringComparison.Ordinal))
+                            {
+                                wrong.Add($"{state} {profile}: shown as the state now: {label}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Assert.IsTrue(looked >= 30, $"Only {looked} states were looked at.");
+        Assert.AreEqual(0, wrong.Count, string.Join(Environment.NewLine, wrong));
+    }
+
+    [DataTestMethod]
+    [DataRow("dynamic")]
+    [DataRow("fixed")]
+    public async Task TheTargetComesBackWithTheAnswer(string state)
+    {
+        using Bench bench = await Bench.InAsync(state);
+        string target = bench.Shell.Dashboard.FanTarget;
+        string footer = bench.Compact.FooterText;
+        ChartSeriesViewModel series = bench.Shell.Monitoring.FanTarget.Series[0];
+        Assert.AreEqual(target, series.LatestText);
+
+        await bench.Suffer("no answer");
+        Assert.AreEqual(Display.Unavailable, bench.Shell.Dashboard.FanTarget);
+        Assert.AreEqual(Display.Unavailable, bench.Shell.FansThermal.EffectiveFanTarget);
+        Assert.AreEqual(Display.Unavailable, series.LatestText);
+        Assert.IsTrue(series.Series.HasData, "The line that was drawn is history and stays.");
+        Assert.AreEqual(StatusTone.Warning, bench.Compact.FooterTone);
+        Assert.AreEqual(StatusTone.Warning, bench.Compact.FanTone);
+
+        await bench.PollFor(11);
+        Assert.AreEqual(target, bench.Shell.Dashboard.FanTarget);
+        Assert.AreEqual(target, series.LatestText);
+        Assert.AreEqual(footer, bench.Compact.FooterText);
+    }
+
+    /// <summary>The result of a command stays on screen, and it can say who has the fans.</summary>
+    [TestMethod]
+    public async Task AnOldRefusalStopsNamingSomeoneOnceThatIsNotKnown()
+    {
+        using Bench bench = await Bench.InAsync("firmware");
+        bench.Client.RejectCommandsWith = "The laptop did not answer.";
+        FansThermalViewModel fans = bench.Shell.FansThermal;
+        fans.Mode = CoolingMode.Fixed;
+        fans.ApplyFixedCommand.Execute(null);
+        await UiTestWait.UntilAsync(() => !fans.ApplyFixedCommand.IsRunning);
+        const string full =
+            "Fixed was not applied. The laptop controls the fans. The laptop did not answer.";
+        Assert.AreEqual(full, fans.StatusMessage);
+        string? spoken = bench.Shell.ResultAnnouncement;
+
+        await bench.Suffer("no answer");
+        const string rest = "Fixed was not applied. The laptop did not answer.";
+        Assert.AreEqual(rest, fans.StatusMessage);
+        Assert.AreEqual(rest, bench.Compact.OperationMessage);
+        Assert.AreEqual(spoken, bench.Shell.ResultAnnouncement, "Nothing new is spoken.");
+
+        await bench.PollFor(11);
+        Assert.AreEqual(full, fans.StatusMessage);
+    }
+
+    private static bool NamesSomeone(string text)
+    {
+        string rest = text.Replace("who controls the fans", string.Empty, StringComparison.Ordinal);
+        return new[]
+        {
+            "owns cooling", "controls the fans", "holds a", "Dynamic is running",
+            "Dynamic is already running", "Dynamic · ", "Fixed · ", "dynamic target",
+            3500.ToString("N0", CultureInfo.CurrentCulture)
+        }.Any(name => rest.Contains(name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Every text of the view models, but for the speeds someone chose and what the laptop itself
+    /// reports as its fan speed, which names nobody.
+    /// </summary>
+    private static IEnumerable<(string Place, string Text)> Texts(Bench bench)
+    {
+        foreach ((string name, object model) in new (string, object)[]
+        {
+            ("Shell", bench.Shell), ("Compact", bench.Compact), ("Dashboard", bench.Shell.Dashboard),
+            ("Fans", bench.Shell.FansThermal), ("Performance", bench.Shell.Performance),
+            ("Monitoring", bench.Shell.Monitoring)
+        })
+        {
+            foreach (PropertyInfo property in model.GetType().GetProperties()
+                .Where(item => item.PropertyType == typeof(string) &&
+                    item.GetIndexParameters().Length == 0 &&
+                    item.Name is not ("FixedSummary" or "FirmwareFan1Value" or "FirmwareFan2Value")))
+            {
+                if (property.GetValue(model) is string text)
+                {
+                    yield return ($"{name}.{property.Name}", text);
+                }
+            }
+        }
+
+        yield return ("Chart", bench.Shell.Monitoring.FanTarget.Series[0].LatestText);
+        bench.Shell.Diagnostics.Refresh();
+        foreach (DiagnosticItem item in bench.Shell.Diagnostics.Runtime.Items)
+        {
+            yield return ($"Diagnostics, {item.Label}", $"{item.Value} {item.Detail}");
+        }
+    }
+
     [TestMethod]
     public async Task AChangeFromOutsideReachesTheLineWithTheNextLook()
     {
@@ -330,6 +497,10 @@ public sealed class FirstLineTests
         string words = bench.Shell.FirstLine.Message.FullText;
         Assert.AreEqual(words, bench.Shell.EmergencyAnnouncement);
         Assert.AreEqual(words, bench.Compact.EmergencyAnnouncement);
+        Assert.AreEqual(
+            !state.StartsWith("lost", StringComparison.Ordinal),
+            bench.Shell.EmergencySubject is not null,
+            "Only an emergency or a fault is spoken once however its words change.");
 
         TroubleNotice? notice = TroubleNotice.For(bench.Shell.Connection);
         if (state.StartsWith("lost", StringComparison.Ordinal))

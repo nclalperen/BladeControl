@@ -236,6 +236,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         _ => null
     };
 
+    /// <summary>Which emergency or fault <see cref="EmergencyAnnouncement"/> is about.</summary>
+    public string? EmergencySubject { get; }
+
     /// <summary>
     /// What a screen reader says once a command is over, from whichever page ran it, or when a
     /// lost service is back.

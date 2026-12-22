@@ -26,12 +26,14 @@ internal static class LayoutCheck
     /// </summary>
     private static readonly Dictionary<string, Lowest> SmallPanel = new(StringComparer.Ordinal)
     {
+        ["dynamic-no-answer"] = new("Stop Dynamic Cooling", IsButton: true),
         ["dynamic-custom"] = new("Stop Dynamic Cooling", IsButton: true),
         ["emergency-custom"] = new("Stop Dynamic Cooling", IsButton: true),
         ["emergency-custom-clicked"] = new("Stop Dynamic Cooling", IsButton: true),
         ["emergency-custom-no-readings"] = new("Stop Dynamic Cooling", IsButton: true),
         ["emergency-heat"] = new("Stop Dynamic Cooling", IsButton: true),
         ["emergency-silent"] = new("Stop Dynamic Cooling", IsButton: true),
+        ["emergency-no-answer"] = new("Dynamic"),
         ["emergency-no-readings"] = new("Stop Dynamic Cooling", IsButton: true),
         ["emergency-then-offline"] = new("Not connected to the BladeControl service.", Lines: 2),
         ["emergency-unconfirmed"] = new("Stop Dynamic Cooling", IsButton: true),
@@ -43,6 +45,7 @@ internal static class LayoutCheck
         ["fixed"] = new("Apply Fixed", IsButton: true),
         ["fixed-chosen"] = new("Apply Fixed", IsButton: true),
         ["fixed-dynamic-chosen"] = new("Settings"),
+        ["fixed-no-answer"] = new("Apply Fixed", IsButton: true),
         ["fixed-not-known"] = new("Apply Fixed", IsButton: true),
         ["fixed-unconfirmed"] = new("Settings"),
         ["offline"] = new("Settings")
@@ -193,6 +196,48 @@ internal static class LayoutCheck
                 item.Content as string == button && IsAlwaysInView(window, item)))
         {
             Found.Add($"{place}: the first line does not show the button \"{button}\"");
+        }
+
+        InspectSubject(window, place, shell);
+        if (line.Title.StartsWith("Not known who controls the fans.", StringComparison.Ordinal))
+        {
+            InspectNobodyIsNamed(window, place);
+        }
+    }
+
+    /// <summary>What speaks about an emergency also knows which one, or it says it twice.</summary>
+    private static void InspectSubject(Window window, string place, ShellViewModel shell)
+    {
+        foreach (TextBlock text in window.Descendants().OfType<TextBlock>().Where(text =>
+            Controls.LiveRegion.GetAnnouncement(text) is not null &&
+            Controls.LiveRegion.GetSubject(text) != shell.EmergencySubject))
+        {
+            Found.Add($"{place}: \"{text.Text}\" does not know which emergency it speaks about");
+        }
+    }
+
+    /// <summary>
+    /// Nothing drawn anywhere names who has the fans, or a fan target as the one in force, while the
+    /// first line says that it is not known.
+    /// </summary>
+    private static void InspectNobodyIsNamed(Window window, string place)
+    {
+        string[] names =
+        [
+            "owns cooling", "the laptop controls the fans", "the laptop now controls the fans",
+            "holds a", "Dynamic is running", "Dynamic is already running", "Dynamic · ", "Fixed · ",
+            "dynamic target", $"Fixed {3500:N0}", $"{3400:N0} RPM"
+        ];
+        foreach (string words in window.Descendants().OfType<TextBlock>()
+            .Where(text => text.IsVisible)
+            .Select(text => text.Text)
+            .Concat(window.Descendants().OfType<Controls.TelemetryChart>()
+                .Where(chart => chart.IsVisible)
+                .Select(chart => Words(VisualTreeHelper.GetDrawing(chart))))
+            .Where(words => names.Any(name =>
+                words.Contains(name, StringComparison.OrdinalIgnoreCase))))
+        {
+            Found.Add($"{place}: it is not known who has the fans, but this is shown: \"{words}\"");
         }
     }
 
