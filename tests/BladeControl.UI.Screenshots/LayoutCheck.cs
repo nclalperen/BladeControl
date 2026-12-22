@@ -114,7 +114,7 @@ internal static class LayoutCheck
             foreach (double y in new[] { 0.1, 0.5, 0.9 })
             {
                 var at = new Point(place.X + (place.Width * x), place.Y + (place.Height * y));
-                if (VisualTreeHelper.HitTest(content, at)?.VisualHit is Visual top &&
+                if (TopmostAt(content, at) is { } top &&
                     top != element &&
                     !top.IsDescendantOf(element) &&
                     !top.IsAncestorOf(element))
@@ -125,6 +125,24 @@ internal static class LayoutCheck
         }
 
         return null;
+    }
+
+    /// <summary>What can be seen there. Without the filter a collapsed element counts too.</summary>
+    private static Visual? TopmostAt(FrameworkElement content, Point at)
+    {
+        Visual? top = null;
+        VisualTreeHelper.HitTest(
+            content,
+            item => item is UIElement { IsVisible: false }
+                ? HitTestFilterBehavior.ContinueSkipSelfAndChildren
+                : HitTestFilterBehavior.Continue,
+            hit =>
+            {
+                top = hit.VisualHit as Visual;
+                return HitTestResultBehavior.Stop;
+            },
+            new PointHitTestParameters(at));
+        return top;
     }
 
     /// <summary>Each chart's names must show at least the letters they showed in version 3.</summary>
