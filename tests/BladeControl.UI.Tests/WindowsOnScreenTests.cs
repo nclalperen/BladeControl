@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Threading;
 using BladeControl.UI.Services;
 
 namespace BladeControl.UI.Tests;
@@ -45,6 +46,11 @@ public sealed class WindowsOnScreenTests
             catch (Exception exception)
             {
                 failure = exception;
+            }
+            finally
+            {
+                // Closes what a failure left open. A window without its thread ends the test run.
+                Dispatcher.CurrentDispatcher.InvokeShutdown();
             }
         });
         thread.SetApartmentState(ApartmentState.STA);
