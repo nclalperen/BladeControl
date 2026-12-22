@@ -132,9 +132,12 @@ public sealed class StandaloneStopAfterSessionTests
         Assert.IsTrue(rig.Hardware.ModeState.IsKnownAuto);
     }
 
-    /// <summary>A failed return to Auto is still attempted once and reported, not retried.</summary>
+    /// <summary>
+    /// A stop tries the return to Auto once and reports the failure. The end of the service is a
+    /// new request and tries once more.
+    /// </summary>
     [TestMethod]
-    public async Task FailedFixedStopAfterASessionIsReportedAndNotRetried()
+    public async Task FailedFixedStopAfterASessionIsReportedAndTriedOnceMoreOnDispose()
     {
         RuntimeRig rig = new();
         BladeRuntime runtime = rig.CreateRuntime();
@@ -147,9 +150,10 @@ public sealed class StandaloneStopAfterSessionTests
         ThermalSessionResult? result = await runtime.StopThermalControlAsync();
         Assert.IsFalse(result!.Succeeded);
         Assert.AreEqual(RuntimeState.Faulted, runtime.State);
+        Assert.AreEqual(autoBefore + 1, rig.Hardware.AutoAttempts);
         await runtime.DisposeAsync();
 
-        Assert.AreEqual(autoBefore + 1, rig.Hardware.AutoAttempts);
+        Assert.AreEqual(autoBefore + 2, rig.Hardware.AutoAttempts);
     }
 
     [TestMethod]

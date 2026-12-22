@@ -609,6 +609,93 @@ public sealed class FanControlTests
         Assert.IsNull(state.OwnershipPerformanceMode);
     }
 
+    /// <summary>A single fan in Manual is given back, in the mode the laptop is in.</summary>
+    /// <remarks>Two modes leave none to keep, so both zones get Balanced then.</remarks>
+    [DataTestMethod]
+    [DataRow((byte)0x00, true, (byte)0x00, false, (byte)0x00, DisplayName = "Balanced, fan 1")]
+    [DataRow((byte)0x04, false, (byte)0x04, true, (byte)0x04, DisplayName = "Custom, fan 2")]
+    [DataRow((byte)0x05, true, (byte)0x05, false, (byte)0x05, DisplayName = "Silent, fan 1")]
+    [DataRow((byte)0x05, false, (byte)0x05, true, (byte)0x05, DisplayName = "Silent, fan 2")]
+    [DataRow((byte)0x05, true, (byte)0x04, false, (byte)0x00, DisplayName = "two modes, fan 1")]
+    public void AutoIsAcceptedWhenTheFansDiffer(
+        byte mode1,
+        bool fan1Manual,
+        byte mode2,
+        bool fan2Manual,
+        byte expectedMode)
+    {
+        using StatefulPerformanceTransport transport =
+            CreateDifferingTransport(mode1, fan1Manual, mode2, fan2Manual);
+
+        FanControlApplyResult result =
+            new RazerClient(transport).ApplyFanControlProfile(FanControlProfile.Auto);
+
+        Assert.IsTrue(result.Succeeded, result.Verification.Message);
+        Assert.IsTrue(result.FinalState!.IsAuto);
+        Assert.AreEqual(
+            new RazerPerformanceMode(expectedMode),
+            result.FinalState.Zone1Mode.PerformanceMode);
+        Assert.AreEqual(2, transport.WriteCount);
+    }
+
+    [TestMethod]
+    public void AutoThatFailsWhenTheFansDifferSaysSoAndStopsThere()
+    {
+        using StatefulPerformanceTransport transport =
+            CreateDifferingTransport(0x05, true, 0x05, false);
+        transport.FailWriteNumbers.Add(1);
+
+        FanControlApplyResult result =
+            new RazerClient(transport).ApplyFanControlProfile(FanControlProfile.Auto);
+
+        Assert.AreEqual(FanControlApplyOutcome.AutoRestorationFailed, result.Outcome);
+        Assert.AreEqual(1, transport.WriteCount);
+    }
+
+    [DataTestMethod]
+    [DataRow((byte)0x07, true, (byte)0x07, false, DisplayName = "unknown mode, fan 1")]
+    [DataRow((byte)0x05, true, (byte)0x07, false, DisplayName = "zone 2 unknown, fan 1")]
+    [DataRow((byte)0x05, false, (byte)0x04, false, DisplayName = "two modes, no fan in Manual")]
+    public void AutoIsStillRefusedWithoutAWriteInAnyOtherDifferingState(
+        byte mode1,
+        bool fan1Manual,
+        byte mode2,
+        bool fan2Manual)
+    {
+        using StatefulPerformanceTransport transport =
+            CreateDifferingTransport(mode1, fan1Manual, mode2, fan2Manual);
+
+        Assert.ThrowsException<FanControlStateException>(() =>
+            new RazerClient(transport).ApplyFanControlProfile(FanControlProfile.Auto));
+        Assert.AreEqual(0, transport.WriteCount);
+    }
+
+    [TestMethod]
+    public void FixedIsStillRefusedWhenTheFansDiffer()
+    {
+        using StatefulPerformanceTransport transport =
+            CreateDifferingTransport(0x05, true, 0x05, false);
+
+        Assert.ThrowsException<FanControlStateException>(() =>
+            new RazerClient(transport).ApplyFanControlProfile(
+                FanControlProfile.Fixed(new FanRpm(3000), new FanRpm(3000))));
+        Assert.AreEqual(0, transport.WriteCount);
+    }
+
+    private static StatefulPerformanceTransport CreateDifferingTransport(
+        byte mode1,
+        bool fan1Manual,
+        byte mode2,
+        bool fan2Manual)
+    {
+        StatefulPerformanceTransport transport =
+            CreateAutoTransport(new RazerPerformanceMode(mode1));
+        transport.Zone2Mode = new RazerPerformanceMode(mode2);
+        transport.Zone1FanMode = fan1Manual ? RazerFanMode.Manual : RazerFanMode.Auto;
+        transport.Zone2FanMode = fan2Manual ? RazerFanMode.Manual : RazerFanMode.Auto;
+        return transport;
+    }
+
     private static StatefulPerformanceTransport CreateAutoTransport(
         RazerPerformanceMode mode) => new(
             mode,

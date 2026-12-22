@@ -262,7 +262,7 @@ public sealed class RuntimeLifecycleTests
     }
 
     [TestMethod]
-    public async Task FailedStandaloneAutoShutdownIsNeverRetriedDuringDispose()
+    public async Task FailedStandaloneAutoShutdownIsTriedOnceMoreDuringDispose()
     {
         RuntimeRig rig = new();
         BladeRuntime runtime = rig.CreateRuntime();
@@ -274,7 +274,10 @@ public sealed class RuntimeLifecycleTests
         await runtime.DisposeAsync();
 
         Assert.IsFalse(result!.Succeeded);
-        Assert.AreEqual(1, rig.Hardware.AutoAttempts);
+        Assert.AreEqual(2, rig.Hardware.AutoAttempts, "One for the stop, one for the end.");
+        Assert.IsFalse(
+            rig.Hardware.Operations.Contains("Restore"),
+            "Without a confirmed Auto the performance state is left alone.");
     }
 
     [TestMethod]

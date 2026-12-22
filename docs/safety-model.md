@@ -2,22 +2,29 @@
 
 What BladeControl will and will not do to your machine's cooling, and why each rule exists.
 
-This document is normative. If the code and this file disagree, that is a bug in one of them.
+The rules with a test beside them are the promise. If the code and one of them disagree, that is a
+bug in one of the two. The rest explains the reasons and the usual course. The names in brackets are
+tests in the folder `tests`.
 
 ---
 
-## The one-sentence version
+## The short version
 
-BladeControl borrows fan control from firmware, holds it only while it can continuously prove
-it still has it, and gives it back the moment anything is uncertain.
+BladeControl borrows fan control from firmware. While **Dynamic** runs, it regularly checks that it
+still has the fans. It normally tries to give them back when that is in doubt, when the temperatures
+it needs stay missing, or when the laptop gets too hot.
+
+A **Fixed** speed has no such check. While it is on, the laptop may get hot, or other software may
+take the fans, without BladeControl noticing.
 
 ---
 
 ## What the software is actually controlling
 
 BladeControl asks the Razer firmware to switch both thermal zones from **Auto** (firmware
-decides fan speed) to **Manual** (BladeControl sets a target), then writes fan targets on a
-500 ms cadence from a temperature curve.
+decides fan speed) to **Manual** (BladeControl sets a target). Fixed then sets the speeds that were
+chosen. Dynamic decides on a target every 500 ms from a temperature curve and writes it if it has
+changed, normally not more than once a second.
 
 It does **not** modify firmware, disable any thermal protection, or reach below the documented
 Razer HID command set. The CPU's own throttling and the GPU's hardware slowdown and shutdown
@@ -28,8 +35,9 @@ that makes everything below merely the *first* line of defence rather than the o
 
 ## Taking ownership
 
-A session may only begin if every one of these holds. Any failure refuses the start, leaves the
-runtime `Stopped`, and sends **zero** writes to the hardware.
+This part is about Dynamic. A session may only begin if every one of these holds. If one does not,
+the start is refused with **zero** writes to the hardware. The runtime normally stays `Stopped`. It
+may end `Faulted` if the laptop cannot be read during the start.
 
 | Prerequisite | Why |
 |---|---|
@@ -53,20 +61,20 @@ firmware transition from a read sequence that straddled one, and nothing in the 
 they can — it refuses either way, because either way the captured state is not something to
 promise to restore.
 
-The fingerprint compared is exactly what restoration writes back: both zones' performance modes
-and the CPU and GPU levels. Fan mode is deliberately excluded — it is never restored, so it must
-not be able to destabilise an otherwise identical pair.
+The fingerprint compared is what restoration works from: both zones' performance modes and the CPU
+and GPU levels, which normally matter for Custom. Fan mode is deliberately excluded — it is never
+restored, so it must not be able to destabilise an otherwise identical pair.
 
-### The ownership gate is a fresh read, and it is last
+### The ownership gate is a fresh read
 
-Immediately before the first write, and after everything else has passed, BladeControl reads
-both zones' performance and fan mode (two GET `0x0D82` exchanges). Both zones must agree and
+After the checks above have passed, and shortly before the first write, BladeControl reads both
+zones' performance and fan mode (two GET `0x0D82` exchanges). Both zones must agree and
 both must report **Auto**.
 
 That same read also confirms the stabilised performance modes are still current, closing the
 window between adopting a restoration state and taking ownership without costing another read.
 
-Nothing capable of refusing the start sits between that read and the first write.
+The step that takes the fans reads the laptop itself before it writes, and may still refuse the start.
 
 ---
 
@@ -95,17 +103,20 @@ looks like protection.
 
 ## Holding ownership
 
+This part is about Dynamic.
+
 ### The graded response
 
-Heat is not a single cliff. Each sensor has its own ladder, and both are advanced every cycle
-so neither can be starved by the other reaching a threshold first.
+Heat is not a single cliff. Each sensor has its own ladder, and a cycle with valid readings advances
+both, so neither can be starved by the other reaching a threshold first. To hand back is a try, as
+described in *Giving ownership back*.
 
 | CPU | Action |
 |---|---|
 | ≥ 90 °C | maximum validated fan target; keep control |
 | ≤ 85 °C × 3 samples | release the override |
 | ≥ 95 °C × 3 samples | hand back to firmware Auto |
-| ≥ 100 °C × 1 sample | hand back immediately |
+| ≥ 100 °C × 1 sample | hand back at the first sample |
 
 The GPU ladder is **not one table**. Its thresholds are derived from the thermal target the
 driver is currently enforcing, and that target follows the performance mode, so the mode in
@@ -120,13 +131,14 @@ Reading only the second row would understate every Balanced threshold by twelve 
 session runs in whichever mode the machine was already in — since v0.1.1 taking fan ownership
 does not move it to Balanced — and changing mode during a session changes the row:
 
-- The limits are discovered again. At every rung the **stricter** of the old and new limits
-  applies at once.
+- The limits are discovered again. Once that has succeeded, the **stricter** of the old and new
+  limits applies at each rung. After a change from outside, the discovery may come up to about five
+  seconds later.
 - The ladder relaxes only when a second discovery, at least five seconds later, reports the same
   limits. How quickly the driver follows a mode change has not been measured, so one reading is
   not trusted to raise a threshold.
-- If the new mode does not qualify, the fans go back to firmware Auto and the emergency latch is
-  set, exactly as if it had failed to qualify at the start.
+- If the new mode does not qualify, BladeControl tries to give the fans back to firmware Auto and
+  sets the emergency latch.
 
 A session that has just started treats its first reading the same way, since the mode may have been
 changed a moment earlier. Outside Balanced it uses the lower row until a second reading confirms
@@ -160,18 +172,19 @@ The mode check is there because the GPU thermal limits are derived from the mode
 target — 87/89/92 in Balanced, 75/77/80 in Silent and Custom. A mode change from outside leaves
 the fan mode untouched, so ownership would look intact while the ladder used limits that no
 longer describe the machine. The limits are therefore derived again, as described above, and the
-session continues; it ends only if the new mode does not qualify. A change made through
+session normally continues. It ends if the new mode does not qualify, and it may also end if the
+laptop or its limits cannot be read after the change. A change made through
 BladeControl, including one to the CPU or GPU level inside Custom, does not wait for the
 watchdog: the limits are derived again before the change is reported as applied.
 
 When a fan write has *just* read that same state, its observation may answer the deadline
 instead of issuing a second identical pair — but only if its measured age is within one control
-period. Ownership is never inferred from a write having succeeded, the pre-write observation is
-never reused, and the observation is discarded every cycle.
+period. Ownership is never inferred from a write having succeeded, the pre-write observation does
+not count, and the observation is discarded every cycle.
 
-### Every write is verified
+### A new fan target is verified
 
-A fan-target change issues exactly eight HID exchanges:
+A change of the fan target by Dynamic that succeeds issues exactly eight HID exchanges:
 
 ```
 0x0D82 ×2   ownership still Manual, zones agree, mode known
@@ -180,46 +193,117 @@ A fan-target change issues exactly eight HID exchanges:
 0x0D82 ×2   ownership still held, zones still agree
 ```
 
-If any check fails, the fans go back to firmware Auto immediately.
+If one of these checks fails, BladeControl tries in the same cycle to give the fans back to firmware
+Auto.
 
 ---
 
 ## Giving ownership back
 
-Whether a session ends normally, by emergency, or because the service is stopping, the order is
-always the same:
+A handover is the try to give both fans back to firmware **Auto**. Besides the cases in rule 1, one may
+come when Fixed or Dynamic fails while taking the fans, when **Firmware** is chosen, and when the
+service finds a fan in Manual at its start.
 
-1. establish firmware **Auto** — cooling belongs to firmware again
-2. restore the performance state
-3. only then report the session finished
+"Stop" below means the request to the service that Stop in the app and the command `stop-thermal` both
+send. The app offers Stop only while the service says `Running`, `Faulted` or `EmergencyHandoff`. While
+Fixed is on, and after a Fixed that failed and left a fan in Manual, the service normally says
+`Stopped`. The app then offers **Firmware** and no Stop; a Stop can be sent with `stop-thermal`.
+(`EveryNonStoppedStateGatesStaticWrites`, `DynamicCannotBeStartedWhileFixedIsInForce`,
+`AFixedThatFailsInManualIsRememberedAndFirmwareEndsIt`. Read in the code, not shown by a test: the app
+offers no Stop in `Stopped`.)
 
-A **Fixed** fan profile holds Manual too, and stopping the service returns it the same way,
-whatever ran before it.
+### The rules
 
-The performance state restored is the one captured at the start, unless it was changed during the
-session. A change is treated as the new choice, and stopping keeps it. That holds for an
-emergency handoff too, including one caused by the change itself. If the new state is one
-BladeControl cannot write back, the earlier state is restored and the event log says why.
+1. **BladeControl tries to give the fans back.** While Dynamic or Fixed holds the fans, a Stop and an
+   orderly end of the service each try to give them back. That also holds for a Fixed that follows a
+   finished Dynamic. With Fixed on, the app normally offers **Firmware** and no Stop: Firmware tries it
+   too, and so does `stop-thermal`. An emergency of a running Dynamic tries it too.
+   (Stop: `NormalStopReturnsAutoBeforeRestoringPerformance`,
+   `StandaloneFixedFanProfileIsRecoveredOnRuntimeShutdown`,
+   `FixedAfterAFinishedSessionIsReturnedToAutoOnStop`. End of the service:
+   `TheEndOfTheServiceTriesOnceInAll`, `FixedAfterAFinishedSessionIsReturnedToAutoOnDispose`.
+   Firmware: `DynamicCannotBeStartedWhileFixedIsInForce` for the app,
+   `FirmwareGivesBackASingleFanAndOpensTheRestAgain` for the service. Emergency:
+   `TwoMissingSensorSamplesCauseOneEmergencyHandoff`,
+   `TjunctionTemperatureCausesImmediateEmergencyHandoff`, `AFailedWatchdogReadStillWritesAuto`.)
+2. **The fans come first.** The step that puts the performance state back runs only after both fans
+   were read in Auto.
+   (Dynamic: `AutoRecoveryFailurePreventsAllFurtherWrites`. Fixed:
+   `FailedStandaloneAutoShutdownIsTriedOnceMoreDuringDispose`. Firmware:
+   `FirmwareThatFailsForASingleFanCanBeChosenAgain`.)
+3. **Completed means confirmed.** A handover is reported as completed only after both fans were read
+   in Auto. It may be reported as failed although they are in Auto.
+   (Dynamic: `FailedAutoHandoffEndsInFaulted`, `StoppingDynamicWithAFailingHandoverEndsFaulted`.
+   Fixed: `StoppingFixedWithAFailingHandoverEndsFaulted`. Firmware:
+   `FirmwareThatFailsForASingleFanCanBeChosenAgain`. Start of the service:
+   `AStartThatCannotGiveASingleFanBackEndsFaulted`.)
+4. **One request is one try.** A failed write that was to give a fan back is not repeated in it. If
+   that was the write for the first fan, the second fan is not tried. Another try comes only with a
+   new request such as Stop or Firmware, at the end of the service, or at its next start. After a Stop
+   whose handover failed the service is `Faulted`. The new try there is another Stop, which the app
+   offers in that state.
+   (`EachNewStopTriesAFailedHandoverOnceMore`, `AHandoverThatFailsInTheLoopEndsFaultedAndLocked`,
+   `FailedAutoRecoveryStopsAfterFirstFailedRecoveryWrite`,
+   `FirmwareThatFailsForASingleFanCanBeChosenAgain`, `TheEndOfTheServiceTriesOnceInAll`,
+   `AStartThatCannotGiveASingleFanBackEndsFaulted`, `AStartGivesBackASingleFanAndKeepsTheMode`. For the
+   app: `EveryNonStoppedStateGatesStaticWrites`. Read in the code, not shown by a test: in `Faulted` the
+   app does not offer Firmware, and the service refuses it.)
+5. **A new Stop is a new try.** After a handover of Fixed or Dynamic that was not confirmed, each new
+   Stop tries once more, and so does an orderly end of the service, once in all. If a Stop of Fixed got
+   Auto confirmed and only restoring the performance state failed, a new Stop writes nothing.
+   (`EachNewStopTriesAFailedHandoverOnceMore`, `AStopTriesAgainAfterADynamicThatFailedToStart`,
+   `TheEndOfTheServiceTriesOnceInAll`, `AFailedRestoreAfterAConfirmedHandoverIsNotTriedAgain`)
+6. **Dynamic does not fight for the fans.** If its regular check finds both fans in Auto, in one known
+   performance mode, Dynamic ends without a handover, and a later Stop writes nothing.
+   (`ExternalManualToAutoChangeStopsWithoutFightingController`,
+   `AStopWritesNothingOnceOtherSoftwareHasTakenTheFans`)
+7. **A Stop does not open the lock.** That also holds for a Stop that works after an emergency.
+   (`AStopThatWorksAfterAnEmergencyKeepsTheLock`)
+8. **Firmware takes a single fan too.** That one fan is in Manual and the other in Auto is no reason to
+   refuse it, as long as both performance modes are known and the service says `Stopped` (no Dynamic,
+   no fault, no lock). With an unknown mode it writes nothing. Once both fans were read in Auto,
+   Firmware ends Fixed even if BladeControl cannot write the CPU level from before Fixed. Fixed is not
+   called over if a reading right after that finds one fan in Manual again.
+   (`FirmwareGivesBackASingleFanAndOpensTheRestAgain`, `AutoIsAcceptedWhenTheFansDiffer`,
+   `UnsafeCurrentModeCombinationStopsBeforeSet`,
+   `AutoIsStillRefusedWithoutAWriteInAnyOtherDifferingState`,
+   `FirmwareEndsAFixedWhoseOldLevelCannotBeWritten`,
+   `FirmwareDoesNotEndAFixedWhenAFanIsFoundInManualAgain`)
+9. **The start of the service clears up.** A service that finds a fan in Manual at its start tries once
+   to give both back. The performance mode is normally kept, or becomes Balanced if the two zones report
+   different ones. If it finds an unknown performance mode there, it writes nothing and does not start.
+   (`AStartGivesBackASingleFanAndKeepsTheMode`, `AStartGivesFansBackInBalancedWhenTheModesDiffer`,
+   `AStartThatCannotGiveASingleFanBackEndsFaulted`,
+   `AStartInAnyOtherStateIsRefusedWithoutAWrite`)
 
-The captured *fan mode* is never restored. If a session began while the machine happened to be
-in Manual, it does not put it back into Manual — it leaves firmware in control.
+### The usual course
 
-A service that starts and finds a fan still in Manual, one or both, tries once to give both back
-before it does anything else. The performance mode is kept if both zones report the same one;
-otherwise the laptop goes to Balanced. If a mode is unknown, nothing is written and the start is
-refused.
+Normally the performance state from the start returns, or the one chosen in BladeControl since: the
+mode and, for Custom, the CPU and GPU levels. Dynamic normally also keeps a mode chosen elsewhere,
+once its regular check has seen it. Restoring can fail or be left out, and the laptop may then stay in
+another mode, for example Balanced. After a handover that was not confirmed the fans may stay at their
+last speed, and BladeControl may not notice what other software does with them. A new try may then
+write over what that software has set, both the fan mode and the performance mode. After a crash the
+fans may stay in Manual until the service starts again and tries.
 
 ### Emergency handoff is success, not failure
 
-A handoff that reached verified firmware Auto is reported as `EmergencyHandoff`, distinct from
-`Faulted`. The protection working is not the same event as the protection being unable to run,
-and conflating them made a correct safety action look like a broken runtime.
-If the laptop cannot be read first, Auto is still written once, and only a read afterwards counts
-as success.
+An emergency handoff of a running Dynamic that reached verified firmware Auto is reported as
+`EmergencyHandoff`, distinct from `Faulted`
+(`SuccessfulAutoHandoffEndsInEmergencyHandoffNotFaulted`). The protection working is not the same
+event as the protection being unable to run, and conflating them made a correct safety action look
+like a broken runtime.
 
-The runtime latches in that state and will not resume on its own. The lock stays until the service
-starts anew, which normally needs a person. If the service itself fails after an emergency, Windows
-starts it again without the lock; Dynamic then stays off until someone starts it.
+If the laptop cannot be read first, Auto is normally still written once, and a read afterwards decides
+(`AFailedWatchdogReadStillWritesAuto`).
+
+The runtime latches in that state and will not resume on its own
+(`EmergencyHandoffDoesNotAutomaticallyRestartThermalControl`). The lock stays until the
+service starts anew, which normally needs a person. If the emergency handoff itself was not confirmed,
+the state is `Faulted`. A later Stop that works turns that into `EmergencyHandoff`, and the lock stays
+(`AStopThatWorksAfterAnEmergencyKeepsTheLock`). If the service itself fails after an emergency, Windows
+normally starts it again, without the lock, but may leave it stopped if it keeps failing. Dynamic then
+normally stays off until someone starts it.
 
 ---
 
@@ -229,8 +313,9 @@ starts it again without the lock; Dynamic then stays off until someone starts it
   fan RPM is not available on the validated hardware through any read-only source examined, and
   the product reports it as unavailable rather than presenting a number that would agree with
   itself whatever the fans were doing.
-- **Only a running session reports current readings.** Stopped, Faulted and EmergencyHandoff all
-  present the last thing observed, labelled as history.
+- **The status report labels history as history**
+  (`StoppedRuntimeStatusLabelsDiagnosticValuesAsHistorical`). While no session runs, it normally
+  presents the last thing observed. The app's windows may show fresh temperatures then.
 - **Absence is not zero.** A metric a runtime did not report is shown as not reported.
 
 ---

@@ -148,6 +148,12 @@ public sealed class FanControlState
     /// <summary>Both zones agree and hold Auto, in whatever performance mode.</summary>
     public bool IsAuto => ZonesAgree && Zone1Mode.FanMode == RazerFanMode.Auto;
 
+    /// <summary>At least one fan is in Manual, whatever the other one is in.</summary>
+    /// <remarks>What a handover that stopped after the first zone leaves.</remarks>
+    public bool HasFanInManual =>
+        Zone1Mode.FanMode == RazerFanMode.Manual ||
+        Zone2Mode.FanMode == RazerFanMode.Manual;
+
     /// <summary>
     /// The performance mode ownership should be taken in, or null when there is not one.
     /// </summary>

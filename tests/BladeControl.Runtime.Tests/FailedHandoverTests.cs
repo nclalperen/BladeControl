@@ -274,6 +274,424 @@ public sealed class FailedHandoverTests
         rig.AssertMachineIs(RazerPerformanceMode.Custom, RazerFanMode.Auto);
     }
 
+    // --- A way out after a Fixed that left one fan in Manual -----------------------------------
+
+    /// <summary>
+    /// The first failing write leaves Fixed half applied, the second stops the return to Auto.
+    /// Firmware is offered then, and used to be refused because the two fans differ.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(2, 3, true, DisplayName = "fan 1 left in Manual")]
+    [DataRow(3, 5, false, DisplayName = "fan 2 left in Manual")]
+    public async Task FirmwareGivesBackASingleFanAndOpensTheRestAgain(
+        int failingWrite,
+        int failingReturn,
+        bool fan1Manual)
+    {
+        await using Rig rig = new(RazerPerformanceMode.Custom, Silent);
+        rig.FailFixed(failingWrite, failingReturn);
+        Assert.AreEqual(
+            fan1Manual ? RazerFanMode.Manual : RazerFanMode.Auto,
+            rig.Transport.Zone1FanMode);
+        Assert.AreEqual(
+            fan1Manual ? RazerFanMode.Auto : RazerFanMode.Manual,
+            rig.Transport.Zone2FanMode);
+        rig.AssertFixedIsRemembered();
+
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(FanControlProfile.Auto).Succeeded);
+
+        rig.AssertMachineIs(RazerPerformanceMode.Custom, RazerFanMode.Auto);
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual(RuntimeState.Stopped, status.State);
+        Assert.IsNull(status.CurrentProfile);
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(Fixed3000).Succeeded);
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(FanControlProfile.Auto).Succeeded);
+        rig.Runtime.StartThermalControl();
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+    }
+
+    [TestMethod]
+    public async Task FirmwareThatFailsForASingleFanCanBeChosenAgain()
+    {
+        await using Rig rig = new(RazerPerformanceMode.Custom, Silent);
+        rig.FailFixed(3, 5);
+        int writes = rig.Transport.WriteCount;
+        rig.Transport.FailWriteNumbers.Add(writes + 1);
+
+        FanControlApplyResult failed = rig.Runtime.ApplyFanProfile(FanControlProfile.Auto);
+
+        Assert.AreEqual(FanControlApplyOutcome.AutoRestorationFailed, failed.Outcome);
+        Assert.AreEqual(writes + 1, rig.Transport.WriteCount, "Not on to zone 2.");
+        rig.AssertFixedIsRemembered();
+
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(FanControlProfile.Auto).Succeeded);
+        rig.AssertMachineIs(RazerPerformanceMode.Custom, RazerFanMode.Auto);
+    }
+
+    // --- Firmware when the old performance state cannot be put back ----------------------------
+
+    /// <summary>
+    /// Fixed changes neither mode nor levels, so a level BladeControl cannot write is still there
+    /// and nothing has to be put back.
+    /// </summary>
+    [TestMethod]
+    public async Task FirmwareEndsAFixedWhoseOldLevelCannotBeWritten()
+    {
+        await using Rig rig = Rig.FixedInOverclock();
+        int writes = rig.Transport.WriteCount;
+
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(FanControlProfile.Auto).Succeeded);
+
+        Assert.AreEqual("1:Custom 2:Custom", rig.AutoWrites);
+        Assert.AreEqual(writes + 2, rig.Transport.WriteCount, "Only the two Auto writes.");
+        rig.AssertMachineIs(RazerPerformanceMode.Custom, RazerFanMode.Auto);
+        Assert.AreEqual(RazerCpuPerformanceLevel.Overclock, rig.Transport.CpuLevel);
+        Assert.AreEqual(RazerGpuPerformanceLevel.Low, rig.Transport.GpuLevel);
+        Assert.IsFalse(
+            rig.Runtime.GetStatus().RecentEvents.OfType<RecoveryResultEvent>().Any(),
+            "Nothing was lost, so there is nothing to report.");
+        rig.AssertFixedIsOverAndCanBeChosenAgain();
+    }
+
+    /// <summary>
+    /// The old state cannot be written, so the laptop stays in the mode the other program chose.
+    /// </summary>
+    [TestMethod]
+    public async Task FirmwareEndsAFixedAndNamesTheStateItCouldNotPutBack()
+    {
+        await using Rig rig = Rig.FixedInOverclock();
+        rig.Transport.Zone1Mode = RazerPerformanceMode.Balanced;
+        rig.Transport.Zone2Mode = RazerPerformanceMode.Balanced;
+
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(FanControlProfile.Auto).Succeeded);
+
+        rig.AssertMachineIs(RazerPerformanceMode.Balanced, RazerFanMode.Auto);
+        Assert.AreEqual("1:Balanced 2:Balanced", rig.AutoWrites);
+        RecoveryResultEvent notPutBack = rig.Runtime.GetStatus().RecentEvents
+            .OfType<RecoveryResultEvent>()
+            .Single();
+        Assert.IsFalse(notPutBack.Succeeded);
+        StringAssert.Contains(
+            notPutBack.Message,
+            "Not put back: zone 1 Custom, zone 2 Custom, CPU Overclock, GPU Low.");
+        StringAssert.Contains(notPutBack.Message, "Now: zone 1 Balanced, zone 2 Balanced");
+        rig.AssertFixedIsOverAndCanBeChosenAgain();
+    }
+
+    /// <summary>
+    /// Once Auto is confirmed, putting the old state back reads the laptop twice. Neither
+    /// reading can undo that the laptop has the fans.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(1, DisplayName = "the first reading")]
+    [DataRow(2, DisplayName = "the second reading")]
+    public async Task FirmwareEndsAFixedWhenAReadingFailsAfterAutoWasConfirmed(int failingReading)
+    {
+        await using Rig rig = new(RazerPerformanceMode.Custom, Silent);
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(Fixed3000).Succeeded);
+        rig.FailOnceTheLaptopHasTheFans(
+            afterCalls: failingReading * CallsPerRead,
+            forGood: false);
+
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(FanControlProfile.Auto).Succeeded);
+
+        Assert.AreEqual(1, rig.Transport.FailCallNumbers.Count, "The reading was reached.");
+        rig.AssertMachineIs(RazerPerformanceMode.Custom, RazerFanMode.Auto);
+        rig.LetEverythingWork();
+        rig.AssertFixedIsOverAndCanBeChosenAgain();
+    }
+
+    /// <summary>
+    /// The write for the second fan takes effect, but its answer is wrong. Both fans read back
+    /// as Auto, and the mode another program changed is put back as after any other handover.
+    /// </summary>
+    [TestMethod]
+    public async Task FirmwareEndsAFixedWhenTheLastAutoWriteReportsAnErrorButWorked()
+    {
+        await using Rig rig = new(RazerPerformanceMode.Custom, Silent);
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(Fixed3000).Succeeded);
+        rig.Transport.Zone1Mode = RazerPerformanceMode.Balanced;
+        rig.Transport.Zone2Mode = RazerPerformanceMode.Balanced;
+        rig.Transport.WrongEchoWriteNumbers.Add(rig.Transport.WriteCount + 2);
+
+        FanControlApplyResult result = rig.Runtime.ApplyFanProfile(FanControlProfile.Auto);
+
+        Assert.AreEqual(FanControlApplyOutcome.AutoRestored, result.Outcome);
+        rig.AssertMachineIs(RazerPerformanceMode.Custom, RazerFanMode.Auto);
+        rig.AssertFixedIsOverAndCanBeChosenAgain();
+    }
+
+    /// <summary>
+    /// Other software takes a fan again after Auto was confirmed, and one of the two readings of
+    /// the restore shows it. The laptop does not have the fans then, so Fixed is not over.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(1, true, DisplayName = "fan 1, seen by the first reading")]
+    [DataRow(1, false, DisplayName = "fan 2, seen by the first reading")]
+    [DataRow(2, true, DisplayName = "fan 1, seen by the second reading")]
+    [DataRow(2, false, DisplayName = "fan 2, seen by the second reading")]
+    public async Task FirmwareDoesNotEndAFixedWhenAFanIsFoundInManualAgain(
+        int reading,
+        bool fan1)
+    {
+        await using Rig rig = new(RazerPerformanceMode.Custom, Silent);
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(Fixed3000).Succeeded);
+        rig.TakeAFanOnceTheLaptopHasTheFans(afterCalls: reading * CallsPerRead, fan1);
+
+        Exception? refusal = null;
+        try
+        {
+            _ = rig.Runtime.ApplyFanProfile(FanControlProfile.Auto);
+        }
+        catch (Exception exception)
+        {
+            refusal = exception;
+        }
+
+        Assert.AreEqual(
+            RazerFanMode.Manual,
+            fan1 ? rig.Transport.Zone1FanMode : rig.Transport.Zone2FanMode,
+            "The reading was reached.");
+        Assert.IsNotNull(refusal, "Firmware must not be reported as done.");
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual("Fan/Fixed", status.CurrentProfile);
+        Assert.IsFalse(status.RecentEvents.OfType<RecoveryResultEvent>().Any());
+        if (reading == 2)
+        {
+            Assert.AreEqual(RuntimeState.Faulted, status.State);
+            return;
+        }
+
+        Assert.AreEqual(RuntimeState.Stopped, status.State);
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(FanControlProfile.Auto).Succeeded);
+        rig.AssertMachineIs(RazerPerformanceMode.Custom, RazerFanMode.Auto);
+        rig.AssertFixedIsOverAndCanBeChosenAgain();
+    }
+
+    // --- A new stop after a handover that was not confirmed ------------------------------------
+
+    [DataTestMethod]
+    [DataRow(false, DisplayName = "Fixed")]
+    [DataRow(true, DisplayName = "Dynamic")]
+    public async Task EachNewStopTriesAFailedHandoverOnceMore(bool dynamic)
+    {
+        await using Rig rig = Rig.Holding(dynamic);
+        rig.FailEveryCall();
+
+        for (int stop = 1; stop <= 3; stop++)
+        {
+            ThermalSessionResult? failed = await rig.Runtime.StopThermalControlAsync();
+            Assert.IsFalse(failed!.Succeeded);
+            Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State);
+            Assert.AreEqual(
+                string.Join(" ", Enumerable.Repeat("1:Balanced", stop)),
+                rig.AutoWrites,
+                "One try for each stop, and not on to zone 2.");
+        }
+
+        rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Manual);
+        rig.LetEverythingWork();
+        ThermalSessionResult? result = await rig.Runtime.StopThermalControlAsync();
+
+        Assert.IsTrue(result!.Succeeded, result.Message);
+        Assert.AreEqual(RuntimeState.Stopped, rig.Runtime.State);
+        Assert.IsNull(rig.Runtime.GetStatus().LastFailureReason);
+        Assert.IsNull(rig.Runtime.GetStatus().CurrentProfile);
+        rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Auto);
+        StringAssert.EndsWith(rig.AutoWrites, "1:Balanced 1:Silent 2:Silent");
+
+        int writes = rig.Transport.WriteCount;
+        _ = await rig.Runtime.StopThermalControlAsync();
+        Assert.AreEqual(writes, rig.Transport.WriteCount, "Nothing is left to hand back.");
+        rig.Runtime.StartThermalControl();
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+    }
+
+    /// <summary>The laptop gets its fans back, but the emergency keeps its lock.</summary>
+    [DataTestMethod]
+    [DataRow(false, DisplayName = "found by the watchdog")]
+    [DataRow(true, DisplayName = "found by the controller")]
+    public async Task AStopThatWorksAfterAnEmergencyKeepsTheLock(bool tooHot)
+    {
+        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await rig.RunFor(4);
+        if (tooHot)
+        {
+            rig.Telemetry.FixedCpuTemperature = 100;
+        }
+
+        rig.FailEveryCall();
+        await rig.RunFor(2);
+        Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State);
+        Assert.AreEqual("1:Balanced", rig.AutoWrites);
+
+        ThermalSessionResult? failed = await rig.Runtime.StopThermalControlAsync();
+        Assert.IsFalse(failed!.Succeeded);
+        Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State);
+        Assert.AreEqual("1:Balanced 1:Balanced", rig.AutoWrites);
+
+        rig.LetEverythingWork();
+        ThermalSessionResult? result = await rig.Runtime.StopThermalControlAsync();
+
+        Assert.IsTrue(result!.Succeeded, result.Message);
+        rig.AssertMachineIs(RazerPerformanceMode.Balanced, RazerFanMode.Auto);
+        Assert.AreEqual("1:Balanced 1:Balanced 1:Balanced 2:Balanced", rig.AutoWrites);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.IsNull(status.LastFailureReason);
+        StringAssert.StartsWith(
+            status.EmergencyStatus,
+            "Emergency handoff to Balanced + Auto completed: ");
+        rig.AssertLocked();
+
+        int writes = rig.Transport.WriteCount;
+        _ = await rig.Runtime.StopThermalControlAsync();
+        Assert.AreEqual(writes, rig.Transport.WriteCount);
+        rig.AssertLocked();
+    }
+
+    /// <summary>
+    /// Here the failed handover is the one that a failed fan speed makes itself. Writes 5 and 6
+    /// are the first new speed after the start and the return of zone 1 to Auto.
+    /// </summary>
+    [TestMethod]
+    public async Task AStopTriesAgainAfterAFanSpeedThatCouldNotBeTakenBack()
+    {
+        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        rig.Transport.FailWriteNumbers.UnionWith([5, 6]);
+        rig.Telemetry.FixedCpuTemperature = 75;
+        await rig.RunFor(20);
+        Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State);
+        Assert.AreEqual("1:Balanced", rig.AutoWrites);
+
+        ThermalSessionResult? result = await rig.Runtime.StopThermalControlAsync();
+
+        Assert.IsTrue(result!.Succeeded, result.Message);
+        rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Auto);
+        Assert.AreEqual("1:Balanced 1:Silent 2:Silent", rig.AutoWrites);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        rig.AssertLocked();
+    }
+
+    /// <summary>Writes 3 and 4 are the first fan speed and the return of zone 1 to Auto.</summary>
+    [TestMethod]
+    public async Task AStopTriesAgainAfterADynamicThatFailedToStart()
+    {
+        await using Rig rig = new(RazerPerformanceMode.Silent, Silent);
+        rig.Transport.FailWriteNumbers.UnionWith([3, 4]);
+        Assert.ThrowsException<InvalidOperationException>(rig.Runtime.StartThermalControl);
+        Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State);
+        rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Manual);
+
+        ThermalSessionResult? result = await rig.Runtime.StopThermalControlAsync();
+
+        Assert.IsTrue(result!.Succeeded, result.Message);
+        rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Auto);
+        Assert.AreEqual("1:Silent 1:Silent 2:Silent", rig.AutoWrites);
+        Assert.AreEqual(RuntimeState.Stopped, rig.Runtime.State);
+    }
+
+    /// <summary>
+    /// The end of the service asks twice, first through the dispatcher and then in the runtime.
+    /// That is one request.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(false, false, 1, DisplayName = "Fixed, never stopped before")]
+    [DataRow(true, false, 1, DisplayName = "Dynamic, never stopped before")]
+    [DataRow(false, true, 2, DisplayName = "Fixed, after a failed stop")]
+    [DataRow(true, true, 2, DisplayName = "Dynamic, after a failed stop")]
+    public async Task TheEndOfTheServiceTriesOnceInAll(bool dynamic, bool stopFirst, int tries)
+    {
+        await using Rig rig = Rig.Holding(dynamic);
+        rig.FailEveryCall();
+        if (stopFirst)
+        {
+            _ = await rig.Runtime.StopThermalControlAsync();
+        }
+
+        await rig.EndTheService();
+
+        Assert.AreEqual(
+            string.Join(" ", Enumerable.Repeat("1:Balanced", tries)),
+            rig.AutoWrites);
+    }
+
+    [DataTestMethod]
+    [DataRow(false, DisplayName = "Fixed")]
+    [DataRow(true, DisplayName = "Dynamic")]
+    public async Task TheEndOfTheServiceGivesTheFansBackAfterAFailedStop(bool dynamic)
+    {
+        await using Rig rig = Rig.Holding(dynamic);
+        rig.FailEveryCall();
+        _ = await rig.Runtime.StopThermalControlAsync();
+        rig.LetEverythingWork();
+
+        await rig.EndTheService();
+
+        rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Auto);
+        Assert.AreEqual("1:Balanced 1:Silent 2:Silent", rig.AutoWrites);
+    }
+
+    /// <summary>The laptop has the fans, so there is no handover left to try.</summary>
+    [TestMethod]
+    public async Task AFailedRestoreAfterAConfirmedHandoverIsNotTriedAgain()
+    {
+        await using Rig rig = new(RazerPerformanceMode.Custom, Silent);
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(Fixed3000).Succeeded);
+        rig.FailOnceTheLaptopHasTheFans(afterCalls: CallsPerRead, forGood: false);
+        _ = await rig.Runtime.StopThermalControlAsync();
+        rig.LetEverythingWork();
+        int calls = rig.Transport.Requests.Count;
+
+        ThermalSessionResult? result = await rig.Runtime.StopThermalControlAsync();
+        await rig.EndTheService();
+
+        Assert.IsFalse(result!.Succeeded);
+        Assert.AreEqual(calls, rig.Transport.Requests.Count, "Neither read nor written.");
+    }
+
+    [TestMethod]
+    public async Task AStopWritesNothingOnceOtherSoftwareHasTakenTheFans()
+    {
+        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await rig.RunFor(4);
+        rig.Transport.Zone1FanMode = RazerFanMode.Auto;
+        rig.Transport.Zone2FanMode = RazerFanMode.Auto;
+        await rig.RunFor(2);
+        Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State);
+        int calls = rig.Transport.Requests.Count;
+
+        _ = await rig.Runtime.StopThermalControlAsync();
+        await rig.EndTheService();
+
+        Assert.AreEqual(calls, rig.Transport.Requests.Count, "Neither read nor written.");
+    }
+
+    // --- A second Fixed that fails -------------------------------------------------------------
+
+    /// <summary>
+    /// Writes 1 to 4 are the first Fixed, 5 is the first speed of the second.
+    /// </summary>
+    [TestMethod]
+    public async Task ASecondFixedThatEndsInAutoAlsoEndsTheFirst()
+    {
+        await using Rig rig = new(RazerPerformanceMode.Custom, Silent);
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(Fixed3000).Succeeded);
+        rig.Transport.FailWriteNumbers.Add(5);
+
+        FanControlApplyResult result = rig.Runtime.ApplyFanProfile(
+            FanControlProfile.Fixed(new FanRpm(4000), new FanRpm(4000)));
+
+        Assert.AreEqual(FanControlApplyOutcome.AutoRestored, result.Outcome);
+        rig.AssertMachineIs(RazerPerformanceMode.Custom, RazerFanMode.Auto);
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual(RuntimeState.Stopped, status.State);
+        Assert.IsNull(status.CurrentProfile);
+        Assert.IsNull(status.CurrentEffectiveFanTargetRpm);
+        rig.Runtime.StartThermalControl();
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+    }
+
     // --- Left behind when the service starts ---------------------------------------------------
 
     /// <summary>
@@ -520,6 +938,38 @@ public sealed class FailedHandoverTests
             return rig;
         }
 
+        /// <summary>A laptop in Silent whose fans this runtime holds.</summary>
+        internal static Rig Holding(bool dynamic)
+        {
+            Rig rig = new(RazerPerformanceMode.Silent, Silent);
+            if (dynamic)
+            {
+                rig.Runtime.StartThermalControl();
+            }
+            else
+            {
+                Assert.IsTrue(rig.Runtime.ApplyFanProfile(Fixed3000).Succeeded);
+            }
+
+            return rig;
+        }
+
+        /// <summary>Fixed, chosen while the laptop was in a level BladeControl cannot write.</summary>
+        internal static Rig FixedInOverclock()
+        {
+            Rig rig = new(RazerPerformanceMode.Custom, Silent);
+            rig.Transport.CpuLevel = RazerCpuPerformanceLevel.Overclock;
+            Assert.IsTrue(rig.Runtime.ApplyFanProfile(Fixed3000).Succeeded);
+            return rig;
+        }
+
+        /// <summary>In the order in which the service host does it.</summary>
+        internal async Task EndTheService()
+        {
+            await new RuntimeIpcDispatcher(Runtime).DisposeAsync();
+            await Runtime.DisposeAsync();
+        }
+
         /// <summary>
         /// Acts on the next temperature read. On a level change that is the one that looks for
         /// the new limits, right before the fans are handed back.
@@ -545,6 +995,13 @@ public sealed class FailedHandoverTests
         internal void FailEveryCall() =>
             Transport.AfterRequest = _ => Transport.FailCallNumbers.Add(Transport.Requests.Count);
 
+        internal void LetEverythingWork()
+        {
+            Transport.AfterRequest = null;
+            Transport.FailCallNumbers.Clear();
+            Transport.FailWriteNumbers.Clear();
+        }
+
         /// <summary>
         /// Fails after a number of calls counted from the moment both zones are in Auto. The
         /// first of those are the read that confirms the handover.
@@ -564,6 +1021,34 @@ public sealed class FailedHandoverTests
                 if (forGood ? calls > afterCalls : calls == afterCalls + 1)
                 {
                     Transport.FailCallNumbers.Add(Transport.Requests.Count);
+                }
+            };
+        }
+
+        /// <summary>
+        /// Other software puts one fan into Manual, once, after a number of calls counted like
+        /// those of <see cref="FailOnceTheLaptopHasTheFans"/>.
+        /// </summary>
+        internal void TakeAFanOnceTheLaptopHasTheFans(int afterCalls, bool fan1)
+        {
+            int calls = 0;
+            Transport.AfterRequest = _ =>
+            {
+                if (Transport.Zone1FanMode != RazerFanMode.Auto ||
+                    Transport.Zone2FanMode != RazerFanMode.Auto ||
+                    ++calls <= afterCalls)
+                {
+                    return;
+                }
+
+                Transport.AfterRequest = null;
+                if (fan1)
+                {
+                    Transport.Zone1FanMode = RazerFanMode.Manual;
+                }
+                else
+                {
+                    Transport.Zone2FanMode = RazerFanMode.Manual;
                 }
             };
         }
@@ -609,6 +1094,17 @@ public sealed class FailedHandoverTests
             Assert.AreEqual("Fan/Fixed", status.CurrentProfile);
             Assert.IsNull(status.CurrentEffectiveFanTargetRpm, "No speed was confirmed.");
             Assert.ThrowsException<RuntimeOwnershipException>(Runtime.StartThermalControl);
+        }
+
+        internal void AssertFixedIsOverAndCanBeChosenAgain()
+        {
+            RuntimeStatus status = Runtime.GetStatus();
+            Assert.AreEqual(RuntimeState.Stopped, status.State);
+            Assert.IsNull(status.CurrentProfile);
+            Assert.IsNull(status.CurrentEffectiveFanTargetRpm);
+            Assert.IsNull(status.LastFailureReason);
+            Assert.IsTrue(Runtime.ApplyFanProfile(Fixed3000).Succeeded);
+            Assert.AreEqual("Fan/Fixed", Runtime.GetStatus().CurrentProfile);
         }
 
         /// <summary>Runs the control loop across a stretch of virtual time.</summary>

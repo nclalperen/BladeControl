@@ -127,6 +127,15 @@ public sealed class ThermalRuntimeController
     /// </remarks>
     public RazerOwnershipObservation? LastOwnershipObservation { get; private set; }
 
+    /// <summary>
+    /// True after a handover was tried and nothing read afterwards showed both fans in Auto.
+    /// </summary>
+    /// <remarks>
+    /// False when other software took the fans: nothing was handed over then, and nothing may
+    /// be written.
+    /// </remarks>
+    public bool HandoverUnconfirmed { get; private set; }
+
     public IReadOnlyList<ThermalDecision> Decisions => _decisions.ToArray();
 
     public IReadOnlyList<ThermalTraceEntry> Trace => _trace.ToArray();
@@ -327,6 +336,7 @@ public sealed class ThermalRuntimeController
                 ? ThermalControllerStateKind.EmergencyStopped
                 : ThermalControllerStateKind.Stopped;
             _autoAttempted = entry.AutoRecoveryAttempted;
+            HandoverUnconfirmed = entry.AnyWriteAttempted && entry.FinalState?.IsAuto != true;
             throw new InvalidOperationException(
                 $"Manual baseline entry failed: {entry.Message}");
         }
@@ -415,6 +425,7 @@ public sealed class ThermalRuntimeController
             }
             else
             {
+                HandoverUnconfirmed = apply.AutoRecoveryAttempted;
                 EmergencyAutoAndRestore($"Fan target operation failed: {apply.Message}");
             }
 
@@ -430,11 +441,20 @@ public sealed class ThermalRuntimeController
         return decision;
     }
 
-    public ThermalSessionResult Stop()
+    /// <summary>Ends the session: fans to firmware first, then the performance state.</summary>
+    /// <param name="handOverAgain">
+    /// Whether an earlier handover that was not confirmed is tried once more. Only for a new
+    /// request from outside. The controller never tries again by itself.
+    /// </param>
+    public ThermalSessionResult Stop(bool handOverAgain = false)
     {
-        if (State == ThermalControllerStateKind.Manual)
+        bool holdsFans = State == ThermalControllerStateKind.Manual;
+        if (holdsFans || (handOverAgain && HandoverUnconfirmed))
         {
-            ReturnToAutoOnce("Normal stop: firmware handoff before performance restoration.");
+            _autoAttempted = false;
+            ReturnToAutoOnce(holdsFans
+                ? "Normal stop: firmware handoff before performance restoration."
+                : "New stop: another firmware handoff after one that was not confirmed.");
             if (FinalState?.IsKnownAuto == true)
             {
                 RestoreOriginalPerformanceOnce();
@@ -570,9 +590,11 @@ public sealed class ThermalRuntimeController
         }
 
         _autoAttempted = true;
+        HandoverUnconfirmed = true;
         ThermalControlOperationResult auto = _control.ReturnToFirmwareAuto();
         AddProtocolTrace(auto.Exchanges, reason);
         FinalState = auto.FinalState;
+        HandoverUnconfirmed = FinalState?.IsAuto != true;
         if (!auto.Succeeded || !auto.AutoActive)
         {
             State = ThermalControllerStateKind.EmergencyStopped;
@@ -580,7 +602,8 @@ public sealed class ThermalRuntimeController
                 ThermalTraceKind.State,
                 0,
                 _clock.UtcNow,
-                $"FAN AUTO RESTORATION FAILED: {auto.Message}. No more writes are permitted."));
+                $"FAN AUTO RESTORATION FAILED: {auto.Message}. " +
+                "Nothing more is written until a new stop is requested."));
         }
     }
 
