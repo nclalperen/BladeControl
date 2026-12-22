@@ -177,7 +177,11 @@ public sealed class MonitoringViewModel : PageViewModel
             new ChartSeriesViewModel(_history[TelemetryHistory.GpuUtilizationKey], GpuSecondaryColor));
         Charts = [Temperatures, FanTarget, Power, Utilization];
 
-        ClearCommand = new RelayCommand(Clear);
+        ClearCommand = new RelayCommand(() =>
+        {
+            Clear();
+            Announce("History cleared.");
+        });
         Connection.TelemetryObserved += OnTelemetryObserved;
     }
 

@@ -164,6 +164,17 @@ public sealed class ChoiceKeyTests
         Settle();
         Assert.AreSame(home, Keyboard.FocusedElement);
 
+        // A list is no place to be, its selected item is.
+        var pages = new ListBox { ItemsSource = new[] { "Dashboard", "Performance" }, SelectedIndex = 1 };
+        var reconnect = new Button { Content = "Reconnect" };
+        FocusKeeper.SetHome(reconnect, pages);
+        window.Content = new StackPanel { Children = { pages, reconnect } };
+        window.UpdateLayout();
+        Lock(reconnect);
+        reconnect.Visibility = Visibility.Collapsed;
+        Settle();
+        Assert.AreSame(pages.ItemContainerGenerator.ContainerFromIndex(1), Keyboard.FocusedElement);
+
         void Lock(Button button)
         {
             button.IsEnabled = true;

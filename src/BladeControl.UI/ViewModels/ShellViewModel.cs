@@ -18,6 +18,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     private bool _advancedVisible;
     private bool _disposed;
     private PageViewModel? _latestResult;
+    private bool _serviceLost;
+    private string? _serviceNews;
 
     public ShellViewModel(
         RuntimeConnection connection,
@@ -70,6 +72,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         ReconnectCommand = new AsyncRelayCommand(
             ReconnectAsync,
             () => Connection.State == RuntimeConnectionState.Offline);
+        ReconnectCommand.CanExecuteChanged += (_, _) => Raise(nameof(CanReconnect));
         Connection.Updated += OnConnectionUpdated;
         Connection.PropertyChanged += OnConnectionPropertyChanged;
 
@@ -187,8 +190,13 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     public string RuntimeStateLabel => Display.SessionObservation(
         Connection.IsOnline,
         Connection.RuntimeStateName) == SessionObservationScope.LastReported
-        ? $"Last reported · {Connection.RuntimeStateName}"
-        : Display.Text(Connection.RuntimeStateName);
+        ? $"Last reported · {RuntimeStateText}"
+        : Display.Text(RuntimeStateText);
+
+    /// <summary>The state in words; every other name the service uses already is a word.</summary>
+    private string? RuntimeStateText => Connection.RuntimeStateName is "EmergencyHandoff"
+        ? Display.ThermalSession(Connection.RuntimeStateName)
+        : Connection.RuntimeStateName;
 
     /// <summary>
     /// What a screen reader has to say without being asked: a current emergency or fault, in the
@@ -204,8 +212,11 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         _ => null
     };
 
-    /// <summary>What a screen reader says once a command is over, from whichever page ran it.</summary>
-    public string? ResultAnnouncement => _latestResult?.ResultAnnouncement;
+    /// <summary>
+    /// What a screen reader says once a command is over, from whichever page ran it, or when a
+    /// lost service is back.
+    /// </summary>
+    public string? ResultAnnouncement => _serviceNews ?? _latestResult?.ResultAnnouncement;
 
     private const string OfflineTitle = "Not connected to the BladeControl service";
 
@@ -282,7 +293,12 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         }
     }
 
-    public bool CanReconnect => Connection.State == RuntimeConnectionState.Offline;
+    /// <summary>
+    /// Stays true while an attempt runs, so that the button, and the keyboard with it, only goes
+    /// away once the service is back.
+    /// </summary>
+    public bool CanReconnect =>
+        Connection.State == RuntimeConnectionState.Offline || ReconnectCommand.IsRunning;
 
     public void Start() => Connection.Start();
 
@@ -394,6 +410,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         if (args.PropertyName is nameof(PageViewModel.ResultAnnouncement))
         {
             _latestResult = (PageViewModel?)sender;
+            _serviceNews = null;
             Raise(nameof(ResultAnnouncement));
         }
     }
@@ -413,8 +430,37 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         RaiseConnectionProperties();
     }
 
+    /// <summary>
+    /// Says once that a lost service is back. Losing it takes the last result back, so that the
+    /// same words are news again the next time.
+    /// </summary>
+    private void FollowService()
+    {
+        bool online = Connection.State == RuntimeConnectionState.Online;
+        if (_serviceLost && online)
+        {
+            _serviceLost = false;
+            _serviceNews = "Connected to the BladeControl service again.";
+        }
+        else if (!_serviceLost &&
+            Connection.State == RuntimeConnectionState.Offline &&
+            Connection.Status is not null)
+        {
+            _serviceLost = true;
+            _serviceNews = null;
+            _latestResult = null;
+        }
+        else
+        {
+            return;
+        }
+
+        Raise(nameof(ResultAnnouncement));
+    }
+
     private void RaiseConnectionProperties()
     {
+        FollowService();
         RaiseAll(
             nameof(ConnectionLabel),
             nameof(ConnectionTone),

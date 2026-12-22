@@ -52,7 +52,7 @@ public sealed class FansThermalViewModel : PageViewModel
             StopDynamicAsync,
             () => Connection.CanStopThermalControl);
         ReloadCurveCommand = new AsyncRelayCommand(
-            LoadCurveAsync,
+            ReloadCurveAsync,
             () => Connection.IsOnline);
     }
 
@@ -316,6 +316,15 @@ public sealed class FansThermalViewModel : PageViewModel
         {
             CurveEditor.ReportLoadFailure(
                 $"Could not read the runtime curve: {exception.Message}");
+        }
+    }
+
+    private async Task ReloadCurveAsync()
+    {
+        await LoadCurveAsync().ConfigureAwait(true);
+        if (CurveEditor.LoadError is { } error)
+        {
+            Announce(error);
         }
     }
 

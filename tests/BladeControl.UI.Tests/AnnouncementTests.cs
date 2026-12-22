@@ -23,7 +23,7 @@ namespace BladeControl.UI.Tests;
 public sealed class AnnouncementTests
 {
     [TestMethod]
-    public void AnEmergencyTheLossOfTheServiceAndARefusalAreReallySent()
+    public void EveryAnnouncementIsReallySentAndOnlyOnce()
     {
         Exception? failure = null;
         var thread = new Thread(() =>
@@ -120,6 +120,38 @@ public sealed class AnnouncementTests
             client.IsOnline = false;
             Poll();
             Expect($"{shell.ConnectionNoticeTitle}. {shell.ConnectionNoticeDetail}");
+
+            const string Back = "Connected to the BladeControl service again.";
+            client.Status = RuntimeUiSampleData.Status();
+            client.IsOnline = true;
+            Poll();
+            Expect(Back);
+
+            // The same words are news again the second time.
+            client.IsOnline = false;
+            Poll();
+            Expect($"{shell.ConnectionNoticeTitle}. {shell.ConnectionNoticeDetail}");
+            client.IsOnline = true;
+            Poll();
+            Expect(Back);
+
+            shell.Performance.RefreshCommand.Execute(null);
+            Expect("Refreshed. The laptop is on Balanced.");
+            client.RejectReadsWith = "The service is busy.";
+            shell.Performance.RefreshCommand.Execute(null);
+            Expect("Could not refresh. The service is busy.");
+            client.RejectReadsWith = null;
+
+            shell.Monitoring.ClearCommand.Execute(null);
+            Expect("History cleared.");
+            shell.Monitoring.ClearCommand.Execute(null);
+            Expect("History cleared.");
+
+            // Only this one read fails; the connection itself has not noticed anything.
+            client.IsOnline = false;
+            shell.FansThermal.ReloadCurveCommand.Execute(null);
+            client.IsOnline = true;
+            Expect(shell.FansThermal.CurveEditor.LoadError);
         }
         finally
         {

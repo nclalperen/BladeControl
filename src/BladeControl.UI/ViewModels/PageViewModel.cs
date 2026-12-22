@@ -7,6 +7,7 @@ public abstract class PageViewModel : ObservableObject
 {
     private static long s_statusRevision;
     private string? _statusMessage;
+    private string? _spokenResult;
     private long _statusMessageRevision;
     private bool _statusIsError;
     private bool _isSelected;
@@ -75,6 +76,7 @@ public abstract class PageViewModel : ObservableObject
             if (!string.Equals(_statusMessage, value, StringComparison.Ordinal))
             {
                 _statusMessage = value;
+                _spokenResult = null;
                 AdvanceStatusRevision();
                 Raise();
                 Raise(nameof(HasStatusMessage));
@@ -87,7 +89,8 @@ public abstract class PageViewModel : ObservableObject
     /// The operation result a screen reader has to say. Null while a command runs: a refusal gets
     /// its full wording only after the laptop's state has been read again, and must be said once.
     /// </summary>
-    public string? ResultAnnouncement => _commandRunning ? null : _statusMessage;
+    public string? ResultAnnouncement =>
+        _commandRunning ? null : _spokenResult ?? _statusMessage;
 
     /// <summary>
     /// Application-wide presentation order for page operation messages. Compact mode projects
@@ -119,16 +122,34 @@ public abstract class PageViewModel : ObservableObject
     public void ClearStatus()
     {
         bool hadMessage = _statusMessage is not null;
+        bool hadResult = hadMessage || _spokenResult is not null;
         _statusMessage = null;
+        _spokenResult = null;
         AdvanceStatusRevision();
         if (hadMessage)
         {
             Raise(nameof(StatusMessage));
             Raise(nameof(HasStatusMessage));
+        }
+
+        if (hadResult)
+        {
             Raise(nameof(ResultAnnouncement));
         }
 
         StatusIsError = false;
+    }
+
+    /// <summary>
+    /// Has a screen reader say how something went that the page itself already shows.
+    /// </summary>
+    protected void Announce(string result)
+    {
+        // Empty first, or the same words a second time would be no change and stay unsaid.
+        _spokenResult = string.Empty;
+        Raise(nameof(ResultAnnouncement));
+        _spokenResult = result;
+        Raise(nameof(ResultAnnouncement));
     }
 
     private void AdvanceStatusRevision()

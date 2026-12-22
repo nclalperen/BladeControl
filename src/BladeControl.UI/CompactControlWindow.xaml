@@ -307,12 +307,12 @@
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                             <StackPanel Margin="0,0,5,0">
                                 <TextBlock Text="Launch mode" Style="{StaticResource CaptionTextStyle}" />
-                                <ComboBox AutomationProperties.Name="Launch mode"
+                                <ComboBox AutomationProperties.Name="Launch mode" Margin="{StaticResource LabelValueMargin}"
                                           ItemsSource="{Binding LaunchModes}" SelectedItem="{Binding LaunchMode}" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Margin="5,0,0,0">
                                 <TextBlock Text="Compact close" Style="{StaticResource CaptionTextStyle}" />
-                                <ComboBox AutomationProperties.Name="Compact close"
+                                <ComboBox AutomationProperties.Name="Compact close" Margin="{StaticResource LabelValueMargin}"
                                           ItemsSource="{Binding CloseBehaviors}" SelectedItem="{Binding CompactCloseBehavior}" />
                             </StackPanel>
                             <CheckBox Grid.Row="1" Grid.ColumnSpan="2"

@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -34,7 +35,7 @@ public static class FocusKeeper
 
     /// <summary>
     /// Set on a section that can disappear: where the focus goes when it does. Usually the choice
-    /// that opened the section.
+    /// that opened the section. In a list it goes to the selected item.
     /// </summary>
     public static readonly DependencyProperty HomeProperty = DependencyProperty.RegisterAttached(
         "Home",
@@ -143,7 +144,7 @@ public static class FocusKeeper
             UIElement? target =
                 IsUsable(lost) ? lost
                 : IsUsable(_counterpart) ? _counterpart
-                : !lost.IsVisible && IsUsable(_home) ? _home
+                : !lost.IsVisible && IsUsable(_home) ? SelectedItemOf(_home!)
                 : null;
             if (target is not null)
             {
@@ -167,6 +168,12 @@ public static class FocusKeeper
             Unwatch(_home);
             _lost = _counterpart = _home = null;
         }
+
+        private static UIElement SelectedItemOf(UIElement home) =>
+            home is ListBox { SelectedItem: { } selected } list &&
+            list.ItemContainerGenerator.ContainerFromItem(selected) is UIElement item
+                ? item
+                : home;
 
         private static bool IsUsable(UIElement? element) =>
             element is { IsEnabled: true, IsVisible: true };

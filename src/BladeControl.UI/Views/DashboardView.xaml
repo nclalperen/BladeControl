@@ -163,7 +163,7 @@
                         </StackPanel>
                         <StackPanel>
                             <TextBlock Text="{Binding SchedulerLabel}" Style="{StaticResource EyebrowTextStyle}" />
-                            <TextBlock Text="{Binding SchedulerHealth}" Margin="{StaticResource LabelValueMargin}" FontWeight="SemiBold" Foreground="{Binding SchedulerHealthTone, Converter={StaticResource StatusToneBrushConverter}}" />
+                            <TextBlock Text="{Binding SchedulerHealth}" Margin="{StaticResource LabelValueMargin}" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{Binding SchedulerHealthTone, Converter={StaticResource StatusToneBrushConverter}}" />
                             <TextBlock Text="{Binding SessionId}" Margin="{StaticResource ValueCaptionMargin}" Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding SessionId}" />
                         </StackPanel>
                     </UniformGrid>

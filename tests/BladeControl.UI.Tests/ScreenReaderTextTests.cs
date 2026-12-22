@@ -111,6 +111,9 @@ public sealed class ScreenReaderTextTests
 
         client.IsOnline = false;
         await shell.Connection.PollOnceAsync(CancellationToken.None);
+        Assert.AreEqual(
+            state == "Faulted" ? "Last reported · Faulted" : "Last reported · Emergency",
+            shell.RuntimeStateLabel);
         string lost = shell.EmergencyAnnouncement!;
         StringAssert.StartsWith(lost, "Not connected to the BladeControl service.");
         Assert.AreEqual(lost, compact.EmergencyAnnouncement);
@@ -130,6 +133,7 @@ public sealed class ScreenReaderTextTests
         client.IsOnline = true;
         await shell.Connection.PollOnceAsync(CancellationToken.None);
         Assert.IsNull(shell.EmergencyAnnouncement);
+        Assert.AreEqual("Connected to the BladeControl service again.", compact.ResultAnnouncement);
         Assert.IsFalse(compact.HasEmergency);
     }
 
@@ -145,8 +149,13 @@ public sealed class ScreenReaderTextTests
             shell.EmergencyAnnouncement);
         Assert.IsFalse(shell.EmergencyAnnouncement!.Contains("emergency", StringComparison.Ordinal));
 
-        using ShellViewModel never = await OpenAsync(new FakeRuntimeUiClient { IsOnline = false });
+        var late = new FakeRuntimeUiClient { IsOnline = false };
+        using ShellViewModel never = await OpenAsync(late);
         Assert.IsNull(never.EmergencyAnnouncement);
+        late.IsOnline = true;
+        await never.Connection.PollOnceAsync(CancellationToken.None);
+        Assert.IsTrue(never.Connection.IsOnline);
+        Assert.IsNull(never.ResultAnnouncement);
     }
 
     [TestMethod]

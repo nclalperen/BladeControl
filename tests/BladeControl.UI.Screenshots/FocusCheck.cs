@@ -10,7 +10,7 @@ using BladeControl.UI.ViewModels;
 namespace BladeControl.UI.Screenshots;
 
 /// <summary>
-/// Uses the real small panel with the keyboard, on a sample service that takes its time, and says
+/// Uses the real windows with the keyboard, on a sample service that takes its time, and says
 /// where the focus is not where it belongs once the change is over.
 /// </summary>
 internal static class FocusCheck
@@ -25,15 +25,24 @@ internal static class FocusCheck
 
         // A refused Fixed closes the section the button is in.
         Try("Apply Fixed", "Fixed", refuse: true, CoolingMode.Fixed),
-        Try("Start Dynamic Cooling", "Stop Dynamic Cooling", refuse: false, CoolingMode.DynamicCurve)
+        Try("Start Dynamic Cooling", "Stop Dynamic Cooling", refuse: false, CoolingMode.DynamicCurve),
+
+        // The button is gone once the service is back; the open page in the side bar is not.
+        Try("\"Reconnect\" worked", "Performance", () => Reconnect(serviceIsBack: true)),
+        Try("\"Reconnect\" failed", "Reconnect", () => Reconnect(serviceIsBack: false))
     }.OfType<string>();
 
-    private static string? Try(string used, string expected, bool refuse, CoolingMode mode)
+    private static string? Try(string used, string expected, bool refuse, CoolingMode mode) => Try(
+        $"\"{used}\" was {(refuse ? "refused" : "done")}",
+        expected,
+        () => Use(used, refuse, mode));
+
+    private static string? Try(string happened, string expected, Func<string> use)
     {
-        string what = $"after \"{used}\" was {(refuse ? "refused" : "done")}";
+        string what = $"after {happened}";
         try
         {
-            string found = Use(used, refuse, mode);
+            string found = use();
             Console.WriteLine($"focus   {what}: \"{found}\"");
             return found == expected ? null : $"{what}: \"{found}\" instead of \"{expected}\"";
         }
@@ -67,43 +76,93 @@ internal static class FocusCheck
             var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             fake.CommandGate = gate;
             fake.RejectCommandsWith = refuse ? Refusal : null;
-            var used = (UIElement)Keyboard.FocusedElement;
-
-            // Through the dispatcher, as a real key arrives, so the change also ends on this thread.
-            used.Dispatcher.Invoke(() => used.RaiseEvent(new KeyEventArgs(
-                Keyboard.PrimaryDevice,
-                PresentationSource.FromVisual(used)!,
-                Environment.TickCount,
-                Key.Enter)
-            {
-                RoutedEvent = Keyboard.KeyDownEvent
-            }));
-            Pump.UntilIdle();
+            UIElement used = PressEnter();
             if (!connection.IsCommandInFlight || used.IsEnabled)
             {
                 throw new InvalidOperationException("The change did not start, so this proves nothing.");
             }
 
             gate.SetResult();
-            var clock = Stopwatch.StartNew();
-            while (shell.ResultAnnouncement is null)
-            {
-                if (clock.Elapsed > TimeSpan.FromSeconds(10))
-                {
-                    throw new TimeoutException("The change never ended.");
-                }
-
-                Pump.UntilIdle();
-            }
-
-            Pump.UntilIdle();
-            return Keyboard.FocusedElement is UIElement element
-                ? UIElementAutomationPeer.CreatePeerForElement(element)?.GetName() ?? ""
-                : "nothing";
+            return FocusedOnce(() => shell.ResultAnnouncement is not null);
         }
         finally
         {
             window.CloseExplicitly();
         }
+    }
+
+    private static string Reconnect(bool serviceIsBack)
+    {
+        var fake = new FakeRuntimeUiClient();
+        var connection = new RuntimeConnection(
+            fake,
+            new WpfUiDispatcher(Dispatcher.CurrentDispatcher));
+        Pump.Wait(connection.PollOnceAsync(CancellationToken.None));
+        var settings = new UiSettings { MinimizeToTray = false };
+        using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { });
+        shell.SelectedPage = shell.Performance;
+        fake.IsOnline = false;
+        Pump.Wait(connection.PollOnceAsync(CancellationToken.None));
+        var window = new MainWindow(shell, settings) { Left = 0, Top = 0 };
+        window.Show();
+        try
+        {
+            Pump.UntilIdle();
+            Program.Focus(window, "Reconnect");
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            fake.StatusGate = gate;
+            fake.IsOnline = serviceIsBack;
+            UIElement used = PressEnter();
+            if (!shell.ReconnectCommand.IsRunning || used.IsEnabled)
+            {
+                throw new InvalidOperationException("The attempt did not start, so this proves nothing.");
+            }
+
+            gate.SetResult();
+            string focused = FocusedOnce(() => !shell.ReconnectCommand.IsRunning);
+            return connection.IsOnline == serviceIsBack
+                ? focused
+                : throw new InvalidOperationException("The attempt ended the other way.");
+        }
+        finally
+        {
+            window.CloseExplicitly();
+        }
+    }
+
+    private static UIElement PressEnter()
+    {
+        var used = (UIElement)Keyboard.FocusedElement;
+
+        // Through the dispatcher, as a real key arrives, so the change also ends on this thread.
+        used.Dispatcher.Invoke(() => used.RaiseEvent(new KeyEventArgs(
+            Keyboard.PrimaryDevice,
+            PresentationSource.FromVisual(used)!,
+            Environment.TickCount,
+            Key.Enter)
+        {
+            RoutedEvent = Keyboard.KeyDownEvent
+        }));
+        Pump.UntilIdle();
+        return used;
+    }
+
+    private static string FocusedOnce(Func<bool> over)
+    {
+        var clock = Stopwatch.StartNew();
+        while (!over())
+        {
+            if (clock.Elapsed > TimeSpan.FromSeconds(10))
+            {
+                throw new TimeoutException("It never ended.");
+            }
+
+            Pump.UntilIdle();
+        }
+
+        Pump.UntilIdle();
+        return Keyboard.FocusedElement is UIElement element
+            ? UIElementAutomationPeer.CreatePeerForElement(element)?.GetName() ?? ""
+            : "nothing";
     }
 }

@@ -176,6 +176,16 @@ internal static class Program
                 camera.Save(full, $"full-{scenario.Name}-{key.ToLowerInvariant()}");
                 names.Inspect(full, key, scenario.Name);
                 SaveFocused(full, key);
+                if (scenario.Name == "firmware" && key == "Monitoring")
+                {
+                    double width = full.Width;
+                    full.Width = full.MinWidth;
+                    Pump.UntilIdle();
+                    camera.Save(full, "full-narrow-monitoring");
+                    full.Width = width;
+                    Pump.UntilIdle();
+                }
+
                 if (full.Descendants().OfType<DataGrid>().FirstOrDefault(grid => grid.IsVisible) is
                     { Items.Count: > 0 } grid)
                 {

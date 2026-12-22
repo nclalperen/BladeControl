@@ -57,7 +57,8 @@
                     </StackPanel>
                 </StackPanel>
 
-                <ListBox Grid.Row="1"
+                <ListBox x:Name="PagesList"
+                         Grid.Row="1"
                          AutomationProperties.Name="Pages"
                          ItemsSource="{Binding Pages}"
                          SelectedItem="{Binding SelectedPage, Mode=TwoWay}"
@@ -159,6 +160,7 @@
                     <Button Grid.Column="1"
                             Content="Reconnect"
                             Command="{Binding ReconnectCommand}"
+                            controls:FocusKeeper.Home="{Binding ElementName=PagesList}"
                             Style="{StaticResource SecondaryButtonStyle}"
                             Visibility="{Binding CanReconnect, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 </Grid>
