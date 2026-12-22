@@ -290,31 +290,40 @@ public sealed class TelemetryChart : FrameworkElement
             return 0;
         }
 
-        const double SwatchWidth = 17;
-        const double ValueGap = 6;
-        const double SlotGap = 14;
-        double availableWidth = Math.Max(
-            1,
-            width - (OuterPadding * 2) - (SlotGap * (visibleCount - 1)));
-        double equalSlot = availableWidth / visibleCount;
-        var entries = new List<(ChartSeriesViewModel Series, FormattedText Label, FormattedText Value, double Width)>();
+        double swatchWidth = 17;
+        double valueGap = 6;
+        double slotGap = 14;
+        var entries = new List<(ChartSeriesViewModel Series, FormattedText Label, FormattedText Value)>();
         foreach (ChartSeriesViewModel series in chart.Series)
         {
             if (series.IsVisible)
             {
                 FormattedText label = CreateLegendText(series.Label);
                 FormattedText value = CreateLegendText(series.LatestText);
-                entries.Add((series, label, value, SwatchWidth + label.Width + ValueGap + value.Width));
+                entries.Add((series, label, value));
             }
         }
 
+        if (entries.Sum(Needed) > AvailableWidth())
+        {
+            // Too narrow for every name: closer together, so more letters of them stay.
+            swatchWidth = 15;
+            valueGap = 4;
+            slotGap = 8;
+        }
+
+        double availableWidth = AvailableWidth();
+        double equalSlot = availableWidth / visibleCount;
+
         // Equal shares, unless one entry needs more than its share and the others can spare it.
-        double spare = availableWidth - entries.Sum(entry => entry.Width);
-        bool shareUnequally = spare >= 0 && entries.Any(entry => entry.Width > equalSlot);
+        double spare = availableWidth - entries.Sum(Needed);
+        bool shareUnequally = spare >= 0 && entries.Any(entry => Needed(entry) > equalSlot);
         double x = OuterPadding;
 
-        foreach ((ChartSeriesViewModel series, FormattedText label, FormattedText value, double needed) in entries)
+        foreach (var entry in entries)
         {
+            (ChartSeriesViewModel series, FormattedText label, FormattedText value) = entry;
+            double needed = Needed(entry);
             double slotWidth = shareUnequally ? needed + (spare / visibleCount) : equalSlot;
             SeriesVisual visual = GetSeriesVisual(series.Line);
             double swatchY = 42;
@@ -337,15 +346,21 @@ public sealed class TelemetryChart : FrameworkElement
                 // Too narrow for everything: the name is shortened, never the reading.
                 label.Trimming = TextTrimming.CharacterEllipsis;
                 label.MaxLineCount = 1;
-                label.MaxTextWidth = Math.Max(1, slotWidth - SwatchWidth - ValueGap - value.Width);
+                label.MaxTextWidth = Math.Max(1, slotWidth - swatchWidth - valueGap - value.Width);
             }
 
-            drawingContext.DrawText(label, new Point(x + SwatchWidth, 34));
-            drawingContext.DrawText(value, new Point(x + SwatchWidth + label.Width + ValueGap, 34));
-            x += slotWidth + SlotGap;
+            drawingContext.DrawText(label, new Point(x + swatchWidth, 34));
+            drawingContext.DrawText(value, new Point(x + swatchWidth + label.Width + valueGap, 34));
+            x += slotWidth + slotGap;
         }
 
         return visibleCount;
+
+        double AvailableWidth() =>
+            Math.Max(1, width - (OuterPadding * 2) - (slotGap * (visibleCount - 1)));
+
+        double Needed((ChartSeriesViewModel Series, FormattedText Label, FormattedText Value) entry) =>
+            swatchWidth + entry.Label.Width + valueGap + entry.Value.Width;
 
         FormattedText CreateLegendText(string text) => CreateText(
             text,

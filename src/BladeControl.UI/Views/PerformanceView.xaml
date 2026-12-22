@@ -33,19 +33,30 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="OptionBorder"
-                                MinHeight="76"
-                                Padding="13,11"
-                                CornerRadius="{StaticResource PanelCornerRadius}"
-                                BorderThickness="1"
-                                BorderBrush="{StaticResource BorderStrongBrush}"
-                                Background="{StaticResource SurfaceRaisedBrush}">
-                            <ContentPresenter>
-                                <ContentPresenter.Resources>
-                                    <Style TargetType="TextBlock" BasedOn="{StaticResource ControlTextStyle}" />
-                                </ContentPresenter.Resources>
-                            </ContentPresenter>
-                        </Border>
+                        <Grid>
+                            <Border x:Name="OptionBorder"
+                                    MinHeight="76"
+                                    Padding="13,11"
+                                    CornerRadius="{StaticResource PanelCornerRadius}"
+                                    BorderThickness="1"
+                                    BorderBrush="{StaticResource BorderStrongBrush}"
+                                    Background="{StaticResource SurfaceRaisedBrush}">
+                                <ContentPresenter>
+                                    <ContentPresenter.Resources>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource ControlTextStyle}" />
+                                    </ContentPresenter.Resources>
+                                </ContentPresenter>
+                            </Border>
+                            <!-- Locked: the outline is dashed, so it does not rest on a paler colour. -->
+                            <Rectangle x:Name="LockedOutline"
+                                       Stroke="{StaticResource BorderStrongBrush}"
+                                       StrokeThickness="1"
+                                       StrokeDashArray="4 3"
+                                       RadiusX="10"
+                                       RadiusY="10"
+                                       IsHitTestVisible="False"
+                                       Visibility="Collapsed" />
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="OptionBorder" Property="Background" Value="{StaticResource SurfaceHoverBrush}" />
@@ -58,7 +69,8 @@
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
                                 <Setter TargetName="OptionBorder" Property="Background" Value="{StaticResource TransparentBrush}" />
-                                <Setter TargetName="OptionBorder" Property="BorderBrush" Value="{StaticResource BorderStrongBrush}" />
+                                <Setter TargetName="OptionBorder" Property="BorderBrush" Value="{StaticResource TransparentBrush}" />
+                                <Setter TargetName="LockedOutline" Property="Visibility" Value="Visible" />
                                 <Setter Property="Cursor" Value="Arrow" />
                             </Trigger>
                             <MultiTrigger>
@@ -66,8 +78,7 @@
                                     <Condition Property="IsSelected" Value="True" />
                                     <Condition Property="IsEnabled" Value="False" />
                                 </MultiTrigger.Conditions>
-                                <Setter TargetName="OptionBorder" Property="Background" Value="{StaticResource TextMutedBrush}" />
-                                <Setter Property="Foreground" Value="{StaticResource ChosenTextBrush}" />
+                                <Setter TargetName="OptionBorder" Property="Background" Value="{StaticResource AccentSoftBrush}" />
                             </MultiTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -76,7 +87,26 @@
         </Style>
         <DataTemplate x:Key="PolicyOptionTemplate">
             <StackPanel>
-                <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding Label}">
+                    <TextBlock.Style>
+                        <!-- A locked level is written thin, unless it is the chosen one. -->
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource ControlTextStyle}">
+                            <Setter Property="FontWeight" Value="SemiBold" />
+                            <Style.Triggers>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="FontWeight" Value="Normal" />
+                                </Trigger>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
+                                        <Condition Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="False" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
                 <TextBlock Text="{Binding Description}"
                            Margin="{StaticResource LabelValueMargin}"
                            TextWrapping="Wrap">
@@ -86,6 +116,13 @@
                                 <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
                                     <Setter Property="Foreground" Value="{StaticResource ChosenCaptionBrush}" />
                                 </DataTrigger>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
+                                        <Condition Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="False" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+                                </MultiDataTrigger>
                             </Style.Triggers>
                         </Style>
                     </TextBlock.Style>
@@ -101,6 +138,13 @@
                                 <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
                                     <Setter Property="Foreground" Value="{StaticResource ChosenCaptionBrush}" />
                                 </DataTrigger>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
+                                        <Condition Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="False" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Foreground" Value="{StaticResource WarningTextBrush}" />
+                                </MultiDataTrigger>
                                 <DataTrigger Binding="{Binding IsAvailable}" Value="True">
                                     <Setter Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>

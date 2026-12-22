@@ -89,7 +89,7 @@
                             <TextBlock Text="{Binding GpuTemperature}" Style="{StaticResource CompactMetricTextStyle}" />
                         </StackPanel>
                     </Grid>
-                    <TextBlock Text="{Binding TelemetryCaption}" Margin="4,-6,4,10"
+                    <TextBlock Text="{Binding TelemetryCaption}" Margin="4,-6,4,8"
                                Style="{StaticResource CompactCaptionTextStyle}"
                                Foreground="{Binding TelemetryTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
 

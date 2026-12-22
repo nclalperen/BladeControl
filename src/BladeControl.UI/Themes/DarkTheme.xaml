@@ -89,7 +89,7 @@
     <Thickness x:Key="ValueCaptionMargin">0,3,0,0</Thickness>
 
     <!-- Compact density equivalents of the shared rhythms above. -->
-    <Thickness x:Key="CompactCardGapMargin">0,0,0,9</Thickness>
+    <Thickness x:Key="CompactCardGapMargin">0,0,0,8</Thickness>
     <Thickness x:Key="CompactSectionGapMargin">0,9,0,0</Thickness>
     <Thickness x:Key="CompactEyebrowMargin">0,0,0,8</Thickness>
 
@@ -211,7 +211,7 @@
 
     <Style x:Key="CompactCardStyle" TargetType="Border" BasedOn="{StaticResource CardStyle}">
         <Setter Property="CornerRadius" Value="{StaticResource PanelCornerRadius}" />
-        <Setter Property="Padding" Value="12" />
+        <Setter Property="Padding" Value="12,10" />
     </Style>
 
     <Style x:Key="StatusPillStyle" TargetType="Border">
@@ -1468,18 +1468,29 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
-                    <Border x:Name="OptionBorder"
-                            Padding="0,5"
-                            CornerRadius="{StaticResource ControlCornerRadius}"
-                            BorderThickness="1"
-                            BorderBrush="{StaticResource BorderStrongBrush}"
-                            Background="{StaticResource SurfaceRaisedBrush}">
-                        <ContentPresenter HorizontalAlignment="Center">
-                            <ContentPresenter.Resources>
-                                <Style TargetType="TextBlock" BasedOn="{StaticResource ControlTextStyle}" />
-                            </ContentPresenter.Resources>
-                        </ContentPresenter>
-                    </Border>
+                    <Grid>
+                        <Border x:Name="OptionBorder"
+                                Padding="0,5"
+                                CornerRadius="{StaticResource ControlCornerRadius}"
+                                BorderThickness="1"
+                                BorderBrush="{StaticResource BorderStrongBrush}"
+                                Background="{StaticResource SurfaceRaisedBrush}">
+                            <ContentPresenter HorizontalAlignment="Center">
+                                <ContentPresenter.Resources>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource ControlTextStyle}" />
+                                </ContentPresenter.Resources>
+                            </ContentPresenter>
+                        </Border>
+                        <!-- Locked: the outline is dashed, so it does not rest on a paler colour. -->
+                        <Rectangle x:Name="LockedOutline"
+                                   Stroke="{StaticResource BorderStrongBrush}"
+                                   StrokeThickness="1"
+                                   StrokeDashArray="4 3"
+                                   RadiusX="8"
+                                   RadiusY="8"
+                                   IsHitTestVisible="False"
+                                   Visibility="Collapsed" />
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="OptionBorder" Property="Background" Value="{StaticResource SurfaceHoverBrush}" />
@@ -1492,7 +1503,8 @@
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
                             <Setter TargetName="OptionBorder" Property="Background" Value="{StaticResource TransparentBrush}" />
-                            <Setter TargetName="OptionBorder" Property="BorderBrush" Value="{StaticResource BorderStrongBrush}" />
+                            <Setter TargetName="OptionBorder" Property="BorderBrush" Value="{StaticResource TransparentBrush}" />
+                            <Setter TargetName="LockedOutline" Property="Visibility" Value="Visible" />
                             <Setter Property="Cursor" Value="Arrow" />
                         </Trigger>
                         <MultiTrigger>
@@ -1500,8 +1512,7 @@
                                 <Condition Property="IsSelected" Value="True" />
                                 <Condition Property="IsEnabled" Value="False" />
                             </MultiTrigger.Conditions>
-                            <Setter TargetName="OptionBorder" Property="Background" Value="{StaticResource TextMutedBrush}" />
-                            <Setter Property="Foreground" Value="{StaticResource ChosenTextBrush}" />
+                            <Setter TargetName="OptionBorder" Property="Background" Value="{StaticResource AccentSoftBrush}" />
                         </MultiTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
