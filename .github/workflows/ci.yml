@@ -135,3 +135,34 @@ jobs:
         shell: pwsh
         timeout-minutes: 10
         run: ./build/check-service-restart.ps1
+
+  # Installs release 0.1.6, this version and a later one over each other on a throwaway machine,
+  # and checks that an update keeps "start with Windows" the way the user left it.
+  startup-choice:
+    name: Start with Windows after an update
+    runs-on: windows-latest
+    needs: package
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Get this version's installer
+        uses: actions/download-artifact@v4
+        with:
+          name: installer-ci
+          path: artifacts/new
+
+      - name: Get release 0.1.6
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v0.1.6 --pattern '*.msi' --dir artifacts/released
+
+      - name: Install, choose, update
+        shell: pwsh
+        run: >-
+          ./build/check-startup-choice.ps1
+          -ReleasedMsi (Get-Item artifacts/released/*.msi).FullName
+          -NewMsi (Get-Item artifacts/new/*.msi).FullName
