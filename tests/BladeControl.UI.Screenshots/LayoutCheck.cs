@@ -112,9 +112,7 @@ internal static class LayoutCheck
                     "Firmware" or "Firmware Auto" => (name, shell.FansThermal.FirmwareMark),
                     "Fixed" => (name, shell.FansThermal.FixedMark),
                     "Dynamic" or "Dynamic Curve" => (name, shell.FansThermal.DynamicMark),
-                    _ when shell.Performance.Modes.FirstOrDefault(option => option.Label == name) is
-                        { } mode => (name, mode.Mark),
-                    _ => null
+                    _ => MarkOfMode(name, shell)
                 },
                 _ => null
             };
@@ -133,6 +131,13 @@ internal static class LayoutCheck
                     $"{(ticked ? "a" : "no")} tick and {(dashed ? "a" : "no")} dashed edge");
             }
         }
+    }
+
+    private static (string Name, ChoiceMark Mark)? MarkOfMode(string name, ShellViewModel shell)
+    {
+        PolicyOptionViewModel? mode = shell.Performance.Modes
+            .FirstOrDefault(option => option.Label == name);
+        return mode is null ? null : (name, mode.Mark);
     }
 
     /// <summary>Whenever a Stop would be taken, its button is whole before anyone scrolls.</summary>
@@ -172,8 +177,7 @@ internal static class LayoutCheck
     public static void InspectLocked(Window window, string place)
     {
         foreach (ListBoxItem item in window.Descendants().OfType<ListBoxItem>()
-            .Where(item => item is
-                { IsVisible: true, IsEnabled: false, DataContext: PolicyOptionViewModel }))
+            .Where(item => item.IsVisible && !item.IsEnabled && item.DataContext is PolicyOptionViewModel))
         {
             TextBlock name = item.Descendants().OfType<TextBlock>().First();
             if (item.DataContext is not PolicyOptionViewModel { Mark: ChoiceMark.InUse } &&
