@@ -31,6 +31,13 @@
     -->
     <SuppressIces>ICE61</SuppressIces>
 
+    <!--
+      WIX1149 warns that Windows Installer's own service configuration may not work. The one
+      setting taken from it is measured on an installed service on every change, by
+      build/check-service-restart.ps1.
+    -->
+    <SuppressSpecificWarnings>1149</SuppressSpecificWarnings>
+
     <DefineConstants>
       ProductVersion=$(BladeControlVersionPrefix);
       PublishRoot=$(PublishRoot);

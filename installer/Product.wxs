@@ -152,6 +152,19 @@
                               ThirdFailureActionType="none"
                               RestartServiceDelayInSeconds="20"
                               ResetPeriodInDays="1" />
+
+          <!--
+            Without this Windows applies the recovery above only when the process dies. The
+            runtime ends itself after a failure, giving the fans back first, and that counts
+            only with this set. It is what `sc failureflag ... 1` sets.
+
+            Not a registry value like the delayed start below: Windows did not take that one up
+            after an install. build/check-service-restart.ps1 measures the result on every change.
+          -->
+          <ServiceConfig Id="RuntimeServiceFailureFlag"
+                         FailureActionsWhen="failedToStopOrReturnedError"
+                         OnInstall="yes"
+                         OnReinstall="yes" />
         </ServiceInstall>
 
         <!--
@@ -183,18 +196,6 @@
         <RegistryValue Root="HKLM"
                        Key="SYSTEM\CurrentControlSet\Services\BladeControl.Runtime"
                        Name="DelayedAutostart"
-                       Type="integer"
-                       Value="1" />
-
-        <!--
-          Without this value Windows applies the recovery settings above only when the process
-          dies. The runtime ends itself after a failure, giving the fans back first, and that
-          counts only with this value set. It is what `sc failureflag ... 1` sets.
-          build/check-service-restart.ps1 measures the result on every change.
-        -->
-        <RegistryValue Root="HKLM"
-                       Key="SYSTEM\CurrentControlSet\Services\BladeControl.Runtime"
-                       Name="FailureActionsOnNonCrashFailures"
                        Type="integer"
                        Value="1" />
       </Component>
