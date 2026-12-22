@@ -68,14 +68,16 @@ internal static class FocusCheck
             fake.CommandGate = gate;
             fake.RejectCommandsWith = refuse ? Refusal : null;
             var used = (UIElement)Keyboard.FocusedElement;
-            used.RaiseEvent(new KeyEventArgs(
+
+            // Through the dispatcher, as a real key arrives, so the change also ends on this thread.
+            used.Dispatcher.Invoke(() => used.RaiseEvent(new KeyEventArgs(
                 Keyboard.PrimaryDevice,
                 PresentationSource.FromVisual(used)!,
                 Environment.TickCount,
                 Key.Enter)
             {
                 RoutedEvent = Keyboard.KeyDownEvent
-            });
+            }));
             Pump.UntilIdle();
             if (!connection.IsCommandInFlight || used.IsEnabled)
             {

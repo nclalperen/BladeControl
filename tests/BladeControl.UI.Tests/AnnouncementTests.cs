@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Interop;
@@ -68,6 +69,7 @@ public sealed class AnnouncementTests
             result,
             Announcer.TextProperty,
             new Binding(nameof(ShellViewModel.ResultAnnouncement)));
+        var sample = new TextBlock { Text = "Sample" };
         var window = new Window
         {
             WindowStartupLocation = WindowStartupLocation.Manual,
@@ -77,10 +79,11 @@ public sealed class AnnouncementTests
             Height = 200,
             ShowInTaskbar = false,
             DataContext = shell,
-            Content = new StackPanel { Children = { state, result } }
+            Content = new StackPanel { Children = { state, result, sample } }
         };
         window.Show();
         var heard = new ConcurrentQueue<string>();
+        int copies = 0;
         nint handle = new WindowInteropHelper(window).Handle;
         try
         {
@@ -92,6 +95,14 @@ public sealed class AnnouncementTests
                 (sender, _) => heard.Enqueue(((AutomationElement)sender).Current.Name)));
             PumpUntil(() => listening.IsCompleted, "nobody could listen");
             listening.GetAwaiter().GetResult();
+
+            // Windows may deliver one event more than once. Send exactly one to see how often.
+            UIElementAutomationPeer.CreatePeerForElement(sample)
+                .RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+            PumpUntil(() => !heard.IsEmpty, "nothing was heard of the sample");
+            PumpFor(500);
+            copies = heard.Count;
+            heard.Clear();
 
             client.RejectCommandsWith = "The firmware did not confirm the change.";
             shell.Performance.TrySelectMode("Silent");
@@ -123,15 +134,22 @@ public sealed class AnnouncementTests
         {
             Assert.IsFalse(string.IsNullOrWhiteSpace(text));
             PumpUntil(() => !heard.IsEmpty, $"nothing was sent for: {text}");
-            Assert.IsTrue(heard.TryDequeue(out string? first));
-            Assert.AreEqual(text, first);
 
             // Said once, not once per poll.
             Poll();
-            var clock = Stopwatch.StartNew();
-            PumpUntil(() => clock.ElapsedMilliseconds > 500, "");
-            Assert.IsTrue(heard.IsEmpty, $"Sent again: {string.Join(" | ", heard)}");
+            PumpFor(500);
+            CollectionAssert.AreEqual(
+                Enumerable.Repeat(text, copies).ToArray(),
+                heard.ToArray(),
+                $"One event arrives {copies} times. Heard: {string.Join(" | ", heard)}");
+            heard.Clear();
         }
+    }
+
+    private static void PumpFor(int milliseconds)
+    {
+        var clock = Stopwatch.StartNew();
+        PumpUntil(() => clock.ElapsedMilliseconds > milliseconds, "");
     }
 
     private static void PumpUntil(Func<bool> done, string otherwise)
