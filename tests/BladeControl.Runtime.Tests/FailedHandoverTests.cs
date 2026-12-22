@@ -328,6 +328,98 @@ public sealed class FailedHandoverTests
         rig.AssertMachineIs(RazerPerformanceMode.Custom, RazerFanMode.Auto);
     }
 
+    // --- Firmware when the old performance state cannot be put back ----------------------------
+
+    /// <summary>
+    /// Fixed changes neither mode nor levels, so a level BladeControl cannot write is still there
+    /// and nothing has to be put back.
+    /// </summary>
+    [TestMethod]
+    public async Task FirmwareEndsAFixedWhoseOldLevelCannotBeWritten()
+    {
+        await using Rig rig = Rig.FixedInOverclock();
+        int writes = rig.Transport.WriteCount;
+
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(FanControlProfile.Auto).Succeeded);
+
+        Assert.AreEqual("1:Custom 2:Custom", rig.AutoWrites);
+        Assert.AreEqual(writes + 2, rig.Transport.WriteCount, "Only the two Auto writes.");
+        rig.AssertMachineIs(RazerPerformanceMode.Custom, RazerFanMode.Auto);
+        Assert.AreEqual(RazerCpuPerformanceLevel.Overclock, rig.Transport.CpuLevel);
+        Assert.AreEqual(RazerGpuPerformanceLevel.Low, rig.Transport.GpuLevel);
+        Assert.IsFalse(
+            rig.Runtime.GetStatus().RecentEvents.OfType<RecoveryResultEvent>().Any(),
+            "Nothing was lost, so there is nothing to report.");
+        rig.AssertFixedIsOverAndCanBeChosenAgain();
+    }
+
+    /// <summary>
+    /// The old state cannot be written, so the laptop stays in the mode the other program chose.
+    /// </summary>
+    [TestMethod]
+    public async Task FirmwareEndsAFixedAndNamesTheStateItCouldNotPutBack()
+    {
+        await using Rig rig = Rig.FixedInOverclock();
+        rig.Transport.Zone1Mode = RazerPerformanceMode.Balanced;
+        rig.Transport.Zone2Mode = RazerPerformanceMode.Balanced;
+
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(FanControlProfile.Auto).Succeeded);
+
+        rig.AssertMachineIs(RazerPerformanceMode.Balanced, RazerFanMode.Auto);
+        Assert.AreEqual("1:Balanced 2:Balanced", rig.AutoWrites);
+        RecoveryResultEvent notPutBack = rig.Runtime.GetStatus().RecentEvents
+            .OfType<RecoveryResultEvent>()
+            .Single();
+        Assert.IsFalse(notPutBack.Succeeded);
+        StringAssert.Contains(notPutBack.Message, "Before Fixed: zone 1 performance = Custom");
+        StringAssert.Contains(notPutBack.Message, "CPU level = Overclock");
+        StringAssert.Contains(notPutBack.Message, "Now: zone 1 performance = Balanced");
+        rig.AssertFixedIsOverAndCanBeChosenAgain();
+    }
+
+    /// <summary>
+    /// Once Auto is confirmed, putting the old state back reads the laptop twice. Neither
+    /// reading can undo that the laptop has the fans.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(1, DisplayName = "the first reading")]
+    [DataRow(2, DisplayName = "the second reading")]
+    public async Task FirmwareEndsAFixedWhenAReadingFailsAfterAutoWasConfirmed(int failingReading)
+    {
+        await using Rig rig = new(RazerPerformanceMode.Custom, Silent);
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(Fixed3000).Succeeded);
+        rig.FailOnceTheLaptopHasTheFans(
+            afterCalls: failingReading * CallsPerRead,
+            forGood: false);
+
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(FanControlProfile.Auto).Succeeded);
+
+        Assert.AreEqual(1, rig.Transport.FailCallNumbers.Count, "The reading was reached.");
+        rig.AssertMachineIs(RazerPerformanceMode.Custom, RazerFanMode.Auto);
+        rig.LetEverythingWork();
+        rig.AssertFixedIsOverAndCanBeChosenAgain();
+    }
+
+    /// <summary>
+    /// The write for the second fan takes effect, but its answer is wrong. Both fans read back
+    /// as Auto, and the mode another program changed is put back as after any other handover.
+    /// </summary>
+    [TestMethod]
+    public async Task FirmwareEndsAFixedWhenTheLastAutoWriteReportsAnErrorButWorked()
+    {
+        await using Rig rig = new(RazerPerformanceMode.Custom, Silent);
+        Assert.IsTrue(rig.Runtime.ApplyFanProfile(Fixed3000).Succeeded);
+        rig.Transport.Zone1Mode = RazerPerformanceMode.Balanced;
+        rig.Transport.Zone2Mode = RazerPerformanceMode.Balanced;
+        rig.Transport.WrongEchoWriteNumbers.Add(rig.Transport.WriteCount + 2);
+
+        FanControlApplyResult result = rig.Runtime.ApplyFanProfile(FanControlProfile.Auto);
+
+        Assert.AreEqual(FanControlApplyOutcome.AutoRestored, result.Outcome);
+        rig.AssertMachineIs(RazerPerformanceMode.Custom, RazerFanMode.Auto);
+        rig.AssertFixedIsOverAndCanBeChosenAgain();
+    }
+
     // --- A new stop after a handover that was not confirmed ------------------------------------
 
     [DataTestMethod]
@@ -814,6 +906,15 @@ public sealed class FailedHandoverTests
             return rig;
         }
 
+        /// <summary>Fixed, chosen while the laptop was in a level BladeControl cannot write.</summary>
+        internal static Rig FixedInOverclock()
+        {
+            Rig rig = new(RazerPerformanceMode.Custom, Silent);
+            rig.Transport.CpuLevel = RazerCpuPerformanceLevel.Overclock;
+            Assert.IsTrue(rig.Runtime.ApplyFanProfile(Fixed3000).Succeeded);
+            return rig;
+        }
+
         /// <summary>In the order in which the service host does it.</summary>
         internal async Task EndTheService()
         {
@@ -917,6 +1018,17 @@ public sealed class FailedHandoverTests
             Assert.AreEqual("Fan/Fixed", status.CurrentProfile);
             Assert.IsNull(status.CurrentEffectiveFanTargetRpm, "No speed was confirmed.");
             Assert.ThrowsException<RuntimeOwnershipException>(Runtime.StartThermalControl);
+        }
+
+        internal void AssertFixedIsOverAndCanBeChosenAgain()
+        {
+            RuntimeStatus status = Runtime.GetStatus();
+            Assert.AreEqual(RuntimeState.Stopped, status.State);
+            Assert.IsNull(status.CurrentProfile);
+            Assert.IsNull(status.CurrentEffectiveFanTargetRpm);
+            Assert.IsNull(status.LastFailureReason);
+            Assert.IsTrue(Runtime.ApplyFanProfile(Fixed3000).Succeeded);
+            Assert.AreEqual("Fan/Fixed", Runtime.GetStatus().CurrentProfile);
         }
 
         /// <summary>Runs the control loop across a stretch of virtual time.</summary>
