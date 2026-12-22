@@ -274,6 +274,105 @@ public sealed class ModeChangeDuringDynamicTests
         }
     }
 
+    /// <summary>
+    /// The new mode has lower limits, so on a warm laptop Dynamic can also end a second later.
+    /// The message of the change still stands then, and is no success any more.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("Silent", "EmergencyHandoff", true, "Silent was applied, but Dynamic ended.")]
+    [DataRow("Custom", "EmergencyHandoff", true, "Custom was applied, but Dynamic ended.")]
+    [DataRow("Silent", "EmergencyHandoff", false, "Dynamic ended after the change.")]
+    [DataRow("Silent", "Faulted", false, "Dynamic ended after the change.")]
+    public async Task AnEndShortlyAfterTheChangeTurnsItsSuccessIntoTheError(
+        string mode,
+        string state,
+        bool namesTheMode,
+        string brief)
+    {
+        using Bench bench = await Bench.OpenAsync("Balanced");
+        await bench.ChangeToAsync(mode);
+        await bench.PollFor(1);
+        Assert.AreEqual($"{mode} was applied.", bench.Small.OperationBrief);
+        Assert.IsFalse(bench.Small.OperationIsError);
+
+        string reason = bench.End(state, namesTheMode ? mode : null);
+        await bench.PollFor(0.5);
+        bench.AssertError(brief, $"{brief} {reason}");
+
+        await bench.PollFor(60);
+        bench.AssertError(brief, $"{brief} {reason}");
+    }
+
+    /// <summary>After a fault nobody knows the mode, so the message must not go on naming it.</summary>
+    [TestMethod]
+    public async Task AFaultAfterTheEmergencyTakesTheModeOutOfTheError()
+    {
+        using Bench bench = await Bench.OpenAsync("Balanced");
+        await bench.ChangeToAsync("Silent");
+        bench.End("EmergencyHandoff", "Silent");
+        await bench.PollFor(1);
+        Assert.AreEqual("Silent was applied, but Dynamic ended.", bench.Small.OperationBrief);
+
+        string reason = bench.End("Faulted", null);
+        await bench.PollFor(1);
+        bench.AssertError(
+            "Dynamic ended after the change.",
+            $"Dynamic ended after the change. {reason}");
+    }
+
+    /// <summary>Its message is long gone, and the emergency has a line of its own.</summary>
+    [TestMethod]
+    public async Task AnEndLongAfterTheChangeIsNotPutDownToIt()
+    {
+        using Bench bench = await Bench.OpenAsync("Balanced");
+        await bench.ChangeToAsync("Silent");
+        await bench.PollFor(9);
+        Assert.IsFalse(bench.Small.HasOperationMessage);
+
+        bench.End("EmergencyHandoff", "Silent");
+        await bench.PollFor(2);
+        Assert.IsFalse(bench.Small.HasOperationMessage);
+        Assert.AreEqual("Emergency", bench.Shell.FirstLine.Sign);
+    }
+
+    /// <summary>A Stop that fails has a message of its own, which the older change must not hide.</summary>
+    [TestMethod]
+    public async Task AStopThatFailsIsNotPutDownToTheChange()
+    {
+        using Bench bench = await Bench.OpenAsync("Balanced");
+        await bench.ChangeToAsync("Silent");
+        TaskCompletionSource gate = bench.Hold();
+        bench.Client.RejectCommandsWith = Refusal;
+        bench.Small.StopDynamicCommand.Execute(null);
+        await UiTestWait.UntilAsync(() => bench.Client.StopThermalRequestCount == 1);
+        bench.End("Faulted", null);
+        bench.Release(gate);
+        await UiTestWait.UntilAsync(() => !bench.Small.StopDynamicCommand.IsRunning);
+        await bench.PollFor(1);
+
+        Assert.IsTrue(bench.Small.OperationIsError);
+        StringAssert.Contains(bench.Small.OperationMessage, Refusal);
+        Assert.IsFalse(bench.Shell.Performance.HasStatusMessage);
+    }
+
+    /// <summary>Dynamic was not running at the change, so it did not end with it.</summary>
+    [DataTestMethod]
+    [DataRow("EmergencyHandoff")]
+    [DataRow("Faulted")]
+    public async Task NoOtherSuccessStandsBesideAnEmergencyOrAFault(string state)
+    {
+        using Bench bench = await Bench.OpenAsync("Balanced");
+        bench.Client.Status = RuntimeUiSampleData.Status();
+        await bench.PollFor(1);
+        await bench.ChangeToAsync("Silent");
+        Assert.AreEqual("Silent was applied.", bench.Small.OperationBrief);
+
+        bench.End(state, state == "Faulted" ? null : "Silent");
+        await bench.PollFor(0.5);
+        Assert.IsFalse(bench.Small.HasOperationMessage);
+        Assert.IsFalse(bench.Full.HasOperationMessage);
+    }
+
     [TestMethod]
     public async Task ARefusalThatEndsDynamicNamesTheModeTheLaptopIsOn()
     {
@@ -391,6 +490,14 @@ public sealed class ModeChangeDuringDynamicTests
 
         internal Task AppliedAsync() =>
             UiTestWait.UntilAsync(() => !Shell.Performance.ApplyCommand.IsRunning);
+
+        internal async Task ChangeToAsync(string mode)
+        {
+            Assert.IsTrue(Shell.Performance.TrySelectMode(mode));
+            Shell.Performance.ApplyCommand.Execute(null);
+            await AppliedAsync();
+            Assert.IsFalse(Small.OperationIsError);
+        }
 
         /// <summary>The next command waits until it is released.</summary>
         internal TaskCompletionSource Hold() => Client.CommandGate =
