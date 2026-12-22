@@ -154,6 +154,86 @@ public sealed class SuccessMessageTests
         }
     }
 
+    /// <summary>
+    /// A refusal is written a second time once the laptop's state has been read again. What clears
+    /// the page in between does not make a success of it.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("Silent", "Restore", "Silent was not applied. Still on Balanced.")]
+    [DataRow("Silent", "Refresh", "Silent was not applied. Still on Balanced.")]
+    [DataRow("Silent but on", "Refresh", "Silent is on, but the change reported an error.")]
+    [DataRow("Fixed", "Firmware", "Fixed was not applied. The laptop controls the fans.")]
+    public async Task ARefusalStaysAnErrorWhateverClearsThePageMeanwhile(
+        string change,
+        string meanwhile,
+        string words)
+    {
+        using var bench = new Bench();
+        await bench.PollFor(1);
+        PerformanceViewModel performance = bench.Shell.Performance;
+        AsyncRelayCommand refused = performance.ApplyCommand;
+        if (change == "Fixed")
+        {
+            refused = bench.Panel.ApplyFixedCommand;
+            bench.Panel.SelectFixedCommand.Execute(null);
+        }
+        else
+        {
+            Assert.IsTrue(performance.TrySelectMode("Silent"));
+        }
+
+        if (change == "Silent but on")
+        {
+            PerformanceStateDto state = bench.Client.PerformanceState;
+            bench.Client.PerformanceState = state with
+            {
+                Mode = state.Mode with { Zone1PerformanceMode = "Silent", Zone2PerformanceMode = "Silent" }
+            };
+        }
+
+        TaskCompletionSource gate = Gate();
+        bench.Client.StatusGate = gate;
+        bench.Client.RejectCommandsWith = Refusal;
+        refused.Execute(null);
+        AsyncRelayCommand firmware = bench.Shell.FansThermal.ApplyFirmwareAutoCommand;
+        try
+        {
+            await UiTestWait.UntilAsync(() => bench.Client.IsStatusHeld);
+            Assert.IsTrue(bench.Panel.OperationIsError);
+            bench.Client.RejectCommandsWith = null;
+            switch (meanwhile)
+            {
+                case "Restore":
+                    performance.RestoreCommand.Execute(null);
+                    break;
+                case "Refresh":
+                    await RunAsync(performance.RefreshCommand);
+                    break;
+                default:
+                    firmware.Execute(null);
+                    await UiTestWait.UntilAsync(
+                        () => bench.Panel.OperationBrief == "Firmware was applied.");
+                    break;
+            }
+
+            Assert.IsFalse(bench.Panel.OperationIsError, "Cleared while the refusal is not over.");
+        }
+        finally
+        {
+            // A command still held when the bench goes would take the whole test run with it.
+            bench.Client.StatusGate = null;
+            gate.SetResult();
+            await UiTestWait.UntilAsync(() => !refused.IsRunning && !firmware.IsRunning);
+        }
+
+        Assert.AreEqual(words, bench.Panel.OperationBrief);
+        Assert.IsTrue(bench.Panel.OperationIsError);
+
+        await bench.PollFor(60);
+        Assert.AreEqual(words, bench.Panel.OperationBrief);
+        Assert.IsTrue(bench.Panel.OperationIsError);
+    }
+
     [TestMethod]
     public async Task AChangeThatWorkedButReportedAnErrorNeverEndsByItself()
     {
