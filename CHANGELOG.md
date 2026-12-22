@@ -10,7 +10,7 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 - **The app says that Fixed does not watch temperature**, while you are choosing it and for as
   long as it is on.
-- `runtime status` shows how long reading the CPU and reading the GPU each take.
+- `runtime status` shows how long reading the CPU and reading the GPU each take in Dynamic.
 
 ### Changed
 
@@ -19,11 +19,10 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   least five seconds later, confirms them. A session that has just started waits for the same
   confirmation. This covers changes made with a keyboard shortcut, other software or
   `BladeControl.Cli`; the app itself still asks you to stop Dynamic first.
-- **The README says which Custom levels can really be applied**: CPU Low or Medium, with GPU Low.
-  The app lists higher ones, but the service refuses them.
-- The third-party list now counts four `System.*` libraries as shipped that it had listed as
-  build-only, covers all of .NET's native files instead of naming four, and names the six that are
-  not under the MIT licence. SECURITY, CONTRIBUTING and the portable readme are corrected too.
+- **The README says which Custom levels can be applied**: CPU Low or Medium, with GPU Low.
+- The third-party list is corrected: four `System.*` libraries it had listed as build-only are
+  shipped, and it names files of .NET that are not under the MIT licence. SECURITY, CONTRIBUTING
+  and the portable readme are corrected too.
 
 ### Fixed
 
@@ -36,25 +35,22 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   started, so changing mode afterwards could leave Dynamic on the previous mode's limits, up to
   12 °C too high. They are now read again every time Dynamic qualifies, and a failed read
   refuses rather than keeping the old numbers.
-- **Stopping the service always returns a Fixed fan profile to firmware Auto.** After a Dynamic
+- **Stopping the service tries to return a Fixed fan profile to firmware Auto.** After a Dynamic
   session or a refused start, the fans could be left in Manual at the last fixed speed.
 - Stopping after a refused start no longer reports a failed Auto restoration when nothing had
   been written.
-- **A stop or an emergency still tries to hand the fans back when the laptop cannot be read first
-  or its two fans disagree.** The service used to give up without writing Auto. Choosing firmware
-  Auto yourself is still refused in both cases.
-- After an emergency or a Dynamic stop, the service no longer reports that handing the fans back
-  failed when both were confirmed in Auto and only putting the performance mode back failed.
-- **A single fan left in Manual is given back when the service starts.** The service used to refuse
-  to start, with that fan held at its old speed. The performance mode is kept when both fans report
-  the same one; if they report two different ones, the laptop goes to Balanced. If a mode is
-  unknown, the service still refuses to start.
+- **A stop or an emergency now tries to hand the fans back even when the laptop cannot be read
+  first or its two fans disagree.** The service could refuse before it had written anything.
+- After an emergency, fans confirmed in Auto could be reported as not handed back because putting
+  the performance mode back had failed.
+- **The service tries to give back a single fan left in Manual when it starts**, and normally keeps
+  the performance mode. Such a fan could keep the service from starting.
 - After a Fixed speed that failed partway and could not be taken back, `runtime stop-thermal` and
-  stopping the service now try to hand the fans back. They used to do nothing about it.
+  stopping the service try to hand the fans back. A fan could be left in Manual.
 - A performance change that was waiting while the fans were handed back is refused if that ended
   in an emergency or a fault.
 - `runtime stop-thermal` says that the laptop controls the fans only when that is confirmed, and
-  otherwise fails. It used to announce a handoff whenever the service accepted the request.
+  otherwise fails. It could announce a handoff that had not happened.
 - **Stopping Dynamic or Fixed keeps a performance change made while it was running.** It used to
   put back the mode from before the session.
 - **After sleep, the control loop no longer runs every missed cycle back to back.** A loop more
