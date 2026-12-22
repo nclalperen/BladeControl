@@ -359,6 +359,97 @@ public sealed class OutsidePerformanceChangeTests
         Assert.IsTrue(shell.Performance.CanApply);
     }
 
+    /// <summary>
+    /// The answer to a command names the mode of its time, so it must not outlive a fault.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task AFaultTakesAwayTheMessagesOfEarlierCommands(bool refused)
+    {
+        var client = new FakeRuntimeUiClient();
+        client.PerformanceState = State(client, "Custom", "Low");
+        using ShellViewModel shell = await OpenAsync(client);
+        using var compact = new CompactControlViewModel(shell);
+        client.RejectCommandsWith = refused ? "The firmware did not confirm the change." : null;
+
+        await RunAsync(shell.FansThermal.ApplyFirmwareAutoCommand);
+        await RunAsync(shell.Dashboard.ApplySilentCommand);
+        Assert.IsTrue(shell.Performance.TrySelectMode("Balanced"));
+        await RunAsync(shell.Performance.ApplyCommand);
+        StringAssert.Contains(
+            compact.OperationMessage!,
+            refused ? "The laptop is still on Custom · CPU Low" : "Applied");
+        Assert.IsTrue(shell.Dashboard.HasStatusMessage);
+        Assert.IsTrue(shell.FansThermal.HasStatusMessage);
+
+        client.Status = Faulted(afterAnEmergency: true);
+        client.RejectReadsWith = "Runtime host initialization failed.";
+        await shell.Connection.PollOnceAsync(CancellationToken.None);
+
+        Assert.IsNull(shell.Performance.StatusMessage);
+        Assert.IsNull(shell.Dashboard.StatusMessage);
+        Assert.IsNull(shell.FansThermal.StatusMessage);
+        Assert.IsFalse(compact.HasOperationMessage);
+    }
+
+    [TestMethod]
+    public async Task TheCommandThatCausedTheFaultKeepsItsMessage()
+    {
+        var client = new FakeRuntimeUiClient();
+        using ShellViewModel shell = await OpenAsync(client);
+        using var compact = new CompactControlViewModel(shell);
+        await RunAsync(shell.FansThermal.ApplyFirmwareAutoCommand);
+        Assert.IsTrue(shell.FansThermal.HasStatusMessage);
+
+        client.CommandGate = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        Assert.IsTrue(shell.Performance.TrySelectMode("Silent"));
+        shell.Performance.ApplyCommand.Execute(null);
+        await UiTestWait.UntilAsync(() => client.PerformanceRequests.Count == 1);
+        client.Status = Faulted(afterAnEmergency: false);
+        client.RejectReadsWith = "Runtime host initialization failed.";
+        client.RejectCommandsWith = "The firmware did not confirm the change.";
+        client.CommandGate.SetResult();
+        await UiTestWait.UntilAsync(() => !shell.Performance.ApplyCommand.IsRunning);
+        await PollTwiceAsync(shell);
+
+        const string expected = "Silent was not applied. The firmware did not confirm the change.";
+        Assert.AreEqual(expected, shell.Performance.StatusMessage);
+        Assert.AreEqual(expected, compact.OperationMessage);
+        Assert.IsTrue(compact.OperationIsError);
+        Assert.IsNull(shell.FansThermal.StatusMessage, "That one is older than the fault.");
+    }
+
+    /// <summary>The service can apply a mode and fault before the app has the answer.</summary>
+    [TestMethod]
+    public async Task ASuccessThatArrivesAfterAFaultIsNotShown()
+    {
+        var client = new FakeRuntimeUiClient();
+        using ShellViewModel shell = await OpenAsync(client);
+        using var compact = new CompactControlViewModel(shell);
+        client.CommandGate = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        shell.Dashboard.ApplySilentCommand.Execute(null);
+        await UiTestWait.UntilAsync(() => client.PerformanceRequests.Count == 1);
+
+        client.Status = Faulted(afterAnEmergency: false);
+        client.RejectReadsWith = "Runtime host initialization failed.";
+        await shell.Connection.PollOnceAsync(CancellationToken.None);
+        client.CommandGate.SetResult();
+        await UiTestWait.UntilAsync(() => !shell.Dashboard.ApplySilentCommand.IsRunning);
+
+        Assert.IsNull(shell.Dashboard.StatusMessage);
+        Assert.IsFalse(compact.HasOperationMessage);
+    }
+
+    private static async Task RunAsync(AsyncRelayCommand command)
+    {
+        Assert.IsTrue(command.CanExecute(null));
+        command.Execute(null);
+        await UiTestWait.UntilAsync(() => !command.IsRunning);
+    }
+
     private static void AssertNothingNamedOrTicked(
         ShellViewModel shell,
         CompactControlViewModel compact)
