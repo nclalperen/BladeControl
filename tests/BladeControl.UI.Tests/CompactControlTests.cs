@@ -329,9 +329,9 @@ public sealed class CompactControlTests
         using var compact = new CompactControlViewModel(shell);
         try
         {
-            Assert.AreEqual(StatusTone.Muted, shell.Dashboard.SchedulerHealthTone);
-            Assert.AreEqual("LAST SESSION SCHEDULER", shell.Dashboard.SchedulerLabel);
-            Assert.AreEqual("LAST WATCHDOG OBSERVATION", shell.Dashboard.FirmwareFanModeLabel);
+            Assert.AreEqual(StatusTone.Muted, shell.Row("Scheduler health").Tone);
+            Assert.AreEqual("Last session scheduler", shell.Diagnostics.Scheduler.Title);
+            Assert.AreEqual(StatusTone.Muted, shell.Row("Last watchdog fan mode").Tone);
             Assert.IsNull(compact.ReadingsNote, "The panel shows the readings of now, not those.");
             StringAssert.StartsWith(compact.CpuLine?.Words, "slows down");
         }
@@ -373,21 +373,14 @@ public sealed class CompactControlTests
         using var compact = new CompactControlViewModel(shell);
         try
         {
-            Assert.IsTrue(shell.Dashboard.HasNoSessionHistory);
-            Assert.AreEqual("SCHEDULER", shell.Dashboard.SchedulerLabel);
-            StringAssert.Contains(shell.Dashboard.SchedulerHealth, "No thermal session");
-            Assert.AreNotEqual("Healthy", shell.Dashboard.SchedulerHealth);
-            Assert.AreEqual("TELEMETRY", shell.Dashboard.TelemetryLabel);
-            Assert.AreEqual(Display.NoSessionTelemetry, shell.Dashboard.TelemetryHealth);
-            Assert.AreEqual(
-                Display.NoSessionTelemetryDetail,
-                shell.Dashboard.TelemetryHealthDetail);
-            Assert.AreEqual(StatusTone.Muted, shell.Dashboard.TelemetryHealthTone);
-            Assert.AreEqual(Display.NoSessionTelemetry, shell.FansThermal.TelemetryHealth);
-            Assert.AreEqual(
-                Display.NoSessionTelemetryDetail,
-                shell.FansThermal.TelemetryHealthDetail);
-            Assert.AreEqual(StatusTone.Muted, shell.FansThermal.TelemetryHealthTone);
+            Assert.AreEqual("No session yet", shell.Row("History").Value);
+            Assert.AreEqual("Scheduler", shell.Diagnostics.Scheduler.Title);
+            Assert.IsFalse(
+                shell.Diagnostics.Scheduler.Items.Any(item => item.Value == "Healthy"));
+            DiagnosticItem telemetry = shell.Row("Session telemetry");
+            Assert.AreEqual(Display.NoSessionTelemetry, telemetry.Value);
+            Assert.AreEqual(Display.NoSessionTelemetryDetail, telemetry.Detail);
+            Assert.AreEqual(StatusTone.Muted, telemetry.Tone);
         }
         finally
         {

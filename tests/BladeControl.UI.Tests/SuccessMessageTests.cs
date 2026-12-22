@@ -150,7 +150,8 @@ public sealed class SuccessMessageTests
         Assert.IsTrue(bench.Panel.OperationIsError);
         if (change == "Stop")
         {
-            Assert.AreEqual(whole, bench.Shell.StopFailure, "Also on every other page.");
+            await RunAsync(bench.Shell.Performance.RefreshCommand);
+            Assert.AreEqual(whole, bench.Panel.OperationMessage, "Reading again is no reason to go.");
         }
     }
 
@@ -159,7 +160,6 @@ public sealed class SuccessMessageTests
     /// the page in between does not make a success of it.
     /// </summary>
     [DataTestMethod]
-    [DataRow("Silent", "Restore", "Silent was not applied. Still on Balanced.")]
     [DataRow("Silent", "Refresh", "Silent was not applied. Still on Balanced.")]
     [DataRow("Silent but on", "Refresh", "Silent is on, but the change reported an error.")]
     [DataRow("Fixed", "Firmware", "Fixed was not applied. The laptop controls the fans.")]
@@ -203,9 +203,6 @@ public sealed class SuccessMessageTests
             bench.Client.RejectCommandsWith = null;
             switch (meanwhile)
             {
-                case "Restore":
-                    performance.RestoreCommand.Execute(null);
-                    break;
                 case "Refresh":
                     await RunAsync(performance.RefreshCommand);
                     break;

@@ -27,7 +27,7 @@ public sealed class OutsidePerformanceChangeTests
         await PollTwiceAsync(shell);
 
         Assert.AreEqual("Silent", shell.Performance.CurrentSummary);
-        Assert.AreEqual("Silent", shell.Dashboard.PerformanceMode);
+        Assert.AreEqual("Silent", shell.Row("Performance").Value);
         Assert.IsTrue(compact.IsSilentSelected);
         Assert.IsFalse(compact.IsBalancedSelected);
         Assert.IsFalse(shell.Performance.HasPendingChanges);
@@ -143,8 +143,8 @@ public sealed class OutsidePerformanceChangeTests
         await PollTwiceAsync(shell);
 
         Assert.AreEqual(Display.Unavailable, shell.Performance.CurrentSummary);
-        StringAssert.StartsWith(shell.Dashboard.PerformanceMode, "Not known");
-        Assert.IsFalse(shell.Dashboard.HasPerformanceLevels);
+        StringAssert.StartsWith(shell.Row("Performance").Value, "Not known");
+        Assert.IsNull(shell.Row("Performance").Detail);
         Assert.IsFalse(shell.Performance.CanApply);
     }
 
@@ -195,13 +195,15 @@ public sealed class OutsidePerformanceChangeTests
     [DataRow("Custom", true)]
     [DataRow("Balanced", false)]
     [DataRow("Silent", false)]
-    public async Task TheDashboardNamesLevelsOnlyInCustom(string mode, bool shown)
+    public async Task DiagnosticsNamesLevelsOnlyInCustom(string mode, bool shown)
     {
         var client = new FakeRuntimeUiClient();
         client.PerformanceState = State(client, mode, "Medium");
         using ShellViewModel shell = await OpenAsync(client);
 
-        Assert.AreEqual(shown, shell.Dashboard.HasPerformanceLevels);
+        DiagnosticItem row = shell.Row("Performance");
+        Assert.AreEqual(mode, row.Value);
+        Assert.AreEqual(shown ? "CPU Medium · GPU Low" : null, row.Detail);
     }
 
     /// <summary>
@@ -225,8 +227,8 @@ public sealed class OutsidePerformanceChangeTests
         await PollTwiceAsync(shell);
 
         Assert.AreEqual("Silent", shell.Performance.CurrentSummary);
-        Assert.AreEqual("Silent", shell.Dashboard.PerformanceMode);
-        Assert.IsFalse(shell.Dashboard.HasPerformanceLevels);
+        Assert.AreEqual("Silent", shell.Row("Performance").Value);
+        Assert.IsNull(shell.Row("Performance").Detail);
         Assert.IsTrue(compact.IsSilentSelected);
         Assert.IsFalse(compact.IsBalancedSelected);
         Assert.AreEqual("CPU reached 100 °C.", compact.FirstLine.Detail);
@@ -254,7 +256,7 @@ public sealed class OutsidePerformanceChangeTests
         await PollTwiceAsync(shell);
 
         Assert.AreEqual("Custom · CPU Medium · GPU Low", shell.Performance.CurrentSummary);
-        Assert.AreEqual("Medium", shell.Dashboard.CpuPerformanceLevel);
+        Assert.AreEqual("CPU Medium · GPU Low", shell.Row("Performance").Detail);
     }
 
     [TestMethod]
@@ -269,7 +271,8 @@ public sealed class OutsidePerformanceChangeTests
         await PollTwiceAsync(shell);
 
         Assert.AreEqual("Balanced", shell.Performance.CurrentSummary);
-        Assert.AreEqual(Display.Unavailable, shell.Dashboard.CpuPerformanceLevel);
+        StringAssert.StartsWith(shell.Row("Performance").Value, "Not known");
+        Assert.IsNull(shell.Row("Performance").Detail);
     }
 
     /// <summary>
@@ -382,7 +385,7 @@ public sealed class OutsidePerformanceChangeTests
         await PollTwiceAsync(shell);
 
         Assert.AreEqual("Silent", shell.Performance.CurrentSummary);
-        Assert.AreEqual("Silent", shell.Dashboard.PerformanceMode);
+        Assert.AreEqual("Silent", shell.Row("Performance").Value);
         Assert.IsTrue(compact.IsSilentSelected);
         Assert.IsFalse(shell.Performance.CanApply, "The lock stays.");
     }
@@ -402,13 +405,11 @@ public sealed class OutsidePerformanceChangeTests
         client.RejectCommandsWith = refused ? "The firmware did not confirm the change." : null;
 
         await RunAsync(shell.FansThermal.ApplyFirmwareAutoCommand);
-        await RunAsync(shell.Dashboard.ApplySilentCommand);
         Assert.IsTrue(shell.Performance.TrySelectMode("Balanced"));
         await RunAsync(shell.Performance.ApplyCommand);
         StringAssert.Contains(
             compact.OperationMessage!,
             refused ? "The laptop is still on Custom · CPU Low" : "Applied");
-        Assert.IsTrue(shell.Dashboard.HasStatusMessage);
         Assert.IsTrue(shell.FansThermal.HasStatusMessage);
 
         client.Status = Faulted(afterAnEmergency: true);
@@ -416,7 +417,6 @@ public sealed class OutsidePerformanceChangeTests
         await shell.Connection.PollOnceAsync(CancellationToken.None);
 
         Assert.IsNull(shell.Performance.StatusMessage);
-        Assert.IsNull(shell.Dashboard.StatusMessage);
         Assert.IsNull(shell.FansThermal.StatusMessage);
         Assert.IsFalse(compact.HasOperationMessage);
     }
@@ -458,16 +458,16 @@ public sealed class OutsidePerformanceChangeTests
         using var compact = new CompactControlViewModel(shell);
         client.CommandGate = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        shell.Dashboard.ApplySilentCommand.Execute(null);
+        compact.SelectSilentCommand.Execute(null);
         await UiTestWait.UntilAsync(() => client.PerformanceRequests.Count == 1);
 
         client.Status = Faulted(afterAnEmergency: false);
         client.RejectReadsWith = "Runtime host initialization failed.";
         await shell.Connection.PollOnceAsync(CancellationToken.None);
         client.CommandGate.SetResult();
-        await UiTestWait.UntilAsync(() => !shell.Dashboard.ApplySilentCommand.IsRunning);
+        await UiTestWait.UntilAsync(() => !shell.Performance.ApplyCommand.IsRunning);
 
-        Assert.IsNull(shell.Dashboard.StatusMessage);
+        Assert.IsNull(shell.Performance.StatusMessage);
         Assert.IsFalse(compact.HasOperationMessage);
     }
 
@@ -559,11 +559,11 @@ public sealed class OutsidePerformanceChangeTests
     {
         Assert.AreEqual(Display.Unavailable, shell.Performance.CurrentSummary);
         Assert.AreEqual(Display.Unavailable, shell.Performance.PendingSummary);
-        StringAssert.StartsWith(shell.Dashboard.PerformanceMode, "Not known");
-        Assert.AreEqual(Display.Unavailable, shell.Dashboard.CpuPerformanceLevel);
-        Assert.AreEqual(Display.Unavailable, shell.Dashboard.GpuPerformanceLevel);
-        Assert.AreEqual("Custom", shell.Dashboard.CustomButtonLabel);
-        Assert.IsFalse(shell.Dashboard.HasPerformanceLevels);
+        StringAssert.StartsWith(shell.Row("Performance").Value, "Not known");
+        Assert.IsNull(shell.Row("Performance").Detail);
+        Assert.AreEqual(Display.Unavailable, shell.Row("Performance last read").Value);
+        Assert.IsFalse(compact.ShowsLevels);
+        Assert.IsNull(compact.LockedLevels);
         Assert.IsFalse(shell.Performance.CanApply);
         Assert.IsFalse(
             compact.IsBalancedSelected || compact.IsSilentSelected || compact.IsCustomSelected);

@@ -22,7 +22,7 @@ public sealed class ScreenReaderTextTests
         CollectionAssert.AreEqual(
             new[]
             {
-                "Dashboard", "Performance", "Fans & Thermal", "Monitoring", "Diagnostics", "Settings"
+                "Curve", "Charts", "Diagnostics", "Settings"
             },
             shell.Pages.Select(page => page.ToString()).ToArray());
         CollectionAssert.AreEqual(
@@ -104,7 +104,7 @@ public sealed class ScreenReaderTextTests
         await shell.Connection.PollOnceAsync(CancellationToken.None);
 
         string words = state == "Faulted" ? "Faulted" : "Emergency";
-        Assert.AreEqual(words, shell.Dashboard.RuntimeState);
+        Assert.AreEqual(words, shell.RuntimeStateLabel);
         CollectionAssert.Contains(raised, nameof(ShellViewModel.EmergencyAnnouncement));
         Assert.AreEqual(shell.FirstLine.Message.FullText, shell.EmergencyAnnouncement);
         Assert.AreEqual(shell.EmergencyAnnouncement, compact.EmergencyAnnouncement);
@@ -117,7 +117,6 @@ public sealed class ScreenReaderTextTests
         client.IsOnline = false;
         await shell.Connection.PollOnceAsync(CancellationToken.None);
         Assert.AreEqual($"Last reported · {words}", shell.RuntimeStateLabel);
-        Assert.AreEqual(shell.RuntimeStateLabel, shell.Dashboard.RuntimeState);
         string lost = shell.EmergencyAnnouncement!;
         StringAssert.StartsWith(lost, "Not connected to the BladeControl service.");
         Assert.AreEqual(lost, compact.EmergencyAnnouncement);

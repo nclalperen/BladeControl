@@ -1,5 +1,6 @@
 using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
+using BladeControl.UI.ViewModels;
 
 namespace BladeControl.UI.Tests;
 
@@ -136,6 +137,26 @@ internal sealed class ScriptedRuntimeUiClient : IRuntimeUiClient
 
     private static Task<T> ForbiddenCommand<T>() => Task.FromException<T>(
         new InvalidOperationException("This test double permits read-only operations only."));
+}
+
+/// <summary>Looks up one row of Diagnostics by its name, as a person would.</summary>
+internal static class DiagnosticRows
+{
+    public static DiagnosticItem Row(this DiagnosticsViewModel diagnostics, string label)
+    {
+        diagnostics.Refresh();
+        DiagnosticItem[] rows = [.. diagnostics.Groups
+            .SelectMany(group => group.Items)
+            .Where(item => item.Label == label)];
+        Assert.AreEqual(1, rows.Length, $"Rows called \"{label}\" on Diagnostics.");
+        return rows[0];
+    }
+
+    public static DiagnosticItem Row(this ShellViewModel shell, string label) =>
+        shell.Diagnostics.Row(label);
+
+    public static DiagnosticItem Row(this RuntimeConnection connection, string label) =>
+        new DiagnosticsViewModel(connection, CancellationToken.None).Row(label);
 }
 
 internal static class UiTestWait

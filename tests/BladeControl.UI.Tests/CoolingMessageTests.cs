@@ -22,16 +22,17 @@ public sealed class CoolingMessageTests
     public async Task AfterAnEmergencyNothingSuggestsStartingDynamicAgain()
     {
         using ShellViewModel shell = await OpenAsync(Emergency("EmergencyHandoff", Heat));
+        using var compact = new CompactControlViewModel(shell);
         string text = shell.FirstLine.Message.FullText;
         Assert.IsFalse(text.Contains("start", StringComparison.Ordinal) &&
             !text.Contains("restart", StringComparison.Ordinal), text);
         StringAssert.Contains(text, "until you restart Windows");
         StringAssert.Contains(text, RestartAdvice);
 
-        Assert.IsFalse(shell.Dashboard.StartCoolingCommand.CanExecute(null));
+        Assert.IsFalse(compact.StartDynamicCommand.CanExecute(null));
         StringAssert.Contains(shell.FansThermal.StartBlockedReason!, RestartAdvice);
         StringAssert.Contains(shell.Performance.ApplyBlockedReason!, RestartAdvice);
-        StringAssert.Contains(shell.Dashboard.RuntimeStateDescription, "Restart Windows");
+        StringAssert.Contains(shell.Row("Runtime state").Detail!, "Restart Windows");
     }
 
     [DataTestMethod]
@@ -96,9 +97,7 @@ public sealed class CoolingMessageTests
         using var compact = new CompactControlViewModel(shell);
 
         Assert.IsFalse(shell.Connection.CanStartThermalControl);
-        Assert.IsFalse(shell.Dashboard.StartCoolingCommand.CanExecute(null));
         Assert.IsFalse(compact.StartDynamicCommand.CanExecute(null));
-        StringAssert.Contains(shell.Dashboard.StartBlockedReason!, "Return to Firmware");
         StringAssert.Contains(compact.DynamicBlockedReason!, "Return to Firmware");
 
         // The way out has to stay open.
@@ -163,9 +162,12 @@ public sealed class CoolingMessageTests
             shell.Performance.StatusMessage);
         Assert.IsTrue(shell.Performance.StatusIsError);
 
-        shell.Dashboard.ApplySilentCommand.Execute(null);
-        await UiTestWait.UntilAsync(() => !shell.Dashboard.ApplySilentCommand.IsRunning);
-        Assert.AreEqual(shell.Performance.StatusMessage, shell.Dashboard.StatusMessage);
+        string first = shell.Performance.StatusMessage!;
+        using var compact = new CompactControlViewModel(shell);
+        compact.SelectSilentCommand.Execute(null);
+        await UiTestWait.UntilAsync(() => !shell.Performance.ApplyCommand.IsRunning);
+        Assert.AreEqual(2, client.PerformanceRequests.Count);
+        Assert.AreEqual(first, compact.OperationMessage);
     }
 
     [TestMethod]

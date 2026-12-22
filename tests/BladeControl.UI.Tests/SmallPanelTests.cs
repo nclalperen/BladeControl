@@ -229,7 +229,6 @@ public sealed class SmallPanelTests
         using var panel = new CompactControlViewModel(shell);
         Assert.AreEqual(expected, panel.DynamicBlockedReason);
         Assert.AreEqual(expected, shell.FansThermal.StartBlockedReason);
-        Assert.AreEqual(expected, shell.Dashboard.StartBlockedReason);
     }
 
     [TestMethod]

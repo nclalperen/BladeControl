@@ -85,7 +85,7 @@ public sealed class ViewModelPolicyTests
     /// </summary>
     /// <remarks>
     /// The UI keeps polling the provider while idle, so a sample really can be one second old
-    /// with no session behind it. The dashboard used to reach its "Live" branch whenever the
+    /// with no session behind it. The interface used to reach its "Live" branch whenever the
     /// sample was fresh and the state was not Stopped, which put "Live — 1 s old" beside a
     /// runtime state of "Stopped" on a machine where firmware owned the fans. Freshness and
     /// ownership are different claims and only one of them was true.
@@ -103,19 +103,14 @@ public sealed class ViewModelPolicyTests
             using var connection = new RuntimeConnection(client, new ImmediateUiDispatcher());
             await connection.PollOnceAsync(CancellationToken.None);
 
-            var performance = new PerformanceViewModel(connection, CancellationToken.None);
-            var dashboard = new DashboardViewModel(
-                connection,
-                performance,
-                CancellationToken.None);
-
+            DiagnosticItem freshness = connection.Row("Freshness");
             Assert.IsFalse(
-                dashboard.TelemetryFreshness.Contains("Live", StringComparison.Ordinal),
+                freshness.Value.Contains("Live", StringComparison.Ordinal),
                 $"State '{state}' does not own cooling, so its telemetry must not read as " +
-                $"live. Got: '{dashboard.TelemetryFreshness}'.");
+                $"live. Got: '{freshness.Value}'.");
             Assert.AreEqual(
                 StatusTone.Muted,
-                dashboard.TelemetryFreshnessTone,
+                freshness.Tone,
                 $"State '{state}' must not carry the good/live tone.");
         }
 
@@ -124,16 +119,11 @@ public sealed class ViewModelPolicyTests
         running.Status = running.Status with { State = "Running" };
         using var liveConnection = new RuntimeConnection(running, new ImmediateUiDispatcher());
         await liveConnection.PollOnceAsync(CancellationToken.None);
-        var livePerformance = new PerformanceViewModel(liveConnection, CancellationToken.None);
-        var liveDashboard = new DashboardViewModel(
-            liveConnection,
-            livePerformance,
-            CancellationToken.None);
 
+        string live = liveConnection.Row("Freshness").Value;
         Assert.IsTrue(
-            liveDashboard.TelemetryFreshness.Contains("Live", StringComparison.Ordinal),
-            $"A running session reports live telemetry. Got: " +
-            $"'{liveDashboard.TelemetryFreshness}'.");
+            live.Contains("Live", StringComparison.Ordinal),
+            $"A running session reports live telemetry. Got: '{live}'.");
     }
 
     /// <summary>
@@ -186,7 +176,7 @@ public sealed class ViewModelPolicyTests
 
     /// <summary>A transport outage outranks the state retained in the last status snapshot.</summary>
     /// <remarks>
-    /// Dashboard freshness special-cased stale Stopped telemetry before checking the connection,
+    /// Freshness once special-cased stale Stopped telemetry before checking the connection,
     /// so an offline runtime could still produce "Last session telemetry · Stopped" instead of
     /// saying the process was unreachable. The shared text/tone classification fixes the order.
     /// </remarks>
@@ -204,34 +194,20 @@ public sealed class ViewModelPolicyTests
             new ImmediateUiDispatcher(),
             now: () => now);
         await connection.PollOnceAsync(CancellationToken.None);
-        var performance = new PerformanceViewModel(connection, CancellationToken.None);
-        var dashboard = new DashboardViewModel(
-            connection,
-            performance,
-            CancellationToken.None);
-        var fans = new FansThermalViewModel(connection, CancellationToken.None);
         var diagnostics = new DiagnosticsViewModel(connection, CancellationToken.None);
 
         client.IsOnline = false;
         await connection.PollOnceAsync(CancellationToken.None);
-        diagnostics.Refresh();
 
-        StringAssert.Contains(dashboard.TelemetryFreshness, "Runtime Core offline");
-        Assert.AreEqual(StatusTone.Muted, dashboard.TelemetryFreshnessTone);
+        DiagnosticItem freshness = diagnostics.Row("Freshness");
+        StringAssert.Contains(freshness.Value, "Runtime Core offline");
+        Assert.AreEqual(StatusTone.Muted, freshness.Tone);
         Assert.IsFalse(
-            dashboard.TelemetryFreshness.Contains("Stopped", StringComparison.Ordinal),
+            freshness.Value.Contains("Stopped", StringComparison.Ordinal),
             "The connection fact is newer than the retained runtime-state snapshot.");
-        Assert.AreEqual("LAST REPORTED SCHEDULER", dashboard.SchedulerLabel);
-        StringAssert.StartsWith(dashboard.SchedulerHealth, "Last reported ·");
-        Assert.AreEqual("LAST REPORTED TELEMETRY", dashboard.TelemetryLabel);
-        Assert.AreEqual(Display.LastReportedNoSessionTelemetry, dashboard.TelemetryHealth);
-        Assert.AreEqual(
-            Display.LastReportedNoSessionTelemetryDetail,
-            dashboard.TelemetryHealthDetail);
-        Assert.AreEqual(Display.LastReportedNoSessionTelemetry, fans.TelemetryHealth);
-        Assert.AreEqual(
-            Display.LastReportedNoSessionTelemetryDetail,
-            fans.TelemetryHealthDetail);
+        DiagnosticItem session = diagnostics.Row("Last reported telemetry");
+        Assert.AreEqual(Display.LastReportedNoSessionTelemetry, session.Value);
+        Assert.AreEqual(Display.LastReportedNoSessionTelemetryDetail, session.Detail);
         Assert.AreEqual("Last reported scheduler", diagnostics.Scheduler.Title);
         DiagnosticItem history = diagnostics.Scheduler.Items.Single(item =>
             item.Label == "History");
@@ -266,44 +242,27 @@ public sealed class ViewModelPolicyTests
             };
             using var connection = new RuntimeConnection(client, new ImmediateUiDispatcher());
             await connection.PollOnceAsync(CancellationToken.None);
-            var performance = new PerformanceViewModel(connection, CancellationToken.None);
-            var dashboard = new DashboardViewModel(
-                connection,
-                performance,
-                CancellationToken.None);
-            var fans = new FansThermalViewModel(connection, CancellationToken.None);
+            var diagnostics = new DiagnosticsViewModel(connection, CancellationToken.None);
 
+            Assert.AreEqual(StatusTone.Muted, diagnostics.Row("Scheduler health").Tone, state);
             Assert.AreEqual(
                 state switch
                 {
-                    "Starting" => "SCHEDULER · SESSION STARTING",
-                    "Stopping" => "SCHEDULER · SESSION STOPPING",
-                    _ => "LAST SESSION SCHEDULER"
+                    "Starting" => "Scheduler · session starting",
+                    "Stopping" => "Scheduler · session stopping",
+                    _ => "Last session scheduler"
                 },
-                dashboard.SchedulerLabel,
+                diagnostics.Scheduler.Title,
                 state);
-            Assert.AreEqual(StatusTone.Muted, dashboard.SchedulerHealthTone, state);
-            Assert.AreEqual(
-                state switch
-                {
-                    "Starting" => "TELEMETRY · SESSION STARTING",
-                    "Stopping" => "TELEMETRY · SESSION STOPPING",
-                    _ => "LAST SESSION TELEMETRY"
-                },
-                dashboard.TelemetryLabel,
-                state);
-            Assert.AreEqual(StatusTone.Muted, dashboard.TelemetryHealthTone, state);
-            Assert.AreEqual("LAST WATCHDOG OBSERVATION", dashboard.FirmwareFanModeLabel, state);
-            StringAssert.StartsWith(
-                fans.TelemetryHealth,
-                state switch
-                {
-                    "Starting" => "Retained while session starts ·",
-                    "Stopping" => "Retained while session stops ·",
-                    _ => "Last session ·"
-                },
-                state);
-            Assert.AreEqual(StatusTone.Muted, fans.TelemetryHealthTone, state);
+            DiagnosticItem telemetry = diagnostics.Row(state switch
+            {
+                "Starting" => "Session telemetry · session starting",
+                "Stopping" => "Session telemetry · session stopping",
+                _ => "Last session telemetry"
+            });
+            Assert.AreEqual("Healthy", telemetry.Value, state);
+            Assert.AreEqual(StatusTone.Muted, telemetry.Tone, state);
+            Assert.AreEqual(StatusTone.Muted, diagnostics.Row("Last watchdog fan mode").Tone, state);
         }
     }
 
@@ -340,7 +299,6 @@ public sealed class ViewModelPolicyTests
 
         client.IsOnline = false;
         await connection.PollOnceAsync(CancellationToken.None);
-        shell.Dashboard.Refresh();
         shell.FansThermal.Refresh();
         shell.Diagnostics.Refresh();
         compact.Refresh();
@@ -348,25 +306,19 @@ public sealed class ViewModelPolicyTests
 
         Assert.AreEqual("Running", connection.RuntimeStateName, "The offline path retains status.");
         Assert.AreEqual("Last reported · Running", shell.RuntimeStateLabel);
-        StringAssert.StartsWith(shell.Dashboard.RuntimeState, "Last reported · Running");
-        Assert.AreEqual(StatusTone.Muted, shell.Dashboard.RuntimeStateTone);
-        Assert.AreEqual("LAST REPORTED SCHEDULER", shell.Dashboard.SchedulerLabel);
-        Assert.AreEqual("LAST REPORTED TELEMETRY", shell.Dashboard.TelemetryLabel);
-        Assert.AreEqual("LAST WATCHDOG OBSERVATION", shell.Dashboard.FirmwareFanModeLabel);
-        Assert.AreEqual(Display.Unavailable, shell.Dashboard.FanTarget);
-        Assert.AreEqual(Display.Unavailable, shell.Dashboard.FirmwareFan1Value);
-        Assert.AreEqual(Display.Unavailable, shell.Dashboard.FirmwareFan2Value);
-        StringAssert.Contains(shell.Dashboard.FanTargetDetail, "offline");
-        Assert.AreEqual("Not known", shell.Dashboard.PerformanceMode);
+        Assert.AreEqual(StatusTone.Muted, shell.Row("Last reported telemetry").Tone);
+        Assert.AreEqual(StatusTone.Muted, shell.Row("Last watchdog fan mode").Tone);
+        Assert.AreEqual(Display.Unavailable, shell.Row("Fan target").Value);
+        StringAssert.Contains(shell.Row("Fan target").Detail!, "offline");
+        Assert.AreEqual(Display.Unavailable, shell.Row("Reported fan state").Value);
+        Assert.AreEqual(Display.Unavailable, shell.Row("Firmware fan mode").Value);
+        StringAssert.StartsWith(shell.Row("Thermal session").Value, "Last reported · Running");
+        Assert.AreEqual(StatusTone.Muted, shell.Row("Thermal session").Tone);
+        Assert.AreEqual("Thermal/default", shell.Row("Last reported active profile").Value);
+        Assert.AreEqual("Not known", shell.Row("Performance").Value);
+        StringAssert.StartsWith(shell.Row("Performance last read").Value, "Last reported ·");
         StringAssert.StartsWith(shell.Performance.CurrentSummary, "Last reported ·");
-
         Assert.AreEqual(Display.Unavailable, shell.FansThermal.EffectiveFanTarget);
-        Assert.AreEqual(Display.Unavailable, shell.FansThermal.ActiveCurve);
-        Assert.AreEqual(Display.Unavailable, shell.FansThermal.FirmwareFan1Value);
-        Assert.AreEqual(Display.Unavailable, shell.FansThermal.FirmwareFanMode);
-        StringAssert.StartsWith(shell.FansThermal.ThermalSession, "Last reported · Running");
-        StringAssert.StartsWith(shell.FansThermal.TelemetryHealth, "Last reported ·");
-        Assert.AreEqual(StatusTone.Muted, shell.FansThermal.TelemetryHealthTone);
 
         Assert.IsFalse(compact.IsDynamicRunning);
         StringAssert.StartsWith(compact.DynamicState, "Last reported · Running");
@@ -393,11 +345,6 @@ public sealed class ViewModelPolicyTests
         var client = new FakeRuntimeUiClient { IsOnline = false };
         using var connection = new RuntimeConnection(client, new ImmediateUiDispatcher());
         await connection.PollOnceAsync(CancellationToken.None);
-        var performance = new PerformanceViewModel(connection, CancellationToken.None);
-        var dashboard = new DashboardViewModel(
-            connection,
-            performance,
-            CancellationToken.None);
         using var shell = new ShellViewModel(
             connection,
             new UiSettings { MinimizeToTray = false },
@@ -410,18 +357,12 @@ public sealed class ViewModelPolicyTests
         Assert.AreEqual(
             SessionObservationScope.Unavailable,
             Display.SessionObservation(connection.IsOnline, connection.RuntimeStateName));
-        Assert.AreEqual(Display.Unavailable, dashboard.RuntimeState);
         Assert.AreEqual(Display.Unavailable, shell.RuntimeStateLabel);
-        StringAssert.Contains(dashboard.RuntimeStateDescription, "no runtime state");
-        Assert.AreEqual("SCHEDULER", dashboard.SchedulerLabel);
-        Assert.IsFalse(dashboard.HasNoSessionHistory, "Unknown is not known-empty history.");
-        Assert.AreEqual(Display.Unavailable, dashboard.SchedulerHealth);
-        Assert.AreEqual(Display.Unavailable, dashboard.TelemetryHealth);
-        Assert.IsNull(dashboard.TelemetryHealthDetail);
-        Assert.AreEqual(Display.Unavailable, shell.FansThermal.TelemetryHealth);
-        Assert.IsNull(shell.FansThermal.TelemetryHealthDetail);
+        DiagnosticItem telemetry = diagnostics.Row("Session telemetry");
+        Assert.AreEqual(Display.Unavailable, telemetry.Value, "Unknown is not known-empty history.");
+        Assert.IsNull(telemetry.Detail);
         Assert.AreEqual("runtime offline", compact.FanCaption);
-        Assert.AreEqual("FIRMWARE MODE", dashboard.FirmwareFanModeLabel);
+        Assert.AreEqual(Display.Unavailable, diagnostics.Row("Watchdog fan mode").Value);
 
         DiagnosticItem runtime = diagnostics.Runtime.Items.Single(item =>
             item.Label == "Runtime state");
@@ -476,7 +417,6 @@ public sealed class ViewModelPolicyTests
 
             client.IsOnline = false;
             await connection.PollOnceAsync(CancellationToken.None);
-            shell.Dashboard.Refresh();
             shell.Diagnostics.Refresh();
             compact.Refresh();
 
@@ -484,11 +424,6 @@ public sealed class ViewModelPolicyTests
             StringAssert.StartsWith(shell.FirstLine.Action!, "Last reported", item.State);
             Assert.IsFalse(shell.FirstLine.Message.FullText.Contains(
                 "now controls the fans", StringComparison.OrdinalIgnoreCase));
-            Assert.AreEqual(
-                item.Failure is null
-                    ? null
-                    : $"Last reported runtime failure: {item.Failure} Runtime Core is offline.",
-                shell.Dashboard.RuntimeAlert);
             Assert.IsFalse(compact.IsEmergencyHandoff, item.State);
 
             DiagnosticItem emergency = shell.Diagnostics.Runtime.Items.Single(row =>
@@ -497,6 +432,13 @@ public sealed class ViewModelPolicyTests
             DiagnosticItem failure = shell.Diagnostics.Runtime.Items.Single(row =>
                 row.Label == "Last failure");
             Assert.AreEqual(StatusTone.Muted, failure.Tone, item.State);
+            Assert.AreEqual(item.Failure ?? Display.Unavailable, failure.Value, item.State);
+            Assert.AreEqual(
+                item.Failure is null
+                    ? null
+                    : "Runtime Core is offline; this is the last failure it reported.",
+                failure.Detail,
+                item.State);
         }
     }
 
@@ -563,18 +505,16 @@ public sealed class ViewModelPolicyTests
         using var compact = new CompactControlViewModel(shell);
         shell.Diagnostics.Refresh();
 
-        StringAssert.Contains(shell.Dashboard.RuntimeStateDescription, "Runtime Core holds");
-        Assert.IsFalse(shell.Dashboard.RuntimeStateDescription.Contains(
-            "firmware owns", StringComparison.OrdinalIgnoreCase));
-        Assert.AreEqual(Display.Rpm(4_200), shell.Dashboard.FanTarget);
+        Assert.AreEqual(Display.Rpm(4_200), shell.Row("Fan target").Value);
         Assert.AreEqual(Display.Rpm(4_200), shell.FansThermal.EffectiveFanTarget);
-        Assert.AreEqual("Fan/Fixed", shell.FansThermal.ActiveCurve);
-        Assert.AreEqual(Display.FirmwareFanValue(4_200), shell.Dashboard.FirmwareFan1Value);
+        Assert.AreEqual("Fan/Fixed", shell.Row("Active profile").Value);
+        StringAssert.Contains(shell.Row("Reported fan state").Value, Display.FirmwareFanValue(4_200));
         Assert.AreEqual($"Fixed · {Display.Rpm(4_200)}", compact.FooterText);
 
         DiagnosticItem runtime = shell.Diagnostics.Runtime.Items.Single(item =>
             item.Label == "Runtime state");
         StringAssert.Contains(runtime.Detail!, "Runtime Core holds");
+        Assert.IsFalse(runtime.Detail!.Contains("firmware owns", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>An untimestamped direct fan read cannot prove stopped-state ownership.</summary>
@@ -608,12 +548,9 @@ public sealed class ViewModelPolicyTests
         using var compact = new CompactControlViewModel(shell);
         shell.Diagnostics.Refresh();
 
-        StringAssert.Contains(shell.Dashboard.RuntimeStateDescription, "no dynamic thermal session");
-        Assert.IsFalse(shell.Dashboard.RuntimeStateDescription.Contains(
-            "holds", StringComparison.OrdinalIgnoreCase));
-        Assert.AreEqual(Display.Unavailable, shell.Dashboard.FanTarget);
+        Assert.AreEqual(Display.Unavailable, shell.Row("Fan target").Value);
         Assert.AreEqual(Display.Unavailable, shell.FansThermal.EffectiveFanTarget);
-        Assert.AreEqual(Display.FirmwareFanValue(4_200), shell.FansThermal.FirmwareFan1Value);
+        StringAssert.Contains(shell.Row("Reported fan state").Value, Display.FirmwareFanValue(4_200));
         Assert.AreEqual("not known", compact.FanCaption);
         Assert.AreEqual("Stopped · no Dynamic session", compact.FooterText);
 
@@ -642,10 +579,10 @@ public sealed class ViewModelPolicyTests
             _ => { });
         using var compact = new CompactControlViewModel(shell);
 
-        Assert.AreEqual(Display.Unavailable, shell.Dashboard.FanTarget);
-        StringAssert.Contains(shell.Dashboard.FanTargetDetail, "Fixed profile");
-        Assert.IsFalse(shell.Dashboard.FanTargetDetail.Contains(
-            "firmware", StringComparison.OrdinalIgnoreCase));
+        DiagnosticItem target = shell.Row("Fan target");
+        Assert.AreEqual(Display.Unavailable, target.Value);
+        StringAssert.Contains(target.Detail!, "Fixed profile");
+        Assert.IsFalse(target.Detail!.Contains("firmware", StringComparison.OrdinalIgnoreCase));
         Assert.AreEqual(Display.Unavailable, compact.FanValue);
         Assert.AreEqual("fixed target unavailable", compact.FanCaption);
         Assert.AreEqual(StatusTone.Warning, compact.FanTone);
@@ -812,7 +749,7 @@ public sealed class ViewModelPolicyTests
     /// <summary>A retained target is hidden once its command is no longer known to be current.</summary>
     /// <remarks>
     /// Runtime status can retain the last dynamic target through a transition or terminal
-    /// safety state. The dashboard, Fans page and rolling chart all used to present that number
+    /// safety state. The pages and the rolling chart all used to present that number
     /// as current after firmware took over or ownership became uncertain.
     /// </remarks>
     [TestMethod]
@@ -837,11 +774,6 @@ public sealed class ViewModelPolicyTests
             };
             using var connection = new RuntimeConnection(client, new ImmediateUiDispatcher());
             await connection.PollOnceAsync(CancellationToken.None);
-            var performance = new PerformanceViewModel(connection, CancellationToken.None);
-            var dashboard = new DashboardViewModel(
-                connection,
-                performance,
-                CancellationToken.None);
             var fans = new FansThermalViewModel(connection, CancellationToken.None);
             var monitoring = new MonitoringViewModel(connection, CancellationToken.None);
             using var shell = new ShellViewModel(
@@ -854,14 +786,10 @@ public sealed class ViewModelPolicyTests
             monitoring.Append(RuntimeUiSampleData.Telemetry(
                 timestamp: client.TelemetrySample.Timestamp.AddSeconds(1)));
 
-            Assert.AreEqual(Display.Unavailable, dashboard.FanTarget, state);
-            Assert.AreEqual(Display.Unavailable, dashboard.FirmwareFan1Value, state);
-            Assert.AreEqual(Display.Unavailable, dashboard.FirmwareFan2Value, state);
+            Assert.AreEqual(Display.Unavailable, shell.Row("Fan target").Value, state);
+            Assert.AreEqual(Display.Unavailable, shell.Row("Reported fan state").Value, state);
+            Assert.AreEqual(Display.Unavailable, shell.Row("Firmware fan mode").Value, state);
             Assert.AreEqual(Display.Unavailable, fans.EffectiveFanTarget, state);
-            Assert.AreEqual(Display.Unavailable, fans.ActiveCurve, state);
-            Assert.AreEqual(Display.Unavailable, fans.FirmwareFan1Value, state);
-            Assert.AreEqual(Display.Unavailable, fans.FirmwareFan2Value, state);
-            Assert.AreEqual(Display.Unavailable, fans.FirmwareFanMode, state);
             Assert.AreEqual(Display.Unavailable, compact.FanValue, state);
             Assert.AreEqual(
                 state switch
@@ -903,12 +831,16 @@ public sealed class ViewModelPolicyTests
             var fans = new FansThermalViewModel(connection, CancellationToken.None);
 
             Assert.AreNotEqual(Display.Unavailable, fans.EffectiveFanTarget, state);
-            Assert.AreEqual(
-                state == "Stopped"
-                    ? Display.FirmwareFanValue(4_200)
-                    : Display.Unavailable,
-                fans.FirmwareFan1Value,
-                state);
+            Assert.AreEqual(fans.EffectiveFanTarget, connection.Row("Fan target").Value, state);
+            string reported = connection.Row("Reported fan state").Value;
+            if (state == "Stopped")
+            {
+                StringAssert.Contains(reported, Display.FirmwareFanValue(4_200));
+            }
+            else
+            {
+                Assert.AreEqual(Display.Unavailable, reported);
+            }
         }
 
         var missingRunningTarget = new FakeRuntimeUiClient
@@ -921,13 +853,6 @@ public sealed class ViewModelPolicyTests
             missingRunningTarget,
             new ImmediateUiDispatcher());
         await missingConnection.PollOnceAsync(CancellationToken.None);
-        var missingPerformance = new PerformanceViewModel(
-            missingConnection,
-            CancellationToken.None);
-        var missingDashboard = new DashboardViewModel(
-            missingConnection,
-            missingPerformance,
-            CancellationToken.None);
         using var missingShell = new ShellViewModel(
             missingConnection,
             new UiSettings { MinimizeToTray = false },
@@ -935,10 +860,11 @@ public sealed class ViewModelPolicyTests
             _ => { });
         using var missingCompact = new CompactControlViewModel(missingShell);
 
-        Assert.AreEqual(Display.Unavailable, missingDashboard.FanTarget);
-        StringAssert.Contains(missingDashboard.FanTargetDetail, "has not reported");
+        DiagnosticItem missing = missingShell.Row("Fan target");
+        Assert.AreEqual(Display.Unavailable, missing.Value);
+        StringAssert.Contains(missing.Detail!, "has not reported");
         Assert.IsFalse(
-            missingDashboard.FanTargetDetail.Contains("firmware Auto", StringComparison.Ordinal),
+            missing.Detail!.Contains("firmware Auto", StringComparison.Ordinal),
             "A Running state says Runtime Core owns cooling, even when its target is absent.");
         Assert.AreEqual(Display.Unavailable, missingCompact.FanValue);
         Assert.AreEqual("dynamic target unavailable", missingCompact.FanCaption);
@@ -950,7 +876,7 @@ public sealed class ViewModelPolicyTests
     /// <summary>A real zero-cycle session is not relabelled as a runtime that never ran.</summary>
     /// <remarks>
     /// SessionId is issued before the first scheduler cycle and retained after stop. Looking at
-    /// CompletedCycles alone made the dashboard and Diagnostics deny a session whose ID they
+    /// CompletedCycles alone made the interface deny a session whose ID they
     /// displayed at the same time.
     /// </remarks>
     [TestMethod]
@@ -966,17 +892,14 @@ public sealed class ViewModelPolicyTests
         };
         using var connection = new RuntimeConnection(client, new ImmediateUiDispatcher());
         await connection.PollOnceAsync(CancellationToken.None);
-        var performance = new PerformanceViewModel(connection, CancellationToken.None);
-        var dashboard = new DashboardViewModel(
-            connection,
-            performance,
-            CancellationToken.None);
         var diagnostics = new DiagnosticsViewModel(connection, CancellationToken.None);
         diagnostics.Activate();
 
-        Assert.IsFalse(dashboard.HasNoSessionHistory);
-        Assert.AreEqual("LAST SESSION SCHEDULER", dashboard.SchedulerLabel);
-        StringAssert.Contains(dashboard.SchedulerHealth, "No scheduler cycle");
+        Assert.AreEqual("Last session scheduler", diagnostics.Scheduler.Title);
+        Assert.AreNotEqual(
+            Display.NoSessionTelemetry,
+            diagnostics.Row("Last session telemetry").Value,
+            "There was a session.");
         DiagnosticItem history = diagnostics.Scheduler.Items.Single(item => item.Label == "History");
         Assert.AreEqual("No scheduler cycle yet", history.Value);
         StringAssert.Contains(history.Detail!, "last thermal session ended");
@@ -1000,15 +923,9 @@ public sealed class ViewModelPolicyTests
         };
         using var connection = new RuntimeConnection(client, new ImmediateUiDispatcher());
         await connection.PollOnceAsync(CancellationToken.None);
-        var performance = new PerformanceViewModel(connection, CancellationToken.None);
-        var dashboard = new DashboardViewModel(
-            connection,
-            performance,
-            CancellationToken.None);
         var diagnostics = new DiagnosticsViewModel(connection, CancellationToken.None);
         diagnostics.Activate();
 
-        StringAssert.Contains(dashboard.SchedulerLabel, state.ToUpperInvariant());
         StringAssert.Contains(diagnostics.Scheduler.Title, expectedTitle);
         DiagnosticItem history = diagnostics.Scheduler.Items.Single(item => item.Label == "History");
         StringAssert.Contains(history.Detail!, expectedDetail);
@@ -1089,6 +1006,73 @@ public sealed class ViewModelPolicyTests
     }
 
     [TestMethod]
+    public async Task TheCurveIsLoadedAsSoonAsTheServiceAnswers()
+    {
+        var client = new FakeRuntimeUiClient { IsOnline = false };
+        using var shell = new ShellViewModel(
+            new RuntimeConnection(client, new ImmediateUiDispatcher()),
+            new UiSettings { SelectedPage = "Settings" },
+            isDesignPreview: false);
+        ThermalCurveEditorViewModel editor = shell.FansThermal.CurveEditor;
+        await shell.Connection.PollOnceAsync(CancellationToken.None);
+        Assert.IsFalse(editor.IsLoadedFromRuntime);
+        Assert.IsNull(editor.LoadError, "Nothing was asked for yet.");
+
+        client.IsOnline = true;
+        await shell.Connection.PollOnceAsync(CancellationToken.None);
+        Assert.AreSame(shell.Settings, shell.SelectedPage);
+        Assert.IsTrue(editor.IsLoadedFromRuntime);
+
+        // Read once, so that an edit is not written over by the next answer.
+        editor.CpuPoints[0].Rpm = 3100;
+        client.IsOnline = false;
+        await shell.Connection.PollOnceAsync(CancellationToken.None);
+        client.IsOnline = true;
+        await shell.Connection.PollOnceAsync(CancellationToken.None);
+        shell.SelectedPage = shell.FansThermal;
+        Assert.AreEqual(3100, editor.CpuPoints[0].Rpm);
+        Assert.IsTrue(editor.IsDirty);
+    }
+
+    [TestMethod]
+    public async Task DiagnosticsHasEveryValueOfThePagesThatAreGone()
+    {
+        var client = new FakeRuntimeUiClient();
+        using var shell = new ShellViewModel(
+            new RuntimeConnection(client, new ImmediateUiDispatcher()),
+            new UiSettings(),
+            isDesignPreview: false);
+        await shell.Connection.PollOnceAsync(CancellationToken.None);
+        ThermalTelemetrySampleDto sample = shell.Connection.Telemetry!;
+
+        foreach ((string label, string value) in new[]
+        {
+            ("CPU package temperature", Display.Metric(sample.CpuPackageTemperatureCelsius, "0.0", "°C")),
+            ("CPU package power", Display.Metric(sample.CpuPackagePowerWatts, "0.0", "W")),
+            ("CPU utilization", Display.Metric(sample.CpuTotalLoadPercent, "0", "%")),
+            ("NVIDIA GPU temperature", Display.Metric(sample.GpuTemperatureCelsius, "0.0", "°C")),
+            ("NVIDIA GPU power", Display.Metric(sample.GpuPowerWatts, "0.0", "W")),
+            ("NVIDIA GPU utilization", Display.Metric(sample.GpuUtilizationPercent, "0", "%")),
+            ("Firmware fan mode", "Auto"),
+            ("Performance", "Balanced"),
+            ("Performance last read", "Balanced")
+        })
+        {
+            Assert.AreNotEqual(Display.Unavailable, value, label);
+            Assert.AreEqual(value, shell.Row(label).Value, label);
+        }
+
+        foreach (string label in new[]
+        {
+            "Freshness", "Session telemetry", "Thermal session", "Fan target", "Reported fan state",
+            "Watchdog fan mode"
+        })
+        {
+            _ = shell.Row(label);
+        }
+    }
+
+    [TestMethod]
     public void FixedFanInputsAreClampedSnappedAndLinkedBeforeAnyRequest()
     {
         var client = new FakeRuntimeUiClient();
@@ -1131,7 +1115,7 @@ public sealed class ViewModelPolicyTests
     }
 
     [TestMethod]
-    public async Task RestoreSelectionMirrorsCurrentStateWithoutApplying()
+    public async Task UndoMirrorsCurrentStateWithoutApplying()
     {
         var client = new FakeRuntimeUiClient
         {
@@ -1144,7 +1128,7 @@ public sealed class ViewModelPolicyTests
         Assert.IsTrue(viewModel.TrySelectMode("Silent"));
         Assert.IsTrue(viewModel.HasPendingChanges);
 
-        viewModel.RestoreFromCurrent();
+        viewModel.Undo();
 
         Assert.AreEqual("Custom", viewModel.SelectedMode);
         Assert.AreEqual("Medium", viewModel.SelectedCpuLevel);
@@ -1189,20 +1173,20 @@ public sealed class ViewModelPolicyTests
         };
         using var connection = new RuntimeConnection(client, new ImmediateUiDispatcher());
         await connection.PollOnceAsync(CancellationToken.None);
-        var viewModel = new PerformanceViewModel(connection, CancellationToken.None);
-        viewModel.Refresh();
-        var dashboard = new DashboardViewModel(
+        using var shell = new ShellViewModel(
             connection,
-            viewModel,
-            CancellationToken.None);
-        dashboard.Refresh();
+            new UiSettings { MinimizeToTray = false },
+            isDesignPreview: true,
+            _ => { });
+        using var panel = new CompactControlViewModel(shell);
+        PerformanceViewModel viewModel = shell.Performance;
 
         Assert.AreEqual("Custom", viewModel.SelectedMode);
         Assert.AreEqual("Overclock", viewModel.SelectedCpuLevel);
         Assert.AreEqual("Medium", viewModel.SelectedGpuLevel);
         Assert.IsFalse(viewModel.CanApply);
         Assert.IsFalse(viewModel.ApplyCommand.CanExecute(null));
-        Assert.IsFalse(dashboard.ApplyCustomCommand.CanExecute(null));
+        Assert.IsFalse(panel.ApplyCustomCommand.CanExecute(null));
         Assert.IsFalse(string.IsNullOrWhiteSpace(viewModel.ApplyBlockedReason));
         Assert.AreEqual(0, client.PerformanceRequests.Count);
 
@@ -1210,10 +1194,9 @@ public sealed class ViewModelPolicyTests
         // build will send before it can apply.
         Assert.IsTrue(viewModel.TrySelectCpuLevel(PerformanceLevelPolicy.CpuLevels[^1].ToString()));
         Assert.IsTrue(viewModel.TrySelectGpuLevel(PerformanceLevelPolicy.GpuLevels[^1].ToString()));
-        dashboard.Refresh();
 
         Assert.IsTrue(viewModel.CanApply);
-        Assert.IsTrue(dashboard.ApplyCustomCommand.CanExecute(null));
+        Assert.IsTrue(panel.ApplyCustomCommand.CanExecute(null));
         Assert.AreEqual(0, client.PerformanceRequests.Count);
     }
 

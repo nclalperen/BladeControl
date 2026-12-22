@@ -26,11 +26,47 @@ public sealed class SettingsAndArchitectureTests
         Assert.AreEqual(UiSettings.CurrentVersion, sanitized.Version);
         Assert.AreEqual(1_400d, sanitized.WindowWidth);
         Assert.AreEqual(4_000d, sanitized.WindowHeight);
-        Assert.AreEqual("Dashboard", sanitized.SelectedPage);
+        Assert.AreEqual("Fans", sanitized.SelectedPage);
         Assert.IsFalse(sanitized.MinimizeToTray);
         Assert.AreEqual(120, sanitized.GraphWindowSeconds);
         Assert.AreEqual(UiLaunchMode.Compact, sanitized.LaunchMode);
         Assert.AreEqual(CompactCloseBehavior.Hide, sanitized.CompactCloseBehavior);
+    }
+
+    /// <summary>
+    /// The file can come from a version that had these pages, or from one that will have others.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("Dashboard", "Fans")]
+    [DataRow("Performance", "Fans")]
+    [DataRow("Overview", "Fans")]
+    [DataRow("Fans", "Fans")]
+    [DataRow("Monitoring", "Monitoring")]
+    [DataRow("Diagnostics", "Diagnostics")]
+    [DataRow("Settings", "Settings")]
+    public void APageThatIsGoneOpensTheCurve(string saved, string expected)
+    {
+        string directory = Path.Combine(
+            Path.GetTempPath(),
+            "BladeControl.UI.Tests",
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var store = new UiSettingsStore(directory);
+            store.Save(new UiSettings { SelectedPage = saved });
+            using var shell = new ShellViewModel(
+                new RuntimeConnection(new FakeRuntimeUiClient(), new ImmediateUiDispatcher()),
+                store.Load(),
+                isDesignPreview: false);
+
+            Assert.AreEqual(expected, shell.SelectedPage.Key);
+            Assert.AreEqual(expected, shell.CaptureSettings(1100, 720, false).SelectedPage);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [TestMethod]

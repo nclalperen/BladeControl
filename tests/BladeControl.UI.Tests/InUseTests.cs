@@ -262,7 +262,7 @@ public sealed class InUseTests
         Assert.AreEqual("CPU High", bench.Levels(ChoiceMark.Chosen));
         Assert.AreEqual("Not applied yet", bench.Shell.Performance.Note);
 
-        bench.Shell.Performance.RestoreFromCurrent();
+        bench.Shell.Performance.Undo();
         Assert.AreEqual(string.Empty, bench.Levels(ChoiceMark.Chosen));
         Assert.IsNull(bench.Shell.Performance.Note);
     }
@@ -417,36 +417,32 @@ public sealed class InUseTests
         Assert.AreEqual("CPU Medium · GPU Low", bench.Compact.LockedLevels);
     }
 
-    /// <summary>The Dashboard has no other source than the small panel, so it knows no more.</summary>
+    /// <summary>Diagnostics has no other source than the panel, so it knows no more.</summary>
     [DataTestMethod]
     [DataRow("emergency", "Not known until you restart Windows")]
     [DataRow("fault", "Not known while this lasts")]
     [DataRow("offline", "Not known")]
     [DataRow("old look", "Not known")]
-    public async Task TheDashboardNamesNoModeOrFanStateThatNobodyKnows(string trouble, string words)
+    public async Task DiagnosticsNamesNoModeOrFanStateThatNobodyKnows(string trouble, string words)
     {
         using Bench bench = await Bench.OpenAsync(client =>
         {
             SetMode(client, "Custom", "Medium");
             SetCooling(client, "Fixed");
         });
-        DashboardViewModel dashboard = bench.Shell.Dashboard;
-        Assert.AreEqual("Custom", dashboard.PerformanceMode);
-        Assert.IsTrue(dashboard.HasPerformanceLevels);
-        Assert.AreNotEqual(Display.Unavailable, dashboard.FirmwareFan1Value);
+        Assert.AreEqual("Custom", bench.Shell.Row("Performance").Value);
+        Assert.AreEqual("CPU Medium · GPU Low", bench.Shell.Row("Performance").Detail);
+        Assert.AreNotEqual(Display.Unavailable, bench.Shell.Row("Reported fan state").Value);
 
         await Cause(bench, trouble);
 
-        Assert.AreEqual(words, dashboard.PerformanceMode);
+        Assert.AreEqual(words, bench.Shell.Row("Performance").Value);
         Assert.AreEqual(
             words,
             bench.Shell.Performance.Unknown ?? bench.Shell.Performance.Note,
-            "As in the small panel.");
-        Assert.IsFalse(dashboard.HasPerformanceLevels);
-        Assert.AreEqual(Display.Unavailable, dashboard.CpuPerformanceLevel);
-        Assert.AreEqual(Display.Unavailable, dashboard.GpuPerformanceLevel);
-        Assert.AreEqual(Display.Unavailable, dashboard.FirmwareFan1Value);
-        Assert.AreEqual(Display.Unavailable, dashboard.FirmwareFan2Value);
+            "As in the panel.");
+        Assert.IsNull(bench.Shell.Row("Performance").Detail);
+        Assert.AreEqual(Display.Unavailable, bench.Shell.Row("Reported fan state").Value);
     }
 
     [DataTestMethod]
@@ -606,7 +602,7 @@ public sealed class InUseTests
         using Bench bench = await Bench.OpenAsync(client => SetCooling(client, "Dynamic"));
         bench.Shell.FansThermal.Mode = CoolingMode.Fixed;
         bench.Client.CommandGate = Gate();
-        bench.Shell.Dashboard.StopCoolingCommand.Execute(null);
+        bench.Shell.FirstLine.StopCommand.Execute(null);
         await UiTestWait.UntilAsync(() => bench.Client.StopThermalRequestCount == 1);
 
         Assert.IsTrue(bench.Compact.ShowsStop);
@@ -614,7 +610,7 @@ public sealed class InUseTests
         Assert.IsFalse(bench.Compact.StopDynamicCommand.CanExecute(null));
 
         bench.Client.CommandGate.SetResult();
-        await UiTestWait.UntilAsync(() => !bench.Shell.Dashboard.StopCoolingCommand.IsRunning);
+        await UiTestWait.UntilAsync(() => !bench.Shell.FirstLine.StopCommand.IsRunning);
         Assert.IsFalse(bench.Compact.ShowsStop);
     }
 
@@ -623,12 +619,12 @@ public sealed class InUseTests
     [DataRow("Manual", "Manual", "Manual")]
     [DataRow("Auto", "Manual", "Fan 1 Auto, fan 2 Manual")]
     [DataRow("Manual", "Auto", "Fan 1 Manual, fan 2 Auto")]
-    public async Task TheFansPageNamesTheModeOfBothFans(string fan1, string fan2, string expected)
+    public async Task DiagnosticsNamesTheModeOfBothFans(string fan1, string fan2, string expected)
     {
         using Bench bench = await Bench.OpenAsync(client =>
             Set(client, "Stopped", null, 0, fan1, fan2));
 
-        Assert.AreEqual(expected, bench.Shell.FansThermal.FirmwareFanMode);
+        Assert.AreEqual(expected, bench.Shell.Row("Firmware fan mode").Value);
     }
 
     /// <summary>
@@ -890,7 +886,6 @@ public sealed class InUseTests
             AsyncRelayCommand[] commands =
             [
                 Shell.Performance.ApplyCommand,
-                Shell.Dashboard.StopCoolingCommand,
                 Shell.FansThermal.ApplyFirmwareAutoCommand,
                 Shell.FansThermal.ApplyFixedCommand,
                 Shell.FansThermal.StartDynamicCommand,

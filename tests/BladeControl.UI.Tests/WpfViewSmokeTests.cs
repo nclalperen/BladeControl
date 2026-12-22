@@ -16,26 +16,49 @@ namespace BladeControl.UI.Tests;
 public sealed class WpfViewSmokeTests
 {
     /// <summary>Only one app can exist in a test run, so these tests share one run of it.</summary>
-    private static readonly Lazy<(Exception? Pages, Exception? Warnings, Exception? Links, Exception? Success)> Run = new(OpenTheApp);
+    private static readonly Lazy<Dictionary<string, Exception?>> Run = new(OpenTheApp);
 
     [TestMethod]
-    public void ShellAndEveryPageCreateTheirVisualTreesWithoutBindingFailures() =>
-        Assert.IsNull(Run.Value.Pages, Run.Value.Pages?.ToString());
+    public void ShellAndEveryPageCreateTheirVisualTreesWithoutBindingFailures() => AssertPassed("Pages");
 
     /// <summary>
     /// Asks the views, not the view models: a line or a box taken out of a window turns this red.
     /// </summary>
     [TestMethod]
     public void BothWindowsShowTheWarningsOnEveryPageAndWithoutScrolling() =>
-        Assert.IsNull(Run.Value.Warnings, Run.Value.Warnings?.ToString());
+        AssertPassed("Warnings");
 
     [TestMethod]
     public void TheButtonsAtTheBottomOfTheSmallPanelLeadToTheirPages() =>
-        Assert.IsNull(Run.Value.Links, Run.Value.Links?.ToString());
+        AssertPassed("Links");
 
     [TestMethod]
     public void TheGraphIsBackOnceTheSuccessIsGone() =>
-        Assert.IsNull(Run.Value.Success, Run.Value.Success?.ToString());
+        AssertPassed("Success");
+
+    /// <summary>
+    /// A mode, level or fan control on a page as well as in the panel would be a second place that
+    /// changes the laptop. Asked in every state in which one of them comes or goes.
+    /// </summary>
+    [TestMethod]
+    public void TheFullWindowHasEveryControlOnceAndInThePanel() => AssertPassed("Once");
+
+    [TestMethod]
+    public void TheFourWordsAtTheTopSwitchThePages() => AssertPassed("Words");
+
+    [TestMethod]
+    public void LinkFansSetsTheTwoFansApartInTheFullWindowOnly() => AssertPassed("Link fans");
+
+    [TestMethod]
+    public void TheButtonsAtTheBottomOfThePanelInTheFullWindowDoWhatTheySay() =>
+        AssertPassed("Full links");
+
+    private static void AssertPassed(string part)
+    {
+        Exception? failure = Run.Value["Start"] ?? Run.Value.GetValueOrDefault(part);
+        Assert.IsNull(failure, failure?.ToString());
+        Assert.IsTrue(Run.Value.ContainsKey(part), $"{part} did not run.");
+    }
 
     private static void AssertThePanelLeadsToThePages(BladeControl.UI.CompactControlWindow window)
     {
@@ -43,20 +66,293 @@ public sealed class WpfViewSmokeTests
         window.FullWindowRequested += page => asked.Add(page?.Key ?? "the last one");
         foreach (string name in new[] { "Settings", "Diagnostics", "Full window" })
         {
-            Button button = AllDescendants(window).OfType<Button>()
-                .Single(item => item.IsVisible && Equals(item.Content, name));
-            button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Click(window, name);
         }
 
         CollectionAssert.AreEqual(new[] { "Settings", "Diagnostics", "the last one" }, asked);
     }
 
-    private static (Exception? Pages, Exception? Warnings, Exception? Links, Exception? Success) OpenTheApp()
+    private static void Click(Window window, string name)
+    {
+        Button button = AllDescendants(window).OfType<Button>()
+            .Single(item => item.IsVisible && Equals(item.Content, name));
+        Assert.IsTrue(button.IsEnabled, $"\"{name}\" is locked.");
+        button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        button.Command?.Execute(null);
+    }
+
+    /// <summary>A full window over this service, off the screen.</summary>
+    private static void InTheFullWindow(
+        FakeRuntimeUiClient fake,
+        Action<BladeControl.UI.MainWindow, ShellViewModel> look)
+    {
+        var connection = new RuntimeConnection(fake, new ImmediateUiDispatcher());
+        connection.SetWindowOnScreen(true);
+        connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
+        var settings = new UiSettings { MinimizeToTray = false };
+        using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { });
+        var full = new BladeControl.UI.MainWindow(shell, settings)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = -10_000,
+            Top = -10_000,
+            ShowInTaskbar = false,
+            ShowActivated = false
+        };
+        full.Show();
+        try
+        {
+            Settle(full);
+            look(full, shell);
+        }
+        finally
+        {
+            full.CloseExplicitly();
+        }
+    }
+
+    private static void Settle(Window window)
+    {
+        window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        window.UpdateLayout();
+    }
+
+    private static string NameOf(Control control) =>
+        System.Windows.Automation.AutomationProperties.GetName(control) is { Length: > 0 } name
+            ? name
+            : (control as ContentControl)?.Content as string ?? string.Empty;
+
+    private static void AssertEveryControlIsThereOnce()
+    {
+        string[] always = ["Balanced", "Silent", "Custom", "Firmware", "Fixed", "Dynamic", "Refresh"];
+        string[] sometimes =
+        [
+            "CPU level", "GPU level", "Fan target in RPM", "Fan 1 target in RPM",
+            "Fan 2 target in RPM", "Link fans", "Apply", "Apply Fixed", "Undo", "Show levels",
+            "Show speed", "Show Dynamic", "Start Dynamic Cooling"
+        ];
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string state in new[]
+        {
+            "Firmware", "Custom", "Custom changed", "Fixed chosen", "Dynamic chosen", "Dynamic",
+            "nobody known", "Fault", "Offline"
+        })
+        {
+            var fake = new FakeRuntimeUiClient();
+            Arrange(fake, state);
+            InTheFullWindow(fake, (full, shell) =>
+            {
+                switch (state)
+                {
+                    case "Custom changed":
+                        Assert.IsTrue(shell.Performance.TrySelectCpuLevel("High"));
+                        break;
+                    case "Fixed chosen":
+                        shell.FansThermal.Mode = CoolingMode.Fixed;
+                        break;
+                    case "Dynamic chosen":
+                        shell.FansThermal.Mode = CoolingMode.DynamicCurve;
+                        break;
+                }
+
+                foreach (PageViewModel page in shell.Pages)
+                {
+                    shell.SelectedPage = page;
+                    Settle(full);
+                    Control[] shown = [.. AllDescendants(full).OfType<Control>()
+                        .Where(item => item.IsVisible && NameOf(item).Length > 0)];
+                    foreach (string name in always.Concat(sometimes))
+                    {
+                        Control[] found = [.. shown.Where(item => NameOf(item) == name)];
+                        Assert.IsTrue(
+                            found.Length == 1 || (found.Length == 0 && sometimes.Contains(name)),
+                            $"{state}, {page.Key}: \"{name}\" is there {found.Length} times.");
+                        Assert.IsTrue(
+                            found.All(item => IsIn<PanelView>(item)),
+                            $"{state}, {page.Key}: \"{name}\" is not in the panel.");
+                        if (found.Length > 0)
+                        {
+                            seen.Add(name);
+                        }
+                    }
+
+                    // The words of the pages that are gone, for the same things.
+                    foreach (string name in new[]
+                    {
+                        "Firmware Auto", "Dynamic Curve", "Use Firmware Auto", "Stop Dynamic Cooling",
+                        "Start built-in default", "Apply fixed targets", "Performance mode",
+                        "Apply performance policy", "Restore selection"
+                    })
+                    {
+                        Assert.IsFalse(
+                            shown.Any(item => NameOf(item) == name),
+                            $"{state}, {page.Key}: \"{name}\" is still there.");
+                    }
+
+                    int stops = shown.OfType<Button>()
+                        .Count(item => NameOf(item).StartsWith("Stop", StringComparison.Ordinal));
+                    Assert.AreEqual(
+                        shell.Connection.ShowsStop ? 1 : 0,
+                        stops,
+                        $"{state}, {page.Key}: Stop");
+                }
+            });
+        }
+
+        CollectionAssert.AreEquivalent(
+            always.Concat(sometimes).Except(
+            [
+                "Fan 1 target in RPM", "Fan 2 target in RPM", "Show levels", "Show speed", "Show Dynamic"
+            ]).ToArray(),
+            seen.Except(["Show levels", "Show speed", "Show Dynamic"]).ToArray(),
+            "One of them was never seen, so nothing was checked.");
+    }
+
+    private static void Arrange(FakeRuntimeUiClient fake, string state)
+    {
+        switch (state)
+        {
+            case "Custom" or "Custom changed":
+                fake.PerformanceState = fake.PerformanceState with
+                {
+                    Mode = new RuntimeModeDto("Custom", "Auto", "Custom", "Auto")
+                };
+                break;
+            case "Dynamic":
+                fake.Status = RuntimeUiSampleData.Status(
+                    state: "Running",
+                    sessionId: Guid.NewGuid(),
+                    currentProfile: "Thermal/default",
+                    effectiveFanTargetRpm: 3400);
+                break;
+            case "nobody known":
+                var mode = new RuntimeModeDto("Balanced", "Auto", "Balanced", "Manual");
+                fake.PerformanceState = fake.PerformanceState with { Mode = mode };
+                fake.FanState = new FanStateDto(mode, 0, 0);
+                break;
+            case "Fault":
+                fake.Status = RuntimeUiSampleData.Status(
+                    state: "Faulted",
+                    lastFailureReason: "No answer.");
+                break;
+            case "Offline":
+                fake.IsOnline = false;
+                break;
+        }
+    }
+
+    private static bool IsIn<T>(DependencyObject? element)
+    {
+        while (element is not (null or T))
+        {
+            element = VisualTreeHelper.GetParent(element);
+        }
+
+        return element is not null;
+    }
+
+    private static void AssertTheWordsSwitchThePages() =>
+        InTheFullWindow(new FakeRuntimeUiClient(), (full, shell) =>
+        {
+            ListBox words = AllDescendants(full).OfType<ListBox>()
+                .Single(item => NameOf(item) == "Pages");
+            ListBoxItem[] items = [.. AllDescendants(words).OfType<ListBoxItem>()];
+            CollectionAssert.AreEqual(
+                new[] { "Curve", "Charts", "Diagnostics", "Settings" },
+                items.Select(item => AllDescendants(item).OfType<TextBlock>().Single().Text).ToArray());
+            double top = items[0].TranslatePoint(new Point(0, 0), full).Y;
+            Type[] views =
+            [
+                typeof(FansThermalView), typeof(MonitoringView), typeof(DiagnosticsView),
+                typeof(SettingsView)
+            ];
+            for (int index = 0; index < items.Length; index++)
+            {
+                Assert.AreEqual(top, items[index].TranslatePoint(new Point(0, 0), full).Y, 0.5);
+                items[index].IsSelected = true;
+                Settle(full);
+                Assert.AreSame(shell.Pages[index], shell.SelectedPage);
+                Assert.IsTrue(
+                    AllDescendants(full).Any(item => item.GetType() == views[index]),
+                    views[index].Name);
+            }
+        });
+
+    private static void AssertLinkFansSetsThemApart()
+    {
+        var fake = new FakeRuntimeUiClient();
+        InTheFullWindow(fake, (full, shell) =>
+        {
+            using var model = new CompactControlViewModel(shell);
+            var compact = new BladeControl.UI.CompactControlWindow(model) { ShowActivated = false };
+            compact.Show();
+            try
+            {
+                shell.FansThermal.Mode = CoolingMode.Fixed;
+                Settle(full);
+                Settle(compact);
+                Assert.IsFalse(
+                    AllDescendants(compact).OfType<CheckBox>().Any(item => item.IsVisible),
+                    "The small panel has no such box.");
+                CheckBox link = AllDescendants(full).OfType<CheckBox>()
+                    .Single(item => item.IsVisible && NameOf(item) == "Link fans");
+                Assert.IsTrue(link.IsChecked);
+                CollectionAssert.AreEqual(new[] { "Fan target in RPM" }, Sliders(full).Keys.ToArray());
+
+                link.IsChecked = false;
+                Settle(full);
+                Dictionary<string, Slider> two = Sliders(full);
+                CollectionAssert.AreEqual(
+                    new[] { "Fan 1 target in RPM", "Fan 2 target in RPM" },
+                    two.Keys.ToArray());
+                two["Fan 1 target in RPM"].Value = 3000;
+                two["Fan 2 target in RPM"].Value = 4000;
+                Settle(compact);
+                Assert.AreEqual(2, Sliders(compact).Count, "Different speeds are shown there too.");
+                Click(full, "Apply Fixed");
+                while (shell.FansThermal.ApplyFixedCommand.IsRunning)
+                {
+                    Settle(full);
+                }
+
+                ApplyFanProfileRequest sent = fake.FanRequests.Single();
+                Assert.AreEqual((3000, 4000), (sent.Fan1Rpm, sent.Fan2Rpm));
+
+                link.IsChecked = true;
+                Settle(full);
+                CollectionAssert.AreEqual(new[] { "Fan target in RPM" }, Sliders(full).Keys.ToArray());
+                Assert.AreEqual(shell.FansThermal.Fan1Target, shell.FansThermal.Fan2Target);
+            }
+            finally
+            {
+                compact.CloseExplicitly();
+            }
+        });
+
+        static Dictionary<string, Slider> Sliders(Window window) => AllDescendants(window)
+            .OfType<Slider>()
+            .Where(item => item.IsVisible)
+            .ToDictionary(NameOf);
+    }
+
+    private static void AssertThePanelOfTheFullWindowLeadsToThePages() =>
+        InTheFullWindow(new FakeRuntimeUiClient(), (full, shell) =>
+        {
+            int asked = 0;
+            full.CompactRequested += () => asked++;
+            Click(full, "Settings");
+            Assert.AreSame(shell.Settings, shell.SelectedPage);
+            Click(full, "Diagnostics");
+            Assert.AreSame(shell.Diagnostics, shell.SelectedPage);
+            Assert.AreEqual(0, asked);
+            Click(full, "Small panel");
+            Assert.AreEqual(1, asked);
+        });
+
+    private static Dictionary<string, Exception?> OpenTheApp()
     {
         Exception? failure = null;
-        Exception? warnings = null;
-        Exception? links = null;
-        Exception? success = null;
+        var results = new Dictionary<string, Exception?>(StringComparer.Ordinal);
         var thread = new Thread(() =>
         {
             BladeControl.UI.App? application = null;
@@ -101,51 +397,34 @@ public sealed class WpfViewSmokeTests
                 Assert.AreEqual(0, fake.StopThermalRequestCount);
                 compactWindow.Show();
 
-                foreach (PageViewModel page in shell.Pages)
+                Try("Pages", () =>
                 {
-                    shell.SelectedPage = page;
-                    window.UpdateLayout();
-                    application.Dispatcher.Invoke(
-                        () => { },
-                        DispatcherPriority.ApplicationIdle);
-
-                    if (page is SettingsViewModel)
+                    foreach (PageViewModel page in shell.Pages)
                     {
-                        AssertTheSettingsAreThere(window, shell);
+                        shell.SelectedPage = page;
+                        window.UpdateLayout();
+                        application.Dispatcher.Invoke(
+                            () => { },
+                            DispatcherPriority.ApplicationIdle);
+
+                        if (page is SettingsViewModel)
+                        {
+                            AssertTheSettingsAreThere(window, shell);
+                        }
+
+                        if (page is FansThermalViewModel)
+                        {
+                            AssertFansThermalEditorsUseTheThemedTextBox(window, application);
+                        }
                     }
-
-                    if (page is FansThermalViewModel)
-                    {
-                        AssertFansThermalEditorsUseTheThemedTextBox(window, application);
-                    }
-                }
-
-                try
-                {
-                    AssertThePanelLeadsToThePages(compactWindow);
-                }
-                catch (Exception exception)
-                {
-                    links = exception;
-                }
-
-                try
-                {
-                    AssertWarningsAreInTheWindows();
-                }
-                catch (Exception exception)
-                {
-                    warnings = exception;
-                }
-
-                try
-                {
-                    AssertASuccessGivesTheGraphItsPlaceBack();
-                }
-                catch (Exception exception)
-                {
-                    success = exception;
-                }
+                });
+                Try("Links", () => AssertThePanelLeadsToThePages(compactWindow));
+                Try("Warnings", AssertWarningsAreInTheWindows);
+                Try("Success", AssertASuccessGivesTheGraphItsPlaceBack);
+                Try("Once", AssertEveryControlIsThereOnce);
+                Try("Words", AssertTheWordsSwitchThePages);
+                Try("Link fans", AssertLinkFansSetsThemApart);
+                Try("Full links", AssertThePanelOfTheFullWindowLeadsToThePages);
             }
             catch (Exception exception)
             {
@@ -162,8 +441,22 @@ public sealed class WpfViewSmokeTests
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(60)), "WPF smoke test timed out.");
-        return (failure, warnings ?? failure, links ?? failure, success ?? failure);
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(120)), "WPF smoke test timed out.");
+        results["Start"] = failure;
+        return results;
+
+        void Try(string part, Action look)
+        {
+            try
+            {
+                look();
+                results[part] = null;
+            }
+            catch (Exception exception)
+            {
+                results[part] = exception;
+            }
+        }
     }
 
     private static void AssertWarningsAreInTheWindows()
@@ -192,10 +485,10 @@ public sealed class WpfViewSmokeTests
         {
             const string onlyChosen = "Fixed does not watch temperature.";
             shell.SelectedPage = shell.FansThermal;
-            Assert.IsFalse(Shows(full, onlyChosen, scrolls: true));
+            Assert.IsFalse(Shows(full, onlyChosen, scrolls: false));
             Assert.IsFalse(Shows(compact, onlyChosen, scrolls: false));
             shell.FansThermal.Mode = CoolingMode.Fixed;
-            Assert.IsTrue(Shows(full, onlyChosen, scrolls: true), "Fans page, Fixed only chosen");
+            Assert.IsTrue(Shows(full, onlyChosen, scrolls: false), "full window, Fixed only chosen");
             Assert.IsTrue(Shows(compact, onlyChosen, scrolls: false), "small panel, Fixed only chosen");
             Assert.IsTrue(
                 Shows(full, "The laptop controls the fans.", scrolls: false),
@@ -275,7 +568,6 @@ public sealed class WpfViewSmokeTests
         compact.Show();
         try
         {
-            shell.SelectedPage = shell.FansThermal;
             Assert.IsTrue(ShowsGraph(), "before");
 
             panel.SelectFixedCommand.Execute(null);
@@ -289,12 +581,17 @@ public sealed class WpfViewSmokeTests
             string whole = shell.FansThermal.StatusMessage!;
             PollFor(7.5);
             Assert.IsTrue(ShowsAnywhere(compact, brief), "small panel, message");
-            Assert.IsTrue(ShowsAnywhere(full, whole), "Fans page, message");
+            foreach (PageViewModel page in shell.Pages)
+            {
+                shell.SelectedPage = page;
+                Assert.IsTrue(Shows(full, whole, scrolls: false), $"{page.Key}, whole message");
+            }
+
             Assert.IsFalse(ShowsGraph(), "There is room for the message alone.");
 
             PollFor(0.5);
             Assert.IsFalse(ShowsAnywhere(compact, brief), "small panel, message over");
-            Assert.IsFalse(ShowsAnywhere(full, whole), "Fans page, message over");
+            Assert.IsFalse(ShowsAnywhere(full, whole), "full window, message over");
             Assert.IsTrue(ShowsGraph(), "after");
         }
         finally

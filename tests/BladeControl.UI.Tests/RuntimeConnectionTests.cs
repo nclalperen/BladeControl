@@ -39,15 +39,15 @@ public sealed class RuntimeConnectionTests
         await connection.ReconnectAsync(CancellationToken.None);
         await connection.RefreshProfilesNowAsync(CancellationToken.None);
         shell.Performance.Refresh();
-        shell.Dashboard.Refresh();
 
         Assert.AreEqual(RuntimeConnectionState.Online, connection.State);
         Assert.AreEqual("Runtime online", shell.ConnectionLabel);
         Assert.AreEqual("Stopped", shell.RuntimeStateLabel);
         Assert.IsFalse(shell.HasConnectionNotice);
-        Assert.AreNotEqual(Display.Unavailable, shell.Dashboard.CpuTemperature);
-        StringAssert.Contains(shell.Dashboard.CpuTemperature, "61");
-        Assert.AreEqual("Balanced", shell.Dashboard.PerformanceMode);
+        using var panel = new CompactControlViewModel(shell);
+        StringAssert.Contains(panel.CpuTemperature, "61");
+        Assert.AreEqual(panel.CpuTemperature, shell.Row("CPU package temperature").Value);
+        Assert.AreEqual("Balanced", shell.Row("Performance").Value);
         Assert.AreEqual("Balanced", shell.Performance.CurrentMode);
         Assert.AreEqual(TelemetryOrigin.ProviderSample, connection.TelemetryOrigin);
     }
@@ -98,18 +98,16 @@ public sealed class RuntimeConnectionTests
         StringAssert.Contains(connection.ThermalReadinessReason, "Not connected");
 
         await connection.PollOnceAsync(CancellationToken.None);
-        var performance = new PerformanceViewModel(connection, CancellationToken.None);
-        var dashboard = new DashboardViewModel(
-            connection,
-            performance,
-            CancellationToken.None);
-        dashboard.Refresh();
+        using var shell = new ShellViewModel(connection, new UiSettings(), isDesignPreview: false);
+        using var panel = new CompactControlViewModel(shell);
+        panel.SelectDynamicCommand.Execute(null);
 
         Assert.IsFalse(connection.IsThermalOwnershipReady);
         Assert.IsFalse(connection.CanStartThermalControl);
         StringAssert.Contains(connection.ThermalReadinessReason, "PawnIO provenance");
-        Assert.IsFalse(dashboard.StartCoolingCommand.CanExecute(null));
-        StringAssert.Contains(dashboard.StartBlockedReason!, "PawnIO provenance");
+        Assert.IsFalse(panel.StartDynamicCommand.CanExecute(null));
+        StringAssert.Contains(panel.ApplyNote!, "PawnIO provenance");
+        StringAssert.Contains(shell.Row("Thermal ownership ready").Detail!, "PawnIO provenance");
     }
 
     [TestMethod]
@@ -229,22 +227,16 @@ public sealed class RuntimeConnectionTests
         };
         using var connection = new RuntimeConnection(client, new ImmediateUiDispatcher());
         await connection.PollOnceAsync(CancellationToken.None);
-        var performance = new PerformanceViewModel(connection, CancellationToken.None);
-        var dashboard = new DashboardViewModel(
-            connection,
-            performance,
-            CancellationToken.None);
-        dashboard.Refresh();
 
         FirstLineMessage line = FirstLineMessage.For(connection);
         Assert.IsNotNull(line.Sign);
         StringAssert.Contains(line.FullText, expectedAlert);
         Assert.AreEqual(expectedTone, line.Tone);
         Assert.AreEqual(FirstLineButton.Stop, line.Button);
-        Assert.AreEqual(
-            failure is null ? null : $"Runtime failure: {failure}",
-            dashboard.RuntimeAlert);
-        Assert.AreEqual(expectedTone, dashboard.RuntimeStateTone);
+        DiagnosticItem reason = connection.Row("Last failure");
+        Assert.AreEqual(failure ?? Display.Unavailable, reason.Value);
+        Assert.AreEqual(failure is null ? StatusTone.Neutral : StatusTone.Danger, reason.Tone);
+        Assert.AreEqual(expectedTone, connection.Row("Runtime state").Tone);
         Assert.IsTrue(connection.CanStopThermalControl);
         Assert.IsFalse(connection.CanApplyStaticProfile);
     }
@@ -269,19 +261,14 @@ public sealed class RuntimeConnectionTests
             new ImmediateUiDispatcher(),
             now: () => now);
         await connection.PollOnceAsync(CancellationToken.None);
-        var performance = new PerformanceViewModel(connection, CancellationToken.None);
-        var dashboard = new DashboardViewModel(
-            connection,
-            performance,
-            CancellationToken.None);
 
         Assert.AreEqual(TelemetryOrigin.ThermalSession, connection.TelemetryOrigin);
         Assert.IsTrue(connection.IsTelemetryStale);
         TimeSpan? telemetryAge = connection.TelemetryAge;
         Assert.IsTrue(
             telemetryAge is { } age && age > RuntimeConnection.StaleTelemetryThreshold);
-        StringAssert.Contains(dashboard.TelemetryFreshness, "Stale");
-        Assert.AreEqual(StatusTone.Warning, dashboard.TelemetryFreshnessTone);
+        StringAssert.Contains(connection.Row("Freshness").Value, "Stale");
+        Assert.AreEqual(StatusTone.Warning, connection.Row("Freshness").Tone);
     }
 
     [TestMethod]
@@ -965,19 +952,16 @@ public sealed class RuntimeConnectionTests
     }
 
     [TestMethod]
-    public void DashboardDoesNotRepeatTheOfflineReasonForStart()
+    public async Task ThePanelDoesNotRepeatTheOfflineReasonForStart()
     {
         var client = new FakeRuntimeUiClient { IsOnline = false };
         using var connection = new RuntimeConnection(client, new ImmediateUiDispatcher());
-        var performance = new PerformanceViewModel(connection, CancellationToken.None);
-        var dashboard = new DashboardViewModel(
-            connection,
-            performance,
-            CancellationToken.None);
+        await connection.PollOnceAsync(CancellationToken.None);
+        using var shell = new ShellViewModel(connection, new UiSettings(), isDesignPreview: false);
+        using var panel = new CompactControlViewModel(shell);
 
-        dashboard.Refresh();
-
-        StringAssert.StartsWith(dashboard.ProfileBlockedReason!, "Not connected");
-        Assert.IsNull(dashboard.StartBlockedReason);
+        StringAssert.StartsWith(panel.ApplyNote!, "Not connected");
+        Assert.IsNull(panel.ModeBlockedReason);
+        Assert.IsFalse(panel.IsDynamicOpen, "It would give the same reason once more.");
     }
 }

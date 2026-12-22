@@ -243,9 +243,8 @@ public sealed class FirstLineTests
                     {
                         foreach (string label in new[]
                         {
-                            bench.Shell.RuntimeStateLabel, bench.Shell.Dashboard.RuntimeState,
-                            bench.Shell.Dashboard.ThermalSession,
-                            bench.Shell.FansThermal.ThermalSession, bench.Compact.DynamicState
+                            bench.Shell.RuntimeStateLabel, bench.Shell.Row("Thermal session").Value,
+                            bench.Compact.DynamicState
                         })
                         {
                             if (label != Display.Unavailable &&
@@ -269,13 +268,13 @@ public sealed class FirstLineTests
     public async Task TheTargetComesBackWithTheAnswer(string state)
     {
         using Bench bench = await Bench.InAsync(state);
-        string target = bench.Shell.Dashboard.FanTarget;
+        string target = bench.Shell.Row("Fan target").Value;
         string footer = bench.Compact.FooterText;
         ChartSeriesViewModel series = bench.Shell.Monitoring.FanTarget.Series[0];
         Assert.AreEqual(target, series.LatestText);
 
         await bench.Suffer("no answer");
-        Assert.AreEqual(Display.Unavailable, bench.Shell.Dashboard.FanTarget);
+        Assert.AreEqual(Display.Unavailable, bench.Shell.Row("Fan target").Value);
         Assert.AreEqual(Display.Unavailable, bench.Shell.FansThermal.EffectiveFanTarget);
         Assert.AreEqual(Display.Unavailable, series.LatestText);
         Assert.IsTrue(series.Series.HasData, "The line that was drawn is history and stays.");
@@ -283,7 +282,7 @@ public sealed class FirstLineTests
         Assert.AreEqual(StatusTone.Warning, bench.Compact.FanTone);
 
         await bench.PollFor(11);
-        Assert.AreEqual(target, bench.Shell.Dashboard.FanTarget);
+        Assert.AreEqual(target, bench.Shell.Row("Fan target").Value);
         Assert.AreEqual(target, series.LatestText);
         Assert.AreEqual(footer, bench.Compact.FooterText);
     }
@@ -334,7 +333,7 @@ public sealed class FirstLineTests
     {
         foreach ((string name, object model) in new (string, object)[]
         {
-            ("Shell", bench.Shell), ("Compact", bench.Compact), ("Dashboard", bench.Shell.Dashboard),
+            ("Shell", bench.Shell), ("Compact", bench.Compact),
             ("Fans", bench.Shell.FansThermal), ("Performance", bench.Shell.Performance),
             ("Monitoring", bench.Shell.Monitoring)
         })
@@ -529,12 +528,15 @@ public sealed class FirstLineTests
         bench.Shell.FirstLine.StopCommand.Execute(null);
         await UiTestWait.UntilAsync(() => !bench.Shell.FirstLine.StopCommand.IsRunning);
 
-        Assert.AreEqual(
-            "Dynamic did not stop. Dynamic is running. The laptop did not answer.",
-            bench.Shell.StopFailure);
-        bench.Shell.SelectedPage = bench.Shell.FansThermal;
-        Assert.IsNull(bench.Shell.StopFailure, "The page says it itself.");
-        Assert.IsTrue(bench.Shell.FansThermal.HasStatusMessage);
+        foreach (PageViewModel page in bench.Shell.Pages)
+        {
+            bench.Shell.SelectedPage = page;
+            Assert.AreEqual(
+                "Dynamic did not stop. Dynamic is running. The laptop did not answer.",
+                bench.Compact.OperationMessage,
+                page.Key);
+            Assert.IsTrue(bench.Compact.HasOperationReason, "It is longer than the panel's line.");
+        }
     }
 
     private static void Set(
