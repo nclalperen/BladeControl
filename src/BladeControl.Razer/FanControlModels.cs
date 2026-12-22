@@ -153,12 +153,14 @@ public sealed class FanControlState
     /// </summary>
     /// <remarks>
     /// The mode the machine is already in, because taking fan ownership must not change the
-    /// user's performance choice. Null when the zones disagree or the reported mode is not one
-    /// this build knows: in either case there is no single current mode to preserve, and the
-    /// caller has to decide what to do rather than being handed a guess.
+    /// user's performance choice. Zones that differ only in fan mode, as a handover that failed
+    /// halfway leaves them, still name one. Null when the zones report different modes or one
+    /// this build does not know: in either case there is no single current mode to preserve, and
+    /// the caller has to decide what to do rather than being handed a guess.
     /// </remarks>
     public RazerPerformanceMode? OwnershipPerformanceMode =>
-        ZonesAgree && Zone1Mode.PerformanceMode.IsKnown
+        Zone1Mode.PerformanceMode == Zone2Mode.PerformanceMode &&
+        Zone1Mode.PerformanceMode.IsKnown
             ? Zone1Mode.PerformanceMode
             : null;
 

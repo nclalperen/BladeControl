@@ -258,7 +258,8 @@ has been checked, which may mean a legitimate configuration is turned away.
 A hard-killed runtime — `TerminateProcess`, a power event, a service crash — runs no managed
 cleanup, so the fans stay at the last speed the session commanded, in Manual, with nothing
 driving them. The Service Control Manager restarts the service, and host initialisation performs
-a one-time recovery back to firmware Auto before it will serve anything.
+a one-time recovery back to firmware Auto before it will serve anything. That also covers a single
+fan left in Manual, which a handover that failed halfway leaves behind.
 
 Re-measured on v0.1.4 by killing the service process mid-session, in Custom mode:
 

@@ -204,6 +204,11 @@ BladeControl cannot write back, the earlier state is restored and the event log 
 The captured *fan mode* is never restored. If a session began while the machine happened to be
 in Manual, it does not put it back into Manual — it leaves firmware in control.
 
+A service that starts and finds a fan still in Manual, one or both, tries once to give both back
+before it does anything else. The performance mode is kept if both zones report the same one;
+otherwise the laptop goes to Balanced. If a mode is unknown, nothing is written and the start is
+refused.
+
 ### Emergency handoff is success, not failure
 
 A handoff that reached verified firmware Auto is reported as `EmergencyHandoff`, distinct from
