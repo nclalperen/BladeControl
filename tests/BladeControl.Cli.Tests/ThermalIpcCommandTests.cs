@@ -266,7 +266,7 @@ public sealed class ThermalIpcCommandTests
         $"{kind} event",
         SessionId: kind is "SessionStarted" or "SessionStopped" ? SessionId : null);
 
-    private static RuntimeStatusDto Status(
+    internal static RuntimeStatusDto Status(
         string state,
         long totalEventCount = 0,
         SchedulerMetrics? scheduler = null,
