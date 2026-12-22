@@ -180,8 +180,8 @@ public sealed class WpfViewSmokeTests
             WindowStartupLocation = WindowStartupLocation.Manual,
             Left = -10_000,
             Top = -10_000,
-            Width = 900,
-            Height = 600,
+            Width = 1000,
+            Height = 692,
             ShowInTaskbar = false,
             ShowActivated = false
         };

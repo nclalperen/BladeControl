@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
 using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
 
@@ -10,17 +11,22 @@ namespace BladeControl.UI;
 public partial class MainWindow : Window
 {
     private readonly ShellViewModel _shell;
+    private readonly UiSettings _settings;
     private bool _explicitClose;
+
+    /// <summary>Whether it is maximised, or will be again once it is not minimised.</summary>
+    private bool _maximized;
 
     public MainWindow(ShellViewModel shell, UiSettings settings)
     {
         _shell = shell ?? throw new ArgumentNullException(nameof(shell));
-        ArgumentNullException.ThrowIfNull(settings);
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         InitializeComponent();
         DataContext = shell;
         Width = settings.WindowWidth;
         Height = settings.WindowHeight;
-        if (settings.WindowMaximized)
+        _maximized = settings.WindowMaximized;
+        if (_maximized)
         {
             Loaded += (_, _) => WindowState = WindowState.Maximized;
         }
@@ -32,13 +38,15 @@ public partial class MainWindow : Window
 
     public UiSettings CaptureSettings()
     {
-        Rect bounds = WindowState == WindowState.Normal
-            ? new Rect(Left, Top, ActualWidth, ActualHeight)
-            : RestoreBounds;
+        PixelRect? place = PlaceWhenNormal();
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         return _shell.CaptureSettings(
-            bounds.Width > 0 ? bounds.Width : Width,
-            bounds.Height > 0 ? bounds.Height : Height,
-            WindowState == WindowState.Maximized);
+            place?.Width / scale ?? _settings.WindowWidth,
+            place?.Height / scale ?? _settings.WindowHeight,
+            _maximized,
+            place is null ? _settings.WindowLeft : place.Value.Left,
+            place is null ? _settings.WindowTop : place.Value.Top,
+            place is null ? _settings.WindowScale : scale);
     }
 
     public void ShowAndActivate()
@@ -46,9 +54,10 @@ public partial class MainWindow : Window
         Show();
         if (WindowState == WindowState.Minimized)
         {
-            WindowState = WindowState.Normal;
+            WindowState = _maximized ? WindowState.Maximized : WindowState.Normal;
         }
 
+        ComeBackOnScreen();
         Activate();
     }
 
@@ -61,7 +70,30 @@ public partial class MainWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        TryEnableDarkTitleBar(new WindowInteropHelper(this).Handle);
+        TryEnableDarkTitleBar(Handle);
+        LocationChanged += (_, _) => FitSmallestSize();
+        FitSmallestSize();
+
+        // Whoever says Manual has already put the window where it belongs.
+        if (WindowStartupLocation != WindowStartupLocation.Manual)
+        {
+            Place(
+                _settings.WindowWidth,
+                _settings.WindowHeight,
+                _settings.WindowScale,
+                _settings.WindowLeft,
+                _settings.WindowTop);
+        }
+    }
+
+    protected override void OnStateChanged(EventArgs e)
+    {
+        if (WindowState != WindowState.Minimized)
+        {
+            _maximized = WindowState == WindowState.Maximized;
+        }
+
+        base.OnStateChanged(e);
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -81,6 +113,98 @@ public partial class MainWindow : Window
         }
 
         base.OnClosing(e);
+    }
+
+    private nint Handle => new WindowInteropHelper(this).Handle;
+
+    private void Place(double width, double height, double scale, int? left, int? top)
+    {
+        IReadOnlyList<ScreenArea> screens = Screens.All();
+        if (!screens.Any(screen => screen.IsMain))
+        {
+            return;
+        }
+
+        PixelRect place = FullWindowPlacement.Calculate(
+            screens,
+            Screens.UnderPointer() ?? screens.First(screen => screen.IsMain),
+            width,
+            height,
+            scale,
+            left,
+            top);
+        if (place == Screens.PlaceOf(Handle))
+        {
+            return;
+        }
+
+        // Twice, because arriving on a screen with other scaling changes the size once more.
+        Screens.Move(Handle, place);
+        FitSmallestSize();
+        Screens.Move(Handle, place);
+    }
+
+    /// <summary>Its screen may have gone or shrunk while the window was hidden.</summary>
+    private void ComeBackOnScreen()
+    {
+        if (Screens.PlaceOf(Handle) is not { } now)
+        {
+            return;
+        }
+
+        bool maximized = WindowState == WindowState.Maximized;
+        if (maximized)
+        {
+            if (FullWindowPlacement.IsSeen(Screens.All(), now))
+            {
+                return;
+            }
+
+            WindowState = WindowState.Normal;
+            now = Screens.PlaceOf(Handle) ?? now;
+        }
+
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        Place(now.Width / scale, now.Height / scale, scale, now.Left, now.Top);
+        if (maximized)
+        {
+            WindowState = WindowState.Maximized;
+        }
+    }
+
+    /// <summary>The place it has, or goes back to when it is no longer maximised or minimised.</summary>
+    private PixelRect? PlaceWhenNormal()
+    {
+        if (Handle == 0)
+        {
+            return null;
+        }
+
+        if (WindowState == WindowState.Normal)
+        {
+            return Screens.PlaceOf(Handle);
+        }
+
+        Rect bounds = RestoreBounds;
+        if (bounds.IsEmpty)
+        {
+            return null;
+        }
+
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        return new PixelRect(
+            (int)Math.Round(bounds.Left * scale),
+            (int)Math.Round(bounds.Top * scale),
+            (int)Math.Round(bounds.Width * scale),
+            (int)Math.Round(bounds.Height * scale));
+    }
+
+    private void FitSmallestSize()
+    {
+        if (Screens.Of(Handle) is { } screen)
+        {
+            (MinWidth, MinHeight) = FullWindowPlacement.SmallestOn(screen);
+        }
     }
 
     private void OnCompactPanelClick(object sender, RoutedEventArgs e) => CompactRequested?.Invoke();

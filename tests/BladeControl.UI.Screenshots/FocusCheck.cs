@@ -108,7 +108,7 @@ internal static class FocusCheck
         using var model = new CompactControlViewModel(shell);
         shell.SelectedPage = shell.Performance;
         var compact = new CompactControlWindow(model);
-        var full = new MainWindow(shell, settings) { Left = 0, Top = 0 };
+        var full = new MainWindow(shell, settings) { WindowStartupLocation = WindowStartupLocation.Manual };
         Window window = small ? compact : full;
         window.Show();
         try
@@ -138,7 +138,7 @@ internal static class FocusCheck
         shell.SelectedPage = shell.Performance;
         fake.IsOnline = false;
         Pump.Wait(connection.PollOnceAsync(CancellationToken.None));
-        var window = new MainWindow(shell, settings) { Left = 0, Top = 0 };
+        var window = new MainWindow(shell, settings) { WindowStartupLocation = WindowStartupLocation.Manual };
         window.Show();
         try
         {

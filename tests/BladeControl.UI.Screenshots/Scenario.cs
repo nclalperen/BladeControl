@@ -69,6 +69,7 @@ internal sealed record Scenario(
     [
         new("firmware", null, null, AllPages)
         {
+            AlsoSmallest = true,
             HasGraph = true,
             Focused =
             [
@@ -89,7 +90,7 @@ internal sealed record Scenario(
         {
             Focused = [("Fans", "Fixed"), ("Fans", "Fan 1 target in RPM")]
         },
-        new("fixed", SetFixed, null, AllPages),
+        new("fixed", SetFixed, null, AllPages) { AlsoSmallest = true },
         new(
             "fixed-dynamic-chosen",
             SetFixed,
@@ -98,7 +99,7 @@ internal sealed record Scenario(
         {
             Focused = [("Fans", "Temperature, 60 °C")]
         },
-        new("dynamic", SetDynamic, null, AllPages) { HasGraph = true },
+        new("dynamic", SetDynamic, null, AllPages) { HasGraph = true, AlsoSmallest = true },
         new(
             "dynamic-silent",
             fake =>

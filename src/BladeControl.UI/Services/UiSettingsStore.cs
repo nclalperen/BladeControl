@@ -22,13 +22,31 @@ public enum CompactCloseBehavior
 /// </summary>
 public sealed record UiSettings
 {
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
+
+    /// <summary>From this version on, a saved size belongs to today's full window.</summary>
+    private const int FirstVersionWithPlace = 4;
+
+    /// <summary>Further out than any screen, so it can only come from a damaged file.</summary>
+    private const int FarthestPlace = 100_000;
 
     public int Version { get; init; } = CurrentVersion;
 
-    public double WindowWidth { get; init; } = 1100;
+    public double WindowWidth { get; init; } = FullWindowPlacement.FirstWidth;
 
-    public double WindowHeight { get; init; } = 720;
+    public double WindowHeight { get; init; } = FullWindowPlacement.FirstHeight;
+
+    /// <summary>
+    /// The left edge in screen pixels, unlike the size: screens with different scaling have no
+    /// other unit in common. Null until the full window was open once.
+    /// </summary>
+    public int? WindowLeft { get; init; }
+
+    /// <summary>The top edge in screen pixels, or null as <see cref="WindowLeft"/>.</summary>
+    public int? WindowTop { get; init; }
+
+    /// <summary>The scale of the screen the window was on. Size and scale give its pixels.</summary>
+    public double WindowScale { get; init; } = 1;
 
     public bool WindowMaximized { get; init; }
 
@@ -52,21 +70,39 @@ public sealed record UiSettings
     public bool StartWithWindows { get; init; } = true;
 
     /// <summary>Clamps every field to a usable range so a corrupt file cannot break startup.</summary>
-    public UiSettings Sanitized() => new()
+    /// <remarks>
+    /// The smallest size of the window depends on the screen, so <see cref="FullWindowPlacement"/>
+    /// sees to that. A size from before version 4 is dropped, or it would hold back the larger one.
+    /// </remarks>
+    public UiSettings Sanitized()
     {
-        Version = CurrentVersion,
-        WindowWidth = double.IsFinite(WindowWidth) ? Math.Clamp(WindowWidth, 900, 6000) : 1100,
-        WindowHeight = double.IsFinite(WindowHeight) ? Math.Clamp(WindowHeight, 600, 4000) : 720,
-        WindowMaximized = WindowMaximized,
-        SelectedPage = string.IsNullOrWhiteSpace(SelectedPage) ? "Dashboard" : SelectedPage,
-        MinimizeToTray = MinimizeToTray,
-        GraphWindowSeconds = GraphWindowSeconds is 60 or 120 ? GraphWindowSeconds : 120,
-        LaunchMode = Enum.IsDefined(LaunchMode) ? LaunchMode : UiLaunchMode.Compact,
-        CompactCloseBehavior = Enum.IsDefined(CompactCloseBehavior)
-            ? CompactCloseBehavior
-            : CompactCloseBehavior.Hide,
-        StartWithWindows = StartWithWindows
-    };
+        bool hasSize = Version >= FirstVersionWithPlace;
+        bool hasPlace = hasSize && IsPossible(WindowLeft) && IsPossible(WindowTop);
+        return new()
+        {
+            Version = CurrentVersion,
+            WindowWidth = hasSize && double.IsFinite(WindowWidth)
+                ? Math.Clamp(WindowWidth, 1, 6000)
+                : FullWindowPlacement.FirstWidth,
+            WindowHeight = hasSize && double.IsFinite(WindowHeight)
+                ? Math.Clamp(WindowHeight, 1, 4000)
+                : FullWindowPlacement.FirstHeight,
+            WindowLeft = hasPlace ? WindowLeft : null,
+            WindowTop = hasPlace ? WindowTop : null,
+            WindowScale = hasPlace && WindowScale is >= 0.5 and <= 10 ? WindowScale : 1,
+            WindowMaximized = WindowMaximized,
+            SelectedPage = string.IsNullOrWhiteSpace(SelectedPage) ? "Dashboard" : SelectedPage,
+            MinimizeToTray = MinimizeToTray,
+            GraphWindowSeconds = GraphWindowSeconds is 60 or 120 ? GraphWindowSeconds : 120,
+            LaunchMode = Enum.IsDefined(LaunchMode) ? LaunchMode : UiLaunchMode.Compact,
+            CompactCloseBehavior = Enum.IsDefined(CompactCloseBehavior)
+                ? CompactCloseBehavior
+                : CompactCloseBehavior.Hide,
+            StartWithWindows = StartWithWindows
+        };
+    }
+
+    private static bool IsPossible(int? place) => place is >= -FarthestPlace and <= FarthestPlace;
 }
 
 public sealed class UiSettingsStore

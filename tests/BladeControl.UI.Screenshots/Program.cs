@@ -56,6 +56,12 @@ internal static class Program
             Console.Error.WriteLine($"FAILED  focus: {problem}");
         }
 
+        foreach (string problem in PlaceCheck.Run())
+        {
+            failures++;
+            Console.Error.WriteLine($"FAILED  place: {problem}");
+        }
+
         foreach (string problem in ContrastCheck.Problems)
         {
             failures++;
@@ -227,10 +233,17 @@ internal static class Program
             return;
         }
 
-        var full = new MainWindow(shell, settings) { Left = 0, Top = 0 };
+        var full = new MainWindow(shell, settings)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = 0,
+            Top = 0
+        };
         full.Show();
         try
         {
+            RoomForWindows.Allow(full);
+            RoomForWindows.Resize(full, FullWindowPlacement.FirstWidth, FullWindowPlacement.FirstHeight);
             shell.SetAdvancedVisibility(true);
             foreach (string key in scenario.Pages)
             {
@@ -254,8 +267,7 @@ internal static class Program
                 if (scenario.Name == "firmware" && key == "Monitoring")
                 {
                     double width = full.Width;
-                    full.Width = full.MinWidth;
-                    Pump.UntilIdle();
+                    RoomForWindows.Resize(full, FullWindowPlacement.SmallestWidth, full.Height);
                     camera.Save(full, "full-narrow-monitoring");
                     LayoutCheck.InspectNarrowCharts(full);
                     full.Width = width;
@@ -276,8 +288,10 @@ internal static class Program
 
             if (scenario.AlsoSmallest)
             {
-                full.Width = full.MinWidth;
-                full.Height = full.MinHeight;
+                RoomForWindows.Resize(
+                    full,
+                    FullWindowPlacement.SmallestWidth,
+                    FullWindowPlacement.SmallestHeight);
                 foreach (PageViewModel page in shell.Pages)
                 {
                     shell.SelectedPage = page;
