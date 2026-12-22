@@ -200,51 +200,64 @@ Auto.
 
 ## Giving ownership back
 
-A handover is the try to give both fans back to firmware **Auto**. One may come when Fixed or Dynamic
-is stopped or fails while taking the fans, in an emergency, when **Firmware** is chosen, when the
-service ends, and when the service finds a fan in Manual at its start. "Stop" below means Stop in the
-app and the command `stop-thermal`.
+A handover is the try to give both fans back to firmware **Auto**. Besides the cases in rule 1, one may
+come when Fixed or Dynamic fails while taking the fans, when **Firmware** is chosen, and when the
+service finds a fan in Manual at its start. "Stop" below means Stop in the app and the command
+`stop-thermal`.
 
 ### The rules
 
-1. **The fans come first.** The step that puts the performance state back runs only after both fans
+1. **BladeControl tries to give the fans back.** While Dynamic or Fixed holds the fans, a Stop and an
+   orderly end of the service each try to give them back, whatever ran before. An emergency of a
+   running Dynamic tries it too.
+   (Stop: `NormalStopReturnsAutoBeforeRestoringPerformance`,
+   `StandaloneFixedFanProfileIsRecoveredOnRuntimeShutdown`,
+   `FixedAfterAFinishedSessionIsReturnedToAutoOnStop`. End of the service:
+   `TheEndOfTheServiceTriesOnceInAll`, `FixedAfterAFinishedSessionIsReturnedToAutoOnDispose`.
+   Emergency: `TwoMissingSensorSamplesCauseOneEmergencyHandoff`,
+   `TjunctionTemperatureCausesImmediateEmergencyHandoff`, `AFailedWatchdogReadStillWritesAuto`.)
+2. **The fans come first.** The step that puts the performance state back runs only after both fans
    were read in Auto.
    (Dynamic: `AutoRecoveryFailurePreventsAllFurtherWrites`. Fixed:
    `FailedStandaloneAutoShutdownIsTriedOnceMoreDuringDispose`. Firmware:
    `FirmwareThatFailsForASingleFanCanBeChosenAgain`.)
-2. **Completed means confirmed.** A handover is reported as completed only after both fans were read
+3. **Completed means confirmed.** A handover is reported as completed only after both fans were read
    in Auto. It may be reported as failed although they are in Auto.
    (Dynamic: `FailedAutoHandoffEndsInFaulted`, `StoppingDynamicWithAFailingHandoverEndsFaulted`.
    Fixed: `StoppingFixedWithAFailingHandoverEndsFaulted`. Firmware:
    `FirmwareThatFailsForASingleFanCanBeChosenAgain`. Start of the service:
    `AStartThatCannotGiveASingleFanBackEndsFaulted`.)
-3. **One request is one try.** A failed write that was to give a fan back is not repeated in it. If
+4. **One request is one try.** A failed write that was to give a fan back is not repeated in it. If
    that was the write for the first fan, the second fan is not tried. Another try comes only with a
-   new request such as Stop or Firmware, at the end of the service, or at its next start.
+   new request such as Stop or Firmware, at the end of the service, or at its next start. After a Stop
+   whose handover failed the service is `Faulted`. The new try there is another Stop, and Firmware may
+   be refused.
    (`EachNewStopTriesAFailedHandoverOnceMore`, `AHandoverThatFailsInTheLoopEndsFaultedAndLocked`,
    `FailedAutoRecoveryStopsAfterFirstFailedRecoveryWrite`,
    `FirmwareThatFailsForASingleFanCanBeChosenAgain`, `TheEndOfTheServiceTriesOnceInAll`,
    `AStartThatCannotGiveASingleFanBackEndsFaulted`, `AStartGivesBackASingleFanAndKeepsTheMode`)
-4. **A new Stop is a new try.** After a handover of Fixed or Dynamic that was not confirmed, each new
-   Stop tries once more, and so does an orderly end of the service, once in all.
+5. **A new Stop is a new try.** After a handover of Fixed or Dynamic that was not confirmed, each new
+   Stop tries once more, and so does an orderly end of the service, once in all. If a Stop of Fixed got
+   Auto confirmed and only restoring the performance state failed, a new Stop writes nothing.
    (`EachNewStopTriesAFailedHandoverOnceMore`, `AStopTriesAgainAfterADynamicThatFailedToStart`,
-   `TheEndOfTheServiceTriesOnceInAll`)
-5. **Dynamic does not fight for the fans.** If its regular check finds both fans in Auto, in one known
+   `TheEndOfTheServiceTriesOnceInAll`, `AFailedRestoreAfterAConfirmedHandoverIsNotTriedAgain`)
+6. **Dynamic does not fight for the fans.** If its regular check finds both fans in Auto, in one known
    performance mode, Dynamic ends without a handover, and a later Stop writes nothing.
    (`ExternalManualToAutoChangeStopsWithoutFightingController`,
    `AStopWritesNothingOnceOtherSoftwareHasTakenTheFans`)
-6. **A Stop does not open the lock.** That also holds for a Stop that works after an emergency.
+7. **A Stop does not open the lock.** That also holds for a Stop that works after an emergency.
    (`AStopThatWorksAfterAnEmergencyKeepsTheLock`)
-7. **Firmware takes a single fan too.** That one fan is in Manual and the other in Auto is no reason to
+8. **Firmware takes a single fan too.** That one fan is in Manual and the other in Auto is no reason to
    refuse it, as long as both performance modes are known and the service says `Stopped` (no Dynamic,
    no fault, no lock). With an unknown mode it writes nothing.
    (`FirmwareGivesBackASingleFanAndOpensTheRestAgain`, `AutoIsAcceptedWhenTheFansDiffer`,
    `UnsafeCurrentModeCombinationStopsBeforeSet`,
    `AutoIsStillRefusedWithoutAWriteInAnyOtherDifferingState`)
-8. **The start of the service clears up.** A service that finds a fan in Manual at its start tries once
-   to give both back. If it finds an unknown performance mode there, it writes nothing and does not
-   start.
-   (`AStartGivesBackASingleFanAndKeepsTheMode`, `AStartThatCannotGiveASingleFanBackEndsFaulted`,
+9. **The start of the service clears up.** A service that finds a fan in Manual at its start tries once
+   to give both back. The performance mode is normally kept, or becomes Balanced if the two zones report
+   different ones. If it finds an unknown performance mode there, it writes nothing and does not start.
+   (`AStartGivesBackASingleFanAndKeepsTheMode`, `AStartGivesFansBackInBalancedWhenTheModesDiffer`,
+   `AStartThatCannotGiveASingleFanBackEndsFaulted`,
    `AStartInAnyOtherStateIsRefusedWithoutAWrite`)
 
 ### The usual course
