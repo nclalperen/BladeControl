@@ -118,6 +118,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private FanStateDto? _fan;
     private FanStateDto? _fixedFan;
     private RuntimeDoctorReportDto? _doctor;
+    private ReportedDecision? _decision;
+    private volatile bool _decisionsWanted;
     private string? _transportError;
     private string? _lastReadError;
     private long _performanceReadAtTicks;
@@ -316,6 +318,18 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Interlocked.Read(ref _performanceReadAfterChanges) ==
             Interlocked.Read(ref _performanceChanges)
             ? _performance
+            : null;
+
+    /// <summary>
+    /// What the service decided last while Dynamic runs. Null when it is too old, from another
+    /// session, or not asked for (<see cref="SetDecisionsOnScreen"/>).
+    /// </summary>
+    public ReportedDecision? LatestDecision =>
+        ServiceAnswers && RuntimeStateName is "Running" &&
+        _decision is { } latest &&
+        latest.SessionId == _status?.SessionId &&
+        Elapsed(latest.Decision.Timestamp, _now()) <= StaleTelemetryThreshold
+            ? latest
             : null;
 
     /// <summary>The transport failure that took the connection offline, if any.</summary>
@@ -532,6 +546,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             Publish(RaiseKnowledge);
         }
     }
+
+    /// <summary>Tells whether anything on screen shows what the service decided last.</summary>
+    public void SetDecisionsOnScreen(bool onScreen) => _decisionsWanted = onScreen;
 
     public Task Completion => _loop ?? Task.CompletedTask;
 
@@ -843,6 +860,37 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 TelemetryObserved?.Invoke(sample);
             }
         });
+    }
+
+    /// <summary>Reads the newest events for the decision among them, on every poll.</summary>
+    /// <remarks>
+    /// The ordinary reading takes the events in their order. When the app is opened during a long
+    /// session, that one needs minutes to get to those of now.
+    /// </remarks>
+    private async Task RefreshDecisionAsync(
+        RuntimeStatusDto status,
+        CancellationToken cancellationToken)
+    {
+        if (!_decisionsWanted || status.State is not "Running")
+        {
+            return;
+        }
+
+        try
+        {
+            RuntimeEventBatchDto newest = await _client.GetEventsAsync(
+                Math.Max(0, status.TotalEventCount - RuntimeIpcDispatcher.MaximumEventBatchSize),
+                RuntimeIpcDispatcher.MaximumEventBatchSize,
+                cancellationToken).ConfigureAwait(false);
+            if (ReportedDecision.In(newest) is { } decision)
+            {
+                Publish(() => _decision = decision);
+            }
+        }
+        catch (RuntimeUiException exception) when (!exception.IsDisconnect)
+        {
+            // The last one stands until it is too old.
+        }
     }
 
     private async Task RefreshEventsAsync(long tick, CancellationToken cancellationToken)
@@ -1206,6 +1254,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
             await LookAsync(status, cancellationToken).ConfigureAwait(false);
             await RefreshTelemetryAsync(status, cancellationToken).ConfigureAwait(false);
+            await RefreshDecisionAsync(status, cancellationToken).ConfigureAwait(false);
             await RefreshEventsAsync(tick, cancellationToken).ConfigureAwait(false);
             await RefreshProfilesAsync(cancellationToken).ConfigureAwait(false);
             if (status.State is "Stopped" && _looks.WantsReport)

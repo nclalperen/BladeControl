@@ -100,6 +100,7 @@ public sealed class ThermalCurveEditorViewModel : ObservableObject
     private bool _isValid = true;
     private bool _isDirty;
     private bool _isLoadedFromRuntime;
+    private bool _hasBeenLoaded;
     private string? _loadError;
     private string? _copyStatus;
 
@@ -199,7 +200,13 @@ public sealed class ThermalCurveEditorViewModel : ObservableObject
     public bool IsDirty
     {
         get => _isDirty;
-        private set => Set(ref _isDirty, value);
+        private set
+        {
+            if (Set(ref _isDirty, value))
+            {
+                Raise(nameof(SourceLabel));
+            }
+        }
     }
 
     public bool IsLoadedFromRuntime
@@ -216,12 +223,20 @@ public sealed class ThermalCurveEditorViewModel : ObservableObject
 
     public string SourceLabel => IsLoadedFromRuntime
         ? $"Loaded from Runtime Core · {CurveName}"
-        : "No runtime curve loaded";
+        : _hasBeenLoaded || IsDirty || LoadError is not null
+            ? "No runtime curve loaded"
+            : CurvePicture.NotKnownYet;
 
     public string? LoadError
     {
         get => _loadError;
-        private set => Set(ref _loadError, value);
+        private set
+        {
+            if (Set(ref _loadError, value))
+            {
+                Raise(nameof(SourceLabel));
+            }
+        }
     }
 
     public string? CopyStatus
@@ -260,6 +275,7 @@ public sealed class ThermalCurveEditorViewModel : ObservableObject
         Replace(CpuPoints, document.Cpu);
         Replace(GpuPoints, document.Gpu);
         LoadError = null;
+        _hasBeenLoaded = true;
         IsLoadedFromRuntime = true;
         Validate();
         IsDirty = false;
@@ -305,6 +321,13 @@ public sealed class ThermalCurveEditorViewModel : ObservableObject
 
     public void Validate()
     {
+        if (!_hasBeenLoaded && !IsDirty)
+        {
+            // Nothing is known yet, and that is no mistake in a curve.
+            IsValid = false;
+            return;
+        }
+
         ThermalCurveValidationResult cpu = ThermalCurveValidator.Validate(CpuSnapshot);
         ThermalCurveValidationResult gpu = ThermalCurveValidator.Validate(GpuSnapshot);
         ApplyPointErrors(CpuPoints, cpu);

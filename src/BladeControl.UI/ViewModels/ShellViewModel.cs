@@ -136,6 +136,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             {
                 _selectedPage.IsSelected = true;
                 Monitoring.SetPresentationActive(ChartsAreOnScreen);
+                Connection.SetDecisionsOnScreen(CurveIsOnScreen);
                 RaiseAll(
                     nameof(CurrentTitle),
                     nameof(CurrentSubtitle));
@@ -299,10 +300,14 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         (ReferenceEquals(SelectedPage, Monitoring) ||
          ReferenceEquals(SelectedPage, FansThermal));
 
+    private bool CurveIsOnScreen =>
+        _advancedVisible && ReferenceEquals(SelectedPage, FansThermal);
+
     public void SetAdvancedVisibility(bool visible)
     {
         _advancedVisible = visible;
         Monitoring.SetPresentationActive(ChartsAreOnScreen);
+        Connection.SetDecisionsOnScreen(CurveIsOnScreen);
         if (visible && ReferenceEquals(SelectedPage, Diagnostics))
         {
             Diagnostics.Refresh();

@@ -175,10 +175,17 @@ The panel separates three cooling concepts:
 
 ### Curve
 
-The curve editor loads Runtime Core's immutable `default` CPU/GPU document as soon as the service
-answers, whichever page is open, and supports
-local point editing, add/remove, validation, preview, reload, and JSON copy. Each CPU and
-GPU curve requires at least two points, temperatures strictly increase and remain above
+The page draws the CPU and GPU curves as the service gave them, never the local edits, and says
+whether they are in use. While Dynamic runs the lines are thick, two rows say from where on the fans
+run at full speed and where the laptop takes over, and a dot marks what is asked for now. The speed,
+the dot and the sentence come from the service's latest `ThermalDecision` event; without one that is
+less than three seconds old there is no dot. In every other state the lines are thin and the rows are
+gone. With Fixed in use a flat line shows the speed that ignores the temperature.
+
+**Curve points** opens the table, also after an emergency and without the service. The editor in it
+loads Runtime Core's immutable `default` CPU/GPU document as soon as the service answers, whichever
+page is open, and supports local point editing, add/remove, validation, reload, and JSON copy. Each
+CPU and GPU curve requires at least two points, temperatures strictly increase and remain above
 0 C and below 120 C, RPM never decreases, and dynamic targets are 3000-5000 RPM in
 100-RPM increments.
 

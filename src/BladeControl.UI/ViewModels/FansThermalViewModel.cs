@@ -24,6 +24,14 @@ public sealed class FansThermalViewModel : PageViewModel
     private int _fan2Target = 3000;
     private bool _linkFans = true;
     private bool _curveLoaded;
+    private StoredThermalCurveDocument? _curve;
+    private CurvePicture? _picture;
+    private TakeoverLine? _cpuBar;
+    private TakeoverLine? _gpuBar;
+    private string? _cpuRow;
+    private string? _gpuRow;
+    private string _curveNote = CurvePicture.NotKnownYet;
+    private bool _showsPoints;
     private bool _curveAsked;
     private string? _lockedBy;
     private (int Fan1, int Fan2)? _shownFixedInForce;
@@ -55,21 +63,60 @@ public sealed class FansThermalViewModel : PageViewModel
         ReloadCurveCommand = new AsyncRelayCommand(
             ReloadCurveAsync,
             () => Connection.IsOnline);
+
+        // Also while a request gets no answer, so that what was asked for does not stay too long.
+        Connection.TimePassed += RefreshPicture;
+        RefreshPicture();
     }
 
-    public CurvePicture? Picture => null;
+    /// <summary>The service's curve and what is in use, or null while the curve is not known.</summary>
+    public CurvePicture? Picture
+    {
+        get => _picture;
+        private set => Set(ref _picture, value);
+    }
 
-    public string CurveNote => string.Empty;
+    /// <summary>Whether the curve is in use, in words.</summary>
+    public string CurveNote
+    {
+        get => _curveNote;
+        private set => Set(ref _curveNote, value);
+    }
 
-    public string? CpuRow => null;
+    /// <summary>Where Dynamic acts on the CPU. Null unless Dynamic runs.</summary>
+    public string? CpuRow
+    {
+        get => _cpuRow;
+        private set => Set(ref _cpuRow, value);
+    }
 
-    public string? GpuRow => null;
+    /// <summary>Where Dynamic acts on the GPU. Null unless Dynamic runs.</summary>
+    public string? GpuRow
+    {
+        get => _gpuRow;
+        private set => Set(ref _gpuRow, value);
+    }
 
-    public TakeoverLine? CpuBar => null;
+    /// <summary>The line under <see cref="CpuRow"/>, or null when the limits are not known.</summary>
+    public TakeoverLine? CpuBar
+    {
+        get => _cpuBar;
+        private set => Set(ref _cpuBar, value);
+    }
 
-    public TakeoverLine? GpuBar => null;
+    /// <summary>The line under <see cref="GpuRow"/>, or null when the limits are not known.</summary>
+    public TakeoverLine? GpuBar
+    {
+        get => _gpuBar;
+        private set => Set(ref _gpuBar, value);
+    }
 
-    public bool ShowsPoints { get; set; }
+    /// <summary>Whether the table with the curve's points is open. Possible in every state.</summary>
+    public bool ShowsPoints
+    {
+        get => _showsPoints;
+        set => Set(ref _showsPoints, value);
+    }
 
     public ThermalCurveEditorViewModel CurveEditor { get; }
 
@@ -232,6 +279,17 @@ public sealed class FansThermalViewModel : PageViewModel
         StopDynamicCommand.RaiseCanExecuteChanged();
         ReloadCurveCommand.RaiseCanExecuteChanged();
         LoadCurveOnce();
+        RefreshPicture();
+    }
+
+    private void RefreshPicture()
+    {
+        Picture = CurvePicture.For(Connection, _curve);
+        CurveNote = _curve is null ? CurvePicture.NotKnownYet : CurvePicture.WordsFor(Connection);
+        CpuRow = CurvePicture.RowFor(Connection, ChartLine.Cpu);
+        GpuRow = CurvePicture.RowFor(Connection, ChartLine.Gpu);
+        CpuBar = CpuRow is null || Connection.CpuLimits is null ? null : TakeoverLine.Cpu(Connection);
+        GpuBar = GpuRow is null || Connection.GpuLimits is null ? null : TakeoverLine.Gpu(Connection);
     }
 
     /// <summary>Opening the page is a reason to try again what failed before.</summary>
@@ -251,27 +309,34 @@ public sealed class FansThermalViewModel : PageViewModel
         {
             _curveAsked = false;
         }
-        else if (!_curveLoaded && !_curveAsked && !CurveEditor.IsDirty)
+        else if (!_curveLoaded && !_curveAsked)
         {
             _curveAsked = true;
-            _ = LoadCurveAsync();
+            _ = LoadCurveAsync(isReload: false);
         }
     }
 
     /// <summary>Reads the runtime's own curve document so the editor shows what is actually in force.</summary>
-    public async Task LoadCurveAsync()
+    private async Task<bool> LoadCurveAsync(bool isReload)
     {
         if (!Connection.IsOnline)
         {
-            return;
+            return false;
         }
 
         try
         {
             StoredThermalCurveDocument document = await Connection.Client
                 .GetThermalCurveAsync("default", Lifetime).ConfigureAwait(true);
-            CurveEditor.Load(document);
+            if (isReload || !CurveEditor.IsDirty)
+            {
+                CurveEditor.Load(document);
+            }
+
             _curveLoaded = true;
+            _curve = document;
+            RefreshPicture();
+            return true;
         }
         catch (OperationCanceledException)
         {
@@ -282,12 +347,17 @@ public sealed class FansThermalViewModel : PageViewModel
             CurveEditor.ReportLoadFailure(
                 $"Could not read the runtime curve: {exception.Message}");
         }
+
+        return false;
     }
 
     private async Task ReloadCurveAsync()
     {
-        await LoadCurveAsync().ConfigureAwait(true);
-        if (CurveEditor.LoadError is { } error)
+        if (await LoadCurveAsync(isReload: true).ConfigureAwait(true))
+        {
+            Announce("Curve loaded.");
+        }
+        else if (CurveEditor.LoadError is { } error)
         {
             Announce(error);
         }
