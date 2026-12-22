@@ -246,7 +246,8 @@ Copy Diagnostics creates a text snapshot. There is no hardware-write console.
 The compact panel is the default launch surface: a 400-px wide, 692-px high, borderless
 rounded window placed at the bottom-right of the work area of the monitor under the cursor. It
 keeps that height in every state. On a screen with less room it is lower and its middle part
-scrolls; the first line, the row that applies something and the bottom line stay in view. Placement is computed in physical pixels from the per-monitor effective DPI, so
+scrolls; the first line, the row that applies something and the bottom line stay in view.
+Placement is computed in physical pixels from the per-monitor effective DPI, so
 it is DPI- and multi-monitor-aware. It is hidden from the taskbar, Escape hides it, and the
 header is drag-movable.
 
@@ -262,17 +263,17 @@ place below the part that scrolls, so nothing can cover them.
 Performance offers Balanced, Silent, and Custom. Balanced and Silent apply immediately
 through one typed request; Custom shows the same CPU and GPU levels as the
 [Performance page](#performance), of which Runtime Core accepts the same few, and requires an
-explicit Apply; Undo takes back a Custom that was not applied. Every apply is single-flight, permitted only while Runtime State is Stopped, never retried
-automatically, followed by an authoritative refresh, and — on failure — reverted to the
+explicit Apply. Undo takes back a Custom that was not applied. Every apply is single-flight,
+permitted only while Runtime State is Stopped, never retried automatically, followed by an authoritative refresh, and — on failure — reverted to the
 state Runtime Core actually reports.
 
 Cooling offers Firmware, Fixed, and Dynamic. Fixed has one slider for both fans, over
-2000–5000 RPM in 100-RPM increments, or one for each fan while they have different speeds; dragging it performs no hardware write and the explicit
-Apply sends exactly one typed request. Dynamic exposes readiness-gated
-Start; Stop is in the first line. The GUI runs no thermal algorithm of its own.
+2000–5000 RPM in 100-RPM increments, or one for each fan while they have different speeds;
+dragging it performs no hardware write and the explicit Apply sends exactly one typed request.
+Dynamic exposes readiness-gated Start; Stop is in the first line. The GUI runs no thermal algorithm of its own.
 
-Settings, Diagnostics and Full window at the bottom open the full window there. The full window is created lazily on first request, so there is never a second `MainWindow`,
-`RuntimeConnection`, or polling loop. While the advanced surface is hidden, the Monitoring
+Settings, Diagnostics and Full window at the bottom open the full window there. The full window
+is created lazily on first request, so there is never a second `MainWindow`, `RuntimeConnection`, or polling loop. While the advanced surface is hidden, the Monitoring
 charts stop repainting but telemetry history keeps recording, so switching surfaces loses
 no samples. Hiding or exiting the GUI never stops Runtime thermal control.
 
@@ -287,7 +288,7 @@ panel, not the tray:
 - Exit.
 
 The state-changing tray entries use the same gates and commands as the pages. With
-**Close to notification area** enabled (the default), closing the Full App window hides it
+**Close to notification area** enabled (the default), closing the full window hides it
 and returns to the compact panel while the runtime continues independently. When disabled,
 closing the window exits the UI. Closing the compact panel follows `CompactCloseBehavior`.
 **Exit** always terminates only the GUI process: it does not stop an active thermal
@@ -320,7 +321,7 @@ curve, hardware ownership state, or runtime configuration is duplicated in UI st
 
 ## Pictures of the interface
 
-`tests/BladeControl.UI.Screenshots` opens the real compact panel and Full App on sample data and
+`tests/BladeControl.UI.Screenshots` opens the real compact panel and the full window on sample data and
 saves a PNG of each state: every cooling mode, the emergencies, a refused command, and no
 connection. It uses the in-memory client, so it needs no service and cannot reach hardware.
 

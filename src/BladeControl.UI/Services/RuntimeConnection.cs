@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
+using BladeControl.UI.ViewModels;
 
 namespace BladeControl.UI.Services;
 

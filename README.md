@@ -80,16 +80,16 @@ with `Escape`.
 └──────────────────────────────────────┘
 ```
 
-It is always 692 px high; on a screen with less room its middle part scrolls. The fan target is the
-column worth explaining. **There is no measured fan speed on this
+It is always 692 px high; on a screen with less room its middle part scrolls. The fan target
+is the column worth explaining. **There is no measured fan speed on this
 machine** — the controller's fan register echoes the last commanded target, LibreHardwareMonitor
 exposes no fan sensors, NVML reports fan speed unavailable, and `Win32_Fan` leaves its speed
 fields empty. So the panel shows the *target* under Fixed and Dynamic, labelled as a target, and
 under firmware Auto it shows no number: there is no BladeControl target then, and the last one is a
 leftover from a mode you have already left.
 
-One fan control is offered, not two, unless the fans were given different speeds. The machine has two fans and the runtime addresses and
-verifies each zone separately, but setting them independently is a decision with no basis and an
+One fan control is offered, not two, unless the fans were given different speeds. The machine has
+two fans and the runtime addresses and verifies each zone separately, but setting them independently is a decision with no basis and an
 easy way to desynchronise them.
 
 The full sidebar application remains available as the **full window** — same
@@ -118,7 +118,7 @@ single elevation prompt. That installs:
 - the diagnostic CLI under `%ProgramFiles%\BladeControl\Diagnostics\` (the installer does not
   add it to the machine-wide `PATH`);
 - a Start Menu shortcut and normal Installed Apps metadata;
-- sign-in launch for the installing user, which can be turned off in the panel's Settings or
+- sign-in launch for the installing user, which can be turned off on the Settings page or
   from Task Manager's Startup tab.
 
 You never need PowerShell, and the user interface itself never asks for elevation — it is a
