@@ -94,12 +94,13 @@ fields empty. So the panel shows the *target* under Fixed and Dynamic, labelled 
 under firmware Auto it shows no number: there is no BladeControl target then, and the last one is a
 leftover from a mode you have already left.
 
-One fan control is offered, not two, unless the fans were given different speeds. The machine has
+One fan control is offered, not two, unless the fans were given different speeds. Only the full
+window has **Link fans** to set them apart. The machine has
 two fans and the runtime addresses and verifies each zone separately, but setting them independently is a decision with no basis and an
 easy way to desynchronise them.
 
-The full sidebar application remains available as the **full window** — same
-shell, same connection, created only when asked for. Both share one runtime connection and one
+The **full window** has the same panel on its right side, and beside it the pages Curve, Charts,
+Diagnostics and Settings — same shell, same connection, created only when asked for. Both share one runtime connection and one
 polling loop.
 
 ### Performance levels

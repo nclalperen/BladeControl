@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
+using BladeControl.UI.Views;
 
 namespace BladeControl.UI.Screenshots;
 
@@ -184,7 +185,6 @@ internal static class Program
             connection.SetWindowOnScreen(true);
 
             // The app does this as soon as an answer is too old. Nothing here watches the clock.
-            shell.Dashboard.Refresh();
             shell.Performance.Refresh();
             shell.FansThermal.Refresh();
             compactModel.Refresh();
@@ -208,7 +208,7 @@ internal static class Program
             names.Inspect(compact, "Compact", scenario.Name);
             Settle();
             LayoutCheck.InspectSmallPanel(compact, scenario, compactModel);
-            LayoutCheck.InspectLimits(compact, scenario, connection);
+            LayoutCheck.InspectLimits(compact, $"small panel, {scenario.Name}", scenario, connection);
             if (scenario.Name == "firmware")
             {
                 // The full window has never been open here.
@@ -228,7 +228,7 @@ internal static class Program
             compact.CloseExplicitly();
         }
 
-        if (scenario.Pages.Count == 0)
+        if (scenario.PanelHeight is not null)
         {
             return;
         }
@@ -252,6 +252,7 @@ internal static class Program
                 Pump.UntilIdle();
                 camera.Save(full, $"full-{scenario.Name}-{key.ToLowerInvariant()}");
                 names.Inspect(full, key, scenario.Name);
+                InspectFull($"{key}, {scenario.Name}", isLow: false);
                 LayoutCheck.InspectLocked(full, $"{key}, {scenario.Name}", connection);
                 LayoutCheck.InspectMarks(full, $"{key}, {scenario.Name}", shell);
                 LayoutCheck.InspectStop(full, $"{key}, {scenario.Name}", connection);
@@ -286,28 +287,40 @@ internal static class Program
                 }
             }
 
-            if (scenario.AlsoSmallest)
+            RoomForWindows.Resize(
+                full,
+                FullWindowPlacement.SmallestWidth,
+                FullWindowPlacement.SmallestHeight);
+            foreach (PageViewModel page in shell.Pages.Take(scenario.AlsoSmallest ? shell.Pages.Count : 1))
             {
-                RoomForWindows.Resize(
-                    full,
-                    FullWindowPlacement.SmallestWidth,
-                    FullWindowPlacement.SmallestHeight);
-                foreach (PageViewModel page in shell.Pages)
-                {
-                    shell.SelectedPage = page;
-                    Poll();
-                    Pump.UntilIdle();
-                    camera.Save(full, $"smallest-{scenario.Name}-{page.Key.ToLowerInvariant()}");
-                    string place = $"{page.Key} in the smallest window, {scenario.Name}";
-                    Settle();
-                    LayoutCheck.InspectFirstLine(full, place, shell);
-                    LayoutCheck.InspectStop(full, place, connection);
-                }
+                shell.SelectedPage = page;
+                Poll();
+                Pump.UntilIdle();
+                camera.Save(full, $"smallest-{scenario.Name}-{page.Key.ToLowerInvariant()}");
+                string place = $"{page.Key} in the smallest window, {scenario.Name}";
+                Settle();
+                InspectFull(place, isLow: true);
+                LayoutCheck.InspectFirstLine(full, place, shell);
+                LayoutCheck.InspectStop(full, place, connection);
             }
         }
         finally
         {
             full.CloseExplicitly();
+        }
+
+        void InspectFull(string place, bool isLow)
+        {
+            PanelView panel = full.Descendants().OfType<PanelView>().Single();
+            LayoutCheck.InspectPanel(
+                full,
+                panel,
+                place,
+                scenario,
+                (CompactControlViewModel)panel.DataContext);
+            LayoutCheck.InspectLimits(panel, place, scenario, connection, isLow);
+            LayoutCheck.InspectOnce(full, place);
+            LayoutCheck.InspectWholeTexts(full, place);
         }
 
         void SaveFocused(Window window, string place)

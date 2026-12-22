@@ -5,7 +5,7 @@ using BladeControl.UI.Services;
 
 namespace BladeControl.UI.ViewModels;
 
-/// <summary>The part of the small panel that is open. Its button is the one below everything.</summary>
+/// <summary>The part of the panel that is open. Its button is the one below everything.</summary>
 public enum PanelPart
 {
     None,
@@ -15,8 +15,9 @@ public enum PanelPart
 }
 
 /// <summary>
-/// Compact projection of the application-level session. It owns no IPC client, poll loop,
-/// hardware object or timer; commands delegate to the same validated view models as Full App.
+/// The panel of both windows: every control for the fans, the modes and the levels. It owns no IPC
+/// client, poll loop, hardware object or timer. Each window has a panel of its own over the same
+/// <see cref="ShellViewModel"/>, so both show the same choices.
 /// </summary>
 public sealed class CompactControlViewModel : ObservableObject, IDisposable
 {
@@ -33,9 +34,14 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     private (int Fan1, int Fan2)? _fixedInForce;
     private bool _disposed;
 
-    public CompactControlViewModel(ShellViewModel shell)
+    /// <param name="shell">The session both windows share.</param>
+    /// <param name="isInFullWindow">
+    /// Adds what only the full window has: setting the two fans apart and reading the laptop again.
+    /// </param>
+    public CompactControlViewModel(ShellViewModel shell, bool isInFullWindow = false)
     {
         _shell = shell ?? throw new ArgumentNullException(nameof(shell));
+        IsInFullWindow = isInFullWindow;
         SelectBalancedCommand = new RelayCommand(
             () => ApplyPerformance("Balanced"),
             () => Connection.CanApplyStaticProfile);
@@ -84,6 +90,11 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
         Refresh();
     }
 
+    public bool IsInFullWindow { get; }
+
+    /// <summary>The button that leads to the other window.</summary>
+    public string OtherWindowText => IsInFullWindow ? "Small panel" : "Full window";
+
     public RuntimeConnection Connection => _shell.Connection;
 
     public FirstLineViewModel FirstLine => _shell.FirstLine;
@@ -131,24 +142,26 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public string? ResultAnnouncement => _shell.ResultAnnouncement;
 
-    public string CpuTemperature => _shell.Dashboard.CpuTemperature;
+    public string CpuTemperature =>
+        Display.Metric(Connection.Telemetry?.CpuPackageTemperatureCelsius, "0.0", "°C");
 
-    public string GpuTemperature => _shell.Dashboard.GpuTemperature;
+    public string GpuTemperature =>
+        Display.Metric(Connection.Telemetry?.GpuTemperatureCelsius, "0.0", "°C");
 
     /// <summary>How much the chip draws and how busy it is, as far as either is known.</summary>
     /// <remarks>Without a temperature it says since when, because that is what counts.</remarks>
     public string CpuCaption => CaptionFor(
         Connection.Telemetry?.CpuPackageTemperatureCelsius,
         _shell.Monitoring.LastCpuTemperatureAt,
-        _shell.Dashboard.CpuPower,
-        _shell.Dashboard.CpuLoad);
+        Display.Metric(Connection.Telemetry?.CpuPackagePowerWatts, "0.0", "W"),
+        Display.Metric(Connection.Telemetry?.CpuTotalLoadPercent, "0", "%"));
 
     /// <inheritdoc cref="CpuCaption"/>
     public string GpuCaption => CaptionFor(
         Connection.Telemetry?.GpuTemperatureCelsius,
         _shell.Monitoring.LastGpuTemperatureAt,
-        _shell.Dashboard.GpuPower,
-        _shell.Dashboard.GpuUtilization);
+        Display.Metric(Connection.Telemetry?.GpuPowerWatts, "0.0", "W"),
+        Display.Metric(Connection.Telemetry?.GpuUtilizationPercent, "0", "%"));
 
     // --- How old the readings are, and how close they are to a limit ---------------------
 
@@ -258,9 +271,22 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// A slider for each fan, while they have different speeds. A slider that is moved to the speed
-    /// of the other does not vanish under the hand.
+    /// of the other does not vanish under the hand. In the full window also while they are not linked.
     /// </summary>
-    public bool ShowsTwoFans => _keepsTwoFans || Fans.Fan1Target != Fans.Fan2Target;
+    public bool ShowsTwoFans => _keepsTwoFans ||
+        Fans.Fan1Target != Fans.Fan2Target ||
+        (IsInFullWindow && !Fans.LinkFans);
+
+    /// <summary>What Refresh does, or why it can't now.</summary>
+    public string RefreshNote => Performance.RefreshBlockedReason ??
+        "Reads the mode and the fans from the laptop again";
+
+    /// <summary>Whether one speed goes to both fans. Only the full window can set them apart.</summary>
+    public bool LinkFans
+    {
+        get => Fans.LinkFans;
+        set => Fans.LinkFans = value;
+    }
 
     public int Fan1Target
     {
@@ -448,14 +474,17 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
         _ => PanelPart.None
     };
 
-    /// <summary>The newest result in a few words. The page it came from has all of them.</summary>
+    /// <summary>The newest result in a few words. The full window has all of them.</summary>
     public string? OperationBrief => LatestPage.BriefStatusMessage;
 
     /// <summary>An error whose reason is longer than what the panel shows of it.</summary>
     public bool HasOperationReason => OperationIsError && OperationMessage != OperationBrief;
 
-    /// <summary>The page that has the whole message.</summary>
-    public PageViewModel OperationPage => LatestPage;
+    /// <summary>The full window has the whole message itself, above its page.</summary>
+    public bool ShowsWhy => HasOperationReason && !IsInFullWindow;
+
+    /// <summary>The newest result says more than the few words in the panel.</summary>
+    public bool HasWholeMessage => HasOperationMessage && OperationMessage != OperationBrief;
 
     public PageViewModel SettingsPage => _shell.Settings;
 
@@ -671,6 +700,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             nameof(ApplyNote), nameof(HasApplyRow),
             nameof(ModeBlockedReason), nameof(HasModeBlockedReason),
             nameof(OperationBrief), nameof(HasOperationReason),
+            nameof(ShowsWhy), nameof(HasWholeMessage), nameof(LinkFans), nameof(RefreshNote),
             nameof(FirmwareDetail), nameof(HasFirmwareDetail),
             nameof(IsEmergencyHandoff));
         SelectBalancedCommand.RaiseCanExecuteChanged();
@@ -760,5 +790,14 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void OnChildPropertyChanged(object? sender, PropertyChangedEventArgs args) => Refresh();
+    private void OnChildPropertyChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(FansThermalViewModel.LinkFans) && Fans.LinkFans)
+        {
+            // Linked again, in this window or in the other.
+            _keepsTwoFans = false;
+        }
+
+        Refresh();
+    }
 }

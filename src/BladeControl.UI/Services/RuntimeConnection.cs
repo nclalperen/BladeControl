@@ -724,7 +724,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     /// <summary>
     /// Performs the heavyweight diagnostic reads only when the user explicitly requests
-    /// them. Ordinary Dashboard and Monitoring polling never calls this method.
+    /// them. Ordinary polling never calls this method.
     /// </summary>
     public async Task<bool> RefreshDiagnosticsNowAsync(CancellationToken cancellationToken)
     {

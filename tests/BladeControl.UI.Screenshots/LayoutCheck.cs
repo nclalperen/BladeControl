@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
@@ -6,6 +7,7 @@ using System.Windows.Shapes;
 using BladeControl.UI.Controls;
 using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
+using BladeControl.UI.Views;
 
 namespace BladeControl.UI.Screenshots;
 
@@ -19,10 +21,7 @@ internal static class LayoutCheck
 
     public static IReadOnlyCollection<string> Problems => Found;
 
-    /// <summary>
-    /// The small panel has one height, and the warning, the message, the button that applies
-    /// something and the bottom line are whole and in view without scrolling, with nothing on top.
-    /// </summary>
+    /// <summary>The small panel has one height, is on the screen, and shows what it has to.</summary>
     public static void InspectSmallPanel(
         Window window,
         Scenario scenario,
@@ -44,6 +43,25 @@ internal static class LayoutCheck
                 $"but the screen has {screen.Top:0.#} to {screen.Bottom:0.#}");
         }
 
+        InspectPanel(window, window, place, scenario, panel);
+    }
+
+    /// <summary>
+    /// In both windows the warning, the message, the button that applies something and the bottom
+    /// line are whole and in view without scrolling, with nothing on top.
+    /// </summary>
+    /// <param name="window">The window the panel is in.</param>
+    /// <param name="root">The panel in it.</param>
+    /// <param name="place">Names it in a problem.</param>
+    /// <param name="scenario">What it has to show.</param>
+    /// <param name="panel">What the panel shows it from.</param>
+    public static void InspectPanel(
+        Window window,
+        FrameworkElement root,
+        string place,
+        Scenario scenario,
+        CompactControlViewModel panel)
+    {
         foreach (string? words in new[]
         {
             panel.Fans.HasFixedNotice ? panel.Fans.FixedNoticeTitle : null,
@@ -53,7 +71,7 @@ internal static class LayoutCheck
         })
         {
             if (words is not null &&
-                !window.Descendants().OfType<TextBlock>().Any(text =>
+                !root.Descendants().OfType<TextBlock>().Any(text =>
                     text.Text == words && IsAlwaysInView(window, text) && WhatCovers(window, text) is null))
             {
                 Found.Add($"{place}: \"{words}\" is not whole and in view");
@@ -66,7 +84,7 @@ internal static class LayoutCheck
         }
 
         string[] apply = ["Apply", "Apply Fixed", "Start Dynamic Cooling"];
-        Button[] shown = [.. window.Descendants().OfType<Button>().Where(button => button.IsVisible)];
+        Button[] shown = [.. root.Descendants().OfType<Button>().Where(button => button.IsVisible)];
         string[] applies = [.. shown.Select(button => button.Content as string ?? string.Empty)
             .Where(name => apply.Contains(name))];
         if (applies.Length > 1 ||
@@ -76,7 +94,7 @@ internal static class LayoutCheck
                 $"instead of only \"{scenario.Applies ?? "one"}\"");
         }
 
-        foreach (string name in applies.Concat(["Settings", "Diagnostics", "Full window"]))
+        foreach (string name in applies.Concat(["Settings", "Diagnostics", panel.OtherWindowText]))
         {
             Button? button = shown.FirstOrDefault(item => item.Content as string == name);
             if (button is null || !IsAlwaysInView(window, button))
@@ -89,7 +107,7 @@ internal static class LayoutCheck
             }
         }
 
-        ScrollViewer[] scrollers = [.. window.Descendants().OfType<ScrollViewer>()
+        ScrollViewer[] scrollers = [.. root.Descendants().OfType<ScrollViewer>()
             .Where(item => item.IsVisible && item.ScrollableHeight > 0)];
         if (scenario.PanelHeight is null && scrollers.Length > 0)
         {
@@ -105,18 +123,29 @@ internal static class LayoutCheck
 
         Console.WriteLine($"room    {place}: " + (scrollers.Length > 0
             ? $"{scrollers[0].ScrollableHeight:0.#} too little"
-            : $"{Empty(window):0.#} left"));
+            : $"{Empty(root):0.#} left"));
     }
 
     /// <summary>
-    /// The small panel says for each chip what the service lets it say in this state, and nothing
+    /// The panel says for each chip what the service lets it say in this state, and nothing
     /// else: a mark only at a number that holds now, yellow and "takes over" only while Dynamic
     /// runs, and nothing at all without the service. Judged by the service's answers, not by the
     /// view model.
     /// </summary>
-    public static void InspectLimits(Window window, Scenario scenario, RuntimeConnection connection)
+    /// <param name="window">The panel, or the window it fills.</param>
+    /// <param name="place">Names it in a problem.</param>
+    /// <param name="scenario">What it has to show.</param>
+    /// <param name="connection">What the service answered.</param>
+    /// <param name="isLow">
+    /// Whether it has the height the scenarios speak of. With more, there is always room for the graph.
+    /// </param>
+    public static void InspectLimits(
+        FrameworkElement window,
+        string place,
+        Scenario scenario,
+        RuntimeConnection connection,
+        bool isLow = true)
     {
-        string place = $"small panel, {scenario.Name}";
         bool runs = connection.ServiceAnswers && connection.RuntimeStateName == "Running";
         (string Chip, double? Mark)[] chips =
         [
@@ -184,7 +213,8 @@ internal static class LayoutCheck
 
         HistoryGraph? graph = window.Descendants().OfType<HistoryGraph>()
             .FirstOrDefault(item => item.IsVisible);
-        bool? hasGraph = scenario.Name.StartsWith("mix-", StringComparison.Ordinal)
+        bool? hasGraph = !isLow ? null
+            : scenario.Name.StartsWith("mix-", StringComparison.Ordinal)
             ? false
             : scenario.HasGraph;
         if (hasGraph is { } wanted && wanted != (graph is not null))
@@ -234,7 +264,7 @@ internal static class LayoutCheck
     };
 
     /// <summary>What stays empty between the part that can scroll and what is below it.</summary>
-    private static double Empty(Window window) => window.Descendants().OfType<ScrollViewer>()
+    private static double Empty(FrameworkElement root) => root.Descendants().OfType<ScrollViewer>()
         .Where(item => item.IsVisible && item.Content is FrameworkElement)
         .Select(item => item.ViewportHeight - ((FrameworkElement)item.Content).DesiredSize.Height)
         .DefaultIfEmpty(0)
@@ -280,6 +310,61 @@ internal static class LayoutCheck
             },
             new PointHitTestParameters(at));
         return top;
+    }
+
+    /// <summary>
+    /// Every control that changes the laptop is there once, and in the panel. A page with one of its
+    /// own would be a second place that does the same.
+    /// </summary>
+    public static void InspectOnce(Window window, string place)
+    {
+        string[] always = ["Balanced", "Silent", "Custom", "Firmware", "Fixed", "Dynamic", "Refresh"];
+        string[] sometimes =
+        [
+            "CPU level", "GPU level", "Fan target in RPM", "Fan 1 target in RPM",
+            "Fan 2 target in RPM", "Link fans", "Apply", "Apply Fixed", "Undo", "Start Dynamic Cooling",
+            "Stop Dynamic", "Reconnect"
+        ];
+        Control[] shown = [.. window.Descendants().OfType<Control>().Where(item => item.IsVisible)];
+        foreach (string name in always.Concat(sometimes))
+        {
+            Control[] found = [.. shown.Where(item =>
+                UIElementAutomationPeer.CreatePeerForElement(item)?.GetName() == name)];
+            if (found.Length > 1 || (found.Length == 0 && always.Contains(name)))
+            {
+                Found.Add($"{place}: \"{name}\" is there {found.Length} times");
+            }
+
+            foreach (Control _ in found.Where(item => !IsIn<PanelView>(item) && !IsIn<FirstLineView>(item)))
+            {
+                Found.Add($"{place}: \"{name}\" is neither in the panel nor in the first line");
+            }
+        }
+    }
+
+    private static bool IsIn<T>(DependencyObject? element)
+    {
+        while (element is not (null or T))
+        {
+            element = VisualTreeHelper.GetParent(element);
+        }
+
+        return element is not null;
+    }
+
+    /// <summary>No text is wider or higher than the place it has.</summary>
+    public static void InspectWholeTexts(Window window, string place)
+    {
+        foreach (TextBlock text in window.Descendants().OfType<TextBlock>()
+            .Where(text => text.IsVisible && text.Text.Length > 0))
+        {
+            if (LayoutInformation.GetLayoutClip(text)?.Bounds is { } seen &&
+                (seen.Width < text.ActualWidth - 0.5 || seen.Height < text.ActualHeight - 0.5))
+            {
+                Found.Add($"{place}: \"{text.Text}\" is cut off, {seen.Width:0} x {seen.Height:0} " +
+                    $"of {text.ActualWidth:0} x {text.ActualHeight:0}");
+            }
+        }
     }
 
     /// <summary>Each chart's names must show at least the letters they showed in version 3.</summary>
@@ -532,20 +617,18 @@ internal static class LayoutCheck
     }
 
     /// <summary>
-    /// After an emergency the page says in the warning colour, and before anyone scrolls, to restart
-    /// and not to shut down.
+    /// After an emergency the filled line at the top says to restart and not to shut down.
     /// </summary>
     public static void InspectRestartAdvice(Window window, string place, RuntimeConnection connection)
     {
         if (connection.IsOnline &&
             !string.IsNullOrWhiteSpace(connection.Status?.EmergencyStatus) &&
             !window.Descendants().OfType<TextBlock>().Any(text =>
-                text.IsVisible &&
+                IsIn<FirstLineView>(text) &&
                 text.Text.Contains("Choose Restart, not Shut down.", StringComparison.Ordinal) &&
-                text.Foreground == window.FindResource("WarningTextBrush") &&
-                IsWhole(text)))
+                IsAlwaysInView(window, text)))
         {
-            Found.Add($"{place}: no warning says to choose Restart, not Shut down");
+            Found.Add($"{place}: the first line does not say to choose Restart, not Shut down");
         }
     }
 

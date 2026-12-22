@@ -50,7 +50,7 @@ public sealed record UiSettings
 
     public bool WindowMaximized { get; init; }
 
-    public string SelectedPage { get; init; } = "Dashboard";
+    public string SelectedPage { get; init; } = "Fans";
 
     public bool MinimizeToTray { get; init; } = true;
 
@@ -91,7 +91,7 @@ public sealed record UiSettings
             WindowTop = hasPlace ? WindowTop : null,
             WindowScale = hasPlace && WindowScale is >= 0.5 and <= 10 ? WindowScale : 1,
             WindowMaximized = WindowMaximized,
-            SelectedPage = string.IsNullOrWhiteSpace(SelectedPage) ? "Dashboard" : SelectedPage,
+            SelectedPage = string.IsNullOrWhiteSpace(SelectedPage) ? "Fans" : SelectedPage,
             MinimizeToTray = MinimizeToTray,
             GraphWindowSeconds = GraphWindowSeconds is 60 or 120 ? GraphWindowSeconds : 120,
             LaunchMode = Enum.IsDefined(LaunchMode) ? LaunchMode : UiLaunchMode.Compact,

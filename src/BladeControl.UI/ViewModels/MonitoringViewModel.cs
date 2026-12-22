@@ -176,9 +176,8 @@ public sealed class MonitoringViewModel : PageViewModel
             connection,
             lifetime,
             "Monitoring",
-            "Monitoring",
-            "Rolling telemetry from the runtime, kept in memory only",
-            Icons.Monitoring)
+            "Charts",
+            "Rolling telemetry from the runtime, kept in memory only")
     {
         _windowSeconds = windowSeconds is 60 or 120 ? windowSeconds : 120;
         _history = new TelemetryHistory(TimeSpan.FromSeconds(_windowSeconds));

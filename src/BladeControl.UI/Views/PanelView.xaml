@@ -130,11 +130,18 @@
                         controls:RoomStack.UpTo="2" />
                 <Border Height="1" Margin="0,3,0,3" Background="{StaticResource BorderBrush}"
                         controls:RoomStack.From="3" />
-                <Grid Margin="0,0,0,6">
+                <DockPanel Margin="0,0,0,6">
                     <TextBlock Text="Performance" Style="{StaticResource SectionTitleTextStyle}" />
+                    <!-- The margins keep the row as low as it is without the button. -->
+                    <Button DockPanel.Dock="Right" Content="Refresh" Margin="4,-6,-8,-6"
+                            Command="{Binding Performance.RefreshCommand}"
+                            ToolTip="{Binding RefreshNote}"
+                            ToolTipService.ShowOnDisabled="True"
+                            Style="{StaticResource CompactGhostButtonStyle}"
+                            Visibility="{Binding IsInFullWindow, Converter={StaticResource BooleanToVisibilityConverter}}" />
                     <TextBlock Text="{Binding Performance.Note}" HorizontalAlignment="Right" VerticalAlignment="Center"
                                Style="{StaticResource CompactCaptionTextStyle}" />
-                </Grid>
+                </DockPanel>
                 <Border Style="{StaticResource SegmentGroupStyle}">
                     <UniformGrid Columns="3">
                         <controls:ChoiceButton Content="Balanced" GroupName="PerformanceMode"
@@ -266,7 +273,7 @@
                 <StackPanel Margin="0,8,0,0"
                             controls:FocusKeeper.Home="{Binding ElementName=FixedChoice}"
                             Visibility="{Binding IsFixedOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <!-- One for both fans. Two only when they were given different speeds. -->
+                    <!-- One for both fans. Two when they have different speeds or are not linked. -->
                     <StackPanel>
                         <StackPanel.Style>
                             <Style TargetType="StackPanel">
@@ -331,6 +338,11 @@
                                        FontWeight="SemiBold" />
                         </Grid>
                     </StackPanel>
+                    <CheckBox Content="Link fans" Margin="0,4,0,0" HorizontalAlignment="Left"
+                              IsChecked="{Binding LinkFans, Mode=TwoWay}"
+                              ToolTip="One speed for both fans"
+                              Style="{StaticResource SubtleCheckBoxStyle}"
+                              Visibility="{Binding IsInFullWindow, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 </StackPanel>
                 <Grid Margin="0,8,0,0" Visibility="{Binding IsDynamicOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <TextBlock Text="Dynamic Cooling" FontWeight="SemiBold" />
@@ -383,9 +395,9 @@
                     <TextBlock Text="{Binding OperationBrief}" TextWrapping="Wrap" VerticalAlignment="Center"
                                Foreground="{Binding OperationTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
                     <Button Grid.Column="1" Content="Why?" ToolTip="Opens the full window with the whole reason"
-                            Click="OnReasonClick"
+                            Click="OnOtherWindowClick"
                             Style="{StaticResource CompactGhostButtonStyle}"
-                            Visibility="{Binding HasOperationReason, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            Visibility="{Binding ShowsWhy, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 </Grid>
             </Border>
 
@@ -457,7 +469,7 @@
                         Style="{StaticResource CompactGhostButtonStyle}" />
                 <Button Grid.Column="2" Content="Settings" Click="OnSettingsClick"
                         Style="{StaticResource CompactGhostButtonStyle}" />
-                <Button Grid.Column="3" Content="Full window" Margin="4,0,0,0" Click="OnFullWindowClick"
+                <Button Grid.Column="3" Content="{Binding OtherWindowText}" Margin="4,0,0,0" Click="OnOtherWindowClick"
                         Style="{StaticResource CompactSecondaryButtonStyle}" />
             </Grid>
         </Border>

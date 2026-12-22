@@ -27,13 +27,13 @@ internal static class FocusCheck
         Try("Apply Fixed", "Fixed", refuse: true, CoolingMode.Fixed),
         Try("Start Dynamic Cooling", "Stop Dynamic", refuse: false, CoolingMode.DynamicCurve),
 
-        // The button is gone once the service is back; the open page in the side bar is not.
-        Try("\"Reconnect\" worked", "Performance", () => Reconnect(serviceIsBack: true)),
+        // The button is gone once the service is back; the choice below it is not.
+        Try("\"Reconnect\" worked", "Dynamic", () => Reconnect(serviceIsBack: true)),
         Try("\"Reconnect\" failed", "Reconnect", () => Reconnect(serviceIsBack: false)),
 
         // Stop in the first line goes away with what it stopped.
         Try("\"Stop\" at the top of the small panel", "Dynamic", () => StopInTheLine(small: true)),
-        Try("\"Stop\" at the top of the full window", "Performance", () => StopInTheLine(small: false))
+        Try("\"Stop\" at the top of the full window", "Dynamic", () => StopInTheLine(small: false))
     }.OfType<string>();
 
     private static string? Try(string used, string expected, bool refuse, CoolingMode mode) => Try(
@@ -106,7 +106,7 @@ internal static class FocusCheck
         var settings = new UiSettings { MinimizeToTray = false };
         using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { });
         using var model = new CompactControlViewModel(shell);
-        shell.SelectedPage = shell.Performance;
+        shell.SelectedPage = shell.Diagnostics;
         var compact = new CompactControlWindow(model);
         var full = new MainWindow(shell, settings) { WindowStartupLocation = WindowStartupLocation.Manual };
         Window window = small ? compact : full;
@@ -135,7 +135,7 @@ internal static class FocusCheck
         Pump.Wait(connection.PollOnceAsync(CancellationToken.None));
         var settings = new UiSettings { MinimizeToTray = false };
         using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { });
-        shell.SelectedPage = shell.Performance;
+        shell.SelectedPage = shell.Diagnostics;
         fake.IsOnline = false;
         Pump.Wait(connection.PollOnceAsync(CancellationToken.None));
         var window = new MainWindow(shell, settings) { WindowStartupLocation = WindowStartupLocation.Manual };

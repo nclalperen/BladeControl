@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using BladeControl.UI.Controls;
 using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
 
@@ -23,6 +24,16 @@ public partial class MainWindow : Window
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         InitializeComponent();
         DataContext = shell;
+        var panel = new CompactControlViewModel(shell, isInFullWindow: true);
+        Panel.DataContext = panel;
+        WholeMessage.DataContext = panel;
+        Panel.PageRequested += page => shell.SelectedPage = page;
+        Panel.OtherWindowRequested += () => CompactRequested?.Invoke();
+        Closed += (_, _) => panel.Dispose();
+
+        // As in the small window: Stop is in the first line, what started it is below.
+        FocusKeeper.SetHome(FirstLine, Panel.DynamicChoice);
+        FocusKeeper.SetCounterpart(Panel.StartDynamic, FirstLine.Stop);
         Width = settings.WindowWidth;
         Height = settings.WindowHeight;
         _maximized = settings.WindowMaximized;
@@ -206,8 +217,6 @@ public partial class MainWindow : Window
             (MinWidth, MinHeight) = FullWindowPlacement.SmallestOn(screen);
         }
     }
-
-    private void OnCompactPanelClick(object sender, RoutedEventArgs e) => CompactRequested?.Invoke();
 
     private static void TryEnableDarkTitleBar(nint handle)
     {

@@ -3,320 +3,104 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              AutomationProperties.Name="{Binding Title}"
              Background="Transparent"
-             controls:Choice.IsLocked="{Binding Connection.IsLocked}"
              xmlns:controls="clr-namespace:BladeControl.UI.Controls">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="{StaticResource PageContentMargin}">
-            <Border Margin="{StaticResource CardGapMargin}"
-                    Padding="14,10"
-                    CornerRadius="{StaticResource PanelCornerRadius}"
-                    BorderThickness="1"
-                    Background="{Binding StatusIsError, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Background}"
-                    BorderBrush="{Binding StatusIsError, Converter={StaticResource StatusToneBrushConverter}}"
-                    Visibility="{Binding HasStatusMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" />
-            </Border>
-
-            <Border Style="{StaticResource CardStyle}" Margin="{StaticResource CardGapMargin}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel>
-                        <TextBlock Text="SESSION" Style="{StaticResource EyebrowTextStyle}" />
-                        <TextBlock Text="{Binding ThermalSession}" Margin="{StaticResource LabelValueMargin}" FontWeight="SemiBold" Foreground="{Binding ThermalSessionTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="1">
-                        <TextBlock Text="ACTIVE CURVE" Style="{StaticResource EyebrowTextStyle}" />
-                        <TextBlock Text="{Binding ActiveCurve}" Margin="{StaticResource LabelValueMargin}" FontWeight="SemiBold" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="2">
-                        <TextBlock Text="FAN TARGET" Style="{StaticResource EyebrowTextStyle}" />
-                        <TextBlock Text="{Binding EffectiveFanTarget}" Margin="{StaticResource LabelValueMargin}" FontWeight="SemiBold" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="3">
-                        <TextBlock Text="TELEMETRY" Style="{StaticResource EyebrowTextStyle}" />
-                        <TextBlock Text="{Binding TelemetryHealth}" Margin="{StaticResource LabelValueMargin}" FontWeight="SemiBold" Foreground="{Binding TelemetryHealthTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" ToolTip="{Binding TelemetryHealthDetail}" />
-                    </StackPanel>
-                </Grid>
-            </Border>
-
             <Border Style="{StaticResource CardStyle}" Margin="{StaticResource CardGapMargin}">
                 <StackPanel>
-                    <Grid Margin="0,0,0,10">
-                        <TextBlock Text="COOLING MODE" Style="{StaticResource EyebrowTextStyle}" />
-                        <TextBlock Text="{Binding Note}" HorizontalAlignment="Right" Style="{StaticResource CaptionTextStyle}" />
+                    <Grid Margin="0,0,0,13">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Curve editor" Style="{StaticResource SectionTitleTextStyle}" />
+                            <TextBlock Text="{Binding CurveEditor.SourceLabel}" Margin="{StaticResource LabelValueMargin}" Style="{StaticResource CaptionTextStyle}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <Button Content="Reload" Command="{Binding ReloadCurveCommand}" Style="{StaticResource GhostButtonStyle}" Margin="0,0,6,0" />
+                            <Button Content="Copy JSON" Command="{Binding CurveEditor.CopyJsonCommand}" Style="{StaticResource SecondaryButtonStyle}" />
+                        </StackPanel>
                     </Grid>
-                    <DockPanel>
-                        <!-- Whatever is chosen: the way out must not hide behind a choice. -->
-                        <Button x:Name="StopDynamic" DockPanel.Dock="Right"
-                                Content="Stop Dynamic"
-                                Command="{Binding StopDynamicCommand}"
-                                controls:FocusKeeper.Counterpart="{Binding ElementName=StartDynamic}"
-                                controls:FocusKeeper.Home="{Binding ElementName=DynamicChoice}"
-                                Style="{StaticResource DangerButtonStyle}"
-                                VerticalAlignment="Center"
-                                Visibility="{Binding ShowsStop, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                        <Border Style="{StaticResource SegmentGroupStyle}" HorizontalAlignment="Left">
-                            <StackPanel Orientation="Horizontal" IsEnabled="{Binding Connection.CanChoose}">
-                                <controls:ChoiceButton x:Name="FirmwareChoice" Content="Firmware Auto" IsChecked="{Binding IsFirmwareAutoSelected}" controls:Choice.Mark="{Binding FirmwareMark}" Style="{StaticResource SegmentToggleStyle}" GroupName="CoolingMode" />
-                                <controls:ChoiceButton x:Name="FixedChoice" Content="Fixed" IsChecked="{Binding IsFixedSelected}" controls:Choice.Mark="{Binding FixedMark}" Style="{StaticResource SegmentToggleStyle}" GroupName="CoolingMode" />
-                                <controls:ChoiceButton x:Name="DynamicChoice" Content="Dynamic Curve" IsChecked="{Binding IsDynamicSelected}" controls:Choice.Mark="{Binding DynamicMark}" Style="{StaticResource SegmentToggleStyle}" GroupName="CoolingMode" />
-                            </StackPanel>
-                        </Border>
-                    </DockPanel>
-                    <TextBlock Text="{Binding Unknown}"
-                               Margin="{StaticResource SectionGapMargin}"
-                               Style="{StaticResource CaptionTextStyle}"
-                               Visibility="{Binding HasUnknown, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                    <TextBlock Text="{Binding BlockedReasonWhenClosed}"
-                               Margin="{StaticResource LabelValueMargin}"
-                               Foreground="{StaticResource WarningTextBrush}"
-                               FontSize="11.5"
-                               TextWrapping="Wrap"
-                               Visibility="{Binding HasBlockedReasonWhenClosed, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                </StackPanel>
-            </Border>
 
-            <Border Margin="{StaticResource CardGapMargin}"
-                    Padding="14,11"
-                    CornerRadius="{StaticResource PanelCornerRadius}"
-                    BorderThickness="1"
-                    Background="{StaticResource WarningBackgroundBrush}"
-                    BorderBrush="{StaticResource WarningBrush}"
-                    Visibility="{Binding HasFixedNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <StackPanel>
-                    <TextBlock Text="{Binding FixedNoticeTitle}"
-                               Foreground="{StaticResource WarningTextBrush}"
-                               FontWeight="SemiBold"
-                               TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding FixedNoticeDetail}"
-                               Margin="{StaticResource ValueCaptionMargin}"
-                               Style="{StaticResource CaptionTextStyle}"
-                               Foreground="{StaticResource TextSecondaryBrush}"
-                               TextWrapping="Wrap" />
-                </StackPanel>
-            </Border>
-
-            <Border Style="{StaticResource CardStyle}"
-                    Margin="{StaticResource CardGapMargin}"
-                    controls:FocusKeeper.Home="{Binding ElementName=FirmwareChoice}"
-                    Visibility="{Binding IsFirmwareAutoSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel>
-                        <TextBlock Text="Firmware Auto" Style="{StaticResource SectionTitleTextStyle}" />
-                        <TextBlock Text="Return fan ownership to the firmware controller. Runtime Core performs and verifies the typed Auto operation."
-                                   Margin="0,7,24,0"
-                                   Style="{StaticResource CaptionTextStyle}"
+                    <Border Padding="11,9" CornerRadius="{StaticResource ControlCornerRadius}" Background="{StaticResource WarningBackgroundBrush}" Margin="0,0,0,13">
+                        <TextBlock Text="{Binding CurveEditor.ApplyBlockedReason}"
+                                   Foreground="{StaticResource WarningTextBrush}"
+                                   FontSize="11.5"
                                    TextWrapping="Wrap" />
-                        <TextBlock Margin="{StaticResource SectionGapMargin}" Style="{StaticResource CaptionTextStyle}">
-                            <Run Text="Firmware mode: " /><Run Text="{Binding FirmwareFanMode, Mode=OneWay}" /><Run Text="  ·  Reported state: Fan 1 " /><Run Text="{Binding FirmwareFan1Value, Mode=OneWay}" /><Run Text=" / Fan 2 " /><Run Text="{Binding FirmwareFan2Value, Mode=OneWay}" />
-                        </TextBlock>
-                        <TextBlock Text="{Binding ProfileBlockedReason}"
-                                   Margin="0,8,20,0"
-                                   Foreground="{StaticResource WarningTextBrush}"
-                                   FontSize="11.5"
-                                   TextWrapping="Wrap"
-                                   Visibility="{Binding HasProfileBlockedReason, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                    </StackPanel>
-                    <Button Grid.Column="1" Content="Use Firmware Auto" Command="{Binding ApplyFirmwareAutoCommand}" Style="{StaticResource PrimaryButtonStyle}" VerticalAlignment="Center" />
-                </Grid>
-            </Border>
+                    </Border>
 
-            <Border Style="{StaticResource CardStyle}"
-                    Margin="{StaticResource CardGapMargin}"
-                    controls:FocusKeeper.Home="{Binding ElementName=FixedChoice}"
-                    Visibility="{Binding IsFixedSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <StackPanel>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="Fixed targets" Style="{StaticResource SectionTitleTextStyle}" />
-                            <TextBlock Text="2,000–5,000 RPM in 100-RPM steps. Values are commands, not physical tachometer readings."
-                                       Margin="0,6,20,0"
-                                       Style="{StaticResource CaptionTextStyle}" />
+                    <Border Style="{StaticResource SegmentGroupStyle}" HorizontalAlignment="Left" Margin="0,0,0,12">
+                        <StackPanel Orientation="Horizontal">
+                            <controls:ChoiceButton Content="CPU curve" IsChecked="{Binding CurveEditor.IsCpuSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CurveTarget" />
+                            <controls:ChoiceButton Content="GPU curve" IsChecked="{Binding CurveEditor.IsGpuSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CurveTarget" />
                         </StackPanel>
-                        <CheckBox Grid.Column="1" Content="Link fans" IsChecked="{Binding LinkFans}" Style="{StaticResource SubtleCheckBoxStyle}" VerticalAlignment="Center" />
+                    </Border>
+
+                    <DataGrid ItemsSource="{Binding CurveEditor.ActivePoints}"
+                              AutomationProperties.Name="Curve points"
+                              SelectedItem="{Binding CurveEditor.SelectedPoint, Mode=TwoWay}"
+                              AutoGenerateColumns="False"
+                              EnableRowVirtualization="False"
+                              Height="250">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Temperature (°C)" Width="*"
+                                                EditingElementStyle="{StaticResource DataGridEditorTextBoxStyle}"
+                                                Binding="{Binding TemperatureCelsius, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, StringFormat=0.#}">
+                                <DataGridTextColumn.CellStyle>
+                                    <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+                                        <Setter Property="AutomationProperties.Name" Value="{Binding TemperatureName}" />
+                                    </Style>
+                                </DataGridTextColumn.CellStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Target (RPM)" Width="*"
+                                                EditingElementStyle="{StaticResource DataGridEditorTextBoxStyle}"
+                                                Binding="{Binding Rpm, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                                <DataGridTextColumn.CellStyle>
+                                    <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+                                        <Setter Property="AutomationProperties.Name" Value="{Binding TargetName}" />
+                                    </Style>
+                                </DataGridTextColumn.CellStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Validation" Width="2*" IsReadOnly="True" Binding="{Binding Error}">
+                                <DataGridTextColumn.CellStyle>
+                                    <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+                                        <Setter Property="AutomationProperties.Name" Value="{Binding ValidationName}" />
+                                    </Style>
+                                </DataGridTextColumn.CellStyle>
+                            </DataGridTextColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <Grid Margin="{StaticResource SectionGapMargin}">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Add point" Command="{Binding CurveEditor.AddPointCommand}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" />
+                            <Button Content="Remove selected" Command="{Binding CurveEditor.RemovePointCommand}" Style="{StaticResource GhostButtonStyle}" />
+                        </StackPanel>
+                        <Button Content="Apply edited curve"
+                                IsEnabled="{Binding CurveEditor.CanApply}"
+                                ToolTip="{Binding CurveEditor.ApplyBlockedReason}"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                HorizontalAlignment="Right" />
                     </Grid>
 
-                    <Grid Margin="0,20,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="80" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="100" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="Fan 1" VerticalAlignment="Center" FontWeight="SemiBold" />
-                        <Slider Grid.Column="1"
-                                Minimum="{Binding MinimumFanRpm}"
-                                Maximum="{Binding MaximumFanRpm}"
-                                TickFrequency="{Binding FanRpmIncrement}"
-                                IsSnapToTickEnabled="True"
-                                AutomationProperties.Name="Fan 1 target in RPM"
-                                Value="{Binding Fan1Target, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Grid.Column="2" Text="{Binding Fan1Target, StringFormat={}{0:N0} RPM}" HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold" />
-                    </Grid>
-                    <Grid Margin="0,4,0,14">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="80" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="100" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="Fan 2" VerticalAlignment="Center" FontWeight="SemiBold" />
-                        <Slider Grid.Column="1"
-                                Minimum="{Binding MinimumFanRpm}"
-                                Maximum="{Binding MaximumFanRpm}"
-                                TickFrequency="{Binding FanRpmIncrement}"
-                                IsSnapToTickEnabled="True"
-                                AutomationProperties.Name="Fan 2 target in RPM"
-                                Value="{Binding Fan2Target, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Grid.Column="2" Text="{Binding Fan2Target, StringFormat={}{0:N0} RPM}" HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold" />
-                    </Grid>
-                    <Grid>
-                        <TextBlock Text="{Binding ProfileBlockedReason}"
-                                   Margin="0,0,190,0"
-                                   Foreground="{StaticResource WarningTextBrush}"
-                                   FontSize="11.5"
-                                   TextWrapping="Wrap"
-                                   VerticalAlignment="Center"
-                                   Visibility="{Binding HasProfileBlockedReason, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                        <Button Content="Apply fixed targets" Command="{Binding ApplyFixedCommand}" Style="{StaticResource PrimaryButtonStyle}" HorizontalAlignment="Right" />
-                    </Grid>
+                    <ItemsControl ItemsSource="{Binding CurveEditor.Errors}" AutomationProperties.Name="Curve problems" Margin="0,11,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" Foreground="{StaticResource DangerTextBrush}" FontSize="11.5" Margin="0,2" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Text="{Binding CurveEditor.LoadError}" Foreground="{StaticResource DangerTextBrush}" Margin="0,9,0,0" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding CurveEditor.CopyStatus}" Foreground="{StaticResource AccentBrush}" Margin="0,6,0,0" />
                 </StackPanel>
             </Border>
 
-            <StackPanel controls:FocusKeeper.Home="{Binding ElementName=DynamicChoice}"
-                        Visibility="{Binding IsDynamicSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <Border Style="{StaticResource CardStyle}" Margin="{StaticResource CardGapMargin}">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="Runtime-owned dynamic cooling" Style="{StaticResource SectionTitleTextStyle}" />
-                            <TextBlock Text="Runtime Core owns interpolation, hysteresis, rate limits, watchdogs and emergency Auto handoff."
-                                       Margin="0,6,24,0"
-                                       Style="{StaticResource CaptionTextStyle}"
-                                       TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding StartBlockedReason}"
-                                       Margin="0,8,24,0"
-                                       Foreground="{StaticResource WarningTextBrush}"
-                                       FontSize="11.5"
-                                       TextWrapping="Wrap"
-                                       Visibility="{Binding HasStartBlockedReason, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button x:Name="StartDynamic" controls:FocusKeeper.Counterpart="{Binding ElementName=StopDynamic}" Content="Start built-in default" Command="{Binding StartDynamicCommand}" Style="{StaticResource PrimaryButtonStyle}" />
-                        </StackPanel>
-                    </Grid>
-                </Border>
-
-                <Border Style="{StaticResource CardStyle}">
-                    <StackPanel>
-                        <Grid Margin="0,0,0,13">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Text="Curve editor" Style="{StaticResource SectionTitleTextStyle}" />
-                                <TextBlock Text="{Binding CurveEditor.SourceLabel}" Margin="{StaticResource LabelValueMargin}" Style="{StaticResource CaptionTextStyle}" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <Button Content="Reload" Command="{Binding ReloadCurveCommand}" Style="{StaticResource GhostButtonStyle}" Margin="0,0,6,0" />
-                                <Button Content="Copy JSON" Command="{Binding CurveEditor.CopyJsonCommand}" Style="{StaticResource SecondaryButtonStyle}" />
-                            </StackPanel>
-                        </Grid>
-
-                        <Border Padding="11,9" CornerRadius="{StaticResource ControlCornerRadius}" Background="{StaticResource WarningBackgroundBrush}" Margin="0,0,0,13">
-                            <TextBlock Text="{Binding CurveEditor.ApplyBlockedReason}"
-                                       Foreground="{StaticResource WarningTextBrush}"
-                                       FontSize="11.5"
-                                       TextWrapping="Wrap" />
-                        </Border>
-
-                        <Border Style="{StaticResource SegmentGroupStyle}" HorizontalAlignment="Left" Margin="0,0,0,12">
-                            <StackPanel Orientation="Horizontal">
-                                <controls:ChoiceButton Content="CPU curve" IsChecked="{Binding CurveEditor.IsCpuSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CurveTarget" />
-                                <controls:ChoiceButton Content="GPU curve" IsChecked="{Binding CurveEditor.IsGpuSelected}" Style="{StaticResource SegmentToggleStyle}" GroupName="CurveTarget" />
-                            </StackPanel>
-                        </Border>
-
-                        <DataGrid ItemsSource="{Binding CurveEditor.ActivePoints}"
-                                  AutomationProperties.Name="Curve points"
-                                  SelectedItem="{Binding CurveEditor.SelectedPoint, Mode=TwoWay}"
-                                  AutoGenerateColumns="False"
-                                  EnableRowVirtualization="False"
-                                  Height="250">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="Temperature (°C)" Width="*"
-                                                    EditingElementStyle="{StaticResource DataGridEditorTextBoxStyle}"
-                                                    Binding="{Binding TemperatureCelsius, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, StringFormat=0.#}">
-                                    <DataGridTextColumn.CellStyle>
-                                        <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
-                                            <Setter Property="AutomationProperties.Name" Value="{Binding TemperatureName}" />
-                                        </Style>
-                                    </DataGridTextColumn.CellStyle>
-                                </DataGridTextColumn>
-                                <DataGridTextColumn Header="Target (RPM)" Width="*"
-                                                    EditingElementStyle="{StaticResource DataGridEditorTextBoxStyle}"
-                                                    Binding="{Binding Rpm, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
-                                    <DataGridTextColumn.CellStyle>
-                                        <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
-                                            <Setter Property="AutomationProperties.Name" Value="{Binding TargetName}" />
-                                        </Style>
-                                    </DataGridTextColumn.CellStyle>
-                                </DataGridTextColumn>
-                                <DataGridTextColumn Header="Validation" Width="2*" IsReadOnly="True" Binding="{Binding Error}">
-                                    <DataGridTextColumn.CellStyle>
-                                        <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
-                                            <Setter Property="AutomationProperties.Name" Value="{Binding ValidationName}" />
-                                        </Style>
-                                    </DataGridTextColumn.CellStyle>
-                                </DataGridTextColumn>
-                            </DataGrid.Columns>
-                        </DataGrid>
-
-                        <Grid Margin="{StaticResource SectionGapMargin}">
-                            <StackPanel Orientation="Horizontal">
-                                <Button Content="Add point" Command="{Binding CurveEditor.AddPointCommand}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" />
-                                <Button Content="Remove selected" Command="{Binding CurveEditor.RemovePointCommand}" Style="{StaticResource GhostButtonStyle}" />
-                            </StackPanel>
-                            <Button Content="Apply edited curve"
-                                    IsEnabled="{Binding CurveEditor.CanApply}"
-                                    ToolTip="{Binding CurveEditor.ApplyBlockedReason}"
-                                    Style="{StaticResource PrimaryButtonStyle}"
-                                    HorizontalAlignment="Right" />
-                        </Grid>
-
-                        <ItemsControl ItemsSource="{Binding CurveEditor.Errors}" AutomationProperties.Name="Curve problems" Margin="0,11,0,0">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding}" Foreground="{StaticResource DangerTextBrush}" FontSize="11.5" Margin="0,2" />
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <TextBlock Text="{Binding CurveEditor.LoadError}" Foreground="{StaticResource DangerTextBrush}" Margin="0,9,0,0" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding CurveEditor.CopyStatus}" Foreground="{StaticResource AccentBrush}" Margin="0,6,0,0" />
-                    </StackPanel>
-                </Border>
-            </StackPanel>
-        
             <!--
-                Drawn from the one telemetry history Monitoring collects, so this and the
-                Monitoring page cannot disagree about what happened.
+                Drawn from the one telemetry history there is, so this and the
+                Charts page cannot disagree about what happened.
             -->
-            <Border Style="{StaticResource CardStyle}" Margin="{StaticResource CardGapMargin}"
+            <Border Style="{StaticResource CardStyle}"
                     Visibility="{Binding HasChart, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <StackPanel>
                     <Grid Margin="0,0,0,8">
@@ -349,6 +133,6 @@
                     <controls:TelemetryChart Chart="{Binding Chart}" Height="170" />
                 </StackPanel>
             </Border>
-</StackPanel>
+        </StackPanel>
     </ScrollViewer>
 </UserControl>

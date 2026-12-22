@@ -4,13 +4,16 @@ using BladeControl.UI.Services;
 namespace BladeControl.UI.ViewModels;
 
 /// <summary>
-/// Application shell and composition root for the six pages. Hardware access is not
-/// represented here: every page shares the one <see cref="RuntimeConnection"/> IPC client.
+/// Application shell and composition root for the four pages and the panel beside them. Hardware
+/// access is not represented here: all of them share the one <see cref="RuntimeConnection"/> IPC client.
 /// </summary>
 public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDisposable
 {
     private readonly CancellationTokenSource _lifetime = new();
     private PageViewModel _selectedPage;
+
+    /// <summary>Everything that runs a command and says how it went: the pages and the panel.</summary>
+    private readonly IReadOnlyList<PageViewModel> _speakers;
     private bool _minimizeToTray;
     private UiLaunchMode _launchMode;
     private CompactCloseBehavior _compactCloseBehavior;
@@ -45,7 +48,6 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         _startWithWindows = settings.StartWithWindows;
 
         Performance = new PerformanceViewModel(connection, _lifetime.Token);
-        Dashboard = new DashboardViewModel(connection, Performance, _lifetime.Token);
         FansThermal = new FansThermalViewModel(
             connection,
             _lifetime.Token,
@@ -61,23 +63,20 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
         Settings = new SettingsViewModel(this, connection, _lifetime.Token);
 
-        // The pages that draw a chart take one from Monitoring's history. Each gets the series
-        // that page is actually about: temperature on the dashboard, the fan target beside the
-        // fan controls, and package power on Performance, which is where a mode or level change
-        // shows up as a changed power ceiling rather than as a number that merely moved.
-        Dashboard.Chart = Monitoring.Temperatures;
+        // What the curve did to the fans, beside the curve. The chart is the one of Monitoring.
         FansThermal.Chart = Monitoring.FanTarget;
-        Performance.Chart = Monitoring.Power;
 
-        Pages = [Dashboard, Performance, FansThermal, Monitoring, Diagnostics, Settings];
-        foreach (PageViewModel page in Pages)
+        Pages = [FansThermal, Monitoring, Diagnostics, Settings];
+        _speakers = [Performance, .. Pages];
+        foreach (PageViewModel speaker in _speakers)
         {
-            page.PropertyChanged += OnPagePropertyChanged;
+            speaker.PropertyChanged += OnPagePropertyChanged;
         }
 
+        // Older versions had pages that are gone: Dashboard and Performance.
         _selectedPage = Pages.FirstOrDefault(page =>
                 string.Equals(page.Key, settings.SelectedPage, StringComparison.Ordinal)) ??
-            Dashboard;
+            FansThermal;
         _selectedPage.IsSelected = true;
 
         ReconnectCommand = new AsyncRelayCommand(
@@ -101,8 +100,6 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     }
 
     public RuntimeConnection Connection { get; }
-
-    public DashboardViewModel Dashboard { get; }
 
     public PerformanceViewModel Performance { get; }
 
@@ -140,9 +137,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
                 Monitoring.SetPresentationActive(ChartsAreOnScreen);
                 RaiseAll(
                     nameof(CurrentTitle),
-                    nameof(CurrentSubtitle),
-                    nameof(StopFailure),
-                    nameof(HasStopFailure));
+                    nameof(CurrentSubtitle));
             }
         }
     }
@@ -234,6 +229,11 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         ? $"Last reported · {Display.RuntimeState(Connection.RuntimeStateName)}"
         : Display.RuntimeState(Connection.RuntimeStateName);
 
+    /// <summary>The state at the top of the full window, or the connection while none is known.</summary>
+    public string StateText => string.IsNullOrWhiteSpace(Connection.RuntimeStateName)
+        ? ConnectionLabel
+        : RuntimeStateLabel;
+
     /// <summary>
     /// What a screen reader has to say without being asked: a current emergency or fault, or that
     /// the service is gone after it had been there, in the words of the first line. Null otherwise.
@@ -274,38 +274,19 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         ? "No hardware is connected. State changes affect the in-memory preview only."
         : Connection.LastReadError;
 
-    /// <summary>
-    /// Why a Stop from the first line did not work, on every page but Fans, which shows it itself.
-    /// </summary>
-    public string? StopFailure =>
-        !ReferenceEquals(SelectedPage, FansThermal) &&
-        Connection.ShowsStop &&
-        FansThermal.StatusIsError &&
-        FansThermal.StatusMessage?.StartsWith(
-            CoolingChange.Stop.Failure,
-            StringComparison.Ordinal) == true
-            ? FansThermal.StatusMessage
-            : null;
-
-    public bool HasStopFailure => StopFailure is not null;
-
     public void Start() => Connection.Start();
 
     /// <summary>
     /// True when the visible page draws charts, so history keeps redrawing rather than freezing.
     /// </summary>
     /// <remarks>
-    /// Monitoring used to be the only page with charts, so its presentation flag doubled as
-    /// "is Monitoring selected". Dashboard, Fans &amp; Thermal and Performance draw from the same
-    /// history now, and gating on Monitoring alone would leave their charts static — collecting
-    /// samples but never repainting.
+    /// The Curve page draws from the same history as Monitoring. Gating on Monitoring alone would
+    /// leave its chart static, collecting samples but never repainting.
     /// </remarks>
     private bool ChartsAreOnScreen =>
         _advancedVisible &&
         (ReferenceEquals(SelectedPage, Monitoring) ||
-         ReferenceEquals(SelectedPage, Dashboard) ||
-         ReferenceEquals(SelectedPage, FansThermal) ||
-         ReferenceEquals(SelectedPage, Performance));
+         ReferenceEquals(SelectedPage, FansThermal));
 
     public void SetAdvancedVisibility(bool visible)
     {
@@ -389,7 +370,6 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
     private void OnConnectionFaulted()
     {
-        Dashboard.DropMessageFromBeforeFault();
         Performance.DropMessageFromBeforeFault();
         FansThermal.DropMessageFromBeforeFault();
     }
@@ -397,9 +377,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     private void EndOldSuccesses()
     {
         bool ended = false;
-        foreach (PageViewModel page in Pages)
+        foreach (PageViewModel speaker in _speakers)
         {
-            ended |= page.EndOldSuccess();
+            ended |= speaker.EndOldSuccess();
         }
 
         if (ended)
@@ -413,7 +393,6 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     private void OnConnectionUpdated()
     {
         EndOldSuccesses();
-        Dashboard.Refresh();
         Performance.Refresh();
         FansThermal.Refresh();
         if (ChartsAreOnScreen)
@@ -430,13 +409,6 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
     private void OnPagePropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (ReferenceEquals(sender, FansThermal) &&
-            args.PropertyName is nameof(PageViewModel.StatusMessage) or
-                nameof(PageViewModel.StatusIsError))
-        {
-            RaiseAll(nameof(StopFailure), nameof(HasStopFailure));
-        }
-
         if (args.PropertyName is nameof(PageViewModel.ResultAnnouncement))
         {
             _latestResult = (PageViewModel?)sender;
@@ -452,7 +424,6 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             nameof(RuntimeConnection.Status) or
             nameof(RuntimeConnection.Doctor))
         {
-            Dashboard.Refresh();
             Performance.Refresh();
             FansThermal.Refresh();
         }
@@ -518,19 +489,17 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     {
         FollowService();
         FirstLine.Refresh();
-        Dashboard.FollowClaim();
         FansThermal.FollowClaim();
         RaiseAll(
             nameof(ConnectionLabel),
             nameof(ConnectionTone),
             nameof(RuntimeStateLabel),
+            nameof(StateText),
             nameof(EmergencySubject),
             nameof(EmergencyAnnouncement),
             nameof(HasConnectionNotice),
             nameof(ConnectionNoticeTitle),
-            nameof(ConnectionNoticeDetail),
-            nameof(StopFailure),
-            nameof(HasStopFailure));
+            nameof(ConnectionNoticeDetail));
         ReconnectCommand.RaiseCanExecuteChanged();
     }
 }

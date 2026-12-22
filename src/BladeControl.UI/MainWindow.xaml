@@ -14,130 +14,76 @@
         SnapsToDevicePixels="True">
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="238" />
             <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="400" />
         </Grid.ColumnDefinitions>
 
         <controls:Announcer Text="{Binding ResultAnnouncement}" />
 
-        <Border Grid.Column="0"
-                Background="{StaticResource SidebarBackgroundBrush}"
-                BorderBrush="{StaticResource BorderBrush}"
-                BorderThickness="0,0,1,0">
-            <Grid Margin="18,20,18,16">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
-                <StackPanel Margin="8,0,8,26">
-                    <StackPanel Orientation="Horizontal">
-                        <Border Width="34"
-                                Height="34"
-                                CornerRadius="{StaticResource PanelCornerRadius}"
-                                Background="{StaticResource AccentBrush}">
-                            <TextBlock Text="B"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"
-                                       Foreground="{StaticResource ChosenTextBrush}"
-                                       FontWeight="Bold"
-                                       FontFamily="{StaticResource HeadingFontFamily}" FontSize="18" />
-                        </Border>
-                        <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="BladeControl"
-                                       FontWeight="SemiBold"
-                                       FontFamily="{StaticResource HeadingFontFamily}" FontSize="16" />
-                            <TextBlock Text="Runtime client"
-                                       Style="{StaticResource CaptionTextStyle}" />
-                        </StackPanel>
-                    </StackPanel>
-                </StackPanel>
-
-                <ListBox x:Name="PagesList"
-                         Grid.Row="1"
-                         AutomationProperties.Name="Pages"
-                         ItemsSource="{Binding Pages}"
-                         SelectedItem="{Binding SelectedPage, Mode=TwoWay}"
-                         Style="{StaticResource NavigationListStyle}"
-                         ItemContainerStyle="{StaticResource NavigationItemStyle}">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate DataType="{x:Type vm:PageViewModel}">
-                            <Grid Height="44">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="30" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Viewbox Width="18" Height="18" HorizontalAlignment="Left">
-                                    <Path Data="{Binding Glyph}"
-                                          Stroke="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=Foreground}"
-                                          StrokeThickness="1.7"
-                                          StrokeStartLineCap="Round"
-                                          StrokeEndLineCap="Round"
-                                          StrokeLineJoin="Round" />
-                                </Viewbox>
-                                <TextBlock Grid.Column="1"
-                                           Text="{Binding Title}"
-                                           VerticalAlignment="Center"
-                                           FontWeight="SemiBold" />
-                            </Grid>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-
-                <StackPanel Grid.Row="2">
-                    <Border Style="{StaticResource CompactCardStyle}" Margin="0,0,0,10">
-                        <StackPanel>
-                            <StackPanel Orientation="Horizontal">
-                                <Ellipse Width="8"
-                                         Height="8"
-                                         Margin="0,0,8,0"
-                                         Fill="{Binding ConnectionTone, Converter={StaticResource StatusToneBrushConverter}}" />
-                                <TextBlock Text="{Binding ConnectionLabel}"
-                                           FontSize="12"
-                                           FontWeight="SemiBold" />
-                            </StackPanel>
-                            <TextBlock Text="{Binding RuntimeStateLabel}"
-                                       controls:LiveRegion.Subject="{Binding EmergencySubject}"
-                                       controls:LiveRegion.Announcement="{Binding EmergencyAnnouncement}"
-                                       Margin="16,3,0,0"
-                                       Style="{StaticResource CaptionTextStyle}" />
-                        </StackPanel>
-                    </Border>
-                    <Button Content="Compact panel"
-                            Click="OnCompactPanelClick"
-                            Style="{StaticResource SecondaryButtonStyle}" />
-                </StackPanel>
-            </Grid>
-        </Border>
-
-        <Grid Grid.Column="1">
+        <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="88" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- Above every page and outside the part that scrolls. -->
-            <views:FirstLineView Margin="30,20,30,0"
-                                 DataContext="{Binding FirstLine}"
-                                 controls:FocusKeeper.Home="{Binding ElementName=PagesList}" />
+            <Border Background="{StaticResource SidebarBackgroundBrush}"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="12,6,24,6">
+                <DockPanel>
+                    <ListBox DockPanel.Dock="Left"
+                             AutomationProperties.Name="Pages"
+                             ItemsSource="{Binding Pages}"
+                             SelectedItem="{Binding SelectedPage, Mode=TwoWay}"
+                             ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                             Style="{StaticResource NavigationListStyle}"
+                             ItemContainerStyle="{StaticResource NavigationItemStyle}">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:PageViewModel}">
+                                <TextBlock Text="{Binding Title}"
+                                           Margin="0,6"
+                                           FontWeight="SemiBold" />
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
 
-            <Border Grid.Row="1"
-                    Margin="30,10,30,0"
+                    <StackPanel Orientation="Horizontal"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Margin="16,0,0,0"
+                                ToolTip="{Binding ConnectionLabel}">
+                        <Ellipse Style="{StaticResource StatusDotStyle}"
+                                 Fill="{Binding ConnectionTone, Converter={StaticResource StatusToneBrushConverter}}" />
+                        <TextBlock Text="{Binding StateText}"
+                                   MaxWidth="185"
+                                   controls:LiveRegion.Subject="{Binding EmergencySubject}"
+                                   controls:LiveRegion.Announcement="{Binding EmergencyAnnouncement}"
+                                   Style="{StaticResource CaptionTextStyle}" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- What the panel has no room for. Above every page and outside the part that scrolls. -->
+            <Border x:Name="WholeMessage"
+                    Grid.Row="1"
+                    Margin="24,12,24,0"
                     Padding="14,11"
                     CornerRadius="{StaticResource PanelCornerRadius}"
-                    Background="{StaticResource DangerBackgroundBrush}"
-                    BorderBrush="{StaticResource DangerBrush}"
+                    Background="{Binding OperationTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Background}"
+                    BorderBrush="{Binding OperationTone, Converter={StaticResource StatusToneBrushConverter}}"
                     BorderThickness="1"
-                    Visibility="{Binding HasStopFailure, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <TextBlock Text="{Binding StopFailure}" TextWrapping="Wrap" />
+                    Visibility="{Binding HasWholeMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock Text="{Binding OperationMessage}" TextWrapping="Wrap" />
             </Border>
 
             <Border Grid.Row="2"
-                    Margin="30,10,30,0"
+                    Margin="24,12,24,0"
                     Padding="14,11"
                     CornerRadius="{StaticResource PanelCornerRadius}"
                     Background="{StaticResource WarningBackgroundBrush}"
@@ -154,20 +100,35 @@
                 </StackPanel>
             </Border>
 
-            <Grid Grid.Row="3" Margin="30,20,30,12">
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="{Binding CurrentTitle}"
-                               Style="{StaticResource PageTitleTextStyle}" />
-                    <TextBlock Text="{Binding CurrentSubtitle}"
-                               Margin="{StaticResource ValueCaptionMargin}"
-                               Style="{StaticResource SubtitleTextStyle}" />
-                </StackPanel>
-            </Grid>
+            <StackPanel Grid.Row="3" Margin="24,16,24,14">
+                <TextBlock Text="{Binding CurrentTitle}"
+                           Style="{StaticResource PageTitleTextStyle}" />
+                <TextBlock Text="{Binding CurrentSubtitle}"
+                           Margin="{StaticResource ValueCaptionMargin}"
+                           TextWrapping="Wrap"
+                           Style="{StaticResource SubtitleTextStyle}" />
+            </StackPanel>
 
             <ContentControl Grid.Row="4"
                             Focusable="False"
-                            Content="{Binding SelectedPage}"
-                            Margin="0" />
+                            Content="{Binding SelectedPage}" />
         </Grid>
+
+        <!-- The same panel as in the small window: beside every page, and the only place to change something. -->
+        <Border Grid.Column="1"
+                BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="1,0,0,0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <views:FirstLineView x:Name="FirstLine"
+                                     Margin="14,12,14,10"
+                                     DataContext="{Binding FirstLine}"
+                                     IsNarrow="True" />
+                <views:PanelView x:Name="Panel" Grid.Row="1" />
+            </Grid>
+        </Border>
     </Grid>
 </Window>

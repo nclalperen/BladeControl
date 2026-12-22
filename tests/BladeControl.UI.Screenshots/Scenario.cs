@@ -8,7 +8,10 @@ namespace BladeControl.UI.Screenshots;
 /// <param name="Name">Names the picture files, so keep it stable.</param>
 /// <param name="Arrange">Sets up the sample runtime before the app first asks it anything.</param>
 /// <param name="Change">What happens once the app is connected and showing readings.</param>
-/// <param name="Pages">Page keys. The compact panel is always captured.</param>
+/// <param name="Pages">
+/// Page keys. Without any, the full window is pictured in its smallest size only. The small panel is
+/// always captured.
+/// </param>
 internal sealed record Scenario(
     string Name,
     Action<FakeRuntimeUiClient>? Arrange,
@@ -35,7 +38,7 @@ internal sealed record Scenario(
     /// <summary>The app was started a moment ago, as at sign-in.</summary>
     public bool JustStarted { get; init; }
 
-    /// <summary>Also pictures every page in the smallest window.</summary>
+    /// <summary>Pictures every page in the smallest window, not only the first.</summary>
     public bool AlsoSmallest { get; init; }
 
     /// <summary>What is then pressed in the small panel, one after the other.</summary>
@@ -63,7 +66,7 @@ internal sealed record Scenario(
     public bool? HasGraph { get; init; }
 
     private static readonly string[] AllPages =
-        ["Dashboard", "Performance", "Fans", "Monitoring", "Diagnostics", "Settings"];
+        ["Fans", "Monitoring", "Diagnostics", "Settings"];
 
     public static IReadOnlyList<Scenario> All { get; } =
     [
@@ -75,20 +78,20 @@ internal sealed record Scenario(
             [
                 ("Compact", "Silent"),
                 ("Compact", "Full window"),
-                ("Dashboard", "Start Dynamic Cooling"),
+                ("Fans", "Curve"),
+                ("Fans", "Silent"),
+                ("Fans", "Refresh"),
+                ("Fans", "Small panel"),
                 ("Settings", "Launch mode"),
                 ("Settings", "Close to notification area"),
-                ("Performance", "Performance"),
-                ("Performance", "Silent"),
-                ("Performance", "Apply performance policy"),
                 ("Monitoring", "60 s"),
                 ("Diagnostics", "Show events of kind")
             ]
         },
-        new("custom", fake => SetPerformance(fake, "Custom"), null, ["Dashboard", "Performance"]),
+        new("custom", fake => SetPerformance(fake, "Custom"), null, ["Diagnostics"]),
         new("fixed-chosen", null, (_, shell) => shell.FansThermal.Mode = CoolingMode.Fixed, ["Fans"])
         {
-            Focused = [("Fans", "Fixed"), ("Fans", "Fan 1 target in RPM")]
+            Focused = [("Fans", "Fixed"), ("Fans", "Fan target in RPM"), ("Fans", "Link fans")]
         },
         new("fixed", SetFixed, null, AllPages) { AlsoSmallest = true },
         new(
@@ -163,7 +166,7 @@ internal sealed record Scenario(
             "emergency-custom",
             SetDynamicInCustom,
             (fake, _) => SetEmergencyInCustom(fake, Heat),
-            ["Dashboard", "Performance", "Fans"]),
+            ["Fans", "Diagnostics"]),
 
         // The longest message with the most below it.
         new(
@@ -190,7 +193,7 @@ internal sealed record Scenario(
                 "EmergencyHandoff",
                 "Emergency firmware handoff required: CPU Package temperature is stale " +
                     "(age 3.2 s, limit 3.0 s)."),
-            ["Dashboard", "Fans"]),
+            ["Fans", "Diagnostics"]),
         new(
             "emergency-silent",
             SetDynamic,
@@ -209,7 +212,7 @@ internal sealed record Scenario(
                     }
                 };
             },
-            ["Dashboard", "Performance"]),
+            ["Diagnostics"]),
         new(
             "emergency-unconfirmed",
             SetDynamic,
@@ -230,7 +233,7 @@ internal sealed record Scenario(
                 shell.Performance.TrySelectMode("Custom");
                 shell.Performance.ApplyCommand.Execute(null);
             },
-            ["Performance"]),
+            ["Diagnostics"]),
         new(
             "fixed-failed",
             null,
@@ -268,7 +271,7 @@ internal sealed record Scenario(
             AlsoSmallest = true
         },
         new("one-fan-manual", fake => SetFans(fake, "Auto", "Manual", 0), null, ["Fans"]),
-        new("fixed-unconfirmed", SetFixedUnconfirmed, null, ["Dashboard", "Fans"]),
+        new("fixed-unconfirmed", SetFixedUnconfirmed, null, ["Fans", "Diagnostics"]),
         new("offline", SetFixed, (fake, _) => fake.IsOnline = false, AllPages)
         {
             AlsoSmallest = true
@@ -290,13 +293,13 @@ internal sealed record Scenario(
         {
             AlsoSmallest = true
         },
-        new("never-connected", fake => fake.IsOnline = false, null, ["Dashboard", "Fans"]),
-        new("service-starting", fake => fake.IsOnline = false, null, ["Dashboard", "Fans"])
+        new("never-connected", fake => fake.IsOnline = false, null, ["Fans", "Diagnostics"]),
+        new("service-starting", fake => fake.IsOnline = false, null, ["Fans", "Diagnostics"])
         {
             JustStarted = true
         },
-        new("fans-not-known", null, RejectReads, ["Dashboard", "Fans"]) { Later = TooOld },
-        new("fixed-not-known", SetFixed, RejectReads, ["Dashboard", "Fans"]) { Later = TooOld },
+        new("fans-not-known", null, RejectReads, ["Fans", "Diagnostics"]) { Later = TooOld },
+        new("fixed-not-known", SetFixed, RejectReads, ["Fans", "Diagnostics"]) { Later = TooOld },
         new(
             "dynamic-starting",
             null,
@@ -305,7 +308,7 @@ internal sealed record Scenario(
                 fake.Status = fake.Status with { State = "Starting" };
                 RejectReads(fake, shell);
             },
-            ["Dashboard", "Fans"]),
+            ["Fans", "Diagnostics"]),
         new(
             "dynamic-stopping",
             SetDynamic,
@@ -314,7 +317,7 @@ internal sealed record Scenario(
                 fake.Status = fake.Status with { State = "Stopping" };
                 RejectReads(fake, shell);
             },
-            ["Dashboard", "Fans"]),
+            ["Fans", "Diagnostics"]),
         new(
             "emergency-no-answer",
             SetDynamic,
@@ -325,7 +328,7 @@ internal sealed record Scenario(
         },
         new("dynamic-no-answer", SetDynamic, null, AllPages) { FallsSilent = true },
         new("fixed-no-answer", SetFixed, null, AllPages) { FallsSilent = true },
-        new("old-readings", SetDynamic, null, ["Dashboard", "Fans"])
+        new("old-readings", SetDynamic, null, ["Fans", "Diagnostics"])
         {
             HasOldReadings = true,
             HasGraph = true
@@ -338,7 +341,7 @@ internal sealed record Scenario(
                 fake.CommandGate = new TaskCompletionSource();
                 shell.FansThermal.ApplyFirmwareAutoCommand.Execute(null);
             },
-            ["Dashboard", "Fans"]),
+            ["Fans", "Diagnostics"]),
         new(
             "changing-stop",
             SetDynamic,
@@ -347,7 +350,7 @@ internal sealed record Scenario(
                 fake.CommandGate = new TaskCompletionSource();
                 shell.FansThermal.StopDynamicCommand.Execute(null);
             },
-            ["Dashboard", "Fans"]),
+            ["Fans", "Diagnostics"]),
         new(
             "stop-failed",
             SetDynamic,
@@ -451,6 +454,16 @@ internal sealed record Scenario(
         new("mix-two-speeds-refused", SetTwoSpeeds, null, ["Fans"])
         {
             Panel = RefuseFixed,
+            Applies = "Apply Fixed"
+        },
+        new("mix-fans-apart-refused-again", null, null, [])
+        {
+            Panel = (fake, panel) =>
+            {
+                RefuseFixed(fake, panel);
+                panel.SelectFixedCommand.Execute(null);
+                panel.LinkFans = false;
+            },
             Applies = "Apply Fixed"
         },
         new("mix-fixed-custom-open-dynamic-chosen", SetFixed, null, [])

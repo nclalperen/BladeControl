@@ -24,6 +24,7 @@ public sealed class FansThermalViewModel : PageViewModel
     private int _fan2Target = 3000;
     private bool _linkFans = true;
     private bool _curveLoaded;
+    private bool _curveAsked;
     private string? _lockedBy;
     private (int Fan1, int Fan2)? _shownFixedInForce;
 
@@ -35,9 +36,8 @@ public sealed class FansThermalViewModel : PageViewModel
             connection,
             lifetime,
             "Fans",
-            "Fans & Thermal",
-            "Cooling ownership, fixed targets and the dynamic curve",
-            Icons.Fans)
+            "Curve",
+            "The curve that Dynamic follows. Edits stay in this window.")
     {
         CurveEditor = new ThermalCurveEditorViewModel(copyToClipboard);
         ApplyFirmwareAutoCommand = new AsyncRelayCommand(
@@ -76,7 +76,7 @@ public sealed class FansThermalViewModel : PageViewModel
     public int FanRpmIncrement => RuntimeUiPolicy.FanRpmIncrement;
 
     /// <summary>
-    /// The mode whose part of the page is open. Setting it is a person's choice; without one it
+    /// The mode whose part of the panel is open. Setting it is a person's choice; without one it
     /// follows what is in use. It never says what is in use: the marks do. After an emergency or
     /// a fault there is nothing to choose.
     /// </summary>
@@ -107,49 +107,7 @@ public sealed class FansThermalViewModel : PageViewModel
                 ShowFixedInForce();
             }
 
-            RaiseAll(
-                nameof(IsFirmwareAutoSelected),
-                nameof(IsFixedSelected),
-                nameof(IsDynamicSelected),
-                nameof(HasFixedNotice),
-                nameof(BlockedReasonWhenClosed),
-                nameof(HasBlockedReasonWhenClosed));
-        }
-    }
-
-    public bool IsFirmwareAutoSelected
-    {
-        get => _mode == CoolingMode.FirmwareAuto;
-        set
-        {
-            if (value)
-            {
-                Mode = CoolingMode.FirmwareAuto;
-            }
-        }
-    }
-
-    public bool IsFixedSelected
-    {
-        get => _mode == CoolingMode.Fixed;
-        set
-        {
-            if (value)
-            {
-                Mode = CoolingMode.Fixed;
-            }
-        }
-    }
-
-    public bool IsDynamicSelected
-    {
-        get => _mode == CoolingMode.DynamicCurve;
-        set
-        {
-            if (value)
-            {
-                Mode = CoolingMode.DynamicCurve;
-            }
+            Raise(nameof(HasFixedNotice));
         }
     }
 
@@ -173,14 +131,6 @@ public sealed class FansThermalViewModel : PageViewModel
     public string? Unknown =>
         StateNote.Unknown(Connection, InUse.Cooling(Connection) is not null);
 
-    /// <summary>
-    /// Why nothing can be changed, while no part of the page is open to say it. Each part has its
-    /// own.
-    /// </summary>
-    public string? BlockedReasonWhenClosed => _mode is null ? ProfileBlockedReason : null;
-
-    public bool HasBlockedReasonWhenClosed => !string.IsNullOrEmpty(BlockedReasonWhenClosed);
-
     public bool HasUnknown => Unknown is not null;
 
     /// <summary>Whatever is chosen: the way out must not hide behind a choice.</summary>
@@ -199,8 +149,6 @@ public sealed class FansThermalViewModel : PageViewModel
                     _fan2Target = snapped;
                     Raise(nameof(Fan2Target));
                 }
-
-                Raise(nameof(FixedSummary));
             }
         }
     }
@@ -218,8 +166,6 @@ public sealed class FansThermalViewModel : PageViewModel
                     _fan1Target = snapped;
                     Raise(nameof(Fan1Target));
                 }
-
-                Raise(nameof(FixedSummary));
             }
         }
     }
@@ -237,13 +183,11 @@ public sealed class FansThermalViewModel : PageViewModel
         }
     }
 
-    public string FixedSummary => $"Fan 1 {_fan1Target:N0} RPM · Fan 2 {_fan2Target:N0} RPM";
-
     /// <summary>
     /// Fixed ignores heat, so say so while it is being chosen. Once it may be on, the first line
     /// says it instead.
     /// </summary>
-    public bool HasFixedNotice => IsFixedSelected && !Connection.MayFixedBeOn;
+    public bool HasFixedNotice => _mode == CoolingMode.Fixed && !Connection.MayFixedBeOn;
 
     public string FixedNoticeTitle => FixedMessage.Title(Connection);
 
@@ -254,56 +198,9 @@ public sealed class FansThermalViewModel : PageViewModel
         ? Display.Rpm(Connection.Status?.CurrentEffectiveFanTargetRpm)
         : Display.Unavailable;
 
-    public string ActiveCurve => InUse.HasCurrentTarget(Connection)
-        ? Display.Text(Connection.Status?.CurrentProfile)
-        : Display.Unavailable;
-
-    public string ThermalSession => !Connection.ServiceAnswers &&
-        !string.IsNullOrWhiteSpace(Connection.RuntimeStateName)
-        ? $"Last reported · {Display.ThermalSession(Connection.RuntimeStateName)}"
-        : Display.ThermalSession(Connection.RuntimeStateName);
-
-    public StatusTone ThermalSessionTone => Connection.IsOnline
-        ? Display.RuntimeStateTone(Connection.RuntimeStateName)
-        : StatusTone.Muted;
-
-    public string TelemetryHealth => TelemetryHealthPresentation.Text;
-
-    public string? TelemetryHealthDetail => Connection.Status is null
-        ? null
-        : !Display.HasThermalSessionEvidence(Connection.Status)
-        ? Observation == SessionObservationScope.LastReported
-            ? Display.LastReportedNoSessionTelemetryDetail
-            : Display.NoSessionTelemetryDetail
-        : Connection.Status?.TelemetryHealth?.Reason;
-
-    public StatusTone TelemetryHealthTone => TelemetryHealthPresentation.Tone;
-
-    /// <summary>
-    /// The firmware's own fan report. The Razer 0x0D81 field has not been proven to be a
-    /// physical tachometer, so it is labelled as a firmware-reported value throughout.
-    /// </summary>
-    public string FirmwareFan1Value => HasKnownFans
-        ? Display.FirmwareFanValue(Connection.Fan?.Fan1Rpm ?? 0)
-        : Display.Unavailable;
-
-    public string FirmwareFan2Value => HasKnownFans
-        ? Display.FirmwareFanValue(Connection.Fan?.Fan2Rpm ?? 0)
-        : Display.Unavailable;
-
-    /// <summary>One word when both fans agree, otherwise each fan by itself.</summary>
-    public string FirmwareFanMode =>
-        !HasKnownFans || Connection.KnownState?.Mode is not { } mode ? Display.Unavailable
-        : mode.Zone1FanMode == mode.Zone2FanMode ? Display.Text(mode.Zone1FanMode)
-        : $"Fan 1 {Display.Text(mode.Zone1FanMode)}, fan 2 {Display.Text(mode.Zone2FanMode)}";
-
     public string? ProfileBlockedReason => Connection.StaticProfileBlockedReason;
 
-    public bool HasProfileBlockedReason => !string.IsNullOrEmpty(ProfileBlockedReason);
-
     public string? StartBlockedReason => Connection.ThermalStartBlockedReason;
-
-    public bool HasStartBlockedReason => !string.IsNullOrEmpty(StartBlockedReason);
 
     public override void Refresh()
     {
@@ -312,26 +209,37 @@ public sealed class FansThermalViewModel : PageViewModel
         RaiseMarks();
 
         RaiseAll(
-            nameof(EffectiveFanTarget), nameof(ActiveCurve),
-            nameof(ThermalSession), nameof(ThermalSessionTone),
-            nameof(TelemetryHealth), nameof(TelemetryHealthDetail), nameof(TelemetryHealthTone),
-            nameof(FirmwareFan1Value), nameof(FirmwareFan2Value), nameof(FirmwareFanMode),
-            nameof(ProfileBlockedReason), nameof(HasProfileBlockedReason),
-            nameof(BlockedReasonWhenClosed), nameof(HasBlockedReasonWhenClosed),
-            nameof(StartBlockedReason), nameof(HasStartBlockedReason),
+            nameof(EffectiveFanTarget),
+            nameof(ProfileBlockedReason), nameof(StartBlockedReason),
             nameof(HasFixedNotice), nameof(FixedNoticeTitle));
         ApplyFirmwareAutoCommand.RaiseCanExecuteChanged();
         ApplyFixedCommand.RaiseCanExecuteChanged();
         StartDynamicCommand.RaiseCanExecuteChanged();
         StopDynamicCommand.RaiseCanExecuteChanged();
         ReloadCurveCommand.RaiseCanExecuteChanged();
+        LoadCurveOnce();
     }
 
+    /// <summary>Opening the page is a reason to try again what failed before.</summary>
     public override void Activate()
     {
+        _curveAsked = false;
         Refresh();
-        if (!_curveLoaded && Connection.IsOnline)
+    }
+
+    /// <summary>
+    /// Reads the curve as soon as the service answers, once for each connection until it worked. It
+    /// never writes over what a person has typed: that is what Reload is for.
+    /// </summary>
+    private void LoadCurveOnce()
+    {
+        if (!Connection.IsOnline)
         {
+            _curveAsked = false;
+        }
+        else if (!_curveLoaded && !_curveAsked && !CurveEditor.IsDirty)
+        {
+            _curveAsked = true;
             _ = LoadCurveAsync();
         }
     }
@@ -485,51 +393,6 @@ public sealed class FansThermalViewModel : PageViewModel
                 ? RuntimeCommandOutcome.Ok(result.Message)
                 : RuntimeCommandOutcome.Fail(result.Message);
         }).ConfigureAwait(true);
-
-    private (string Text, StatusTone Tone) TelemetryHealthPresentation
-    {
-        get
-        {
-            TelemetryHealthDto? health = Connection.Status?.TelemetryHealth;
-            if (Connection.Status is null)
-            {
-                return (Display.Unavailable, StatusTone.Muted);
-            }
-
-            if (!Display.HasThermalSessionEvidence(Connection.Status))
-            {
-                return Observation == SessionObservationScope.LastReported
-                    ? (Display.LastReportedNoSessionTelemetry, StatusTone.Muted)
-                    : (Display.NoSessionTelemetry, StatusTone.Muted);
-            }
-
-            if (health is null)
-            {
-                return (Display.Unavailable, StatusTone.Muted);
-            }
-
-            string text = health.IsHealthy ? "Healthy" : health.Kind;
-            return Observation switch
-            {
-                SessionObservationScope.Current => (text, Display.HealthTone(health)),
-                SessionObservationScope.Starting =>
-                    ($"Retained while session starts · {text}", StatusTone.Muted),
-                SessionObservationScope.Stopping =>
-                    ($"Retained while session stops · {text}", StatusTone.Muted),
-                SessionObservationScope.LastReported =>
-                    ($"Last reported · {text}", StatusTone.Muted),
-                SessionObservationScope.LastSession =>
-                    ($"Last session · {text}", StatusTone.Muted),
-                _ => (Display.Unavailable, StatusTone.Muted)
-            };
-        }
-    }
-
-    private SessionObservationScope Observation => Display.SessionObservation(
-        Connection.IsOnline,
-        Connection.RuntimeStateName);
-
-    private bool HasKnownFans => Connection.KnownState is not null;
 
     private static RuntimeCommandOutcome Describe(RuntimeCommandResultDto result, string success)
     {

@@ -14,8 +14,7 @@ public sealed class SettingsViewModel(
         lifetime,
         "Settings",
         "Settings",
-        "How BladeControl starts and what closing a window does",
-        Icons.Settings)
+        "How BladeControl starts and what closing a window does")
 {
     public ShellViewModel Shell { get; } = shell;
 

@@ -341,8 +341,7 @@ public sealed class FirstLineTests
             foreach (PropertyInfo property in model.GetType().GetProperties()
                 .Where(item => item.PropertyType == typeof(string) &&
                     item.GetIndexParameters().Length == 0 &&
-                    item.Name is not ("FixedSummary" or "CoolingLine" or
-                        "FirmwareFan1Value" or "FirmwareFan2Value" or
+                    item.Name is not ("CoolingLine" or
                         nameof(ShellViewModel.EmergencySubject))))
             {
                 if (property.GetValue(model) is string text)
@@ -354,7 +353,10 @@ public sealed class FirstLineTests
 
         yield return ("Chart", bench.Shell.Monitoring.FanTarget.Series[0].LatestText);
         bench.Shell.Diagnostics.Refresh();
-        foreach (DiagnosticItem item in bench.Shell.Diagnostics.Runtime.Items)
+        foreach (DiagnosticItem item in bench.Shell.Diagnostics.Runtime.Items
+            .Concat(bench.Shell.Diagnostics.Groups
+                .Single(group => group.Title == "Cooling and performance").Items)
+            .Where(item => item.Label != "Reported fan state"))
         {
             yield return ($"Diagnostics, {item.Label}", $"{item.Value} {item.Detail}");
         }

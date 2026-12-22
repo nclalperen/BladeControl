@@ -1,0 +1,230 @@
+using BladeControl.Runtime;
+using BladeControl.UI.Services;
+
+namespace BladeControl.UI.ViewModels;
+
+/// <summary>
+/// What the laptop and the service report now, as rows for Diagnostics. The panel has the few of
+/// them that matter while using the laptop; here are all of them, with where they come from.
+/// </summary>
+internal static class CurrentReadings
+{
+    public static IReadOnlyList<DiagnosticItem> Sensors(RuntimeConnection connection)
+    {
+        ThermalTelemetrySampleDto? sample = connection.Telemetry;
+        (string freshness, StatusTone tone) = Freshness(connection);
+        return
+        [
+            new DiagnosticItem("Freshness", freshness, null, tone),
+            Metric("CPU package temperature", sample?.CpuPackageTemperatureCelsius, "0.0", "°C"),
+            Metric("CPU package power", sample?.CpuPackagePowerWatts, "0.0", "W"),
+            Metric("CPU utilization", sample?.CpuTotalLoadPercent, "0", "%"),
+            Metric("NVIDIA GPU temperature", sample?.GpuTemperatureCelsius, "0.0", "°C"),
+            Metric("NVIDIA GPU power", sample?.GpuPowerWatts, "0.0", "W"),
+            Metric("NVIDIA GPU utilization", sample?.GpuUtilizationPercent, "0", "%"),
+            SessionTelemetry(connection)
+        ];
+    }
+
+    public static IReadOnlyList<DiagnosticItem> CoolingAndPerformance(RuntimeConnection connection)
+    {
+        string? state = connection.RuntimeStateName;
+        string session = Display.ThermalSession(state);
+        bool hasTarget = InUse.HasCurrentTarget(connection);
+        PerformanceStateDto? performance = InUse.Performance(connection);
+        return
+        [
+            new DiagnosticItem(
+                "Thermal session",
+                !connection.ServiceAnswers && !string.IsNullOrWhiteSpace(state)
+                    ? $"Last reported · {session}"
+                    : session,
+                null,
+                connection.IsOnline ? Display.RuntimeStateTone(state) : StatusTone.Muted),
+            new DiagnosticItem(
+                "Fan target",
+                hasTarget
+                    ? Display.Rpm(connection.Status?.CurrentEffectiveFanTargetRpm)
+                    : Display.Unavailable,
+                TargetDetail(connection, hasTarget)),
+            new DiagnosticItem("Firmware fan mode", FirmwareFanMode(connection)),
+            new DiagnosticItem(
+                "Reported fan state",
+                connection.KnownState is { } fans
+                    ? $"Fan 1 {Display.FirmwareFanValue(fans.Fan1Rpm)} · " +
+                        $"Fan 2 {Display.FirmwareFanValue(fans.Fan2Rpm)}"
+                    : Display.Unavailable,
+                "What the firmware reports (Razer 0x0D81). Not proven to be a measured speed."),
+            WatchdogFanMode(connection),
+            new DiagnosticItem(
+                "Performance",
+                performance?.Mode.Zone1PerformanceMode ??
+                    StateNote.Unknown(connection, isKnown: false) ??
+                    StateNote.For(connection, isKnown: false, isChosen: false) ??
+                    Display.Unavailable,
+
+                // The levels apply only in Custom. In another mode they are left over from the
+                // last time it was used.
+                performance?.Mode.Zone1PerformanceMode is "Custom"
+                    ? $"CPU {Display.Text(performance.CpuLevel)} · GPU {Display.Text(performance.GpuLevel)}"
+                    : null),
+            new DiagnosticItem("Performance last read", LastReadPerformance(connection))
+        ];
+    }
+
+    /// <summary>
+    /// The mode of the last reading, in full. It also names two halves that disagree, which are
+    /// not a mode in use.
+    /// </summary>
+    public static string LastReadPerformance(RuntimeConnection connection)
+    {
+        if (connection.Performance is not { } state)
+        {
+            return Display.Unavailable;
+        }
+
+        string mode = state.Mode.Zone1PerformanceMode;
+        string summary = mode != state.Mode.Zone2PerformanceMode
+            ? $"Zone 1 {mode} · Zone 2 {state.Mode.Zone2PerformanceMode}"
+            : mode == "Custom"
+                ? $"Custom · CPU {state.CpuLevel} · GPU {state.GpuLevel}"
+                : mode;
+        return connection.IsOnline ? summary : $"Last reported · {summary}";
+    }
+
+    private static DiagnosticItem Metric(
+        string label,
+        TelemetryMetricDto<double>? metric,
+        string format,
+        string unit) =>
+        new(label, Display.Metric(metric, format, unit), Display.MetricDetail(metric));
+
+    /// <summary>Stale telemetry is never presented as live.</summary>
+    private static (string Text, StatusTone Tone) Freshness(RuntimeConnection connection)
+    {
+        if (connection.Telemetry is null)
+        {
+            return ("No telemetry yet", StatusTone.Muted);
+        }
+
+        if (!connection.IsOnline)
+        {
+            return ("Last known — Runtime Core offline", StatusTone.Muted);
+        }
+
+        bool isSession = Observation(connection) == SessionObservationScope.Current;
+        string? age = connection.TelemetryAge is { } value ? $" — {value.TotalSeconds:0} s old" : null;
+        if (connection.IsTelemetryStale)
+        {
+            return isSession
+                ? ($"Stale{age}", StatusTone.Warning)
+                : ($"Last known telemetry · {Display.ThermalSession(connection.RuntimeStateName)}",
+                    StatusTone.Muted);
+        }
+
+        // A fresh sample without a running session is a monitoring read, not a live session. The
+        // age is still reported because it is true and useful; only the claim changes.
+        return isSession ? ($"Live{age}", StatusTone.Good) : ($"Monitoring{age}", StatusTone.Muted);
+    }
+
+    private static DiagnosticItem SessionTelemetry(RuntimeConnection connection)
+    {
+        RuntimeStatusDto? status = connection.Status;
+        SessionObservationScope observation = Observation(connection);
+        if (status is null)
+        {
+            return new DiagnosticItem(
+                "Session telemetry", Display.Unavailable, null, StatusTone.Muted);
+        }
+
+        // Distinct from stopped. A runtime that never ran a session has no last one to report.
+        if (!Display.HasThermalSessionEvidence(status))
+        {
+            return observation == SessionObservationScope.LastReported
+                ? new DiagnosticItem(
+                    "Last reported telemetry",
+                    Display.LastReportedNoSessionTelemetry,
+                    Display.LastReportedNoSessionTelemetryDetail,
+                    StatusTone.Muted)
+                : new DiagnosticItem(
+                    "Session telemetry",
+                    Display.NoSessionTelemetry,
+                    Display.NoSessionTelemetryDetail,
+                    StatusTone.Muted);
+        }
+
+        return new DiagnosticItem(
+            observation switch
+            {
+                SessionObservationScope.Starting => "Session telemetry · session starting",
+                SessionObservationScope.Stopping => "Session telemetry · session stopping",
+                SessionObservationScope.LastReported => "Last reported telemetry",
+                SessionObservationScope.LastSession => "Last session telemetry",
+                _ => "Session telemetry"
+            },
+            status.TelemetryHealth is { } health
+                ? health.IsHealthy ? "Healthy" : health.Kind
+                : Display.Unavailable,
+            status.TelemetryHealth?.Reason,
+            observation == SessionObservationScope.Current
+                ? Display.HealthTone(status.TelemetryHealth)
+                : StatusTone.Muted);
+    }
+
+    private static string TargetDetail(RuntimeConnection connection, bool hasTarget)
+    {
+        bool hasNumber = connection.Status?.CurrentEffectiveFanTargetRpm is not null;
+        if (connection.IsFixedInForce && !hasNumber)
+        {
+            return "Runtime Core reports a Fixed profile but no commanded target.";
+        }
+
+        if (hasTarget)
+        {
+            return hasNumber
+                ? "Target commanded by Runtime Core."
+                : "Runtime Core has not reported a commanded target.";
+        }
+
+        return !connection.IsOnline ? "No current target — Runtime Core is offline."
+            : connection.IsFixedInForce ? "Not known. A Fixed speed may still be on."
+            : !connection.ServiceAnswers && connection.RuntimeStateName is not "Faulted"
+                ? "Not known. The service does not answer."
+            : connection.RuntimeStateName switch
+            {
+                "EmergencyHandoff" => "No current target — firmware Auto owns cooling.",
+                "Faulted" =>
+                    "No current target — cooling ownership is uncertain; see Last failure.",
+                "Starting" or "Stopping" =>
+                    "No current target is shown while cooling ownership is changing.",
+                _ => "No current fan target is available."
+            };
+    }
+
+    /// <summary>One word when both fans agree, otherwise each fan by itself.</summary>
+    private static string FirmwareFanMode(RuntimeConnection connection) =>
+        connection.KnownState?.Mode is not { } mode ? Display.Unavailable
+        : mode.Zone1FanMode == mode.Zone2FanMode ? Display.Text(mode.Zone1FanMode)
+        : $"Fan 1 {Display.Text(mode.Zone1FanMode)}, fan 2 {Display.Text(mode.Zone2FanMode)}";
+
+    /// <summary>
+    /// The firmware's Auto/Manual flag as the last watchdog check saw it, not a measured speed.
+    /// </summary>
+    private static DiagnosticItem WatchdogFanMode(RuntimeConnection connection)
+    {
+        RuntimeRazerModeStateDto? watchdog = connection.Status?.LastRazerWatchdogState;
+        bool isPast = watchdog is not null &&
+            (Observation(connection) != SessionObservationScope.Current || !connection.ServiceAnswers);
+        return new DiagnosticItem(
+            isPast ? "Last watchdog fan mode" : "Watchdog fan mode",
+            watchdog is null ? Display.Unavailable
+                : watchdog.IsKnownAuto ? "Auto"
+                : watchdog.IsAuto ? "Auto (unconfirmed)"
+                : watchdog.Zone1FanMode,
+            null,
+            isPast || watchdog is null ? StatusTone.Muted : StatusTone.Neutral);
+    }
+
+    private static SessionObservationScope Observation(RuntimeConnection connection) =>
+        Display.SessionObservation(connection.IsOnline, connection.RuntimeStateName);
+}

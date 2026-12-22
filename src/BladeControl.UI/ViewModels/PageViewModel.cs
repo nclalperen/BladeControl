@@ -26,15 +26,13 @@ public abstract class PageViewModel : ObservableObject
         CancellationToken lifetime,
         string key,
         string title,
-        string subtitle,
-        string glyph)
+        string subtitle)
     {
         Connection = connection ?? throw new ArgumentNullException(nameof(connection));
         Lifetime = lifetime;
         Key = key;
         Title = title;
         Subtitle = subtitle;
-        Glyph = glyph;
     }
 
     public RuntimeConnection Connection { get; }
@@ -47,9 +45,6 @@ public abstract class PageViewModel : ObservableObject
     public override string ToString() => Title;
 
     public string Subtitle { get; }
-
-    /// <summary>Path geometry for the navigation rail icon.</summary>
-    public string Glyph { get; }
 
     /// <summary>
     /// The chart this page shows, or null for pages that show none.
@@ -142,14 +137,22 @@ public abstract class PageViewModel : ObservableObject
     {
     }
 
-    public void ClearStatus()
+    /// <param name="keepsOrder">
+    /// True when nothing took the place of the message. The panel shows the newest message of all,
+    /// so without it a mere look at the laptop would hide a cooling failure that still stands.
+    /// </param>
+    public void ClearStatus(bool keepsOrder = false)
     {
         bool hadMessage = _statusMessage is not null;
         bool hadResult = hadMessage || _spokenResult is not null;
         _statusMessage = null;
         _claim = null;
         _spokenResult = null;
-        AdvanceStatusRevision();
+        if (!keepsOrder)
+        {
+            AdvanceStatusRevision();
+        }
+
         if (hadMessage)
         {
             Raise(nameof(StatusMessage));
@@ -383,7 +386,7 @@ public abstract class PageViewModel : ObservableObject
             await Connection.PollOnceAsync(Lifetime).ConfigureAwait(true);
             if (!outcome.Succeeded)
             {
-                // The error is marked again below: Restore, Refresh or another change on this page
+                // The error is marked again below: Refresh or another change on this page
                 // can have cleared it since, and a refusal without it would look like a success.
                 if (describeWorkedAnyway() is { } worked)
                 {

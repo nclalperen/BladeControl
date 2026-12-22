@@ -93,8 +93,7 @@ public sealed class PerformanceViewModel : PageViewModel
             lifetime,
             "Performance",
             "Performance",
-            "Power policy applied through Runtime Core",
-            Icons.Performance)
+            "Power policy applied through Runtime Core")
     {
         Modes =
         [
@@ -136,7 +135,6 @@ public sealed class PerformanceViewModel : PageViewModel
         ];
 
         ApplyCommand = new AsyncRelayCommand(ApplyAsync, () => CanApply);
-        RestoreCommand = new RelayCommand(RestoreFromCurrent, () => _hasCurrentState);
         RefreshCommand = new AsyncRelayCommand(RefreshFromRuntimeAsync, () => Connection.CanRefreshProfiles);
         SyncSelectionFlags();
 
@@ -154,8 +152,6 @@ public sealed class PerformanceViewModel : PageViewModel
     public IReadOnlyList<PolicyOptionViewModel> GpuLevels { get; }
 
     public AsyncRelayCommand ApplyCommand { get; }
-
-    public RelayCommand RestoreCommand { get; }
 
     public AsyncRelayCommand RefreshCommand { get; }
 
@@ -201,22 +197,7 @@ public sealed class PerformanceViewModel : PageViewModel
         ? $"Custom · CPU {_selectedCpuLevel} · GPU {_selectedGpuLevel}"
         : Display.Text(_selectedMode);
 
-    public string CurrentSummary
-    {
-        get
-        {
-            string summary = !_hasCurrentState
-                ? Display.Unavailable
-                : !string.Equals(_currentMode, _currentZone2Mode, StringComparison.Ordinal)
-                    ? $"Zone 1 {_currentMode} · Zone 2 {_currentZone2Mode}"
-                    : string.Equals(_currentMode, "Custom", StringComparison.Ordinal)
-                        ? $"Custom · CPU {_currentCpuLevel} · GPU {_currentGpuLevel}"
-                        : _currentMode;
-            return !Connection.IsOnline && _hasCurrentState
-                ? $"Last reported · {summary}"
-                : summary;
-        }
-    }
+    public string CurrentSummary => CurrentReadings.LastReadPerformance(Connection);
 
     public bool HasPendingChanges => _hasCurrentState &&
         (!string.Equals(_currentMode, _currentZone2Mode, StringComparison.Ordinal) ||
@@ -265,10 +246,6 @@ public sealed class PerformanceViewModel : PageViewModel
     public bool HasRefreshBlockedReason => RefreshBlockedReason is not null;
 
     private bool IsModeKnown => InUse.Performance(Connection) is not null;
-
-    /// <summary>The levels a Custom apply would send. Used by the dashboard quick action.</summary>
-    public (string CpuLevel, string GpuLevel) CustomLevels =>
-        (_selectedCpuLevel, _selectedGpuLevel);
 
     public bool CanApplyCustomSelection =>
         _pendingInitialized &&
@@ -402,7 +379,6 @@ public sealed class PerformanceViewModel : PageViewModel
             nameof(CanApplyCustomSelection));
         RaiseNotes();
         ApplyCommand.RaiseCanExecuteChanged();
-        RestoreCommand.RaiseCanExecuteChanged();
         RefreshCommand.RaiseCanExecuteChanged();
     }
 
@@ -416,8 +392,7 @@ public sealed class PerformanceViewModel : PageViewModel
     public override void Activate() => Refresh();
 
     /// <summary>
-    /// Takes back a choice that was not applied. Unlike <see cref="RestoreFromCurrent"/> it leaves
-    /// every message where it is.
+    /// Takes back a choice that was not applied. Every message stays where it is.
     /// </summary>
     public void Undo()
     {
@@ -425,18 +400,6 @@ public sealed class PerformanceViewModel : PageViewModel
         {
             SynchronizePendingFromCurrent(state);
         }
-    }
-
-    /// <summary>Discards the pending selection and mirrors what the hardware reports today.</summary>
-    public void RestoreFromCurrent()
-    {
-        if (!_hasCurrentState)
-        {
-            return;
-        }
-
-        Undo();
-        ClearStatus();
     }
 
     private async Task ApplyAsync()
@@ -473,7 +436,7 @@ public sealed class PerformanceViewModel : PageViewModel
 
     private async Task RefreshFromRuntimeAsync()
     {
-        ClearStatus();
+        ClearStatus(keepsOrder: true);
         bool succeeded = await Connection.RefreshProfilesNowAsync(Lifetime).ConfigureAwait(true);
         if (succeeded && Connection.Performance is { } state)
         {

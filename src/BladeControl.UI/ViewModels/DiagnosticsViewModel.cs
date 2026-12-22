@@ -224,18 +224,21 @@ public sealed class DiagnosticsViewModel : PageViewModel
             lifetime,
             "Diagnostics",
             "Diagnostics",
-            "Provenance, health and the runtime event stream",
-            Icons.Diagnostics)
+            "Provenance, health and the runtime event stream")
     {
         _copyToClipboard = copyToClipboard;
+        Readings = new DiagnosticGroup("Readings");
+        CoolingAndPerformance = new DiagnosticGroup("Cooling and performance");
         Runtime = new DiagnosticGroup("Runtime");
         Razer = new DiagnosticGroup("Razer");
         Qualification = new DiagnosticGroup("Most recent thermal ownership qualification");
         Telemetry = new DiagnosticGroup("Telemetry");
         PawnIo = new DiagnosticGroup("PawnIO");
         Scheduler = new DiagnosticGroup("Scheduler");
-        Groups = [Runtime, Razer,
-            Qualification, Telemetry, PawnIo, Scheduler];
+        Groups =
+        [
+            Readings, CoolingAndPerformance, Runtime, Razer, Qualification, Telemetry, PawnIo, Scheduler
+        ];
         Events = new ReadOnlyObservableCollection<RuntimeEventViewModel>(_events);
         FilteredEvents = [];
         EventKinds = new ReadOnlyObservableCollection<string>(_kinds);
@@ -247,6 +250,12 @@ public sealed class DiagnosticsViewModel : PageViewModel
         Connection.EventsReceived += OnEventsReceived;
         Connection.EventStreamReset += OnEventStreamReset;
     }
+
+    /// <summary>What was measured last.</summary>
+    public DiagnosticGroup Readings { get; }
+
+    /// <summary>What drives the fans, and which mode is on.</summary>
+    public DiagnosticGroup CoolingAndPerformance { get; }
 
     public DiagnosticGroup Runtime { get; }
 
@@ -459,7 +468,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
         RuntimeStatusDto? status = Connection.Status;
         // State snapshots survive a transport loss. Keep current-versus-retained classification
         // behind Display so offline Running and transition states cannot silently fall through
-        // as current here while the dashboard calls the same readings historical.
+        // as current here while another row calls the same readings historical.
         SessionObservationScope observation = Display.SessionObservation(
             Connection.IsOnline,
             status?.State);
@@ -487,6 +496,8 @@ public sealed class DiagnosticsViewModel : PageViewModel
         RuntimeTelemetryCapabilitiesDto? capabilities = doctor?.Capabilities;
         RuntimePawnIoProvenanceDto? pawnIo = doctor?.PawnIoProvenance;
 
+        Readings.Replace(CurrentReadings.Sensors(Connection));
+        CoolingAndPerformance.Replace(CurrentReadings.CoolingAndPerformance(Connection));
         Runtime.Replace(
         [
             new DiagnosticItem(
@@ -555,7 +566,9 @@ public sealed class DiagnosticsViewModel : PageViewModel
             new DiagnosticItem(
                 "Last failure",
                 Display.Text(status?.LastFailureReason),
-                null,
+                !Connection.IsOnline && !string.IsNullOrWhiteSpace(status?.LastFailureReason)
+                    ? "Runtime Core is offline; this is the last failure it reported."
+                    : null,
                 !Connection.IsOnline
                     ? StatusTone.Muted
                     : string.IsNullOrWhiteSpace(status?.LastFailureReason)
@@ -694,9 +707,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
                     TelemetryOrigin.DiagnosticSnapshot => "Diagnostic acquisition",
                     _ => Display.Unavailable
                 },
-                "Which acquisition path produced the most recently reported reading. Moved here from the " +
-                "dashboard, where the distinction was engineering vocabulary rather than " +
-                "something a user could act on."),
+                "Which acquisition path produced the most recently reported reading."),
             new DiagnosticItem(
                 "LibreHardwareMonitor",
                 Display.Text(capabilities?.LibreHardwareMonitorVersion)),

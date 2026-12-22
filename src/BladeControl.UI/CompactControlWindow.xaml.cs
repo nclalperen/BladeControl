@@ -24,7 +24,8 @@ public partial class CompactControlWindow : Window
         ArgumentNullException.ThrowIfNull(viewModel);
         InitializeComponent();
         DataContext = viewModel;
-        Panel.FullWindowRequested += page => FullWindowRequested?.Invoke(page);
+        Panel.PageRequested += page => FullWindowRequested?.Invoke(page);
+        Panel.OtherWindowRequested += () => FullWindowRequested?.Invoke(null);
 
         // Stop is in the first line, what it ends and what started it are below.
         FocusKeeper.SetHome(FirstLine, Panel.DynamicChoice);

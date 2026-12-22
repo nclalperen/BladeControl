@@ -34,13 +34,14 @@ curves, performance/fan applies, and thermal-session start/stop. Diagnostics is 
 and there is no raw, force, unsafe, or debug-console surface.
 
 The GUI presents two surfaces over one shell. The compact daily-use control panel is the
-default; the sidebar application described below is the full window. Both
+default; the application with the pages described below is the full window. Both
 share a single `ShellViewModel`, a single `RuntimeConnection`, and therefore a single
 polling loop — see [Compact control panel](#compact-control-panel).
 
-The full window uses a persistent sidebar for Dashboard, Performance, Fans & Thermal,
-Monitoring, Diagnostics, and Settings. Its near-black/charcoal theme uses restrained green
-accents, rounded cards, and distinct good, warning, danger, selected, pending, and disabled
+The full window has four pages, with their names at the top: Curve, Charts, Diagnostics, and
+Settings. On its right side, beside every page, is the same control panel as in the small window.
+Every control for the fans, the modes and the levels is there and nowhere else. Its
+near-black/charcoal theme uses restrained green accents, rounded cards, and distinct good, warning, danger, selected, pending, and disabled
 states. The window opens at 1400 x 940 the first time, or as large as the
 free part of its screen, and after that at the size and place it had last. It resizes down to
 1000 x 692, or to the free part of a screen with less room. If its place is on no screen any more, it
@@ -104,12 +105,12 @@ visible rather than being hidden.
 
 ### What the messages promise
 
-- **The first line of both windows says who controls the fans.** It is above every page and never
+- **The first line of both windows says who controls the fans.** It is on top of the panel and never
   scrolls away. It names an owner only when the service confirmed one and the last look at the fans
   is not too old; otherwise it says that this is not known. While Dynamic runs it has a Stop
   button. An emergency, a fault, or a lost service fills it with color, with Stop Dynamic or
   Reconnect. A screen reader and the Windows notification use the same words.
-- **Fixed ignores temperature.** While Fixed is chosen, the compact panel and Fans & Thermal say
+- **Fixed ignores temperature.** While Fixed is chosen, the panel says
   that it does not watch temperature and that the laptop's own slowdown and shutdown protection
   still works. While it is in force, or may be, the first line says so.
 - **After an emergency, the only advice is to restart Windows.** The runtime refuses fan and
@@ -129,43 +130,23 @@ visible rather than being hidden.
 
 ## Pages
 
-### Dashboard
-
-The Dashboard is the at-a-glance operating view. It presents only data supplied over IPC:
-
-- CPU package temperature, package power, and utilization when available;
-- GPU temperature, power, and utilization when available;
-- connection, runtime state, session ID, telemetry freshness/health, scheduler health,
-  and thermal-session state;
-- Runtime Core's effective fan target, firmware Auto/Manual state, and separately labelled
-  firmware-reported fan values;
-- current performance mode and CPU/GPU levels.
-
-Quick actions apply Balanced, Silent, or the Custom selection from the Performance page,
-and start or stop Dynamic Cooling. Every action uses the shared safety gates. A fault or an
-emergency handoff is in the first line, above every page.
-
-While Runtime State is Stopped, the watchdog, telemetry, and scheduler tiles describe the
-finished session rather than a current fault: they are relabelled "Last watchdog
-observation", "Last session telemetry", and "Last session scheduler" and shown muted, so a
-Balanced+Manual watchdog reading, stale thermal telemetry, or a degraded scheduler count
-left over from a successful stop is not mistaken for a live problem. This matches the
-wording the CLI already uses. Provider-only GUI monitoring telemetry is a separate,
-genuinely live reading and stays presented as such.
+The pages show; the panel beside them changes. The whole text of a result that the panel shows in a
+few words is above every page. An older settings file can name a page that is gone, such as
+Dashboard; the window then opens on Curve.
 
 ### Performance
 
-The page shows current and pending policy, initializes pending state from the first actual
-Runtime report, and supports explicit refresh and restore-from-current. Synchronization is
-read-only and never applies a profile. A mode or level changed by a shortcut or other
+The panel initializes its selection from the first actual Runtime report. **Refresh**, in the full
+window only, reads the mode and the fans again. Synchronization is read-only and never applies a
+profile. A mode or level changed by a shortcut or other
 software while Dynamic runs is read again, and the selection follows it unless a choice is
 waiting to be applied. A change made by another client, such as the command line, is read
 again whether or not Dynamic runs. A read that fails is tried again on the next poll. After an
-emergency, when the runtime refuses reads, the page shows the state the handoff read back. After
+emergency, when the runtime refuses reads, the panel shows the state the handoff read back. After
 a fault it refuses them too and names no state, so both windows show the mode and levels as
 unknown and tick none.
 
-What the page offers and what Runtime Core accepts are the same list, `PerformanceLevelPolicy`:
+What the panel offers and what Runtime Core accepts are the same list, `PerformanceLevelPolicy`:
 
 | Choice | Selectable and accepted |
 | --- | --- |
@@ -181,18 +162,21 @@ Overclock is not listed. If Runtime Core reports it, or the two zones disagree, 
 is shown without substituting Balanced and Apply remains blocked until the user deliberately
 chooses a listed mode and levels. Apply is available only while Runtime Core is `Stopped`.
 
-### Fans & Thermal
+### Cooling
 
-The page separates three cooling concepts:
+The panel separates three cooling concepts:
 
-- **Firmware Auto** sends the typed Auto fan profile while the runtime is stopped.
+- **Firmware** sends the typed Auto fan profile while the runtime is stopped.
 - **Fixed** sends explicit Fan 1 and Fan 2 targets from 2000 through 5000 RPM in 100-RPM
-  increments. Linking both controls is a UI convenience; both values remain explicit in
-  the typed request. The sliders start from the speeds in force, if any.
-- **Dynamic Curve** starts and stops Runtime Core's closed-loop controller and displays
-  session state, active curve, effective target, and telemetry health.
+  increments. **Link fans**, in the full window only, keeps both on one speed or sets them apart;
+  both values remain explicit in the typed request. The sliders start from the speeds in force, if
+  any.
+- **Dynamic** starts and stops Runtime Core's closed-loop controller.
 
-The curve editor loads Runtime Core's immutable `default` CPU/GPU document and supports
+### Curve
+
+The curve editor loads Runtime Core's immutable `default` CPU/GPU document as soon as the service
+answers, whichever page is open, and supports
 local point editing, add/remove, validation, preview, reload, and JSON copy. Each CPU and
 GPU curve requires at least two points, temperatures strictly increase and remain above
 0 C and below 120 C, RPM never decreases, and dynamic targets are 3000-5000 RPM in
@@ -206,9 +190,9 @@ See [GUI backend needs](gui-backend-needs.md#2-add-typed-saveselect-support-for-
 `0x0D81` is shown only as firmware-reported fan state/value. It is not called Actual RPM,
 Physical fan RPM, or Tachometer. Runtime Core's commanded value is labelled Fan Target.
 
-### Monitoring
+### Charts
 
-Monitoring renders lightweight real-time charts from IPC samples only:
+The Charts page renders lightweight real-time charts from IPC samples only:
 
 - CPU package and GPU temperature;
 - effective fan target;
@@ -227,6 +211,11 @@ and offline/stale data pauses with an explicit label.
 
 Diagnostics is a read-only health and provenance surface with these groups:
 
+- **Readings:** temperature, power and utilization of CPU and GPU, how fresh they are, and the
+  telemetry health of the thermal session.
+- **Cooling and performance:** thermal session, fan target, the firmware's fan mode and reported fan
+  state, the last watchdog observation, the mode in use with its levels in Custom, and the mode as it
+  was last read.
 - **Runtime:** connection, pipe, state, session, active profile, protocol, event count,
   failure, emergency status, and the runtime version, as the runtime itself reports it.
 - **Razer:** HID availability, watchdog zones, zone agreement, known Auto/Manual state,
@@ -247,6 +236,13 @@ structured decision, watchdog, exchange, timing, result, and session detail can 
 expanded. **Refresh diagnostics** explicitly runs fresh provider qualification and the
 full firmware diagnostic snapshot; ordinary monitoring never runs that heavyweight read.
 Copy Diagnostics creates a text snapshot. There is no hardware-write console.
+
+While Runtime State is Stopped, the watchdog, telemetry, and scheduler rows describe the finished
+session rather than a current fault: they are called "Last watchdog fan mode", "Last session
+telemetry", and "Last session scheduler" and shown muted, so a Balanced+Manual watchdog reading,
+stale thermal telemetry, or a degraded scheduler count left over from a successful stop is not
+mistaken for a live problem. Provider-only GUI monitoring telemetry is a separate, genuinely live
+reading and is called "Monitoring".
 
 ## Compact control panel
 
@@ -280,19 +276,19 @@ warning about a Fixed that is only chosen, and the button that applies the open 
 place below the part that scrolls, so nothing can cover them.
 
 Performance offers Balanced, Silent, and Custom. Balanced and Silent apply immediately
-through one typed request; Custom shows the same CPU and GPU levels as the
-[Performance page](#performance), of which Runtime Core accepts the same few, and requires an
-explicit Apply. Undo takes back a Custom that was not applied. Every apply is single-flight,
+through one typed request; Custom shows the CPU and GPU levels that
+[Runtime Core accepts](#performance) and requires an explicit Apply. Undo takes back a Custom that was not applied. Every apply is single-flight,
 permitted only while Runtime State is Stopped, never retried automatically, followed by an authoritative refresh, and — on failure — reverted to the
 state Runtime Core actually reports.
 
 Cooling offers Firmware, Fixed, and Dynamic. Fixed has one slider for both fans, over
-2000–5000 RPM in 100-RPM increments, or one for each fan while they have different speeds;
+2000–5000 RPM in 100-RPM increments, or one for each fan while they have different speeds or are not linked;
 dragging it performs no hardware write and the explicit Apply sends exactly one typed request.
 Dynamic exposes readiness-gated Start; Stop is in the first line. The GUI runs no thermal algorithm of its own.
 
-Settings, Diagnostics and Full window at the bottom open the full window there. The full window
-is created lazily on first request, so there is never a second `MainWindow`, `RuntimeConnection`, or polling loop. While the advanced surface is hidden, the Monitoring
+Settings, Diagnostics and Full window at the bottom open the full window there; in the full window the
+last one is Small panel and leads back. The full window
+is created lazily on first request, so there is never a second `MainWindow`, `RuntimeConnection`, or polling loop. While it is hidden, its
 charts stop repainting but telemetry history keeps recording, so switching surfaces loses
 no samples. The panel's own graph does not depend on it. Hiding or exiting the GUI never stops Runtime thermal control.
 
@@ -331,7 +327,7 @@ UI-only preferences are stored as version-2 JSON at:
 The file contains the full window's width, height, place and maximized state, selected page, close-to-tray
 preference, the 60/120-second monitoring range, `LaunchMode` (Compact or Full), and
 `CompactCloseBehavior` (Hide or Exit). The Settings page of the full window changes the last two,
-the close-to-tray preference and the start with Windows. Defaults are 1400 x 940, Dashboard, close to tray
+the close-to-tray preference and the start with Windows. Defaults are 1400 x 940, Curve, close to tray
 enabled, a 120-second graph window, `LaunchMode = Compact`, and
 `CompactCloseBehavior = Hide`. A size saved before file version 4 is dropped once, so that it does
 not hold back the larger window; everything else in such a file stays.
