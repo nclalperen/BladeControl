@@ -334,8 +334,9 @@ internal static class Program
                 camera.SaveAsIs(window, $"focus-{place.ToLowerInvariant()}-{words}");
             }
 
-            // Keeps the mark out of the ordinary pictures that follow.
-            Keyboard.Focus(window);
+            // Keeps the mark out of the ordinary pictures that follow. Focusing the window is not
+            // enough: it gives the focus back to the control that had it last.
+            Keyboard.ClearFocus();
         }
 
         // The next reading, half a second later.

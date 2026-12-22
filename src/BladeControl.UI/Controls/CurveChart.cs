@@ -161,9 +161,9 @@ public sealed class CurveChart : FrameworkElement
                 Line($"{chip}Brush", picture.IsInUse ? 2.5 : 1.25, chip == ChartLine.Gpu),
                 path);
 
-            // Between the last two speeds the two curves are furthest from everything else.
-            Point upper = places[^1];
-            Point lower = places.LastOrDefault(place => place.Y > upper.Y + 1, upper);
+            // In the middle of the curve, on the side away from the other one.
+            Point upper = places[Math.Min((places.Length / 2) + 1, places.Length - 1)];
+            Point lower = places[places.Length / 2];
             FormattedText name = SmallText.Create(this, chip == ChartLine.Cpu ? "CPU" : "GPU");
             name.SetForegroundBrush(Find($"{chip}Brush"));
             bool isLeft = chip == ChartLine.Gpu;
@@ -171,7 +171,7 @@ public sealed class CurveChart : FrameworkElement
                 name,
                 new Point(
                     ((upper.X + lower.X) / 2) + (isLeft ? -8 - name.Width : 8),
-                    ((upper.Y + lower.Y) / 2) - (name.Height / 2)));
+                    ((upper.Y + lower.Y) / 2) - (isLeft ? name.Height : 0)));
         }
 
         void DrawFlat(int rpm)

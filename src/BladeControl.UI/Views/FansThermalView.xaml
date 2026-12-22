@@ -22,6 +22,7 @@
                 <StackPanel>
                     <DockPanel Margin="0,0,0,10">
                         <ToggleButton DockPanel.Dock="Right" Content="Curve points" VerticalAlignment="Top" Margin="12,0,0,0"
+                                      Foreground="{StaticResource TextPrimaryBrush}"
                                       IsChecked="{Binding ShowsPoints}" Click="OnCurvePointsClick" />
                         <StackPanel>
                             <TextBlock Text="What the fans are asked for" Style="{StaticResource SectionTitleTextStyle}" />
