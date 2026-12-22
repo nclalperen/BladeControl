@@ -211,7 +211,8 @@ Monitoring renders lightweight real-time charts from IPC samples only:
 
 History is an in-memory fixed-capacity ring sized for approximately two samples per
 second and at most 120 seconds. The user can select a 60- or 120-second window and clear
-the history. Duplicate or out-of-order timestamps are ignored, unavailable metrics become
+the history. The compact panel keeps 120 seconds of its own whatever is selected here, and Clear
+empties both. Duplicate or out-of-order timestamps are ignored, unavailable metrics become
 gaps, and the page identifies authoritative thermal-session, provider-only, and explicit
 diagnostic-snapshot sources. Nothing is written to disk, no history grows without bound,
 and offline/stale data pauses with an explicit label.
@@ -252,8 +253,20 @@ it is DPI- and multi-monitor-aware. It is hidden from the taskbar, Escape hides 
 header is drag-movable.
 
 It shows the BladeControl identity, Runtime Online/Offline, temperature, power and load of CPU
-and GPU, the fan target that was asked for, and a telemetry caption that distinguishes live
-monitoring from stale or last-session data.
+and GPU, and the fan target that was asked for. Readings that are too old are grey, with the time
+they are from; for a missing one it says when the last one was.
+
+Below them is one line for each chip, from 40 to 100 °C, with a white mark. While Dynamic runs the
+mark is where the laptop takes over if the chip stays that hot, and the line is yellow from where
+the fans run at full speed. In every other state it is where the chip slows itself down, and nothing
+is yellow. The numbers are the ones Runtime Core reports as in force; the app has none of its own.
+Without a number there is no mark but "not known", and without the service no line at all. While
+stopped, the GPU's number counts only once it belongs to the mode that is on, which takes about ten
+seconds after the panel was opened or the mode was changed.
+
+The last two minutes of both temperatures fill what room is left. When it gets tight the graph goes
+first, then the lines, for which one row of words stands in, and then the space around the dividing
+lines. A message also takes the graph's place.
 
 Only one part is open at a time: the Custom levels, the Fixed speed, or Dynamic. The one asked for
 last opens, and the other becomes one line with a button that opens it. The newest result, the
@@ -275,7 +288,7 @@ Dynamic exposes readiness-gated Start; Stop is in the first line. The GUI runs n
 Settings, Diagnostics and Full window at the bottom open the full window there. The full window
 is created lazily on first request, so there is never a second `MainWindow`, `RuntimeConnection`, or polling loop. While the advanced surface is hidden, the Monitoring
 charts stop repainting but telemetry history keeps recording, so switching surfaces loses
-no samples. Hiding or exiting the GUI never stops Runtime thermal control.
+no samples. The panel's own graph does not depend on it. Hiding or exiting the GUI never stops Runtime thermal control.
 
 ## Notification area behavior
 
@@ -327,8 +340,9 @@ connection. It uses the in-memory client, so it needs no service and cannot reac
 
 CI runs it on every push and keeps the result for 14 days as the `interface-pictures` artifact.
 Nothing compares the pictures. The job fails if a window does not draw, if the small panel is not
-692 high, or if a warning, a message or the button that applies something is not whole and in view,
-in every mix of choices and refusals. The same artifact has
+692 high, if its middle part has to scroll at that height, or if a warning, a message or the button
+that applies something is not whole and in view, in every mix of choices and refusals. It also fails
+if the panel says anything about a limit that the state does not allow. The same artifact has
 `names.md`, which lists every control a screen reader would announce with no name, a bare symbol,
 or an internal type name.
 

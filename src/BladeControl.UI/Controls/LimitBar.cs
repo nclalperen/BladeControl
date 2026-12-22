@@ -46,6 +46,64 @@ public sealed class LimitBar : FrameworkElement
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 
+    protected override void OnRender(DrawingContext drawingContext)
+    {
+        base.OnRender(drawingContext);
+        if (Line is not { } line || ActualWidth <= 2 * Edge)
+        {
+            return;
+        }
+
+        double middle = Math.Round(ActualHeight / 2);
+        Brush behind = Find("WindowBackgroundBrush");
+        Track(Coolest, Hottest, Find("BorderStrongBrush"));
+        if (line.FullFans is { } full && full < Hottest)
+        {
+            Track(full, Hottest, Find("WarningBrush"));
+        }
+
+        if (line.Reading is { } reading)
+        {
+            var at = new Point(PlaceOf(reading, ActualWidth), middle);
+            Brush sign = Find(line.IsOld ? "TextMutedBrush" : $"{line.Chip}Brush");
+            TelemetryChart.DrawMark(drawingContext, line.Chip, behind, at, 6);
+            TelemetryChart.DrawMark(drawingContext, line.Chip, sign, at, 4.5);
+        }
+
+        // Last, so that a chip which has reached the mark does not hide it. A mark off the scale
+        // would be at the wrong place, so then only the words have the number.
+        if (line.Mark is >= Coolest and <= Hottest and { } mark)
+        {
+            double left = Math.Round(PlaceOf(mark, ActualWidth) - (MarkWidth / 2));
+            double top = middle - Math.Floor(MarkHeight / 2);
+            drawingContext.DrawRectangle(
+                behind,
+                null,
+                new Rect(left - 1, top, MarkWidth + 2, MarkHeight));
+            drawingContext.DrawRectangle(
+                Find("TextPrimaryBrush"),
+                null,
+                new Rect(left, top, MarkWidth, MarkHeight));
+        }
+
+        void Track(double from, double to, Brush brush)
+        {
+            double left = PlaceOf(from, ActualWidth);
+            drawingContext.DrawRoundedRectangle(
+                brush,
+                null,
+                new Rect(
+                    left,
+                    middle - (Thickness / 2),
+                    PlaceOf(to, ActualWidth) - left,
+                    Thickness),
+                Thickness / 2,
+                Thickness / 2);
+        }
+    }
+
+    private Brush Find(string key) => TryFindResource(key) as Brush ?? Brushes.Transparent;
+
     private sealed class Peer(LimitBar owner) : FrameworkElementAutomationPeer(owner)
     {
         protected override AutomationControlType GetAutomationControlTypeCore() =>

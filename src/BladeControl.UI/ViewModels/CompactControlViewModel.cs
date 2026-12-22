@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using BladeControl.Runtime;
 using BladeControl.UI.Services;
 
 namespace BladeControl.UI.ViewModels;
@@ -135,45 +136,78 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     public string GpuTemperature => _shell.Dashboard.GpuTemperature;
 
     /// <summary>How much the chip draws and how busy it is, as far as either is known.</summary>
-    public string CpuCaption => PowerAndLoad(_shell.Dashboard.CpuPower, _shell.Dashboard.CpuLoad);
+    /// <remarks>Without a temperature it says since when, because that is what counts.</remarks>
+    public string CpuCaption => CaptionFor(
+        Connection.Telemetry?.CpuPackageTemperatureCelsius,
+        _shell.Monitoring.LastCpuTemperatureAt,
+        _shell.Dashboard.CpuPower,
+        _shell.Dashboard.CpuLoad);
 
-    public string GpuCaption =>
-        PowerAndLoad(_shell.Dashboard.GpuPower, _shell.Dashboard.GpuUtilization);
+    /// <inheritdoc cref="CpuCaption"/>
+    public string GpuCaption => CaptionFor(
+        Connection.Telemetry?.GpuTemperatureCelsius,
+        _shell.Monitoring.LastGpuTemperatureAt,
+        _shell.Dashboard.GpuPower,
+        _shell.Dashboard.GpuUtilization);
 
-    public string TelemetryCaption => TelemetryPresentation.Text;
+    // --- How old the readings are, and how close they are to a limit ---------------------
 
-    /// <summary>The first line already says that the readings are old, and needs the room.</summary>
-    public bool ShowsTelemetryCaption => !FirstLine.HasOldReadings;
+    /// <summary>
+    /// The readings are the last ones there were, not what holds now. A service that no longer
+    /// answers cannot vouch for them either.
+    /// </summary>
+    public bool HasOldReadings => Connection.Telemetry is not null &&
+        (Connection.IsTelemetryStale || !Connection.ServiceAnswers);
 
-    public StatusTone TelemetryTone => TelemetryPresentation.Tone;
+    /// <summary>Stands in for power and load, and is null while the readings are of now.</summary>
+    public string? ReadingsNote => Connection.Telemetry is not { } telemetry
+        ? "No readings yet."
+        : HasOldReadings ? $"Old readings, from {Clock(telemetry.Timestamp)}. Not live." : null;
 
-    // --- What the tests ask for and the panel does not show yet ----------------------------
+    public bool HasReadingsNote => ReadingsNote is not null;
 
-    public bool HasOldReadings => Connection.IsTelemetryStale;
+    /// <summary>Null without the service: then nothing is said about limits.</summary>
+    public TakeoverLine? CpuLine => TakeoverLine.Cpu(Connection);
 
-    public string? ReadingsNote => TelemetryCaption;
+    /// <inheritdoc cref="CpuLine"/>
+    public TakeoverLine? GpuLine => TakeoverLine.Gpu(Connection);
 
-    public TakeoverLine? CpuLine => null;
+    public bool ShowsLimits => CpuLine is not null;
 
-    public TakeoverLine? GpuLine => null;
+    /// <summary>The words of both lines in one, for when there is no room to draw them.</summary>
+    public string LimitsText =>
+        string.Join(" · ", new[] { CpuLine?.Spoken, GpuLine?.Spoken }.OfType<string>());
 
-    public bool ShowsLimits => false;
+    public string TakeoverSentence =>
+        "If a chip stays at its white mark for about a second, the laptop takes over and fan " +
+        "control locks.";
 
-    public string LimitsText => string.Empty;
+    /// <summary>Only while Dynamic runs: nobody else follows that rule.</summary>
+    public bool ShowsTakeoverSentence => Connection.ServiceAnswers &&
+        Display.IsLiveSession(Connection.RuntimeStateName) &&
+        (CpuLine?.Mark is not null || GpuLine?.Mark is not null);
 
-    public string TakeoverSentence => string.Empty;
+    /// <summary>The temperatures of the last two minutes.</summary>
+    public ChartViewModel History => _shell.Monitoring.PanelTemperatures;
 
-    public bool ShowsTakeoverSentence => false;
+    /// <summary>
+    /// The first thing to go: for any message, without the service, and whenever the panel has no
+    /// room for it, which the panel decides itself.
+    /// </summary>
+    public bool ShowsHistory =>
+        Connection.ServiceAnswers && !HasOperationMessage && History.HasAnyData;
 
-    public ChartViewModel History => _shell.Monitoring.Temperatures;
+    public string HistoryTitle => HasOldReadings && Connection.Telemetry is { } telemetry
+        ? $"2 minutes up to {Clock(telemetry.Timestamp)}"
+        : "Last 2 minutes";
 
-    public bool ShowsHistory => false;
+    public string HistoryStart => HasOldReadings && Connection.Telemetry is { } telemetry
+        ? Clock(telemetry.Timestamp - MonitoringViewModel.PanelWindow)
+        : $"{MonitoringViewModel.PanelWindow.TotalSeconds:0} s ago";
 
-    public string HistoryTitle => string.Empty;
-
-    public string HistoryStart => string.Empty;
-
-    public string HistoryEnd => string.Empty;
+    public string HistoryEnd => HasOldReadings && Connection.Telemetry is { } telemetry
+        ? Clock(telemetry.Timestamp)
+        : "now";
 
     // --- The FAN tile -------------------------------------------------------------------
     //
@@ -439,48 +473,6 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public StatusTone FooterTone => FooterPresentation.Tone;
 
-    private (string Text, StatusTone Tone) TelemetryPresentation
-    {
-        get
-        {
-            if (Connection.Telemetry is null)
-            {
-                return ("No telemetry yet", StatusTone.Muted);
-            }
-
-            if (!Connection.IsOnline)
-            {
-                return ("Last known telemetry · Runtime Core offline", StatusTone.Muted);
-            }
-
-            // Only Running owns cooling. A fresh provider sample in any other state is a
-            // monitoring snapshot; a stale one is the last observation, never live session
-            // telemetry. Text and tone come from this one classification so they cannot drift.
-            SessionObservationScope observation = Display.SessionObservation(
-                Connection.IsOnline,
-                Connection.RuntimeStateName);
-            if (observation != SessionObservationScope.Current)
-            {
-                string text = observation switch
-                {
-                    SessionObservationScope.Starting =>
-                        "Retained telemetry · session starting",
-                    SessionObservationScope.Stopping =>
-                        "Retained telemetry · session stopping",
-                    SessionObservationScope.LastSession when Connection.IsTelemetryStale =>
-                        $"Last known telemetry · " +
-                            $"{Display.ThermalSession(Connection.RuntimeStateName)}",
-                    _ => "Monitoring snapshot"
-                };
-                return (text, StatusTone.Muted);
-            }
-
-            return Connection.IsTelemetryStale
-                ? ("Telemetry stale", StatusTone.Warning)
-                : ("Live telemetry", StatusTone.Good);
-        }
-    }
-
     private PageViewModel LatestPage =>
         Performance.StatusMessageRevision >= Fans.StatusMessageRevision ? Performance : Fans;
 
@@ -654,7 +646,10 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
         RaiseAll(
             nameof(ConnectionText), nameof(ConnectionTone),
             nameof(CpuTemperature), nameof(GpuTemperature),
-            nameof(TelemetryCaption), nameof(ShowsTelemetryCaption), nameof(TelemetryTone),
+            nameof(HasOldReadings), nameof(ReadingsNote), nameof(HasReadingsNote),
+            nameof(CpuLine), nameof(GpuLine), nameof(ShowsLimits), nameof(LimitsText),
+            nameof(ShowsTakeoverSentence), nameof(ShowsHistory),
+            nameof(HistoryTitle), nameof(HistoryStart), nameof(HistoryEnd),
             nameof(IsBalancedSelected), nameof(IsSilentSelected), nameof(IsCustomSelected),
             nameof(ShowsLevels), nameof(LockedLevels), nameof(HasLockedLevels),
             nameof(BalancedMark), nameof(SilentMark), nameof(CustomMark),
@@ -711,6 +706,28 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             Fans.LinkFans = false;
             move();
         }
+    }
+
+    private string CaptionFor(
+        TelemetryMetricDto<double>? temperature,
+        DateTimeOffset? last,
+        string power,
+        string load) =>
+        HasReadingsNote ? string.Empty
+        : TakeoverLine.ValueOf(temperature) is not null ? PowerAndLoad(power, load)
+        : last is { } at ? $"none since {Clock(at)}"
+        : "no reading yet";
+
+    /// <summary>With the day when it was another one.</summary>
+    private string Clock(DateTimeOffset moment)
+    {
+        DateTime then = moment.LocalDateTime;
+        DateTime today = Connection.Telemetry is { } telemetry && Connection.TelemetryAge is { } age
+            ? (telemetry.Timestamp + age).LocalDateTime
+            : then;
+        return then.ToString(
+            then.Date == today.Date ? "HH:mm:ss" : "d MMM, HH:mm",
+            CultureInfo.CurrentCulture);
     }
 
     private static string PowerAndLoad(string power, string load) => string.Join(", ", new[]

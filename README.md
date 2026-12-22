@@ -69,18 +69,24 @@ with `Escape`.
 │  61.5 °C     52.0 °C     Auto        │
 │  34.2 W,     21.7 W,     the laptop  │
 │  13 % busy   4 % busy    decides     │
+│ CPU ────●─────────┃slows down at 100 │
+│ GPU ──◆─────────┃  slows down at 89  │
 │ ──────────────────────────────────── │
 │ Performance                          │
 │ [✓ Balanced ] Silent    Custom       │
 │ ──────────────────────────────────── │
 │ Cooling                              │
 │ [✓ Firmware ] Fixed    Dynamic       │
-│                                      │
+│ ──────────────────────────────────── │
+│ Last 2 minutes                       │
+│ ⌁ CPU and GPU temperature            │
 │ ● Online  Diagnostics Settings  Full │
 └──────────────────────────────────────┘
 ```
 
-It is always 692 px high; on a screen with less room its middle part scrolls. The fan target
+It is always 692 px high; on a screen with less room its middle part scrolls. The white mark on each
+line is where the chip slows itself down or, while Dynamic runs, where the laptop takes the fans
+over. The numbers come from the service, and without one the panel says "not known". The fan target
 is the column worth explaining. **There is no measured fan speed on this
 machine** — the controller's fan register echoes the last commanded target, LibreHardwareMonitor
 exposes no fan sensors, NVML reports fan speed unavailable, and `Win32_Fan` leaves its speed

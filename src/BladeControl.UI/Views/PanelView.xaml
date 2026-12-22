@@ -5,6 +5,15 @@
              controls:Choice.IsLocked="{Binding Connection.IsLocked}"
              AutomationProperties.Name="Performance and cooling"
              Background="Transparent">
+    <UserControl.Resources>
+        <Style x:Key="ReadingTextStyle" TargetType="TextBlock" BasedOn="{StaticResource CompactMetricTextStyle}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HasOldReadings}" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
@@ -13,8 +22,13 @@
         </Grid.RowDefinitions>
 
         <!-- The only part that gives way. What is below it is never covered and never scrolls. -->
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="18,0,18,6">
+        <ScrollViewer x:Name="Middle" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <!--
+                When it gets tight, first the graph goes, then the two lines with their sentence, for
+                which one row of words stands in, and at last the space around the dividing lines.
+                What has a step must not bind its own Visibility: this panel sets it.
+            -->
+            <controls:RoomStack Margin="18,0,18,6" Room="{Binding ViewportHeight, ElementName=Middle}">
                 <!--
                     The fan figure is deliberately not called a speed: no physical tachometer has
                     been found on this machine, so what is shown is the target that was asked for.
@@ -25,39 +39,97 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
                     <StackPanel Grid.Column="0">
                         <StackPanel Orientation="Horizontal">
                             <Path Data="M 0,4 A 4,4 0 1 1 8,4 A 4,4 0 1 1 0,4 Z" Fill="{StaticResource CpuBrush}"
                                   Margin="0,0,6,0" VerticalAlignment="Center" />
                             <TextBlock Text="CPU" Style="{StaticResource CompactCaptionTextStyle}" />
                         </StackPanel>
-                        <TextBlock Text="{Binding CpuTemperature}" Style="{StaticResource CompactMetricTextStyle}" />
-                        <TextBlock Text="{Binding CpuCaption}" Style="{StaticResource CompactCaptionTextStyle}" />
+                        <TextBlock Text="{Binding CpuTemperature}" Style="{StaticResource ReadingTextStyle}" />
                     </StackPanel>
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding CpuCaption}"
+                               Style="{StaticResource CompactCaptionTextStyle}" />
                     <StackPanel Grid.Column="1">
                         <StackPanel Orientation="Horizontal">
                             <Path Data="M 4.5,0 L 9,4.5 L 4.5,9 L 0,4.5 Z" Fill="{StaticResource GpuBrush}"
                                   Margin="0,0,6,0" VerticalAlignment="Center" />
                             <TextBlock Text="GPU" Style="{StaticResource CompactCaptionTextStyle}" />
                         </StackPanel>
-                        <TextBlock Text="{Binding GpuTemperature}" Style="{StaticResource CompactMetricTextStyle}" />
-                        <TextBlock Text="{Binding GpuCaption}" Style="{StaticResource CompactCaptionTextStyle}" />
+                        <TextBlock Text="{Binding GpuTemperature}" Style="{StaticResource ReadingTextStyle}" />
                     </StackPanel>
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding GpuCaption}"
+                               Style="{StaticResource CompactCaptionTextStyle}" />
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding ReadingsNote}"
+                               Style="{StaticResource CompactCaptionTextStyle}"
+                               Foreground="{StaticResource TextPrimaryBrush}"
+                               Visibility="{Binding HasReadingsNote, Converter={StaticResource BooleanToVisibilityConverter}}" />
                     <StackPanel Grid.Column="2">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="Fan target" Style="{StaticResource CompactCaptionTextStyle}" />
                         </StackPanel>
                         <TextBlock Text="{Binding FanValue}" Style="{StaticResource CompactMetricTextStyle}"
                                    Foreground="{Binding FanTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
-                        <TextBlock Text="{Binding FanCaption}" Style="{StaticResource CompactCaptionTextStyle}" />
+                    </StackPanel>
+                    <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding FanCaption}"
+                               Style="{StaticResource CompactCaptionTextStyle}" />
+                </Grid>
+
+                <!--
+                    How close each chip is to the point where the laptop takes over. The numbers are
+                    the service's, and without one there is no mark.
+                -->
+                <Grid controls:RoomStack.UpTo="1">
+                    <StackPanel x:Name="Limits" Margin="0,7,0,0"
+                                Visibility="{Binding ShowsLimits, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="28" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="112" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="17" />
+                                <RowDefinition Height="17" />
+                                <RowDefinition Height="15" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="{Binding CpuLine.Label}" VerticalAlignment="Center"
+                                       Style="{StaticResource CompactCaptionTextStyle}" />
+                            <controls:LimitBar Grid.Row="0" Grid.Column="1" Line="{Binding CpuLine}" />
+                            <TextBlock Grid.Row="0" Grid.Column="2" Margin="8,0,0,0" VerticalAlignment="Center"
+                                       Text="{Binding CpuLine.Words}"
+                                       AutomationProperties.Name="{Binding CpuLine.Spoken}"
+                                       Style="{StaticResource CompactCaptionTextStyle}"
+                                       Foreground="{StaticResource TextPrimaryBrush}" />
+                            <TextBlock Grid.Row="1" Text="{Binding GpuLine.Label}" VerticalAlignment="Center"
+                                       Style="{StaticResource CompactCaptionTextStyle}" />
+                            <controls:LimitBar Grid.Row="1" Grid.Column="1" Line="{Binding GpuLine}" />
+                            <TextBlock Grid.Row="1" Grid.Column="2" Margin="8,0,0,0" VerticalAlignment="Center"
+                                       Text="{Binding GpuLine.Words}"
+                                       AutomationProperties.Name="{Binding GpuLine.Spoken}"
+                                       Style="{StaticResource CompactCaptionTextStyle}"
+                                       Foreground="{StaticResource TextPrimaryBrush}" />
+                            <controls:LimitScale Grid.Row="2" Grid.Column="1" />
+                        </Grid>
+                        <TextBlock Margin="0,4,0,0" Text="{Binding TakeoverSentence}"
+                                   Style="{StaticResource CompactCaptionTextStyle}"
+                                   Visibility="{Binding ShowsTakeoverSentence, Converter={StaticResource BooleanToVisibilityConverter}}" />
                     </StackPanel>
                 </Grid>
-                <TextBlock Text="{Binding TelemetryCaption}" Margin="0,3,0,0"
-                           Visibility="{Binding ShowsTelemetryCaption, Converter={StaticResource BooleanToVisibilityConverter}}"
-                           Style="{StaticResource CompactCaptionTextStyle}"
-                           Foreground="{Binding TelemetryTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
+                <Grid controls:RoomStack.From="2">
+                    <TextBlock Margin="0,2,0,0" Text="{Binding LimitsText}"
+                               Style="{StaticResource CompactCaptionTextStyle}"
+                               Foreground="{StaticResource TextPrimaryBrush}"
+                               Visibility="{Binding ShowsLimits, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                </Grid>
 
-                <Border Height="1" Margin="0,8,0,8" Background="{StaticResource BorderBrush}" />
+                <Border Height="1" Margin="0,8,0,8" Background="{StaticResource BorderBrush}"
+                        controls:RoomStack.UpTo="2" />
+                <Border Height="1" Margin="0,3,0,3" Background="{StaticResource BorderBrush}"
+                        controls:RoomStack.From="3" />
                 <Grid Margin="0,0,0,6">
                     <TextBlock Text="Performance" Style="{StaticResource SectionTitleTextStyle}" />
                     <TextBlock Text="{Binding Performance.Note}" HorizontalAlignment="Right" VerticalAlignment="Center"
@@ -155,7 +227,10 @@
                            Style="{StaticResource CompactCaptionTextStyle}"
                            Visibility="{Binding HasModeBlockedReason, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
-                <Border Height="1" Margin="0,8,0,8" Background="{StaticResource BorderBrush}" />
+                <Border Height="1" Margin="0,8,0,8" Background="{StaticResource BorderBrush}"
+                        controls:RoomStack.UpTo="2" />
+                <Border Height="1" Margin="0,3,0,3" Background="{StaticResource BorderBrush}"
+                        controls:RoomStack.From="3" />
                 <Grid Margin="0,0,0,6">
                     <TextBlock Text="Cooling" Style="{StaticResource SectionTitleTextStyle}" />
                     <TextBlock Text="{Binding Fans.Note}" HorizontalAlignment="Right" VerticalAlignment="Center"
@@ -272,7 +347,26 @@
                     <Button Grid.Column="1" Content="{Binding ShowCoolingText}" Command="{Binding ShowCoolingCommand}"
                             Style="{StaticResource CompactGhostButtonStyle}" />
                 </Grid>
-            </StackPanel>
+                <Grid controls:RoomStack.UpTo="0">
+                    <Grid x:Name="History"
+                          Visibility="{Binding ShowsHistory, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Border Height="1" Margin="0,8,0,8" Background="{StaticResource BorderBrush}" />
+                        <TextBlock Grid.Row="1" Margin="0,0,0,2" Text="{Binding HistoryTitle}"
+                                   Style="{StaticResource SectionTitleTextStyle}" />
+                        <controls:HistoryGraph Grid.Row="2" MinHeight="84"
+                                               Chart="{Binding History}"
+                                               Revision="{Binding History.Revision}"
+                                               IsOld="{Binding HasOldReadings}"
+                                               Start="{Binding HistoryStart}"
+                                               End="{Binding HistoryEnd}" />
+                    </Grid>
+                </Grid>
+            </controls:RoomStack>
         </ScrollViewer>
 
         <!-- The newest message, the warning about a Fixed not applied yet, and what applies it. -->

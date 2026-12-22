@@ -163,6 +163,7 @@ public sealed class MonitoringViewModel : PageViewModel
     public static readonly TimeSpan PanelWindow = TimeSpan.FromSeconds(120);
 
     private readonly TelemetryHistory _history;
+    private readonly TelemetryHistory _panelHistory = new(PanelWindow);
     private int _windowSeconds = 120;
     private bool _presentationActive;
     private TelemetryOrigin _latestAcceptedOrigin;
@@ -205,6 +206,11 @@ public sealed class MonitoringViewModel : PageViewModel
             new ChartSeriesViewModel(_history[TelemetryHistory.CpuLoadKey], ChartLine.Cpu),
             new ChartSeriesViewModel(_history[TelemetryHistory.GpuUtilizationKey], ChartLine.Gpu));
         Charts = [Temperatures, FanTarget, Power, Utilization];
+        PanelTemperatures = new ChartViewModel(
+            "Temperatures",
+            "°C",
+            new ChartSeriesViewModel(_panelHistory[TelemetryHistory.CpuTemperatureKey], ChartLine.Cpu),
+            new ChartSeriesViewModel(_panelHistory[TelemetryHistory.GpuTemperatureKey], ChartLine.Gpu));
 
         ClearCommand = new RelayCommand(() =>
         {
@@ -215,6 +221,18 @@ public sealed class MonitoringViewModel : PageViewModel
     }
 
     public ChartViewModel Temperatures { get; }
+
+    /// <summary>
+    /// The last two minutes for the small panel. Drawn again with every sample, also while the full
+    /// window is closed.
+    /// </summary>
+    public ChartViewModel PanelTemperatures { get; }
+
+    /// <summary>When a CPU temperature last came, however long ago. Null for never.</summary>
+    public DateTimeOffset? LastCpuTemperatureAt { get; private set; }
+
+    /// <inheritdoc cref="LastCpuTemperatureAt"/>
+    public DateTimeOffset? LastGpuTemperatureAt { get; private set; }
 
     public ChartViewModel FanTarget { get; }
 
@@ -296,6 +314,8 @@ public sealed class MonitoringViewModel : PageViewModel
     public void Clear()
     {
         _history.Clear();
+        _panelHistory.Clear();
+        PanelTemperatures.Invalidate();
         _latestAcceptedOrigin = TelemetryOrigin.None;
         InvalidateCharts();
         RaiseAll(nameof(SourceLabel), nameof(SampleCount), nameof(SampleCountLabel));
@@ -339,6 +359,7 @@ public sealed class MonitoringViewModel : PageViewModel
             Connection.Status?.CurrentProfile)
             ? Connection.Status?.CurrentEffectiveFanTargetRpm
             : null;
+        AppendForThePanel(sample, currentTarget);
         if (!_history.Append(sample, currentTarget))
         {
             return;
@@ -355,6 +376,33 @@ public sealed class MonitoringViewModel : PageViewModel
             InvalidateCharts();
             RaiseAll(nameof(SourceLabel), nameof(SampleCount), nameof(SampleCountLabel));
         }
+    }
+
+    private void AppendForThePanel(ThermalTelemetrySampleDto sample, int? currentTarget)
+    {
+        // The clock was set back. Refusing everything until it has caught up would leave an old
+        // graph standing as the last two minutes.
+        if (_panelHistory.LatestTimestamp - sample.Timestamp > RuntimeConnection.StaleTelemetryThreshold)
+        {
+            _panelHistory.Clear();
+        }
+
+        if (!_panelHistory.Append(sample, currentTarget))
+        {
+            return;
+        }
+
+        if (TakeoverLine.ValueOf(sample.CpuPackageTemperatureCelsius) is not null)
+        {
+            LastCpuTemperatureAt = sample.Timestamp;
+        }
+
+        if (TakeoverLine.ValueOf(sample.GpuTemperatureCelsius) is not null)
+        {
+            LastGpuTemperatureAt = sample.Timestamp;
+        }
+
+        PanelTemperatures.Invalidate();
     }
 
     private void OnTelemetryObserved(ThermalTelemetrySampleDto sample) => Append(sample);

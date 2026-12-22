@@ -18,6 +18,9 @@ public sealed class RoomStack : Panel
 {
     private const int Always = int.MaxValue;
 
+    /// <summary>Layout rounds to whole pixels.</summary>
+    private const double Tolerance = 0.01;
+
     public static readonly DependencyProperty RoomProperty = DependencyProperty.Register(
         nameof(Room),
         typeof(double),
@@ -63,13 +66,25 @@ public sealed class RoomStack : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         double width = 0;
+        int last = 0;
         foreach (UIElement part in InternalChildren)
         {
             part.Measure(new Size(availableSize.Width, double.PositiveInfinity));
             width = Math.Max(width, part.DesiredSize.Width);
+            last = Math.Max(last, GetFrom(part));
+            if (GetUpTo(part) is not Always and int upTo)
+            {
+                last = Math.Max(last, upTo + 1);
+            }
         }
 
-        const int step = 0;
+        double room = Room - Margin.Top - Margin.Bottom + Tolerance;
+        int step = 0;
+        while (step < last && HeightAt(step) > room)
+        {
+            step++;
+        }
+
         Step = step;
         foreach (UIElement part in InternalChildren)
         {
