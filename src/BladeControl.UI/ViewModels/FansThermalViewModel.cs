@@ -133,6 +133,18 @@ public sealed class FansThermalViewModel : PageViewModel
         }
     }
 
+    public ChoiceMark FirmwareMark => MarkOf(CoolingMode.FirmwareAuto);
+
+    public ChoiceMark FixedMark => MarkOf(CoolingMode.Fixed);
+
+    public ChoiceMark DynamicMark => MarkOf(CoolingMode.DynamicCurve);
+
+    public string? Note => null;
+
+    public string? Unknown => null;
+
+    public bool ShowsStop => IsDynamicSelected;
+
     public int Fan1Target
     {
         get => _fan1Target;
@@ -486,6 +498,9 @@ public sealed class FansThermalViewModel : PageViewModel
             ? RuntimeCommandOutcome.Ok($"{success}. {message}")
             : RuntimeCommandOutcome.Fail(message);
     }
+
+    private ChoiceMark MarkOf(CoolingMode mode) =>
+        _mode == mode ? ChoiceMark.InUse : ChoiceMark.NotInUse;
 
     private int Snap(int value)
     {

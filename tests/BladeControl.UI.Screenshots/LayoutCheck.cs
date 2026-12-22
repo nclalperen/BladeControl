@@ -2,6 +2,9 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using BladeControl.UI.Controls;
+using BladeControl.UI.Services;
+using BladeControl.UI.ViewModels;
 
 namespace BladeControl.UI.Screenshots;
 
@@ -93,20 +96,88 @@ internal static class LayoutCheck
         }
     }
 
-    /// <summary>A locked choice has a dashed outline, and its name is heavy only if it is the chosen one.</summary>
+    /// <summary>
+    /// A tick is on what is in use and on nothing else, and a dashed edge on what is chosen and not
+    /// applied yet and on nothing else.
+    /// </summary>
+    public static void InspectMarks(Window window, string place, ShellViewModel shell)
+    {
+        foreach (Control choice in window.Descendants().OfType<Control>().Where(item => item.IsVisible))
+        {
+            (string Name, ChoiceMark Mark)? expected = choice switch
+            {
+                ListBoxItem { DataContext: PolicyOptionViewModel option } => (option.Label, option.Mark),
+                ChoiceButton { Content: string name } => name switch
+                {
+                    "Firmware" or "Firmware Auto" => (name, shell.FansThermal.FirmwareMark),
+                    "Fixed" => (name, shell.FansThermal.FixedMark),
+                    "Dynamic" or "Dynamic Curve" => (name, shell.FansThermal.DynamicMark),
+                    _ when shell.Performance.Modes.FirstOrDefault(option => option.Label == name) is
+                        { } mode => (name, mode.Mark),
+                    _ => null
+                },
+                _ => null
+            };
+            if (expected is not { } item)
+            {
+                continue;
+            }
+
+            Shape[] shapes = [.. choice.Descendants().OfType<Shape>().Where(shape => shape.IsVisible)];
+            bool ticked = shapes.Any(shape => shape.Name == "Tick");
+            bool dashed = shapes.Any(shape => shape.StrokeDashArray.Count > 0);
+            if (ticked != (item.Mark == ChoiceMark.InUse) || dashed != (item.Mark == ChoiceMark.Chosen))
+            {
+                Found.Add(
+                    $"{place}: \"{item.Name}\" is {item.Mark}, but shows " +
+                    $"{(ticked ? "a" : "no")} tick and {(dashed ? "a" : "no")} dashed edge");
+            }
+        }
+    }
+
+    /// <summary>Whenever a Stop would be taken, its button is whole before anyone scrolls.</summary>
+    public static void InspectStop(Window window, string place, RuntimeConnection connection)
+    {
+        if (connection.CanStopThermalControl &&
+            !window.Descendants().OfType<Button>().Any(button =>
+                button is { IsVisible: true, IsEnabled: true, Content: string name } &&
+                name.StartsWith("Stop", StringComparison.Ordinal) &&
+                IsWhole(button)))
+        {
+            Found.Add($"{place}: Stop is not in view");
+        }
+    }
+
+    private static bool IsWhole(FrameworkElement element)
+    {
+        DependencyObject? parent = element;
+        while (parent is not (null or ScrollViewer))
+        {
+            parent = VisualTreeHelper.GetParent(parent);
+        }
+
+        if (parent is not ScrollViewer scroller)
+        {
+            return true;
+        }
+
+        double top = element.TranslatePoint(new Point(0, 0), scroller).Y;
+        return top >= 0 && top + element.ActualHeight <= scroller.ViewportHeight;
+    }
+
+    /// <summary>
+    /// A locked choice is written thin, unless it is the one in use. It has no dashed edge: that
+    /// means chosen.
+    /// </summary>
     public static void InspectLocked(Window window, string place)
     {
         foreach (ListBoxItem item in window.Descendants().OfType<ListBoxItem>()
-            .Where(item => item is { IsVisible: true, IsEnabled: false }))
+            .Where(item => item is
+                { IsVisible: true, IsEnabled: false, DataContext: PolicyOptionViewModel }))
         {
             TextBlock name = item.Descendants().OfType<TextBlock>().First();
-            if (!item.Descendants().OfType<Shape>()
-                .Any(shape => shape.IsVisible && shape.StrokeDashArray.Count > 0))
-            {
-                Found.Add($"{place}: locked \"{name.Text}\" has no dashed outline");
-            }
-
-            if (!item.IsSelected && name.FontWeight != FontWeights.Normal)
+            if (item.DataContext is not PolicyOptionViewModel { Mark: ChoiceMark.InUse } &&
+                name.FontWeight != FontWeights.Normal)
             {
                 Found.Add($"{place}: locked \"{name.Text}\" is as heavy as one that can be chosen");
             }

@@ -253,6 +253,20 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public bool IsCustomSelected => Performance.IsCustomSelected;
 
+    public ChoiceMark BalancedMark => MarkOf("Balanced");
+
+    public ChoiceMark SilentMark => MarkOf("Silent");
+
+    public ChoiceMark CustomMark => MarkOf("Custom");
+
+    public ChoiceMark FirmwareMark => Fans.FirmwareMark;
+
+    public ChoiceMark FixedMark => Fans.FixedMark;
+
+    public ChoiceMark DynamicMark => Fans.DynamicMark;
+
+    public bool ShowsStop => IsDynamicSelected && IsDynamicRunning;
+
     /// <summary>Firmware owns the fans, whichever profile it is running.</summary>
     public bool IsFirmwareSelected => Fans.Mode == CoolingMode.FirmwareAuto;
 
@@ -529,6 +543,9 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
         SelectFixedCommand.RaiseCanExecuteChanged();
         SelectDynamicCommand.RaiseCanExecuteChanged();
     }
+
+    private ChoiceMark MarkOf(string mode) =>
+        Performance.Modes.Single(option => option.Value == mode).Mark;
 
     private void ApplyPerformance(string mode)
     {

@@ -59,11 +59,15 @@ internal sealed record Scenario(
         new(
             "emergency-heat",
             SetDynamic,
-            (fake, _) => SetEmergency(
-                fake,
-                "EmergencyHandoff",
-                "Emergency firmware handoff required: CPU Package temperature reached 100.0 C, " +
-                    "at or above the 100 C immediate limit."),
+            (fake, _) =>
+            {
+                SetEmergency(
+                    fake,
+                    "EmergencyHandoff",
+                    "Emergency firmware handoff required: CPU Package temperature reached 100.0 C, " +
+                        "at or above the 100 C immediate limit.");
+                fake.Status = fake.Status with { PerformanceAfterEmergency = fake.PerformanceState };
+            },
             ["Dashboard", "Performance", "Fans", "Diagnostics"]),
         new(
             "emergency-no-readings",
@@ -121,6 +125,18 @@ internal sealed record Scenario(
                 shell.FansThermal.ApplyFixedCommand.Execute(null);
             },
             ["Fans"]),
+        new(
+            "fault-stop-again",
+            SetDynamic,
+            (fake, _) => SetFault(fake, stopWouldHandOver: true),
+            ["Dashboard", "Performance", "Fans"]),
+        new(
+            "fault",
+            SetDynamic,
+            (fake, _) => SetFault(fake, stopWouldHandOver: false),
+            ["Dashboard", "Performance", "Fans"]),
+        new("one-fan-manual", fake => SetFans(fake, "Auto", "Manual", 0), null, ["Fans"]),
+        new("fixed-unconfirmed", SetFixedUnconfirmed, null, ["Dashboard", "Fans"]),
         new("offline", SetFixed, (fake, _) => fake.IsOnline = false, AllPages),
         new(
             "emergency-then-offline",
@@ -152,10 +168,43 @@ internal sealed record Scenario(
             CurrentProfile = "Fan/Fixed",
             CurrentEffectiveFanTargetRpm = 3500
         };
-        fake.FanState = new FanStateDto(
-            new RuntimeModeDto("Balanced", "Manual", "Balanced", "Manual"),
-            3500,
-            3500);
+        SetFans(fake, "Manual", "Manual", 3500);
+    }
+
+    /// <summary>A Fixed that failed and could not be taken back. The service names no speed.</summary>
+    private static void SetFixedUnconfirmed(FakeRuntimeUiClient fake)
+    {
+        fake.Status = fake.Status with { CurrentProfile = "Fan/Fixed" };
+        SetFans(fake, "Manual", "Auto", 0);
+    }
+
+    private static void SetFans(FakeRuntimeUiClient fake, string fan1, string fan2, int rpm)
+    {
+        RuntimeModeDto mode = fake.PerformanceState.Mode with
+        {
+            Zone1FanMode = fan1,
+            Zone2FanMode = fan2
+        };
+        fake.PerformanceState = fake.PerformanceState with
+        {
+            Mode = mode,
+            Fan1Rpm = rpm,
+            Fan2Rpm = rpm
+        };
+        fake.FanState = new FanStateDto(mode, rpm, rpm);
+    }
+
+    private static void SetFault(FakeRuntimeUiClient fake, bool stopWouldHandOver)
+    {
+        fake.Status = fake.Status with
+        {
+            State = "Faulted",
+            CurrentProfile = null,
+            CurrentEffectiveFanTargetRpm = null,
+            LastFailureReason = "The watchdog could not confirm that the laptop has the fans.",
+            StopWouldHandOver = stopWouldHandOver
+        };
+        fake.RejectReadsWith = "Runtime host initialization failed.";
     }
 
     private static void SetDynamic(FakeRuntimeUiClient fake) =>
@@ -166,7 +215,8 @@ internal sealed record Scenario(
             StartTimestamp = DateTimeOffset.UtcNow.AddMinutes(-3),
             CurrentProfile = "Thermal/default",
             CurrentEffectiveFanTargetRpm = 3400,
-            Scheduler = RuntimeUiSampleData.Scheduler(360, 0, 500, 370, 390)
+            Scheduler = RuntimeUiSampleData.Scheduler(360, 0, 500, 370, 390),
+            StopWouldHandOver = true
         };
 
     private static void SetEmergency(FakeRuntimeUiClient fake, string state, string reason) =>
@@ -176,6 +226,7 @@ internal sealed record Scenario(
             CurrentProfile = null,
             CurrentEffectiveFanTargetRpm = null,
             EmergencyStatus = reason,
-            LastFailureReason = reason
+            LastFailureReason = reason,
+            StopWouldHandOver = false
         };
 }

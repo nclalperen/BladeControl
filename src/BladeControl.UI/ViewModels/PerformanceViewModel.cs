@@ -48,6 +48,8 @@ public sealed class PolicyOptionViewModel : ObservableObject
         get => _isSelected;
         internal set => Set(ref _isSelected, value);
     }
+
+    public ChoiceMark Mark => _isSelected ? ChoiceMark.InUse : ChoiceMark.NotInUse;
 }
 
 public sealed class PerformanceViewModel : PageViewModel
@@ -230,6 +232,12 @@ public sealed class PerformanceViewModel : PageViewModel
                     : null);
 
     public bool HasApplyBlockedReason => !string.IsNullOrEmpty(ApplyBlockedReason);
+
+    public string? Note => null;
+
+    public string? Unknown => null;
+
+    public string? RefreshBlockedReason => null;
 
     /// <summary>The levels a Custom apply would send. Used by the dashboard quick action.</summary>
     public (string CpuLevel, string GpuLevel) CustomLevels =>

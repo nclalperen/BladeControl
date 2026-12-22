@@ -130,6 +130,7 @@ internal static class Program
         var connection = new RuntimeConnection(
             fake,
             new WpfUiDispatcher(Dispatcher.CurrentDispatcher));
+        connection.SetWindowOnScreen(true);
         var settings = new UiSettings { MinimizeToTray = false };
         using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { });
         using var compactModel = new CompactControlViewModel(shell);
@@ -156,6 +157,8 @@ internal static class Program
             camera.Save(compact, $"compact-{scenario.Name}");
             names.Inspect(compact, "Compact", scenario.Name);
             LayoutCheck.InspectSmallPanel(compact, scenario.Name);
+            LayoutCheck.InspectMarks(compact, $"small panel, {scenario.Name}", shell);
+            LayoutCheck.InspectStop(compact, $"small panel, {scenario.Name}", connection);
             ContrastCheck.Inspect(compact, "Compact");
             SaveFocused(compact, "Compact");
             if (scenario.Name == "firmware")
@@ -193,6 +196,12 @@ internal static class Program
                 camera.Save(full, $"full-{scenario.Name}-{key.ToLowerInvariant()}");
                 names.Inspect(full, key, scenario.Name);
                 LayoutCheck.InspectLocked(full, key);
+                LayoutCheck.InspectMarks(full, $"{key}, {scenario.Name}", shell);
+                if (key == "Fans")
+                {
+                    LayoutCheck.InspectStop(full, $"{key}, {scenario.Name}", connection);
+                }
+
                 ContrastCheck.Inspect(full, key);
                 SaveFocused(full, key);
                 if (scenario.Name == "firmware" && key == "Monitoring")
