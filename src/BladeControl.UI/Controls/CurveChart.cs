@@ -97,6 +97,7 @@ public sealed class CurveChart : FrameworkElement
             for (double rpm = lowest; rpm <= highest; rpm += 1000)
             {
                 double y = Math.Round(LevelOf(rpm)) + 0.5;
+                lines.Add(new Rect(plot.Left, y, plot.Width, 0));
                 drawingContext.DrawLine(grid, new Point(plot.Left, y), new Point(plot.Right, y));
                 FormattedText label = SmallText.Create(
                     this,
@@ -217,7 +218,9 @@ public sealed class CurveChart : FrameworkElement
         {
             lines.Add(new Rect(new Point(plot.Left, at.Y), at));
             lines.Add(new Rect(at, new Point(at.X, plot.Bottom)));
-            lines.Add(new Rect(at.X - 8, at.Y - 8, 16, 16));
+
+            // More than the dot itself: a name right beside it would read as its name.
+            lines.Add(new Rect(at.X - 20, at.Y - 20, 40, 40));
             Pen guide = Line("TextMutedBrush", 1);
             drawingContext.DrawLine(guide, new Point(plot.Left, at.Y), at);
             drawingContext.DrawLine(guide, at, new Point(at.X, plot.Bottom));
