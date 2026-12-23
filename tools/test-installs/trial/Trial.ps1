@@ -66,7 +66,7 @@ function Invoke-Com {
     $Target.GetType().InvokeMember($Name, $Kind, $null, $Target, $plain)
 }
 function New-Package {
-    param([string]$Source, [string]$Name, [string]$Version, [string]$Product, [string]$Upgrade, [switch]$Fails)
+    param([string]$Source, [string]$Name, [string]$Version, [string]$Product, [string]$Upgrade, [switch]$Fails, [switch]$WantsRestart)
     $copy = "$In\made\$Name.msi"
     New-Item -ItemType Directory -Force "$In\made" | Out-Null
     Copy-Item -LiteralPath $Source -Destination $copy -Force
@@ -78,6 +78,8 @@ function New-Package {
     # needs another one that does not exist: then it never starts.
     if ($Fails) { $changes += "UPDATE ``ServiceInstall`` SET ``Dependencies`` = 'NoSuchService[~][~]'" }
     else { $changes += "DELETE FROM ``InstallExecuteSequence`` WHERE ``Action`` = 'StartServices'" }
+    # Windows Installer's own step for a package that needs a restart.
+    if ($WantsRestart) { $changes += "INSERT INTO ``InstallExecuteSequence`` (``Action``, ``Sequence``) VALUES ('ScheduleReboot', 6550)" }
     if ($Version -and -not $Product) { $Product = [guid]::NewGuid().ToString('B').ToUpperInvariant() }
     foreach ($pair in @('ProductCode', $Product), @('ProductVersion', $Version), @('UpgradeCode', $Upgrade)) {
         if ($pair[1]) { $changes += "UPDATE ``Property`` SET ``Value`` = '$($pair[1])' WHERE ``Property`` = '$($pair[0])'" }

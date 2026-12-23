@@ -260,23 +260,18 @@ Refused 'back a fourth time' 'The way back was used 3 times' 'back #'
 Step 'Work for the next start of Windows'
 $opening.Backs = 0; $opening.Installs = 0
 $session = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager'
-$pending = (Get-Item $session).GetValue('PendingFileRenameOperations', [string[]]@())
-Set-ItemProperty $session PendingFileRenameOperations ([string[]]($pending + '\??\C:\Program Files\BladeControl\Runtime\x.dll' + '')) -Type MultiString
-Refused 'back while Windows has work in the folder' 'Windows still has work for its next start' 'back #'
-if ($pending.Count) { Set-ItemProperty $session PendingFileRenameOperations ([string[]]$pending) -Type MultiString } else { Remove-ItemProperty $session PendingFileRenameOperations }
-# A file that another program holds open: Windows Installer can only replace it at the next start.
-# The holder runs as SYSTEM outside this session: Windows Installer would end one inside it.
-$hold = "`$f = [IO.File]::Open('$folder\LICENSE.txt', 'Open', 'Read', 'Read'); Set-Content '$trap\held.txt' 'x'; Start-Sleep 900"
-$action = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -EncodedCommand $([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($hold)))"
-Register-ScheduledTask -TaskName TrialHolder -Action $action -User SYSTEM | Out-Null
-Start-ScheduledTask -TaskName TrialHolder
-Wait-For { Test-Path "$trap\held.txt" } 30 | Out-Null
-$line = Put (New-Package $genuine 'copy7' '0.90.7') '907'
-Stop-ScheduledTask -TaskName TrialHolder
-Case 'a file in use' 'Installed (3010), Windows wants a restart' "$line; work in our folder: $(Test-WorkForNextStart)" ($line -like '*Installed (3010). Windows wants a restart*')
+$pending = [string[]]@((Get-Item $session).GetValue('PendingFileRenameOperations', [string[]]@()))
+function Set-Pending { param([string[]]$Entries) if ($Entries.Count) { Set-ItemProperty $session PendingFileRenameOperations $Entries -Type MultiString } elseif (Test-WorkForNextStart) { Remove-ItemProperty $session PendingFileRenameOperations } }
+$ourWork = [string[]]($pending + '\??\C:\Program Files\BladeControl\Runtime\x.dll' + '')
+$line = Put (New-Package $genuine 'copy7' '0.90.7' -WantsRestart) '907'
+Case 'a package that needs a restart' 'Installed (3010), Windows is not restarted' "$line; $(Get-Products)" ($line -like '*Installed (3010). Windows wants a restart; that waits for the owner.*' -and (Get-InstalledProduct) -eq $put)
 $line = Put (New-Package $genuine 'copy8' '0.90.8') '908'
 Case 'a new build after 3010' 'refused, 0 starts' "$line; $($now.Count) starts" ($line -like '*Windows wants a restart. No new build*' -and $now.Count -eq 0)
-if (Test-WorkForNextStart) { Refused 'back after 3010 with work in our folder' 'Windows still has work for its next start' 'back #' }
+Set-Pending $ourWork
+Refused 'back after 3010 while Windows has work in the folder' 'Windows still has work for its next start' 'back #'
+Set-Pending $pending
+$line = Ask 'back #'
+Case 'back after 3010 without such work' 'Back (0)' "$line; $(Get-Products)" ($line -like '*Back: the kept build is installed (0)*' -and (Get-InstalledProduct) -eq $codes[5])
 
 Step 'The rest'
 $opening.Until = [DateTime]::UtcNow.AddSeconds(-1); $opening.BackUntil = [DateTime]::UtcNow.AddSeconds(5)
@@ -292,15 +287,16 @@ $store = New-Object Security.Cryptography.X509Certificates.X509Store 'Root', 'Lo
 $store.Open('ReadWrite'); $store.Add($plain)
 $none = New-Object Security.Cryptography.X509Certificates.X509Certificate2Collection
 $inMachine = [TestInstalls.GitHub]::HoldsForComputer($plain, $none)
-$blob = (Get-Item "HKLM:\SOFTWARE\Microsoft\SystemCertificates\ROOT\Certificates\$($plain.Thumbprint)").GetValue('Blob')
 $store.Remove($plain); $store.Close()
-$key = "HKCU:\Software\Microsoft\SystemCertificates\Root\Certificates\$($plain.Thumbprint)"
-New-Item $key -Force | Out-Null; Set-ItemProperty $key Blob ([byte[]]$blob) -Type Binary
+# For the user alone Windows asks in a window. The trial answers it, as a careless user would.
+[IO.File]::WriteAllBytes("$trap\issuer.cer", $plain.RawData)
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class Dialog { [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t); [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr w, uint m, IntPtr a, IntPtr b); }'
+$adder = Start-Process "$system\certutil.exe" -PassThru -WindowStyle Hidden -ArgumentList '-user', '-addstore', 'Root', "$trap\issuer.cer"
+Wait-For { $dialog = [Dialog]::FindWindowW('#32770', 'Security Warning'); if ($dialog -ne [IntPtr]::Zero) { [Dialog]::PostMessageW($dialog, 0x111, [IntPtr]6, [IntPtr]0) | Out-Null }; $adder.HasExited } 60 | Out-Null
 $chain = New-Object Security.Cryptography.X509Certificates.X509Chain $false; $chain.ChainPolicy.RevocationMode = 'NoCheck'
 $forUser = $chain.Build($plain)
 $forComputer = [TestInstalls.GitHub]::HoldsForComputer($plain, $none)
 Case 'an issuer that only the user trusts' 'the usual check says yes, ours no; in the computer''s list ours says yes' "usual $forUser, ours $forComputer, in the computer's list $inMachine" ($forUser -and -not $forComputer -and $inMachine)
-Remove-Item $key
 
 $fault = Get-OwnFolderFault
 Case 'the own folder is as it should be' 'no fault' "[$fault]" (-not $fault)
