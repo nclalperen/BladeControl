@@ -587,6 +587,162 @@ public sealed class PerformanceChangeDuringSessionTests
         Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
     }
 
+    /// <summary>
+    /// Heat is not a slip's business: the running session answers it itself, and good limits go on
+    /// at a confirmation while the laptop is hot, too.
+    /// </summary>
+    [TestMethod]
+    [DataRow(true, 1, DisplayName = "CPU at 92 C, once")]
+    [DataRow(true, 2, DisplayName = "CPU at 92 C, twice")]
+    [DataRow(false, 1, DisplayName = "GPU at 82 C, once")]
+    [DataRow(false, 2, DisplayName = "GPU at 82 C, twice")]
+    public async Task ASlipAfterTheStartOnAHotLaptopOnlyAsksAgain(bool cpu, int slips)
+    {
+        (RazerPerformanceMode mode, GpuThermalLimits limits) = Known(silent: false);
+        await using Rig rig = Rig.Running(mode, limits);
+        rig.Heat(cpu);
+        rig.Telemetry.GpuThermalLimits = null;
+        await rig.RunUntilLooks(1 + slips);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+
+        rig.Telemetry.GpuThermalLimits = limits;
+        await rig.RunFor(20);
+        Assert.AreEqual(2 + slips, rig.Telemetry.QualificationReads);
+        await rig.AssertLimitsInForceAre(Balanced);
+    }
+
+    [TestMethod]
+    [DataRow(true, 1, DisplayName = "CPU at 92 C, once")]
+    [DataRow(true, 2, DisplayName = "CPU at 92 C, twice")]
+    [DataRow(false, 1, DisplayName = "GPU at 82 C, once")]
+    [DataRow(false, 2, DisplayName = "GPU at 82 C, twice")]
+    public async Task ASlipWhileAChangeIsConfirmedOnAHotLaptopOnlyAsksAgain(bool cpu, int slips)
+    {
+        await using Rig rig = await ConfirmedInCustomWithGpuHigh();
+        GpuThermalLimits limits = Known(silent: false).Limits;
+        rig.Change(toSilent: false, throughRuntime: true, limits);
+        rig.Heat(cpu);
+        rig.Telemetry.GpuThermalLimits = null;
+        await rig.RunUntilLooks(3 + slips);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+
+        rig.Telemetry.GpuThermalLimits = limits;
+        await rig.RunFor(20);
+        Assert.AreEqual(4 + slips, rig.Telemetry.QualificationReads);
+        await rig.AssertLimitsInForceAre(Balanced);
+    }
+
+    /// <summary>Only the look itself is spoiled, so nothing but the look can end the session.</summary>
+    [TestMethod]
+    [DataRow(true, true, DisplayName = "no CPU temperature")]
+    [DataRow(true, false, DisplayName = "an old CPU temperature")]
+    [DataRow(false, true, DisplayName = "no GPU temperature")]
+    [DataRow(false, false, DisplayName = "an old GPU temperature")]
+    public async Task AConfirmationWithoutLimitsOrASoundTemperatureEndsTheSession(
+        bool cpu,
+        bool missing)
+    {
+        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        rig.Telemetry.GpuThermalLimits = null;
+        rig.OnlyDuringLooks(looking =>
+        {
+            TimeSpan age = looking && !missing ? TimeSpan.FromSeconds(3) : TimeSpan.Zero;
+            rig.Telemetry.MissingCpu = looking && missing && cpu;
+            rig.Telemetry.MissingGpu = looking && missing && !cpu;
+            rig.Telemetry.CpuAge = cpu ? age : TimeSpan.Zero;
+            rig.Telemetry.GpuAge = cpu ? TimeSpan.Zero : age;
+        });
+        await rig.RunFor(7);
+
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        Assert.AreEqual(2, rig.Telemetry.QualificationReads);
+        StringAssert.Contains(
+            rig.Runtime.GetStatus().EmergencyStatus,
+            "no longer available");
+    }
+
+    /// <summary>A laptop too hot for a start ends the session right after a change, as before.</summary>
+    [TestMethod]
+    [DataRow(true, DisplayName = "CPU at 92 C")]
+    [DataRow(false, DisplayName = "GPU at 82 C")]
+    public async Task ASlipRightAfterAChangeOnAHotLaptopEndsTheSession(bool cpu)
+    {
+        await using Rig rig = await ConfirmedInCustomWithGpuHigh();
+        rig.Heat(cpu);
+
+        rig.Change(toSilent: false, throughRuntime: true, limits: null);
+
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+    }
+
+    /// <summary>
+    /// No mode has higher limits than Balanced, so the ones in force are already the stricter
+    /// ones. The strictest would end the session of a card that was at an ordinary temperature.
+    /// </summary>
+    [TestMethod]
+    [DataRow(true, 1, DisplayName = "in BladeControl, once")]
+    [DataRow(true, 2, DisplayName = "in BladeControl, twice")]
+    [DataRow(false, 1, DisplayName = "outside, once")]
+    [DataRow(false, 2, DisplayName = "outside, twice")]
+    public async Task ASlipOnAChangeToBalancedKeepsTheLimitsInForce(bool throughRuntime, int slips)
+    {
+        await using Rig rig = await ConfirmedInCustomWithGpuHigh();
+        rig.Telemetry.FixedGpuTemperature = 78;
+
+        rig.Change(toSilent: false, throughRuntime, limits: null);
+        await rig.RunUntilLooks(2 + slips);
+
+        // Three readings from 77 C end a session under the strictest limits.
+        await rig.RunFor(3);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+
+        rig.Telemetry.GpuThermalLimits = Known(silent: false).Limits;
+        await rig.RunFor(20);
+        Assert.AreEqual(3 + slips, rig.Telemetry.QualificationReads, "Confirmed, and only then.");
+        await rig.AssertLimitsInForceAre(Balanced);
+    }
+
+    /// <summary>Coming from lower limits, one good look is not enough to relax.</summary>
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
+    public async Task AfterASlipOnTheWayToBalancedTheLowerLimitsHoldUntilConfirmed(int slips)
+    {
+        await using Rig rig = await ConfirmedIn(silent: true);
+        rig.Change(toSilent: false, throughRuntime: true, limits: null);
+        await rig.RunUntilLooks(2 + slips);
+        rig.Telemetry.GpuThermalLimits = Known(silent: false).Limits;
+        await rig.RunUntilLooks(3 + slips);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+
+        await rig.AssertLimitsInForceAre(Silent);
+    }
+
+    [TestMethod]
+    [DataRow(true, DisplayName = "in BladeControl")]
+    [DataRow(false, DisplayName = "outside")]
+    public async Task ASlipOnAChangeFromBalancedToCustomCountsTheStrictestAtOnce(
+        bool throughRuntime)
+    {
+        await using Rig rig = await ConfirmedIn(silent: false);
+        rig.Telemetry.GpuThermalLimits = null;
+        if (throughRuntime)
+        {
+            _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Custom(
+                RazerCpuPerformanceLevel.Low,
+                RazerGpuPerformanceLevel.High));
+        }
+        else
+        {
+            rig.SetMode(RazerPerformanceMode.Custom);
+        }
+
+        await rig.RunUntilLooks(3);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+
+        await rig.AssertLimitsInForceAre(Silent);
+    }
+
     // --- What stopping restores ----------------------------------------------------------------
 
     [TestMethod]
@@ -723,6 +879,17 @@ public sealed class PerformanceChangeDuringSessionTests
         return rig;
     }
 
+    /// <summary>Custom under Balanced's limits, confirmed: two looks so far.</summary>
+    private static async Task<Rig> ConfirmedInCustomWithGpuHigh()
+    {
+        Rig rig = new(RazerPerformanceMode.Custom, Known(silent: false).Limits);
+        rig.Transport.GpuLevel = RazerGpuPerformanceLevel.High;
+        rig.Runtime.StartThermalControl();
+        await rig.RunFor(6);
+        Assert.AreEqual(2, rig.Telemetry.QualificationReads);
+        return rig;
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         private readonly VirtualRuntimeClock _clock = new();
@@ -786,6 +953,30 @@ public sealed class PerformanceChangeDuringSessionTests
             {
                 SetMode(toSilent ? RazerPerformanceMode.Silent : RazerPerformanceMode.Balanced);
             }
+        }
+
+        /// <summary>Too hot for a start, and ordinary under load in Balanced.</summary>
+        internal void Heat(bool cpu)
+        {
+            if (cpu)
+            {
+                Telemetry.FixedCpuTemperature = 92;
+            }
+            else
+            {
+                Telemetry.FixedGpuTemperature = 82;
+            }
+        }
+
+        /// <summary>Tells before each reading whether a look at the limits takes it.</summary>
+        internal void OnlyDuringLooks(Action<bool> prepare)
+        {
+            int looks = Telemetry.QualificationReads;
+            Telemetry.BeforeRead = _ =>
+            {
+                prepare(Telemetry.QualificationReads > looks);
+                looks = Telemetry.QualificationReads;
+            };
         }
 
         /// <summary>The event lines about limits that were not established.</summary>
