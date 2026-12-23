@@ -94,9 +94,10 @@ public sealed class ThermalRuntimeController
     private bool _restoreAttempted;
 
     /// <summary>
-    /// True when putting the performance state back wrote something and nothing was read after it.
+    /// True when putting the performance state back wrote something and nothing was read after it,
+    /// or when the read before it no longer showed what the handover had confirmed.
     /// </summary>
-    private bool _restorationNotReadBack;
+    private bool _confirmationTakenBack;
 
     /// <param name="startingGpuLimits">
     /// The GPU limits a session begins with in a performance mode. A start is refused at or above
@@ -189,10 +190,11 @@ public sealed class ThermalRuntimeController
     /// </summary>
     /// <remarks>
     /// Not the opposite of <see cref="HandoverUnconfirmed"/>. That is about the handover alone;
-    /// here a performance state that was put back halfway afterwards counts too. A laptop whose
-    /// zones differ refuses every start and every change.
+    /// here what comes after it counts too: a performance state that was put back halfway, or two
+    /// different zones in the read before that. A laptop whose zones differ refuses every start
+    /// and every change.
     /// </remarks>
-    public bool LaptopHasTheFans => FinalState?.IsAuto == true && !_restorationNotReadBack;
+    public bool LaptopHasTheFans => FinalState?.IsAuto == true && !_confirmationTakenBack;
 
     public IReadOnlyList<ThermalDecision> Decisions => _decisions.ToArray();
 
@@ -707,7 +709,7 @@ public sealed class ThermalRuntimeController
         AddProtocolTrace(auto.Exchanges, reason);
         FinalState = auto.FinalState;
         HandoverUnconfirmed = FinalState?.IsAuto != true;
-        _restorationNotReadBack = false;
+        _confirmationTakenBack = false;
         if (!auto.Succeeded || !auto.AutoActive)
         {
             State = ThermalControllerStateKind.EmergencyStopped;
@@ -735,6 +737,9 @@ public sealed class ThermalRuntimeController
         }
         catch (Exception exception) when (IsRecoverable(exception))
         {
+            // That exception alone is an answer: the read worked and shows something else than
+            // the Auto from before. After any other one that Auto is still the last answer.
+            _confirmationTakenBack = exception is PerformanceStateException;
             AddRestorationFailure(exception.Message);
             return;
         }
@@ -744,7 +749,7 @@ public sealed class ThermalRuntimeController
         // A restore that could not read the laptop back says nothing about the fans. It never
         // changes the fan mode, so the Auto that was read before it still stands.
         FinalState = restore.FinalState ?? FinalState;
-        _restorationNotReadBack = restore.AnyWriteAttempted && restore.FinalState is null;
+        _confirmationTakenBack = restore.AnyWriteAttempted && restore.FinalState is null;
         if (!restore.Succeeded)
         {
             AddRestorationFailure(restore.Message);
