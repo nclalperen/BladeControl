@@ -196,7 +196,15 @@ $services = @(Get-Service | ForEach-Object { $_.Name })
 Send-Request "$design 2" "$In\zips\$design.zip"
 $start = Get-LastRecord
 function Get-WindowProcess { Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*Allow-TestInstalls.ps1*' } | Select-Object -First 1 }
-function Use-Console { param([int]$Id, [string]$Text) & $ps -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\Console.ps1" -Id $Id -Out "$In\console.txt" -Text $Text | Out-Null; Get-Content "$In\console.txt" }
+function Use-Console {
+    # A PowerShell without the traps: they are for the window, not for the trial's own look at it.
+    param([int]$Id, [string]$Text)
+    $look = New-Object Diagnostics.ProcessStartInfo $ps, "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\Console.ps1`" -Id $Id -Out `"$In\console.txt`" -Text `"$Text`""
+    $look.UseShellExecute = $false
+    foreach ($name in $planted.Keys) { $look.EnvironmentVariables.Remove($name) }
+    $process = [Diagnostics.Process]::Start($look); $process.WaitForExit()
+    Get-Content "$In\console.txt"
+}
 function Wait-For { param([scriptblock]$What, [int]$Seconds) $end = (Get-Date).AddSeconds($Seconds); while ((Get-Date) -lt $end) { if (& $What) { return $true }; Start-Sleep -Milliseconds 500 }; $false }
 
 Start-Process -FilePath "$place\Allow test installs.lnk"
@@ -206,7 +214,7 @@ if (-not $window) {
     # A variable too long to be removed: Start.cmd must stop. Closed here, then started again without it.
     $stopped = Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object { $_.CommandLine -like '*Start.cmd*' } | Select-Object -First 1
     Case 'a variable that cannot be removed (20000 characters)' 'Start.cmd stops, PowerShell is not started' "Start.cmd waits: $([bool]$stopped), PowerShell: no" ([bool]$stopped)
-    if ($stopped) { Use-Console $stopped.ProcessId 'CLOSE' }
+    if ($stopped) { Write-Host (Use-Console $stopped.ProcessId 'CLOSE') }
     Start-Sleep 2
     [Environment]::SetEnvironmentVariable('TrialLong', $null, 'Process')
     Start-Process -FilePath "$place\Allow test installs.lnk"
@@ -262,14 +270,10 @@ $newServices = @(Get-Service | ForEach-Object { $_.Name } | Where-Object { $_ -n
 Case 'the window is closed' 'no process, no answer, no new task or service of ours' "process: $([bool](Get-WindowProcess)); new lines: $(@(Get-Lines).Count - $count); tasks: $($newTasks -join ', '); services: $($newServices -join ', ')" `
     (-not (Get-WindowProcess) -and @(Get-Lines).Count -eq $count -and -not $newTasks.Count -and -not @($newServices | Where-Object { $_ -match 'Blade|Test' }).Count)
 $all = Get-LastRecord
-# Only what the window started counts: this trial's own programs carry the profiler too.
 $conhost = "$(@(Get-Marks autorun).Count) AutoRun, $(@(Get-Starts $start $all 'false-cmd.exe').Count) false ComSpec"
 Case 'traps: AutoRun and ComSpec with the protection' 'none started' $conhost (@(Get-Marks autorun).Count -eq 0 -and @(Get-Starts $start $all 'false-cmd.exe').Count -eq 0)
 $marks = @(Get-Marks profiler)
-$ours = @(Get-WinEvent -FilterXPath "*[System[EventID=4688 and EventRecordID>$start and EventRecordID<=$all]]" -LogName Security | Where-Object { $_.Properties[5].Value -like '*\powershell.exe' -and $_.Properties[8].Value -like '*Console.ps1*' }).Count
-# Each look with Console.ps1 is a PowerShell with the trap in it, and its csc.exe too.
-$fromUs = @($marks | Where-Object { $_ -like '*powershell.exe' }).Count
-Case 'traps: COR_PROFILER with the protection' "loaded only by the $ours PowerShells this trial started itself" "$fromUs times in powershell.exe" ($fromUs -eq $ours)
+Case 'traps: COR_PROFILER with the protection' 'loaded by nothing' "[$($marks -join ', ')]" ($marks.Count -eq 0)
 $planted.Keys | ForEach-Object { [Environment]::SetEnvironmentVariable($_, $null, 'User'); [Environment]::SetEnvironmentVariable($_, $saved[$_], 'Process') }
 $window = $null
 Write-Host "module marks: $(@(Get-Marks module) -join ', '); profile marks: $(@(Get-Marks profile) -join ', ')"
