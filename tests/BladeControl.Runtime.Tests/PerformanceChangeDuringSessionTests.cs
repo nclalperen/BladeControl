@@ -661,10 +661,10 @@ public sealed class PerformanceChangeDuringSessionTests
 
     /// <summary>
     /// A CPU at 91 C cannot start a session, but a running one answers it with maximum fans. It
-    /// postpones the higher limits; it does not end the session.
+    /// neither ends the session nor postpones the higher limits.
     /// </summary>
     [TestMethod]
-    public async Task HotCpuDuringConfirmationOnlyPostponesRelaxing()
+    public async Task HotCpuDuringConfirmationDoesNotPostponeRelaxing()
     {
         await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
         rig.ChangeOutside(RazerPerformanceMode.Balanced, Balanced);
@@ -672,6 +672,7 @@ public sealed class PerformanceChangeDuringSessionTests
         rig.Telemetry.FixedCpuTemperature = 91;
         await rig.RunFor(5);
         Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        rig.AssertStatusNames(Balanced);
 
         rig.Telemetry.FixedCpuTemperature = 50;
         await rig.RunFor(5);
