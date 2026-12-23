@@ -1,0 +1,456 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using BladeControl.Runtime;
+using BladeControl.UI.Controls;
+using BladeControl.UI.Ipc;
+using BladeControl.UI.Services;
+using BladeControl.UI.ViewModels;
+using BladeControl.UI.Views;
+
+namespace BladeControl.UI.Tests;
+
+/// <summary>The one long sheet beside the panel, in the real full window.</summary>
+public sealed partial class WpfViewSmokeTests
+{
+    private const string Heat =
+        "Emergency firmware handoff required: CPU Package temperature reached 100.0 C, at or " +
+        "above the 100 C immediate limit.";
+
+    private static readonly (double Width, double Height) Smallest =
+        (FullWindowPlacement.SmallestWidth, FullWindowPlacement.SmallestHeight);
+
+    private static readonly string[] Restart =
+        ["Save your work.", "Open Start, then Power.", "Choose Restart, not Shut down."];
+
+    [TestMethod]
+    public void EveryWordAndBothButtonsOfThePanelBringTheirPlaceIntoView() => AssertPassed("Places");
+
+    [TestMethod]
+    public void WhatToDoStandsBesideEveryTroubleAndNamesStopOnlyWhereItCouldHelp() =>
+        AssertPassed("What to do");
+
+    [TestMethod]
+    public void TheCurveAndAllFourChartsAreInViewWithoutScrolling() => AssertPassed("One view");
+
+    [TestMethod]
+    public void AChartOutOfViewDoesNotDrawAndShowsTheNewestReadingsOnceItIsBack() =>
+        AssertPassed("Rest");
+
+    [TestMethod]
+    public void DiagnosticsIsReadAgainWhenItComesIntoView() => AssertPassed("Read again");
+
+    [TestMethod]
+    public void TheWheelMovesTheSheetOnceTheEventsAreAtTheirEnd() => AssertPassed("Wheel");
+
+    private static void AssertEveryWordBringsItsPlaceIntoView() =>
+        InTheFullWindow(new FakeRuntimeUiClient(), (full, shell) =>
+        {
+            ScrollViewer sheet = SheetOf(full);
+            FrameworkElement[] places =
+            [
+                View<FansThermalView>(full), View<MonitoringView>(full), View<DiagnosticsView>(full),
+                View<SettingsView>(full)
+            ];
+            ListBox words = AllDescendants(full).OfType<ListBox>()
+                .Single(item => NameOf(item) == "Pages");
+            ListBoxItem[] items = [.. AllDescendants(words).OfType<ListBoxItem>()];
+            FrameworkElement[] still =
+            [
+                words, AllDescendants(full).OfType<FirstLineView>().Single(),
+                AllDescendants(full).OfType<PanelView>().Single()
+            ];
+            Point[] before = [.. still.Select(item => item.TranslatePoint(new Point(0, 0), full))];
+
+            for (int index = 0; index < items.Length; index++)
+            {
+                items[index].IsSelected = true;
+                Look("chosen");
+
+                // The word that is marked already leads back too, with the keyboard and the mouse.
+                sheet.ScrollToVerticalOffset(sheet.VerticalOffset + 40);
+                Settle(full);
+                Press(items[index], Key.Enter);
+                Look("Enter");
+
+                ScrollAwayFrom(index);
+                Click(items[index]);
+                Look("clicked");
+
+                void Look(string how)
+                {
+                    Settle(full);
+                    string what = $"{shell.Pages[index].Key}, {how}";
+                    Assert.AreSame(shell.Pages[index], shell.SelectedPage, what);
+                    Assert.IsTrue(items[index].IsSelected, $"{what}: the word is not marked");
+                    AssertInView(sheet, places[index], what);
+                    CollectionAssert.AreEqual(
+                        before,
+                        still.Select(item => item.TranslatePoint(new Point(0, 0), full)).ToArray(),
+                        $"{what}: something beside the sheet moved");
+                }
+            }
+
+            foreach ((string button, int index) in new[] { ("Diagnostics", 2), ("Settings", 3) })
+            {
+                ScrollAwayFrom(index);
+                Click(full, button);
+                Settle(full);
+                AssertInView(sheet, places[index], button);
+
+                // Pressed again, although it is the one that is marked.
+                sheet.ScrollToVerticalOffset(Math.Max(0, sheet.VerticalOffset - 90));
+                Settle(full);
+                Click(full, button);
+                Settle(full);
+                AssertInView(sheet, places[index], $"{button}, again");
+            }
+
+            // The marked word follows the scrolling.
+            sheet.ScrollToTop();
+            Settle(full);
+            Assert.AreSame(shell.FansThermal, shell.SelectedPage);
+            sheet.ScrollToEnd();
+            Settle(full);
+            Assert.AreSame(shell.Settings, shell.SelectedPage);
+
+            void ScrollAwayFrom(int index)
+            {
+                if (index < 2)
+                {
+                    sheet.ScrollToEnd();
+                }
+                else
+                {
+                    sheet.ScrollToTop();
+                }
+
+                Settle(full);
+                Assert.AreNotSame(shell.Pages[index], shell.SelectedPage);
+            }
+        }, Smallest);
+
+    private static void AssertWhatToDoIsSaidInEveryTrouble()
+    {
+        string[] stop =
+        [
+            "Press Stop Dynamic.",
+            "If the red stays: save your work and restart Windows.",
+            "Choose Restart, not Shut down."
+        ];
+        string[] lost = ["Press Reconnect.", "If that does not help, restart Windows."];
+        const string asksOnceMore =
+            "Stop Dynamic asks the laptop once more to take the fans. It does not replace the restart.";
+        const string reason = "Diagnostics has the technical reason.";
+        foreach ((string state, string? emergency, bool stops, bool online, string[]? steps, string? note) in
+            new (string, string?, bool, bool, string[]?, string?)[]
+            {
+                ("Stopped", null, false, true, null, null),
+                ("Running", null, true, true, null, null),
+                ("Starting", null, false, true, null, null),
+                ("Stopping", null, false, true, null, null),
+                ("EmergencyHandoff", Heat, false, true, Restart, null),
+                ("EmergencyHandoff", Heat, true, true, Restart, null),
+                ("Faulted", null, true, true, stop, null),
+                ("Faulted", Heat, true, true, Restart, asksOnceMore),
+                ("Faulted", null, false, true, Restart, null),
+                ("Faulted", Heat, false, true, Restart, null),
+                ("Stopped", null, false, false, lost, reason),
+                ("Running", null, true, false, lost, reason),
+                ("Faulted", null, true, false, lost, reason),
+                ("EmergencyHandoff", Heat, false, false, lost, reason)
+            })
+        {
+            string what = $"{state}, {(emergency is null ? "no " : "")}emergency, " +
+                $"Stop {(stops ? "would" : "would not")} hand over, {(online ? "online" : "lost")}";
+            var fake = new FakeRuntimeUiClient
+            {
+                Status = RuntimeUiSampleData.Status(state: state, emergencyStatus: emergency) with
+                {
+                    StopWouldHandOver = stops
+                }
+            };
+            InTheFullWindow(fake, (full, shell) =>
+            {
+                fake.IsOnline = online;
+                shell.Connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
+                Settle(full);
+
+                FrameworkElement curve = View<FansThermalView>(full);
+                FrameworkElement charts = View<MonitoringView>(full);
+                Assert.AreEqual(
+                    steps is not null,
+                    TopIn(full, charts) < TopIn(full, curve),
+                    $"{what}: which one comes first");
+
+                TextBlock? title = AllDescendants(full).OfType<TextBlock>()
+                    .SingleOrDefault(text => text is { IsVisible: true, Text: "What to do" });
+                Assert.AreEqual(steps is not null, title is not null, $"{what}: is it there");
+                if (title is null || steps is null)
+                {
+                    return;
+                }
+
+                Border box = FilledAround(title);
+                Assert.IsFalse(IsInAScrollViewer(box), $"{what}: it scrolls away");
+                string[] said = [.. AllDescendants(box).OfType<TextBlock>()
+                    .Where(text => text.IsVisible)
+                    .Select(text => text.Text)];
+                CollectionAssert.AreEqual(
+                    new[] { "What to do" }
+                        .Concat(steps.SelectMany((step, index) => new[] { $"{index + 1}", step }))
+                        .Concat(note is null ? [] : [note])
+                        .ToArray(),
+                    said,
+                    $"{what}: {string.Join(" | ", said)}");
+
+                FirstLineView line = AllDescendants(full).OfType<FirstLineView>().Single();
+                Border top = FilledAround(AllDescendants(line).OfType<TextBlock>()
+                    .First(text => text.IsVisible));
+                Assert.AreSame(top.Background, box.Background, $"{what}: the colour");
+                Assert.AreEqual(top.ActualHeight, box.ActualHeight, 0.5, $"{what}: the height");
+                Assert.AreEqual(TopIn(full, top), TopIn(full, box), 0.5, $"{what}: the place");
+            }, Smallest);
+        }
+    }
+
+    /// <summary>
+    /// While Dynamic runs, because the picture has the two rows and the speed above it only then.
+    /// </summary>
+    private static void AssertTheCurveAndTheChartsAreInViewTogether()
+    {
+        var fake = new FakeRuntimeUiClient
+        {
+            Status = RuntimeUiSampleData.Status(
+                state: "Running",
+                sessionId: Guid.NewGuid(),
+                currentProfile: "Thermal/default",
+                effectiveFanTargetRpm: 3400,
+                telemetry: RuntimeUiSampleData.Telemetry())
+        };
+        fake.AppendDecision(RuntimeUiSampleData.Decision(), RuntimeUiSampleData.Telemetry());
+        InTheFullWindow(fake, (full, shell) =>
+        {
+            for (int poll = 0; poll < 3; poll++)
+            {
+                shell.Connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
+            }
+
+            Settle(full);
+            ScrollViewer sheet = SheetOf(full);
+            Assert.AreEqual(0, sheet.VerticalOffset);
+            FrameworkElement[] parts =
+            [
+                AllDescendants(full).OfType<CurveChart>().Single(),
+                .. AllDescendants(full).OfType<LimitBar>().Where(bar => IsIn<FansThermalView>(bar)),
+                .. AllDescendants(full).OfType<TelemetryChart>()
+            ];
+            Assert.AreEqual(7, parts.Length);
+            foreach (FrameworkElement part in parts)
+            {
+                double top = TopIn(sheet, part);
+                Assert.IsTrue(
+                    part.IsVisible && top >= 0 && top + part.ActualHeight <= sheet.ViewportHeight,
+                    $"{part.GetType().Name} from {top:0} to {top + part.ActualHeight:0} of " +
+                        $"{sheet.ViewportHeight:0}");
+                Assert.IsFalse(IsAtRest(part), $"{part.GetType().Name} drew nothing.");
+            }
+
+            Assert.IsTrue(
+                AllDescendants(full).OfType<TelemetryChart>().All(chart => chart.ActualHeight >= 120),
+                "They are in view because they are too low to read.");
+        }, (FullWindowPlacement.FirstWidth, FullWindowPlacement.FirstHeight));
+    }
+
+    private static void AssertChartsOutOfViewRest()
+    {
+        var fake = new FakeRuntimeUiClient();
+        InTheFullWindow(fake, (full, shell) =>
+        {
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            ScrollViewer sheet = SheetOf(full);
+            TelemetryChart[] charts = [.. AllDescendants(full).OfType<TelemetryChart>()];
+            CurveChart curve = AllDescendants(full).OfType<CurveChart>().Single();
+            Read(60);
+            foreach (PageViewModel page in shell.Pages)
+            {
+                shell.SelectedPage = page;
+                Settle(full);
+                Read(61);
+                foreach (FrameworkElement chart in charts.Concat<FrameworkElement>([curve]))
+                {
+                    double top = TopIn(sheet, chart);
+                    bool isSeen = top < sheet.ViewportHeight && top + chart.ActualHeight > 0;
+                    Assert.AreEqual(
+                        !isSeen,
+                        IsAtRest(chart),
+                        $"{page.Key}: {(chart as TelemetryChart)?.Chart?.Title ?? "the curve"} from " +
+                            $"{top:0} of {sheet.ViewportHeight:0}");
+                }
+            }
+
+            Assert.IsTrue(IsAtRest(charts[0]) && IsAtRest(curve), "At Settings none is in view.");
+            Read(87.4);
+            Assert.IsTrue(IsAtRest(charts[0]), "A new reading does not wake it.");
+
+            shell.SelectedPage = shell.Monitoring;
+            Settle(full);
+            Assert.IsFalse(IsAtRest(charts[0]));
+            ChartSeriesViewModel cpu = shell.Monitoring.Temperatures.Series[0];
+            Assert.AreEqual(87.4, cpu.Series.Latest);
+            Assert.IsTrue(
+                AllDescendants(full).OfType<TextBlock>()
+                    .Any(text => text.IsVisible && text.Text == cpu.LatestText),
+                $"\"{cpu.LatestText}\" is not shown.");
+
+            void Read(double cpuTemperature)
+            {
+                for (int sample = 0; sample < 4; sample++)
+                {
+                    now += TimeSpan.FromSeconds(0.5);
+                    fake.TelemetrySample = RuntimeUiSampleData.Telemetry(
+                        cpuTemperature: cpuTemperature,
+                        timestamp: now);
+                    shell.Connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
+                }
+
+                Settle(full);
+            }
+        }, Smallest);
+    }
+
+    private static void AssertDiagnosticsIsReadAgainWhenItComesIntoView()
+    {
+        var fake = new FakeRuntimeUiClient();
+        InTheFullWindow(fake, (full, shell) =>
+        {
+            ScrollViewer sheet = SheetOf(full);
+            FrameworkElement place = View<DiagnosticsView>(full);
+            Assert.IsTrue(TopIn(sheet, place) > sheet.ViewportHeight, "It is in view at the start.");
+            fake.Status = fake.Status with { RuntimeBuild = "9.9.9+new" };
+            shell.Connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Settle(full);
+            Assert.IsFalse(Says(), "It rests while nobody sees it.");
+
+            // By the wheel or the bar, not by its word.
+            sheet.ScrollToVerticalOffset(TopIn(sheet, place) - 200);
+            Settle(full);
+            Assert.IsTrue(Says());
+
+            bool Says() => AllDescendants(place).OfType<TextBlock>()
+                .Any(text => text.Text == "9.9.9+new");
+        }, Smallest);
+    }
+
+    private static void AssertTheWheelGoesOnBelowTheEvents() =>
+        InTheFullWindow(new FakeRuntimeUiClient(), (full, shell) =>
+        {
+            for (int poll = 0; poll < 2; poll++)
+            {
+                shell.Connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
+            }
+
+            ScrollViewer sheet = SheetOf(full);
+            ListBox events = AllDescendants(full).OfType<ListBox>()
+                .Single(item => NameOf(item) == "Runtime events");
+            events.BringIntoView();
+            Settle(full);
+            double before = sheet.VerticalOffset;
+            Assert.IsTrue(before > 0);
+            var turn = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, 120)
+            {
+                RoutedEvent = UIElement.PreviewMouseWheelEvent
+            };
+            events.RaiseEvent(turn);
+            if (!turn.Handled)
+            {
+                events.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, 120)
+                {
+                    RoutedEvent = UIElement.MouseWheelEvent
+                });
+            }
+
+            Settle(full);
+            Assert.IsTrue(sheet.VerticalOffset < before, "The sheet stands still.");
+        }, Smallest);
+
+    private static T View<T>(Window window)
+        where T : FrameworkElement => AllDescendants(window).OfType<T>().Single();
+
+    /// <summary>What scrolls all four places.</summary>
+    private static ScrollViewer SheetOf(Window window)
+    {
+        ScrollViewer[] around = [.. new FrameworkElement[]
+        {
+            View<FansThermalView>(window), View<MonitoringView>(window), View<DiagnosticsView>(window),
+            View<SettingsView>(window)
+        }.Select(Around).Distinct()];
+        Assert.AreEqual(1, around.Length, "The four places do not scroll together.");
+        return around[0];
+
+        static ScrollViewer Around(DependencyObject? element)
+        {
+            while (element is not (null or ScrollViewer))
+            {
+                element = VisualTreeHelper.GetParent(element);
+            }
+
+            return (ScrollViewer?)element ?? throw new AssertFailedException("It does not scroll.");
+        }
+    }
+
+    private static double TopIn(UIElement around, UIElement part) =>
+        part.TranslatePoint(new Point(0, 0), around).Y;
+
+    /// <summary>
+    /// A place that reaches further down than the window begins at its top. One at the very end of the
+    /// sheet is whole.
+    /// </summary>
+    private static void AssertInView(ScrollViewer sheet, FrameworkElement place, string what)
+    {
+        double top = TopIn(sheet, place);
+        bool begins = top >= -1 && top < 40;
+        bool isWhole = top >= -1 && top + place.ActualHeight <= sheet.ViewportHeight + 1;
+        Assert.IsTrue(
+            begins || isWhole,
+            $"{what}: from {top:0} to {top + place.ActualHeight:0} of {sheet.ViewportHeight:0}");
+    }
+
+    private static bool IsAtRest(UIElement drawing) =>
+        VisualTreeHelper.GetDrawing(drawing) is not { Children.Count: > 0 };
+
+    private static Border FilledAround(DependencyObject element)
+    {
+        DependencyObject? around = element;
+        while (around is not (null or Border { Background: not null }))
+        {
+            around = VisualTreeHelper.GetParent(around);
+        }
+
+        return (Border?)around ?? throw new AssertFailedException("No colour is behind it.");
+    }
+
+    private static void Press(UIElement element, Key key) => element.RaiseEvent(new KeyEventArgs(
+        Keyboard.PrimaryDevice,
+        PresentationSource.FromVisual(element)!,
+        Environment.TickCount,
+        key)
+    {
+        RoutedEvent = Keyboard.PreviewKeyDownEvent
+    });
+
+    private static void Click(UIElement element)
+    {
+        foreach (RoutedEvent moment in new[] { Mouse.MouseDownEvent, Mouse.MouseUpEvent })
+        {
+            element.RaiseEvent(new MouseButtonEventArgs(
+                Mouse.PrimaryDevice,
+                Environment.TickCount,
+                MouseButton.Left)
+            {
+                RoutedEvent = moment
+            });
+        }
+    }
+}

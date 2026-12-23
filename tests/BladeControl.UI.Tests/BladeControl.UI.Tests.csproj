@@ -23,6 +23,8 @@
   <!-- The picture job measures the real windows with the same calculation. -->
   <ItemGroup>
     <Compile Include="..\BladeControl.UI.Screenshots\Contrast.cs" Link="Contrast.cs" />
+    <Compile Include="..\BladeControl.UI.Screenshots\Pump.cs" Link="Pump.cs" />
+    <Compile Include="..\BladeControl.UI.Screenshots\RoomForWindows.cs" Link="RoomForWindows.cs" />
   </ItemGroup>
 
   <ItemGroup>

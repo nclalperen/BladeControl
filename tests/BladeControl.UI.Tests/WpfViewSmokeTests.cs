@@ -5,6 +5,7 @@ using System.Windows.Threading;
 using BladeControl.Runtime;
 using BladeControl.UI.Controls;
 using BladeControl.UI.Ipc;
+using BladeControl.UI.Screenshots;
 using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
 using BladeControl.UI.Views;
@@ -13,7 +14,7 @@ namespace BladeControl.UI.Tests;
 
 [TestClass]
 [DoNotParallelize]
-public sealed class WpfViewSmokeTests
+public sealed partial class WpfViewSmokeTests
 {
     /// <summary>Only one app can exist in a test run, so these tests share one run of it.</summary>
     private static readonly Lazy<Dictionary<string, Exception?>> Run = new(OpenTheApp);
@@ -87,7 +88,8 @@ public sealed class WpfViewSmokeTests
     /// <summary>A full window over this service, off the screen.</summary>
     private static void InTheFullWindow(
         FakeRuntimeUiClient fake,
-        Action<BladeControl.UI.MainWindow, ShellViewModel> look)
+        Action<BladeControl.UI.MainWindow, ShellViewModel> look,
+        (double Width, double Height)? size = null)
     {
         var connection = new RuntimeConnection(fake, new ImmediateUiDispatcher());
         connection.SetWindowOnScreen(true);
@@ -105,6 +107,13 @@ public sealed class WpfViewSmokeTests
         full.Show();
         try
         {
+            if (size is { } wanted)
+            {
+                RoomForWindows.Allow(full);
+                RoomForWindows.Resize(full, wanted.Width, wanted.Height);
+                shell.SetAdvancedVisibility(true);
+            }
+
             Settle(full);
             look(full, shell);
         }
@@ -482,6 +491,12 @@ public sealed class WpfViewSmokeTests
                 Try("Link fans", AssertLinkFansSetsThemApart);
                 Try("Curve", AssertTheCurvePageHasItsPictureAndItsTable);
                 Try("Full links", AssertThePanelOfTheFullWindowLeadsToThePages);
+                Try("Places", AssertEveryWordBringsItsPlaceIntoView);
+                Try("What to do", AssertWhatToDoIsSaidInEveryTrouble);
+                Try("One view", AssertTheCurveAndTheChartsAreInViewTogether);
+                Try("Rest", AssertChartsOutOfViewRest);
+                Try("Read again", AssertDiagnosticsIsReadAgainWhenItComesIntoView);
+                Try("Wheel", AssertTheWheelGoesOnBelowTheEvents);
             }
             catch (Exception exception)
             {
@@ -498,7 +513,7 @@ public sealed class WpfViewSmokeTests
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(120)), "WPF smoke test timed out.");
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(240)), "WPF smoke test timed out.");
         results["Start"] = failure;
         return results;
 
