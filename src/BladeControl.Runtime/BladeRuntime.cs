@@ -54,7 +54,8 @@ public sealed record RuntimeStatus(
     public long PerformanceApplyCount { get; init; }
 
     /// <summary>
-    /// The state a completed emergency handoff read back last, or null when there was none.
+    /// The state a completed emergency handoff read back last. Null when there was none, and also
+    /// when this start of the service only found the lock of an earlier emergency.
     /// </summary>
     /// <remarks>Reads are refused after a handoff, so this is the only account of it.</remarks>
     public ThermalMachineState? StateAfterEmergency { get; init; }
@@ -496,7 +497,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             AddEvent((sequence, timestamp) => new RecoveryResultEvent(
                 sequence,
                 timestamp,
-                "The emergency lock could not be saved, so it ends when the service starts anew: " +
+                "The emergency lock could not be saved, so it may end when the service starts anew: " +
                 exception.Message,
                 false));
         }

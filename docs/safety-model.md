@@ -312,10 +312,15 @@ The service remembers the lock in a registry key that Windows keeps only in memo
 restarts (`TheKeyIsOneThatARestartOfWindowsRemoves` shows the kind of key; no restart was tried).
 Nothing else is stored. The fans are handed over before the key is written
 (`TheFansAreHandedOverBeforeAnythingIsSaved`). If it cannot be written or read, the handover and the
-start work all the same, the event list says so, and the next start or this one is open
-(`AKeyThatCannotBeWrittenChangesNothingButTheEventList`,
-`AKeyThatCannotBeReadLeavesTheStartAsItIsToday`). A fault without an emergency, and fans taken by other
-software, still lock only the running service (`ANewStartAfterAnythingElseIsOpen`).
+start work all the same, and the event list says so. After a failed write the next start may be open;
+after a failed read this one is (`AKeyThatCannotBeWrittenChangesNothingButTheEventList`,
+`AKeyThatCannotBeReadLeavesTheStartAsItIsToday`).
+
+A fault without an emergency locks only the running service. If other software has taken the fans, it
+depends on what notices it first. If the regular check finds both fans in Auto, in one known performance
+mode, that is such a fault, and a new start is open (`ANewStartAfterAnythingElseIsOpen`). If a fan write
+finds it first, the service treats it as an emergency, and the lock stays until Windows restarts (read in
+the code, not shown by a test).
 
 ---
 

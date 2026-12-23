@@ -401,7 +401,7 @@ release cycle for a layering improvement with no safety consequence.
   intentional — an automatic retry after a thermal emergency is how you get a loop. Restarting the
   service or updating BladeControl does not end the lock, and neither does "Shut down" while Windows'
   fast startup is on. The exception: if the lock could not be saved or read, which the event list
-  then says, or if the service dies before saving it, a new start of the service is open. Dynamic
+  then says, or if the service dies before saving it, a new start of the service may be open. Dynamic
   still does not resume on its own; someone has to start it. That "Restart" ends the lock and "Shut
   down" keeps it follows from how Windows treats such a registry key; it has not been tried here.
 - The MSI installs the service, GUI and diagnostic CLI. The portable archive also carries the
