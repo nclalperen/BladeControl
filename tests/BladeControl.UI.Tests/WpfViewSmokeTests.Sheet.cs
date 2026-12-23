@@ -44,6 +44,9 @@ public sealed partial class WpfViewSmokeTests
     [TestMethod]
     public void TheWheelMovesTheSheetOnceTheEventsAreAtTheirEnd() => AssertPassed("Wheel");
 
+    [TestMethod]
+    public void TheWheelScrollsTheSheetAndNeverChangesAClosedDropDown() => AssertPassed("Drop-downs");
+
     private static void AssertEveryWordBringsItsPlaceIntoView() =>
         InTheFullWindow(new FakeRuntimeUiClient(), (full, shell) =>
         {
@@ -374,6 +377,100 @@ public sealed partial class WpfViewSmokeTests
             Settle(full);
             Assert.IsTrue(sheet.VerticalOffset < before, "The sheet stands still.");
         }, Smallest);
+
+    /// <summary>
+    /// WPF changes a closed drop-down with the wheel only while it has the keyboard focus, as it does
+    /// after something was chosen in it.
+    /// </summary>
+    private static void AssertTheWheelNeverChangesAClosedDropDown()
+    {
+        var fake = new FakeRuntimeUiClient();
+        fake.Append("SessionStarted", "Dynamic started.");
+        fake.Append("SessionStopped", "Dynamic stopped.");
+        InTheFullWindow(fake, (full, shell) =>
+        {
+            for (int poll = 0; poll < 2; poll++)
+            {
+                shell.Connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
+            }
+
+            Settle(full);
+            ScrollViewer sheet = SheetOf(full);
+            ComboBox[] boxes = [.. AllDescendants(sheet).OfType<ComboBox>()];
+            CollectionAssert.AreEquivalent(
+                new[] { "Show events of kind", "Launch mode", "Compact close" },
+                boxes.Select(NameOf).ToArray());
+            full.Activate();
+            foreach (ComboBox box in boxes)
+            {
+                string name = NameOf(box);
+                Assert.IsTrue(box.Items.Count > 1, $"{name}: there is nothing to change to.");
+                foreach ((int turn, int chosen) in new[] { (120, box.Items.Count - 1), (-120, 0) })
+                {
+                    box.SelectedIndex = chosen;
+                    box.BringIntoView();
+                    Settle(full);
+                    _ = Keyboard.Focus(box);
+                    Settle(full);
+                    Assert.IsTrue(box.IsKeyboardFocusWithin, $"{name}: without the focus this proves nothing.");
+                    if (turn < 0)
+                    {
+                        // Room to go down, also for a box near the end of the sheet.
+                        sheet.ScrollToVerticalOffset(sheet.VerticalOffset - 150);
+                        Settle(full);
+                    }
+
+                    double before = sheet.VerticalOffset;
+                    Turn(box, turn);
+                    Settle(full);
+                    Assert.AreEqual(chosen, box.SelectedIndex, $"{name}: the wheel changed the choice.");
+                    Assert.AreEqual(
+                        Math.Sign(-turn),
+                        Math.Sign(sheet.VerticalOffset - before),
+                        $"{name}: the sheet went from {before:0} to {sheet.VerticalOffset:0}");
+                }
+
+                // Open, the wheel belongs to its list.
+                box.IsDropDownOpen = true;
+                Settle(full);
+                double still = sheet.VerticalOffset;
+                Turn(box, -120);
+                Settle(full);
+                Assert.IsTrue(box.IsDropDownOpen, $"{name}: the wheel closed it.");
+                Assert.AreEqual(0, box.SelectedIndex, $"{name}: changed while open");
+                Assert.AreEqual(still, sheet.VerticalOffset, $"{name}: the sheet moved under the open list.");
+                box.IsDropDownOpen = false;
+                Settle(full);
+
+                // The keyboard still changes it.
+                box.RaiseEvent(new KeyEventArgs(
+                    Keyboard.PrimaryDevice,
+                    PresentationSource.FromVisual(box)!,
+                    Environment.TickCount,
+                    Key.Down)
+                {
+                    RoutedEvent = Keyboard.KeyDownEvent
+                });
+                Assert.AreEqual(1, box.SelectedIndex, $"{name}: the arrow key");
+            }
+        }, Smallest);
+
+        static void Turn(UIElement element, int delta)
+        {
+            var preview = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, delta)
+            {
+                RoutedEvent = UIElement.PreviewMouseWheelEvent
+            };
+            element.RaiseEvent(preview);
+            if (!preview.Handled)
+            {
+                element.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, delta)
+                {
+                    RoutedEvent = UIElement.MouseWheelEvent
+                });
+            }
+        }
+    }
 
     private static T View<T>(Window window)
         where T : FrameworkElement => AllDescendants(window).OfType<T>().Single();

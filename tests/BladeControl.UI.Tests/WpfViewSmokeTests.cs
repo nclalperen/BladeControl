@@ -497,6 +497,7 @@ public sealed partial class WpfViewSmokeTests
                 Try("Rest", AssertChartsOutOfViewRest);
                 Try("Read again", AssertDiagnosticsIsReadAgainWhenItComesIntoView);
                 Try("Wheel", AssertTheWheelGoesOnBelowTheEvents);
+                Try("Drop-downs", AssertTheWheelNeverChangesAClosedDropDown);
             }
             catch (Exception exception)
             {
