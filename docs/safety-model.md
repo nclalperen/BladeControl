@@ -338,30 +338,35 @@ offers no Stop in `Stopped`.)
 5. **A new Stop is a new try.** After a handover of Fixed or Dynamic that was not confirmed, each new
    Stop tries once more, and so does an orderly end of the service, once in all. If a Stop of Fixed got
    Auto confirmed and only restoring the performance state failed, a new Stop writes nothing. After a
-   pause ended Dynamic, a new Stop goes on trying until the last answer of the laptop is both fans in
-   Auto and both zones in one mode. That also covers a performance state that was put back in one zone
-   only.
+   pause ended Dynamic or Fixed, a new Stop goes on trying until the last answer of the laptop is both
+   fans in Auto and both zones in one mode. That also covers a performance state that was put back in
+   one zone only.
    (`EachNewStopTriesAFailedHandoverOnceMore`, `AStopTriesAgainAfterADynamicThatFailedToStart`,
    `TheEndOfTheServiceTriesOnceInAll`, `AFailedRestoreAfterAConfirmedHandoverIsNotTriedAgain`,
-   `WithoutAnAnswerAfterAPauseEveryStopTriesAgain`, `AModeThatWasPutBackHalfwayIsRepairedByStop`)
+   `WithoutAnAnswerAfterAPauseEveryStopTriesAgain`, `AModeThatWasPutBackHalfwayIsRepairedByStop`,
+   `EveryStopTriesAgainUntilTheLaptopHasTheFans`)
 6. **Dynamic does not fight for the fans.** If its regular check, or the read before a fan write,
    finds both fans in Auto, in one known performance mode, Dynamic ends without a handover, and a later
    Stop writes nothing.
    (`ExternalManualToAutoChangeStopsWithoutFightingController`,
    `AStopWritesNothingOnceOtherSoftwareHasTakenTheFans`,
    `FansThatOtherSoftwareTookAreAFaultUntilTheServiceStartsAnew`)
-7. **A Stop does not open the lock.** That also holds for a Stop that works after an emergency.
-   (`AStopThatWorksAfterAnEmergencyKeepsTheLock`)
+7. **A Stop does not open the lock.** That also holds for a Stop that works after an emergency. A Fixed
+   speed that was asked for earlier and had to wait for its turn is refused after an emergency or a
+   fault as well, and nothing is written.
+   (`AStopThatWorksAfterAnEmergencyKeepsTheLock`, `AFixedThatWaitedForItsTurnIsNotWrittenAnyMore`)
 8. **Firmware takes a single fan too.** That one fan is in Manual and the other in Auto is no reason to
    refuse it, as long as both performance modes are known and the service says `Stopped` (no Dynamic,
    no fault, no lock). With an unknown mode it writes nothing. Once both fans were read in Auto,
    Firmware ends Fixed even if BladeControl cannot write the CPU level from before Fixed. Fixed is not
-   called over if a reading right after that finds one fan in Manual again.
+   called over if a reading right after that finds one fan in Manual again. After a pause that is a
+   fault, and Stop tries again (rule 5).
    (`FirmwareGivesBackASingleFanAndOpensTheRestAgain`, `AutoIsAcceptedWhenTheFansDiffer`,
    `UnsafeCurrentModeCombinationStopsBeforeSet`,
    `AutoIsStillRefusedWithoutAWriteInAnyOtherDifferingState`,
    `FirmwareEndsAFixedWhoseOldLevelCannotBeWritten`,
-   `FirmwareDoesNotEndAFixedWhenAFanIsFoundInManualAgain`)
+   `FirmwareDoesNotEndAFixedWhenAFanIsFoundInManualAgain`,
+   `ALaterAnswerThatTakesTheConfirmationBackLetsStopTryAgain`)
 9. **The start of the service clears up.** A service that finds a fan in Manual at its start tries once
    to give both back. The performance mode is normally kept, or becomes Balanced if the two zones report
    different ones. If it finds an unknown performance mode there, it writes nothing and does not start.
@@ -453,7 +458,12 @@ mode, the state is `Stopped`, also when the performance state could not be put b
 names it (`AModeThatCouldNotBePutBackIsNamedAndIsNoFault`). If not, the state is `Faulted`, without a
 lock, and each new Stop tries again (rule 5). The event list says how long BladeControl was interrupted.
 The same holds for a Stop of Dynamic that a pause cuts
-(`AStopThatIsCutLeavesNoFaultThatStopCannotClear`).
+(`AStopThatIsCutLeavesNoFaultThatStopCannotClear`), for a Stop of Fixed, and for Firmware once both fans
+were read in Auto. A Firmware that a pause cuts before that leaves Fixed on, and Firmware or a Stop can
+be sent again (`APauseInAnyExchangeLeavesTheFansBackOrAStopThatTriesAgain`,
+`HoweverLongTheLaptopIsSilentAStopEndsFixed`). Without a pause, a Stop of Fixed or a Firmware that cannot
+put the performance state back can still end in a fault that lasts until the service starts anew
+(`AFailureLongerAfterAPauseEndsAsEver`).
 
 If both fans are found in Auto after a pause, the laptop may have taken them while it slept. Nothing is
 written, and the state is `Stopped` (`FansThatTheLaptopHasAfterWakingAreNoFault`).

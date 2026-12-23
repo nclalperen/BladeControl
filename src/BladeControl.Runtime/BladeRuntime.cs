@@ -345,6 +345,12 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </summary>
     private bool _standaloneHandoverUnconfirmed;
 
+    /// <summary>
+    /// True after a pause cut the end of a Fixed profile and the laptop did not say that it has
+    /// the fans. Every stop then tries again, and only the last answer counts.
+    /// </summary>
+    private bool _standaloneTriesUntilTheLaptopHasTheFans;
+
     /// <summary>The end of the service has already asked for its stop.</summary>
     private bool _serviceEndStopRequested;
     private bool _initialized;
@@ -1255,8 +1261,13 @@ public sealed class BladeRuntime : IAsyncDisposable
     {
         EnsureStaticOperationAllowed();
         _operationGate.Wait();
+        _workBegan = _clock.MonotonicNow;
         try
         {
+            // Again, now that it is this profile's turn: what it waited for may have been a start
+            // of Dynamic, or a handover that ended in an emergency or a fault.
+            EnsureStaticOperationAllowed();
+
             FanControlApplyResult result = _hardware.ApplyFanProfile(profile);
 
             // A Fixed that failed and could not be taken back may still hold the fans. It is
@@ -1290,8 +1301,11 @@ public sealed class BladeRuntime : IAsyncDisposable
             {
                 // Both fans were read in Auto, also when the write for the last one reported an
                 // error. From here a fault is only a write that goes wrong, or a fan that the
-                // restore found in Manual again: then the laptop does not have the fans.
+                // restore found in Manual again: then the laptop does not have the fans. After a
+                // pause the last answer of the laptop decides instead.
+                ThermalMachineState? handedOver = HandedOverState(result);
                 ThermalControlOperationResult? restore = null;
+                Exception? failure = null;
                 string? notRestored = null;
                 try
                 {
@@ -1308,6 +1322,28 @@ public sealed class BladeRuntime : IAsyncDisposable
                     // A PerformanceStateException is not caught: a reading worked and no longer
                     // shows what was confirmed, perhaps a fan in Manual, so Fixed stays noted.
                     notRestored = exception.Message;
+                }
+                catch (PerformanceStateException exception) when (
+                    ExcuseFor(ThermalTroubleKind.LaptopAnswer) is not null)
+                {
+                    // After a pause that is an answer like any other.
+                    failure = exception;
+                }
+
+                bool laptopHasTheFans = LastAnswerIsAuto(handedOver, restore, failure);
+                if ((!laptopHasTheFans ||
+                     restore is { Succeeded: false, AnyWriteAttempted: true }) &&
+                    ExcuseFor(ThermalTroubleKind.LaptopAnswer) is { } excuse)
+                {
+                    string message = EndFixedWithoutLock(
+                        excuse,
+                        _standaloneManualOriginal,
+                        restore?.FinalState ?? handedOver,
+                        laptopHasTheFans,
+                        DescribeFixedHandover(handedOver, laptopHasTheFans));
+                    return laptopHasTheFans
+                        ? result
+                        : throw new InvalidOperationException(message);
                 }
 
                 bool fanInManualAgain = restore?.FinalState is { } final &&
@@ -1334,7 +1370,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                 {
                     ReportStateNotPutBack(
                         _standaloneManualOriginal,
-                        restore?.FinalState ?? HandedOverState(result),
+                        restore?.FinalState ?? handedOver,
                         notRestored);
                 }
 
@@ -2582,6 +2618,64 @@ public sealed class BladeRuntime : IAsyncDisposable
         return message;
     }
 
+    /// <summary>Ends a Fixed profile whose handover a pause has cut, without a lock.</summary>
+    /// <param name="original">What was to be put back.</param>
+    /// <param name="last">The last answer of the laptop, or null when there was none.</param>
+    /// <param name="laptopHasTheFans">What <see cref="LastAnswerIsAuto"/> says about it.</param>
+    /// <param name="reason">From <see cref="DescribeFixedHandover"/>.</param>
+    /// <returns>What the event list says about it.</returns>
+    private string EndFixedWithoutLock(
+        LockExcuse excuse,
+        ThermalMachineState original,
+        ThermalMachineState? last,
+        bool laptopHasTheFans,
+        string reason)
+    {
+        string? notPutBack = laptopHasTheFans ? DescribeStateNotPutBack(original, last!) : null;
+        _standaloneTriesUntilTheLaptopHasTheFans = !laptopHasTheFans;
+        _standaloneHandoverUnconfirmed = !laptopHasTheFans;
+        if (laptopHasTheFans)
+        {
+            ForgetStandaloneManual();
+        }
+
+        return EndWithoutLock(
+            excuse,
+            "Fixed ended",
+            laptopHasTheFans,
+            notPutBack is null ? reason : $"{notPutBack} {reason}");
+    }
+
+    /// <summary>
+    /// Whether the last answer of the laptop was both fans in Auto and both zones in one mode.
+    /// The same question as <see cref="ThermalRuntimeController.LaptopHasTheFans"/>.
+    /// </summary>
+    /// <param name="handedOver">What was read after the fans were handed over.</param>
+    /// <param name="restore">What came of putting the performance state back, if it was tried.</param>
+    /// <param name="failure">What it threw instead.</param>
+    /// <remarks>
+    /// A restore that wrote nothing and could not read says nothing new, so the answer from before
+    /// it stands. A <see cref="PerformanceStateException"/> is an answer: a reading that worked and
+    /// shows something else.
+    /// </remarks>
+    private static bool LastAnswerIsAuto(
+        ThermalMachineState? handedOver,
+        ThermalControlOperationResult? restore,
+        Exception? failure) =>
+        failure is not PerformanceStateException &&
+        restore is not { AnyWriteAttempted: true, FinalState: null } &&
+        (restore?.FinalState ?? handedOver)?.IsAuto == true;
+
+    /// <summary>What went wrong at the end of a Fixed profile where the last answer decides.</summary>
+    private static string DescribeFixedHandover(
+        ThermalMachineState? handedOver,
+        bool laptopHasTheFans) =>
+        laptopHasTheFans
+            ? "Standalone Manual fan profile reached Auto, but performance restoration failed."
+            : handedOver?.IsAuto == true
+                ? "Both fans were read in Auto, but a later read did not confirm it."
+                : "FAN AUTO RESTORATION FAILED";
+
     private void LetEveryStopTryAgainUnless(bool laptopHasTheFans)
     {
         _sessionIsOver = laptopHasTheFans;
@@ -2859,6 +2953,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     private void ForgetStandaloneManual()
     {
         _standaloneManualOriginal = null;
+        _standaloneTriesUntilTheLaptopHasTheFans = false;
         _currentProfile = null;
         _sessionPerformanceMode = null;
         _currentTarget = null;
@@ -2917,6 +3012,8 @@ public sealed class BladeRuntime : IAsyncDisposable
             return null;
         }
 
+        // Set by a pause that cut an earlier try.
+        bool onlyTheLastAnswerCounts = _standaloneTriesUntilTheLaptopHasTheFans;
         _standaloneShutdownAttempted = true;
         _standaloneHandoverUnconfirmed = true;
 
@@ -2927,25 +3024,61 @@ public sealed class BladeRuntime : IAsyncDisposable
 
         ThermalControlOperationResult auto = _hardware.ReturnToFirmwareAuto();
         ThermalControlOperationResult? restore = null;
-        if (auto.Succeeded && auto.FinalState?.IsKnownAuto == true)
+        Exception? failure = null;
+
+        // The first read after the writes may have failed and a second one shown Auto. After a
+        // pause that is an answer like any other.
+        if (auto.FinalState?.IsKnownAuto == true &&
+            (auto.Succeeded ||
+             onlyTheLastAnswerCounts ||
+             ExcuseFor(ThermalTroubleKind.LaptopAnswer) is not null))
         {
             _standaloneHandoverUnconfirmed = false;
             try
             {
                 restore = _hardware.RestorePerformance(original);
             }
-            catch (Exception)
+            catch (Exception exception)
             {
                 // A failed restore, which is what no result means below.
+                failure = exception;
             }
         }
 
-        bool succeeded = restore?.Succeeded == true;
-        string message = succeeded
-            ? "Standalone Manual fan profile stopped; Auto was verified before performance restoration."
-            : auto.Succeeded
-                ? "Standalone Manual fan profile reached Auto, but performance restoration failed."
-                : "FAN AUTO RESTORATION FAILED";
+        bool restored = restore?.Succeeded == true;
+        ThermalMachineState? last = restore?.FinalState ?? auto.FinalState;
+        bool laptopHasTheFans = LastAnswerIsAuto(auto.FinalState, restore, failure);
+        if (!onlyTheLastAnswerCounts &&
+            (!restored || !laptopHasTheFans) &&
+            ExcuseFor(ThermalTroubleKind.LaptopAnswer) is { } excuse)
+        {
+            // Here the trouble is the handover itself, so a pause anywhere in this stop counts.
+            string reason = DescribeFixedHandover(auto.FinalState, laptopHasTheFans);
+            _ = EndFixedWithoutLock(excuse, original, last, laptopHasTheFans, reason);
+            return _standaloneStopResult = FixedStopResult(
+                laptopHasTheFans,
+                reason,
+                original,
+                last);
+        }
+
+        bool succeeded = onlyTheLastAnswerCounts ? laptopHasTheFans : restored;
+        string message = onlyTheLastAnswerCounts && !(restored && laptopHasTheFans)
+            ? DescribeFixedHandover(auto.FinalState, laptopHasTheFans)
+            : restored
+                ? "Standalone Manual fan profile stopped; Auto was verified before performance restoration."
+                : auto.Succeeded
+                    ? "Standalone Manual fan profile reached Auto, but performance restoration failed."
+                    : "FAN AUTO RESTORATION FAILED";
+        if (onlyTheLastAnswerCounts)
+        {
+            _standaloneHandoverUnconfirmed = !succeeded;
+            if (succeeded && DescribeStateNotPutBack(original, last!) is { } notPutBack)
+            {
+                message = $"{message} {notPutBack}";
+            }
+        }
+
         lock (_sync)
         {
             _state = succeeded ? RuntimeState.Stopped : RuntimeState.Faulted;
@@ -2962,16 +3095,21 @@ public sealed class BladeRuntime : IAsyncDisposable
             timestamp,
             message,
             _sessionId));
-        _standaloneStopResult = new ThermalSessionResult(
+        return _standaloneStopResult = FixedStopResult(succeeded, message, original, last);
+    }
+
+    private static ThermalSessionResult FixedStopResult(
+        bool succeeded,
+        string message,
+        ThermalMachineState original,
+        ThermalMachineState? last) => new(
             succeeded ? ThermalControllerStateKind.Stopped : ThermalControllerStateKind.EmergencyStopped,
             succeeded,
             message,
             original,
-            restore?.FinalState ?? auto.FinalState,
+            last,
             [],
             []);
-        return _standaloneStopResult;
-    }
 
     private static RuntimeRazerModeState Convert(RazerOwnershipObservation observed) => new(
         observed.Zone1PerformanceMode,
