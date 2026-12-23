@@ -6,8 +6,8 @@ its licence, and — importantly — whether BladeControl **redistributes** it o
 obligations attach to a BladeControl release.
 
 Last checked in December 2026, against the self-contained publish output of the three programs.
-Package versions are the exact resolved ones. The .NET runtime's patch version
-comes from the SDK that builds the release, which `global.json` chooses.
+Package versions are the exact resolved ones. The .NET runtime's patch version comes
+from the SDK that builds the release, which `global.json` chooses.
 
 ---
 
@@ -44,9 +44,9 @@ someone auditing licences would want to see named.
 
 **Six files in .NET are not MIT.** Microsoft
 [lists the exceptions](https://github.com/dotnet/core/blob/main/license-information-windows.md) for
-its Windows builds of .NET and says that all other files are MIT. Every file in the 0.1.6 publish
-output of the three programs was compared with that list; the six named in the table are the ones that
-BladeControl ships.
+its Windows builds of .NET and says that all other files are MIT. Every file that the installer
+carries for the three programs, built with .NET 10.0.16, was compared with that list; the six named
+in the table are the ones that BladeControl ships.
 
 | File | Licence | Its terms |
 |---|---|---|
