@@ -816,7 +816,7 @@ public sealed class BladeRuntime : IAsyncDisposable
 
             bool wasUnconfirmed = controller.HandoverUnconfirmed;
             ThermalSessionResult result = controller.Stop(handOverAgain);
-            if (!result.Succeeded &&
+            if ((!result.Succeeded || !controller.LaptopHasTheFans) &&
                 stateBeforeStop == RuntimeState.Running &&
                 ExcuseFor(ThermalTroubleKind.LaptopAnswer) is { } excuse)
             {

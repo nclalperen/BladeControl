@@ -997,6 +997,50 @@ public sealed class InterruptionTests
         await rig.AssertOverAndFree();
     }
 
+    /// <summary>
+    /// The same Stop, with both fans already read in Auto, and then two different halves in the
+    /// read before the mode is put back. Nobody may call that a success.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true, DisplayName = "a Stop is cut and they differ in fan mode")]
+    [DataRow(false, DisplayName = "a Stop is cut and they differ in performance mode")]
+    public async Task AStopThatIsCutBeforeHalvesDifferIsNotConfirmed(bool inFanMode)
+    {
+        await using Rig rig = await Rig.RunningFor(2, OnSilent);
+
+        // Eight calls give the fans back, and the next six confirm it. The one after them is the
+        // first of the read before the mode is put back.
+        rig.AtCall(12, () =>
+        {
+            rig.Clock.Pause(TwoMinutes);
+            rig.AtCall(3, () =>
+            {
+                if (inFanMode)
+                {
+                    rig.Transport.Zone2FanMode = RazerFanMode.Manual;
+                }
+                else
+                {
+                    rig.MakeZonesDiffer(inFanMode: false);
+                }
+            });
+        });
+
+        ThermalSessionResult? cut = await rig.Runtime.StopThermalControlAsync();
+
+        Assert.IsFalse(cut!.Succeeded, cut.Message);
+        StringAssert.Contains(cut.Message, "a later read did not confirm it");
+        rig.AssertNotConfirmed();
+        rig.LetEverythingWork();
+        int writes = rig.Transport.WriteCount;
+        ThermalSessionResult? result = await rig.Runtime.StopThermalControlAsync();
+
+        Assert.IsTrue(result!.Succeeded, result.Message);
+        Assert.IsTrue(rig.Transport.WriteCount > writes, "Stop writes again.");
+        rig.AssertMachineIs(OnSilent, RazerFanMode.Auto);
+        await rig.AssertOverAndFree();
+    }
+
     // --- The end of the service ----------------------------------------------------------------
 
     [TestMethod]

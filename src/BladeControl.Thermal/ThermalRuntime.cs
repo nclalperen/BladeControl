@@ -585,12 +585,15 @@ public sealed class ThermalRuntimeController
         return new ThermalSessionResult(
             State,
             restored,
-            restored
-                ? "Thermal session stopped; firmware Auto was established before the performance " +
-                    $"state was restored to {OriginalState!.Zone1PerformanceMode}."
-                : FinalState?.IsAuto == true
-                    ? "Thermal session stopped in Auto, but performance restoration was incomplete."
-                    : "FAN AUTO RESTORATION FAILED",
+            FinalState?.IsAuto == true && !LaptopHasTheFans
+                ? "Both fans were read in Auto, but a later read did not confirm it."
+                : restored
+                    ? "Thermal session stopped; firmware Auto was established before the " +
+                        $"performance state was restored to {OriginalState!.Zone1PerformanceMode}."
+                    : FinalState?.IsAuto == true
+                        ? "Thermal session stopped in Auto, but performance restoration was " +
+                            "incomplete."
+                        : "FAN AUTO RESTORATION FAILED",
             OriginalState,
             FinalState,
             _decisions.ToArray(),
