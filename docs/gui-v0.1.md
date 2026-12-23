@@ -96,7 +96,7 @@ The GUI applies these preconditions before sending a request:
 | Apply Balanced, Silent, or Custom | Online, no command pending, state `Stopped`, or `Running` while the service answers and its status says that it would take a change. Custom also needs another level than the ones known to be on, and one the service lists as allowed |
 | Apply Firmware or Fixed fan targets | Online, no command pending, state exactly `Stopped` |
 | Start Dynamic Cooling | Online, no command pending, state exactly `Stopped`, no Fixed profile in force, and the latest doctor report says `ThermalOwnershipReady` |
-| Stop Dynamic Cooling | Online, no command pending, state `Running`, `Faulted`, or `EmergencyHandoff` |
+| Stop Dynamic Cooling | Online, no command pending, state `Running`, `Faulted`, or `EmergencyHandoff`. In a fault after Fixed the same action is called **Stop Fixed** |
 | Reconnect | Read-only; available while Offline |
 | Exit UI | No runtime command is sent |
 
@@ -151,14 +151,19 @@ visible rather than being hidden.
 - **The first line of both windows says who controls the fans.** It is on top of the panel and never
   scrolls away. It names an owner only when the service confirmed one and the last look at the fans
   is not too old; otherwise it says that this is not known. While Dynamic runs it has a Stop
-  button. An emergency, a fault, or a lost service fills it with color, with Stop Dynamic or
-  Reconnect. A screen reader and the Windows notification use the same words.
+  button. An emergency, a fault, or a lost service fills it with color, with Stop Dynamic,
+  Stop Fixed or Reconnect. A screen reader and the Windows notification use the same words.
 - **Fixed ignores temperature.** While Fixed is chosen, the panel says
   that it does not watch temperature and that the laptop's own slowdown and shutdown protection
   still works. While it is in force, or may be, the first line says so.
 - **In an emergency, a fault or with the service lost, "What to do" stands beside the first line** of
-  the full window, in the same color and height, with the steps to take. It names Stop Dynamic only
+  the full window, in the same color and height, with the steps to take. It names Stop only
   after a fault in which the service would try the handover again. It does not scroll away.
+- **In a fault the button names what failed.** It is called "Stop Fixed" when a Fixed may still be on,
+  or when the service has run no Dynamic since it started, and "Stop Dynamic" otherwise. Every text that
+  names the button uses the same name. The action is the same: the service tries the handover again. An
+  emergency keeps "Stop Dynamic". An app that is started during a fault after Fixed cannot tell
+  what failed if Dynamic ran earlier, and says "Stop Dynamic" then.
 - **After an emergency, the only advice is to restart Windows.** The runtime refuses fan and
   performance changes until then, also after a new start of its service. The message says "Too hot"
   only when the runtime reported heat; lost readings and other safety stops are named as such. When
@@ -166,7 +171,7 @@ visible rather than being hidden.
   confirm who controls the fans.
 - **A fault that Stop can end is not called a lock.** A fault without an emergency lasts until a Stop
   that works or a new start of the service. While the service would try the handover again, both
-  windows say "Press Stop Dynamic first", and "Thermal ownership ready" on Diagnostics says "Not now",
+  windows say "Press Stop Dynamic first", or "Press Stop Fixed first" after Fixed, and "Thermal ownership ready" on Diagnostics says "Not now",
   in red. Once the service falls silent in such a fault, both windows say "Not known" and that the
   service does not answer right now. The first line then advises to restart Windows. Every other fault,
   and every emergency, is called "Locked", also while the service is silent.
@@ -188,17 +193,20 @@ visible rather than being hidden.
   that it knows to be too warm. But the new mode has to qualify like a new session, so if the laptop
   does not qualify in it after all, the service has taken the change, hands the fans back and locks. That can also come a second later, when the laptop is above the new mode's
   limits. The message then says that Dynamic ended, with the service's reason, and the mode shown is
-  the one the service says it left. This holds for as long as the message of the change stands.
-  After a change that changed nothing, a later end of Dynamic is not put down to it.
-- **Dynamic can also end without a lock.** If the laptop has just been paused, by a sleep for example,
+  the one the service says it left. The service may ask three times for the GPU's limits, five
+  seconds apart, before it gives up. So this holds for 20 seconds after the change, although the
+  message that it was applied goes after eight: the error then appears anew. A Stop, another command or
+  a newer message in between ends the link. After a change that changed nothing, a later end of Dynamic is not put down to it.
+- **Dynamic can also end without a lock.** Such an end is put down to a change only while the change's
+  message stands. If the laptop has just been paused, by a sleep for example,
   the service ends Dynamic and locks nothing. If the laptop has the fans, the message of the change
   says "Silent was applied, but Dynamic ended.", that nothing is locked, that Dynamic can be started
   again, and that Diagnostics has the reason in its event list. The advice to start it goes once it
   starts. If it is not confirmed that the laptop has the fans, that is a fault that Stop can end. When
   a change failed and Dynamic ended without a lock, its message says "Dynamic ended." too. A Stop
   pressed in either window is never put down to a change.
-- **A start that ends at once is an error, not a success.** While "Dynamic was started." stands, an end
-  turns it into "Dynamic was started, but ended again.", with the same words after it as for a change
+- **A start that ends at once is an error, not a success.** While "Dynamic was started." stands, and for
+  an end with a lock within 20 seconds of the start, an end makes it "Dynamic was started, but ended again.", with the same words after it as for a change
   of the mode. If the mode was changed since the start, the end is put down to that change.
 - **An emergency or a fault leaves no older success on the panel.** Any other message that something
   worked goes with it.
@@ -259,7 +267,12 @@ Safety gating). From the request until the app has read the laptop
 again, no mode has a tick and the GPU's limit is "not known". After it the mark is the limit Runtime
 Core uses. After a change made here to Balanced, or to Custom with the GPU on Medium or High, the limits
 the driver reports count at once. After any other change, and one from outside, it is the stricter of
-old and new until higher ones are confirmed (see [safety-model.md](safety-model.md)).
+old and new until higher ones are confirmed. If the driver names no limits after a change, the lowest
+known ones count until it does, also after a change made here. After a change to Balanced the limits in
+force stay instead, if the laptop's full state was read. If another program changes the GPU level inside
+Custom to one with lower limits, only the point from which both fans run at full moves at first; the
+others follow when the driver names the new limits again, about five seconds later. Higher limits count
+only then (see [safety-model.md](safety-model.md)).
 
 ### Cooling
 
@@ -343,12 +356,14 @@ Diagnostics is a read-only health and provenance surface with these groups:
 Runtime events are consumed with a sequence cursor, shown newest first, filterable by
 kind, and bounded to 500 entries in the UI. Cursor gaps and runtime restarts are indicated;
 structured decision, watchdog, exchange, timing, result, and session detail can be
-expanded. **Refresh diagnostics** explicitly runs fresh provider qualification and the
+expanded. No event has the good color, not even one the service reports as a success: a look that found
+no GPU limits is reported that way too. **Refresh diagnostics** explicitly runs fresh provider qualification and the
 full firmware diagnostic snapshot; ordinary monitoring never runs that heavyweight read.
 **Copy diagnostics** creates a text snapshot. It works without a service too, and begins with the versions
 of the app, the service and Windows. It is meant for a report on a public page, so the path of the user's
-folder, the computer's name, and the user name in a path or in `computer\user` are replaced by a mark such
-as `[computer]`. Everything else stays as it is. There is no hardware-write console. A number and its unit
+folder, the computer's name, and the user name in a path (after `\` or `/`) or in `computer\user` are
+replaced by a mark such as `[computer]`. Everything else stays as it is, and so do the three versions at
+the top. There is no hardware-write console. A number and its unit
 stay on one line there; the copy has ordinary spaces.
 
 The service's watchdog looks when the service starts and every five seconds while Dynamic runs, and at no
@@ -368,7 +383,9 @@ readings", "Not known" (the service does not answer) or "Session over". Schedule
 without the word. Any other word of the service, such as "Stale", stays. In an emergency or a fault
 "Thermal ownership ready" says "Locked", whatever the sensors allow, "Not now" in a fault that Stop can
 end, and "Not known" while the service does not answer, unless that is a lock. While the service is silent
-or lost, the group is called "Last reported thermal ownership qualification". Provider-only GUI
+or lost, the group is called "Last reported thermal ownership qualification", or only "Thermal ownership
+qualification" when the app has no report, as after a loss. While the service is silent, "Connection"
+still says "Online", with "The service does not answer." under it. Provider-only GUI
 monitoring telemetry is a separate, genuinely live reading and is called "Monitoring".
 
 ## Compact control panel
@@ -432,13 +449,14 @@ panel, not the tray:
 
 - Open BladeControl;
 - Firmware Auto;
-- Start/Stop Dynamic Cooling (one entry reflecting the current session);
+- Start/Stop Dynamic Cooling (one entry reflecting the current session; "Stop Fixed" in a fault after
+  Fixed);
 - Exit.
 
 The state-changing tray entries use the same gates and commands as the panel. With
 **Close to notification area** enabled (the default), closing the full window hides it
 and returns to the compact panel while the runtime continues independently. When disabled,
-closing the window exits the UI. Closing the compact panel follows `CompactCloseBehavior`.
+closing the window exits the UI, and the service runs on. Settings says both. Closing the compact panel follows `CompactCloseBehavior`.
 **Exit** always terminates only the GUI process: it does not stop an active thermal
 session, return the fans to Auto, or stop Runtime Core.
 
