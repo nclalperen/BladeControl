@@ -466,7 +466,7 @@ public sealed class FixedWayOutTests
             else if (Thread.CurrentThread == reading && !hasTheTurn.IsSet)
             {
                 hasTheTurn.Set();
-                _ = mayGoOn.Wait(TimeSpan.FromSeconds(60));
+                mayGoOn.Wait(TimeSpan.FromSeconds(60));
             }
         };
         rig.Lock.OnRead = () =>
