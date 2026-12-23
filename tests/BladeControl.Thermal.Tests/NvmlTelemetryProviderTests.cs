@@ -321,6 +321,64 @@ public sealed class NvmlTelemetryProviderTests
         Assert.AreEqual(80, limits.HardwareShutdownCelsius);
     }
 
+    /// <summary>
+    /// Tries that follow at once can all meet the same slip, as they did on hardware. The core
+    /// needs a moment to settle, and only then is a good answer there to be found.
+    /// </summary>
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
+    public void ThermalLimitDiscoveryWaitsBeforeItAsksAgain(int slips)
+    {
+        var api = new FakeNvmlApi { MarginCelsius = 19 };
+        using NvmlTelemetryProvider provider = Open(api);
+        List<TimeSpan> pauses = [];
+        provider.Pause = pause =>
+        {
+            pauses.Add(pause);
+            Assert.AreEqual(pauses.Count, api.MarginReads, "One pause after each failed try.");
+            api.MarginCelsius = pauses.Count == slips ? 20 : 19;
+        };
+
+        Assert.IsTrue(
+            provider.TryDiscoverThermalLimits(out GpuThermalLimits? limits, out string diagnostic),
+            diagnostic);
+
+        Assert.AreEqual(75, limits!.MaxOperatingCelsius);
+        CollectionAssert.AreEqual(
+            Enumerable.Repeat(TimeSpan.FromMilliseconds(150), slips).ToArray(),
+            pauses);
+    }
+
+    /// <summary>74/76/79 is one degree off 75/77/80. It is neither rounded nor used.</summary>
+    [TestMethod]
+    public void LimitsOneDegreeOffAreRefusedAfterThreeTriesAndTwoPauses()
+    {
+        var api = new FakeNvmlApi { MarginCelsius = 19 };
+        using NvmlTelemetryProvider provider = Open(api);
+        int pauses = 0;
+        provider.Pause = _ => pauses++;
+
+        Assert.IsFalse(
+            provider.TryDiscoverThermalLimits(out GpuThermalLimits? limits, out string diagnostic));
+
+        Assert.IsNull(limits);
+        Assert.AreEqual(3, api.MarginReads);
+        Assert.AreEqual(2, pauses, "Nothing is left to wait for after the last try.");
+        StringAssert.Contains(diagnostic, "74/76/79");
+    }
+
+    [TestMethod]
+    public void AGoodFirstTryDoesNotWait()
+    {
+        var api = new FakeNvmlApi();
+        using NvmlTelemetryProvider provider = Open(api);
+        provider.Pause = _ => Assert.Fail("Nothing to wait for.");
+
+        Assert.IsTrue(provider.TryDiscoverThermalLimits(out _, out string diagnostic), diagnostic);
+        Assert.AreEqual(1, api.MarginReads);
+    }
+
     [TestMethod]
     public void UnsupportedFieldValueCallIsReportedRatherThanGuessed()
     {

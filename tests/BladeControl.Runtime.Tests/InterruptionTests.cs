@@ -236,7 +236,7 @@ public sealed class InterruptionTests
                 break;
             case "no limits":
                 rig.Clock.Pause(TwoMinutes);
-                rig.DriverNamesNoLimits = true;
+                rig.LoseTheLimitsForGood();
                 break;
             case "no GPU temperature":
                 rig.Clock.Pause(TwoMinutes);
@@ -299,6 +299,44 @@ public sealed class InterruptionTests
     }
 
     /// <summary>
+    /// 13, 18 and 23 seconds after waking, or without a pause. The driver names no limits, and the
+    /// temperatures are good. Here too the first time counts.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true, 45, false, DisplayName = "after a pause")]
+    [DataRow(true, 90, true, DisplayName = "after a pause, with a hot GPU in the last look")]
+    [DataRow(false, 45, true, DisplayName = "without a pause")]
+    public async Task ThreeLooksWithoutLimitsCountFromTheFirst(
+        bool afterAPause,
+        double gpuInTheLastLook,
+        bool locks)
+    {
+        await using Rig rig = new();
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        if (afterAPause)
+        {
+            rig.Clock.Pause(TwoMinutes);
+        }
+
+        rig.Clock.Advance(TimeSpan.FromSeconds(8));
+        rig.Runtime.StartThermalControl();
+        rig.DriverNamesNoLimits = true;
+        rig.Looks[4] = (50, gpuInTheLastLook);
+
+        await rig.RunFor(16);
+
+        Assert.AreEqual(4, rig.Telemetry.QualificationReads);
+        if (locks)
+        {
+            rig.AssertLocked("no longer available");
+        }
+        else
+        {
+            await rig.AssertEndedWithoutLock(Interrupted2Min);
+        }
+    }
+
+    /// <summary>
     /// Limits nobody knows end Dynamic after a change made in BladeControl too, but after a pause
     /// without a lock.
     /// </summary>
@@ -308,7 +346,7 @@ public sealed class InterruptionTests
         await using Rig rig = await Rig.RunningFor(2);
         rig.Clock.Pause(TwoMinutes);
         await rig.RunFor(1);
-        rig.DriverNamesNoLimits = true;
+        rig.LoseTheLimitsForGood();
 
         Assert.IsTrue(rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Silent).Succeeded);
 
@@ -1148,6 +1186,13 @@ public sealed class InterruptionTests
             return rig;
         }
 
+        /// <summary>A card without known limits is not asked again, so the next look ends it.</summary>
+        internal void LoseTheLimitsForGood()
+        {
+            DriverNamesNoLimits = true;
+            Telemetry.GpuName = "Fake GPU";
+        }
+
         internal void BreakSensor(string sensor)
         {
             switch (sensor)
@@ -1238,6 +1283,7 @@ public sealed class InterruptionTests
             Telemetry.WorkDuration = TimeSpan.Zero;
             _providerFails = false;
             DriverNamesNoLimits = false;
+            Telemetry.GpuName = ValidatedGpuThermalSignatures.Rtx4090Laptop.DeviceName;
             InNextReading = null;
             Looks.Clear();
             InLook.Clear();

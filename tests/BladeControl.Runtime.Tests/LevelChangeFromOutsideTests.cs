@@ -357,6 +357,28 @@ public sealed class LevelChangeFromOutsideTests
             rig.Runtime.State);
     }
 
+    /// <summary>
+    /// The same, when a change that failed here finds those levels before a regular check does.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true, DisplayName = "GPU High")]
+    [DataRow(false, DisplayName = "GPU Low")]
+    public async Task ChoosingTheEarlierLevelsAfterAFailedChangeBringsTheirLimitsAtOnce(bool high)
+    {
+        await using Rig rig = await Rig.Settled(high ? High : Low);
+        await rig.Cycles(2);
+        rig.SetOutside(high ? Low : High, RazerCpuPerformanceLevel.Overclock);
+        rig.FailAChangeHere();
+        await rig.Cycles(1);
+        Assert.AreEqual(3, rig.Telemetry.QualificationReads, "The look after the failed change.");
+        rig.AssertStatusNames(LowLimits);
+
+        rig.ChangeHere(RazerCpuPerformanceLevel.Low, high ? High : Low);
+
+        Assert.AreEqual(4, rig.Telemetry.QualificationReads, "The session did not know them.");
+        rig.AssertStatusNames(high ? HighLimits : LowLimits);
+    }
+
     /// <summary>What was open belongs to the levels that were left.</summary>
     [TestMethod]
     public async Task AChangeMadeHereEndsAnOpenFirstStep()
@@ -591,6 +613,25 @@ public sealed class LevelChangeFromOutsideTests
             Assert.AreEqual(
                 PerformanceApplyOutcome.Applied,
                 Runtime.ApplyPerformanceProfile(PerformanceProfile.Custom(cpu, gpu)).Outcome);
+        }
+
+        /// <summary>A change through the service that cannot even read the laptop.</summary>
+        internal void FailAChangeHere()
+        {
+            int writes = Transport.WriteCount;
+            _ = Transport.FailCallNumbers.Add(Transport.Requests.Count + 1);
+            bool failed;
+            try
+            {
+                failed = !Runtime.ApplyPerformanceProfile(PerformanceProfile.Silent).Succeeded;
+            }
+            catch (Exception)
+            {
+                failed = true;
+            }
+
+            Assert.IsTrue(failed);
+            Assert.AreEqual(writes, Transport.WriteCount);
         }
 
         /// <summary>

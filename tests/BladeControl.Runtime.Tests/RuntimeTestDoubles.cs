@@ -191,6 +191,9 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
 
     internal bool MissingGpu { get; set; }
 
+    /// <summary>How old the CPU temperature is when it is read.</summary>
+    internal TimeSpan CpuAge { get; set; }
+
     internal bool CpuProviderProvenanceSafe { get; set; } = true;
 
     internal bool GpuSelectionDeterministic { get; set; } = true;
@@ -284,7 +287,7 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
                 "injected CPU loss")
             : TelemetryMetric<double>.Available(
                 cpuValue,
-                stamp,
+                stamp - CpuAge,
                 TelemetrySources.CpuPackageTemperature);
         TelemetryMetric<double> gpu = MissingGpu
             ? TelemetryMetric<double>.Missing(
