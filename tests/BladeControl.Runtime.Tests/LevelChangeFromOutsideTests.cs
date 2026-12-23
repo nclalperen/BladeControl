@@ -130,6 +130,27 @@ public sealed class LevelChangeFromOutsideTests
         rig.AssertDynamicRuns();
     }
 
+    /// <summary>Two equal answers are not enough when they come too close to each other.</summary>
+    [TestMethod]
+    public async Task HigherLimitsWaitForFiveSecondsAfterALateFirstAnswer()
+    {
+        await using Rig rig = await Rig.Settled(Low);
+        rig.SetOutside(High);
+        rig.Telemetry.AnswerLimitQuestion = () =>
+        {
+            rig.Telemetry.AnswerLimitQuestion = null;
+            rig.Clock.Advance(TimeSpan.FromSeconds(3));
+            return NamedForHigh;
+        };
+
+        await rig.ToTheNextCheck();
+        rig.AssertStatusNames(LowLimits);
+        await rig.ToTheNextCheck();
+        rig.AssertStatusNames(LowLimits);
+        await rig.ToTheNextCheck();
+        rig.AssertStatusNames(HighLimits);
+    }
+
     // --- Answers that do not settle ------------------------------------------------------------
 
     [TestMethod]
@@ -307,6 +328,58 @@ public sealed class LevelChangeFromOutsideTests
         rig.AssertDynamicRuns();
         _ = await rig.Runtime.StopThermalControlAsync();
         Assert.AreEqual(High, rig.Transport.GpuLevel);
+    }
+
+    // --- A change made here afterwards ---------------------------------------------------------
+
+    /// <summary>
+    /// The levels set outside could not be taken in, so the ones from before are still what a stop
+    /// puts back. The limits have moved all the same, and choosing those levels moves them again.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true, DisplayName = "GPU High")]
+    [DataRow(false, DisplayName = "GPU Low")]
+    public async Task ChoosingTheEarlierLevelsHereBringsTheirLimitsAtOnce(bool high)
+    {
+        await using Rig rig = await Rig.Settled(high ? High : Low);
+        rig.SetOutside(high ? Low : High, RazerCpuPerformanceLevel.Overclock);
+        await rig.ToTheNextCheck();
+        await rig.ToTheNextCheck();
+        rig.AssertStatusNames(high ? LowLimits : HighLimits);
+
+        rig.ChangeHere(RazerCpuPerformanceLevel.Low, high ? High : Low);
+        rig.AssertStatusNames(high ? HighLimits : LowLimits);
+
+        rig.Telemetry.FixedGpuTemperature = 80;
+        await rig.Cycles(60);
+        Assert.AreEqual(
+            high ? RuntimeState.Running : RuntimeState.EmergencyHandoff,
+            rig.Runtime.State);
+    }
+
+    /// <summary>What was open belongs to the levels that were left.</summary>
+    [TestMethod]
+    public async Task AChangeMadeHereEndsAnOpenFirstStep()
+    {
+        await using Rig rig = await Rig.Settled(High);
+        rig.SetOutside(Low, RazerCpuPerformanceLevel.Medium);
+        rig.TroubleWithLevels = Fails;
+        await rig.ToTheNextCheck();
+        rig.AssertStatusNames(FirstStep);
+        Assert.AreEqual(1, rig.Lines.Count);
+        rig.TroubleWithLevels = null;
+
+        rig.ChangeHere(RazerCpuPerformanceLevel.High, High);
+        rig.AssertStatusNames(HighLimits);
+        Assert.AreEqual(2, rig.Lines.Count, "The change.");
+        await rig.ToTheNextCheck();
+        Assert.AreEqual(3, rig.Lines.Count, "Its limits are confirmed.");
+        await rig.ToTheNextCheck();
+        await rig.ToTheNextCheck();
+        Assert.AreEqual(3, rig.Lines.Count, "Nothing is left of the first step.");
+        rig.AssertStatusNames(HighLimits);
+
+        await rig.StopAndAssertItKeeps(High, RazerCpuPerformanceLevel.High);
     }
 
     // --- What the end leaves on ----------------------------------------------------------------
