@@ -143,7 +143,7 @@ jobs:
           }
           if ($fault) {
               $next = '{0}.{1}.{2}' -f $release.Major, $release.Minor, ($release.Patch + 1)
-              $strict = $env:GITHUB_REF_NAME -in 'main', 'design/one-screen'
+              $strict = $env:GITHUB_REF_NAME -in 'main', 'design/one-screen', 'test/version-check'
               Write-Host "::$($strict ? 'error' : 'warning')::${fault}: set $next with the suffix test in Directory.Build.props."
               if ($strict) { exit 1 }
           }

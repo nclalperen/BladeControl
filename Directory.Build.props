@@ -16,7 +16,7 @@
     branch, check that the number here is higher than every release that is out.
   -->
   <PropertyGroup>
-    <BladeControlVersionPrefix>0.1.8</BladeControlVersionPrefix>
+    <BladeControlVersionPrefix>0.1.6</BladeControlVersionPrefix>
     <BladeControlVersionSuffix>test</BladeControlVersionSuffix>
   </PropertyGroup>
 
