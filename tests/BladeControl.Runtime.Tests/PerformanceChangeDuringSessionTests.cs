@@ -306,7 +306,7 @@ public sealed class PerformanceChangeDuringSessionTests
             rig.SetMode(RazerPerformanceMode.Silent);
         }
 
-        await rig.RunFor(6);
+        await rig.RunFor(16);
 
         Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
         rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Auto);
@@ -322,7 +322,7 @@ public sealed class PerformanceChangeDuringSessionTests
         rig.ChangeOutside(RazerPerformanceMode.Balanced, Balanced);
         await rig.RunFor(5.5);
         rig.Telemetry.GpuThermalLimits = null;
-        await rig.RunFor(5.5);
+        await rig.RunFor(15.5);
 
         Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
         rig.AssertMachineIs(RazerPerformanceMode.Balanced, RazerFanMode.Auto);
@@ -345,6 +345,227 @@ public sealed class PerformanceChangeDuringSessionTests
         rig.Telemetry.FixedCpuTemperature = 50;
         await rig.RunFor(5);
         await rig.AssertLimitsInForceAre(Balanced);
+    }
+
+    // --- Limits that are not established the first time -----------------------------------------
+
+    /// <summary>
+    /// The driver's margin and temperature can be a degree apart, and then no limits come out of
+    /// them. On a laptop that is cool and healthy that must not end the session.
+    /// </summary>
+    [TestMethod]
+    [DataRow(false, 1, DisplayName = "Balanced, once")]
+    [DataRow(false, 2, DisplayName = "Balanced, twice")]
+    [DataRow(true, 1, DisplayName = "Silent, once")]
+    [DataRow(true, 2, DisplayName = "Silent, twice")]
+    public async Task ASlipAfterTheStartOnlyAsksAgain(bool silent, int slips)
+    {
+        (RazerPerformanceMode mode, GpuThermalLimits limits) = Known(silent);
+        await using Rig rig = Rig.Running(mode, limits);
+        List<string> lines = rig.CollectSlipLines();
+
+        rig.Telemetry.GpuThermalLimits = null;
+        await rig.RunUntilLooks(1 + slips);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(slips, lines.Count, "One line for each.");
+
+        rig.Telemetry.GpuThermalLimits = limits;
+        await rig.RunFor(20);
+        Assert.AreEqual(2 + slips, rig.Telemetry.QualificationReads, "The next good one confirms.");
+        await rig.AssertLimitsInForceAre(silent ? Silent : Balanced);
+    }
+
+    /// <summary>The look right after the change finds nothing, and perhaps the next one too.</summary>
+    [TestMethod]
+    [DataRow(true, true, 1, DisplayName = "to Silent in BladeControl, once")]
+    [DataRow(true, true, 2, DisplayName = "to Silent in BladeControl, twice")]
+    [DataRow(true, false, 1, DisplayName = "to Silent outside, once")]
+    [DataRow(true, false, 2, DisplayName = "to Silent outside, twice")]
+    [DataRow(false, true, 1, DisplayName = "to Balanced in BladeControl, once")]
+    [DataRow(false, true, 2, DisplayName = "to Balanced in BladeControl, twice")]
+    [DataRow(false, false, 1, DisplayName = "to Balanced outside, once")]
+    [DataRow(false, false, 2, DisplayName = "to Balanced outside, twice")]
+    public async Task ASlipRightAfterAChangeOnlyAsksAgain(
+        bool toSilent,
+        bool throughRuntime,
+        int slips)
+    {
+        await using Rig rig = await ConfirmedIn(silent: !toSilent);
+        List<string> lines = rig.CollectSlipLines();
+
+        rig.Change(toSilent, throughRuntime, limits: null);
+        await rig.RunUntilLooks(2 + slips);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(slips, lines.Count, "One line for each.");
+        StringAssert.Contains(lines[0], "Performance mode changed from");
+        StringAssert.Contains(lines[^1], $"attempt {slips} of 3");
+        StringAssert.Contains(lines[^1], "max operating 75 C");
+
+        rig.Telemetry.GpuThermalLimits = Known(toSilent).Limits;
+        await rig.RunFor(20);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        await rig.AssertLimitsInForceAre(toSilent ? Silent : Balanced);
+    }
+
+    /// <summary>The look right after the change is good, and the ones to confirm it are not.</summary>
+    [TestMethod]
+    [DataRow(true, true, 1, DisplayName = "to Silent in BladeControl, once")]
+    [DataRow(true, true, 2, DisplayName = "to Silent in BladeControl, twice")]
+    [DataRow(true, false, 1, DisplayName = "to Silent outside, once")]
+    [DataRow(true, false, 2, DisplayName = "to Silent outside, twice")]
+    [DataRow(false, true, 1, DisplayName = "to Balanced in BladeControl, once")]
+    [DataRow(false, true, 2, DisplayName = "to Balanced in BladeControl, twice")]
+    [DataRow(false, false, 1, DisplayName = "to Balanced outside, once")]
+    [DataRow(false, false, 2, DisplayName = "to Balanced outside, twice")]
+    public async Task ASlipWhileAChangeIsConfirmedOnlyAsksAgain(
+        bool toSilent,
+        bool throughRuntime,
+        int slips)
+    {
+        await using Rig rig = await ConfirmedIn(silent: !toSilent);
+        List<string> lines = rig.CollectSlipLines();
+
+        rig.Change(toSilent, throughRuntime, Known(toSilent).Limits);
+        await rig.RunUntilLooks(3);
+        rig.Telemetry.GpuThermalLimits = null;
+        await rig.RunUntilLooks(3 + slips);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(slips, lines.Count, "One line for each.");
+
+        rig.Telemetry.GpuThermalLimits = Known(toSilent).Limits;
+        await rig.RunFor(20);
+        Assert.AreEqual(4 + slips, rig.Telemetry.QualificationReads, "The next good one confirms.");
+        await rig.AssertLimitsInForceAre(toSilent ? Silent : Balanced);
+    }
+
+    /// <summary>
+    /// Nothing is known about the new mode yet, so the strictest limits of the part count, and a
+    /// GPU at 79 C ends the session as it would with limits that were reported.
+    /// </summary>
+    [TestMethod]
+    [DataRow(true, true, 1, DisplayName = "to Silent in BladeControl, once")]
+    [DataRow(true, true, 2, DisplayName = "to Silent in BladeControl, twice")]
+    [DataRow(true, false, 1, DisplayName = "to Silent outside, once")]
+    [DataRow(true, false, 2, DisplayName = "to Silent outside, twice")]
+    [DataRow(false, true, 2, DisplayName = "to Balanced in BladeControl, twice")]
+    [DataRow(false, false, 2, DisplayName = "to Balanced outside, twice")]
+    public async Task WithoutLimitsForTheNewModeTheStrictestKnownOnesCount(
+        bool toSilent,
+        bool throughRuntime,
+        int slips)
+    {
+        await using Rig rig = await ConfirmedIn(silent: !toSilent);
+        rig.Change(toSilent, throughRuntime, limits: null);
+        await rig.RunUntilLooks(2 + slips);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+
+        await rig.AssertLimitsInForceAre(Silent);
+    }
+
+    /// <summary>At a confirmation the limits in force stay, in the stricter direction too.</summary>
+    [TestMethod]
+    [DataRow(true, DisplayName = "to Silent")]
+    [DataRow(false, DisplayName = "to Balanced")]
+    public async Task ASlipWhileAChangeIsConfirmedLeavesTheLimitsAsTheyAre(bool toSilent)
+    {
+        await using Rig rig = await ConfirmedIn(silent: !toSilent);
+        rig.Change(toSilent, throughRuntime: true, Known(toSilent).Limits);
+        rig.Telemetry.GpuThermalLimits = null;
+        await rig.RunUntilLooks(4);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+
+        await rig.AssertLimitsInForceAre(Silent);
+    }
+
+    /// <summary>
+    /// Balanced's own limits were in force from the start there. A slip is no reason to end the
+    /// session of a GPU that is merely warm from a game.
+    /// </summary>
+    [TestMethod]
+    public async Task ASlipAfterAStartInBalancedKeepsItsLimits()
+    {
+        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        rig.Telemetry.GpuThermalLimits = null;
+        await rig.RunUntilLooks(2);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+
+        await rig.AssertLimitsInForceAre(Balanced);
+    }
+
+    [TestMethod]
+    public async Task TheThirdLookInARowWithoutLimitsEndsTheSession()
+    {
+        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        rig.Telemetry.GpuThermalLimits = null;
+        await rig.RunFor(30);
+
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        Assert.AreEqual(4, rig.Telemetry.QualificationReads, "One to start, then three.");
+        rig.AssertMachineIs(RazerPerformanceMode.Balanced, RazerFanMode.Auto);
+        rig.Telemetry.GpuThermalLimits = Balanced;
+        Assert.ThrowsException<RuntimeOwnershipException>(rig.Runtime.StartThermalControl);
+    }
+
+    /// <summary>A further change does not start a new count. Only good limits do.</summary>
+    [TestMethod]
+    public async Task AThirdSlipOnAnotherChangeEndsTheSession()
+    {
+        await using Rig rig = await ConfirmedIn(silent: false);
+        rig.Change(toSilent: true, throughRuntime: true, limits: null);
+        rig.Change(toSilent: false, throughRuntime: true, limits: null);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+
+        rig.Change(toSilent: true, throughRuntime: true, limits: null);
+
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Auto);
+    }
+
+    [TestMethod]
+    public async Task GoodLimitsStartTheCountAnew()
+    {
+        await using Rig rig = await ConfirmedIn(silent: true);
+        rig.Change(toSilent: false, throughRuntime: true, limits: null);
+        await rig.RunUntilLooks(4);
+        rig.Telemetry.GpuThermalLimits = Balanced;
+        await rig.RunUntilLooks(5);
+        rig.Telemetry.GpuThermalLimits = null;
+        await rig.RunUntilLooks(7);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State, "Two, a good one, two more.");
+
+        rig.Telemetry.GpuThermalLimits = Balanced;
+        await rig.RunFor(5.5);
+        await rig.AssertLimitsInForceAre(Balanced);
+    }
+
+    /// <summary>Asking again is for a healthy laptop. Anything else that fails ends it at once.</summary>
+    [TestMethod]
+    [DataRow("card", DisplayName = "a graphics card without known limits")]
+    [DataRow("cpu", DisplayName = "no CPU temperature")]
+    [DataRow("gpu", DisplayName = "no GPU temperature")]
+    [DataRow("driver", DisplayName = "an unsafe driver")]
+    public async Task WithoutLimitsAndSomethingElseWrongTheSessionEndsAtOnce(string wrong)
+    {
+        await using Rig rig = await ConfirmedIn(silent: false);
+        switch (wrong)
+        {
+            case "card":
+                rig.Telemetry.GpuName = "Fake GPU";
+                break;
+            case "cpu":
+                rig.Telemetry.MissingCpu = true;
+                break;
+            case "gpu":
+                rig.Telemetry.MissingGpu = true;
+                break;
+            default:
+                rig.Telemetry.CpuProviderProvenanceSafe = false;
+                break;
+        }
+
+        rig.Change(toSilent: true, throughRuntime: true, limits: null);
+
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
     }
 
     // --- What stopping restores ----------------------------------------------------------------
@@ -456,6 +677,33 @@ public sealed class PerformanceChangeDuringSessionTests
         rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Auto);
     }
 
+    /// <summary>A mode with its limits, derived the way the driver's answers are.</summary>
+    private static (RazerPerformanceMode Mode, GpuThermalLimits Limits) Known(bool silent)
+    {
+        ValidatedGpuThermalSignature part = ValidatedGpuThermalSignatures.Rtx4090Laptop;
+        Assert.IsTrue(GpuThermalLimits.TryFromValidatedSignature(
+            part.DeviceName,
+            currentTemperatureCelsius: 45,
+            liveMarginCelsius: silent ? 30 : 42,
+            part.MaxOperatingSpecification,
+            part.SlowdownSpecification,
+            part.ShutdownSpecification,
+            hardwareShutdownCelsius: 100,
+            out GpuThermalLimits? limits,
+            out string? rejection), rejection);
+        return (silent ? RazerPerformanceMode.Silent : RazerPerformanceMode.Balanced, limits!);
+    }
+
+    /// <summary>A session whose limits have been confirmed: two looks so far.</summary>
+    private static async Task<Rig> ConfirmedIn(bool silent)
+    {
+        (RazerPerformanceMode mode, GpuThermalLimits limits) = Known(silent);
+        Rig rig = Rig.Running(mode, limits);
+        await rig.RunFor(6);
+        Assert.AreEqual(2, rig.Telemetry.QualificationReads);
+        return rig;
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         private readonly VirtualRuntimeClock _clock = new();
@@ -505,6 +753,47 @@ public sealed class PerformanceChangeDuringSessionTests
         {
             Transport.Zone1Mode = mode;
             Transport.Zone2Mode = mode;
+        }
+
+        internal void Change(bool toSilent, bool throughRuntime, GpuThermalLimits? limits)
+        {
+            Telemetry.GpuThermalLimits = limits;
+            if (throughRuntime)
+            {
+                Assert.IsTrue(Runtime.ApplyPerformanceProfile(
+                    toSilent ? PerformanceProfile.Silent : PerformanceProfile.Balanced).Succeeded);
+            }
+            else
+            {
+                SetMode(toSilent ? RazerPerformanceMode.Silent : RazerPerformanceMode.Balanced);
+            }
+        }
+
+        /// <summary>The event lines about limits that were not established.</summary>
+        internal List<string> CollectSlipLines()
+        {
+            List<string> lines = [];
+            Runtime.EventPublished += published =>
+            {
+                if (published.Message.Contains(
+                        "could not be established (attempt",
+                        StringComparison.Ordinal))
+                {
+                    lines.Add(published.Message);
+                }
+            };
+            return lines;
+        }
+
+        /// <summary>Runs until the limits have been asked for this often, start included.</summary>
+        internal async Task RunUntilLooks(int count)
+        {
+            for (int cycle = 0; cycle < 60 && Telemetry.QualificationReads < count; cycle++)
+            {
+                await RunFor(0.5);
+            }
+
+            Assert.AreEqual(count, Telemetry.QualificationReads, Runtime.State.ToString());
         }
 
         /// <summary>Runs the control loop across a stretch of virtual time.</summary>

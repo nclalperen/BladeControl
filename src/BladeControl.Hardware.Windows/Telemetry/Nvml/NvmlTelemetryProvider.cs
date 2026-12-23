@@ -455,6 +455,9 @@ internal sealed class NvmlTelemetryProvider : IDisposable
 
     internal IReadOnlyList<TelemetryGpuIdentity> Devices { get; }
 
+    /// <summary>How this provider waits. Tests replace it, so that they do not.</summary>
+    internal Action<TimeSpan> Pause { get; set; } = Thread.Sleep;
+
     internal static bool TryOpen(
         string? preferredPciBusId,
         out NvmlTelemetryProvider? provider,
