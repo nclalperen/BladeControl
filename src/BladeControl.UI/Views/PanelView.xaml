@@ -71,8 +71,20 @@
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="Fan target" Style="{StaticResource CompactCaptionTextStyle}" />
                         </StackPanel>
-                        <TextBlock Text="{Binding FanValue}" Style="{StaticResource CompactMetricTextStyle}"
-                                   Foreground="{Binding FanTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
+                        <TextBlock Text="{Binding FanValue}"
+                                   Foreground="{Binding FanTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}">
+                            <TextBlock.Style>
+                                <!-- Two speeds have to fit where one does, at the same height. -->
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource CompactMetricTextStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasTwoFanValues}" Value="True">
+                                            <Setter Property="FontSize" Value="14" />
+                                            <Setter Property="Margin" Value="0,5,0,0" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </StackPanel>
                     <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding FanCaption}"
                                Style="{StaticResource CompactCaptionTextStyle}" />

@@ -43,9 +43,7 @@ internal static class CurrentReadings
                 Display.ReportedStateTone(connection)),
             new DiagnosticItem(
                 "Fan target",
-                hasTarget
-                    ? Display.Rpm(connection.Status?.CurrentEffectiveFanTargetRpm)
-                    : Display.Unavailable,
+                InUse.Target(connection),
                 TargetDetail(connection, hasTarget)),
             new DiagnosticItem("Firmware fan mode", FirmwareFanMode(connection)),
             new DiagnosticItem(
@@ -225,7 +223,8 @@ internal static class CurrentReadings
                 : "Runtime Core has not reported a commanded target.";
         }
 
-        return !connection.IsOnline ? "No current target — Runtime Core is offline."
+        return connection.IsStillConnecting ? "No current target — Runtime Core is starting."
+            : !connection.IsOnline ? "No current target — Runtime Core is offline."
             : connection.IsFixedInForce ? "Not known. A Fixed speed may still be on."
             : !connection.ServiceAnswers && connection.RuntimeStateName is not "Faulted"
                 ? "Not known. The service does not answer."
@@ -252,16 +251,41 @@ internal static class CurrentReadings
     private static DiagnosticItem WatchdogFanMode(RuntimeConnection connection)
     {
         RuntimeRazerModeStateDto? watchdog = connection.Status?.LastRazerWatchdogState;
-        bool isPast = watchdog is not null &&
-            (Observation(connection) != SessionObservationScope.Current || !connection.ServiceAnswers);
+        bool isPast = IsWatchdogPast(connection);
         return new DiagnosticItem(
             isPast ? "Last watchdog fan mode" : "Watchdog fan mode",
             watchdog is null ? Display.Unavailable
                 : watchdog.IsKnownAuto ? "Auto"
                 : watchdog.IsAuto ? "Auto (unconfirmed)"
                 : watchdog.Zone1FanMode,
-            null,
+            isPast ? WhenTheWatchdogLooked(connection) : null,
             isPast || watchdog is null ? StatusTone.Muted : StatusTone.Neutral);
+    }
+
+    /// <summary>
+    /// What the watchdog saw is of now only while Dynamic runs and the service answers. Its first check
+    /// comes some seconds after a start, and until then the status still has the one from before.
+    /// </summary>
+    public static bool IsWatchdogPast(RuntimeConnection connection)
+    {
+        RuntimeStatusDto? status = connection.Status;
+        return status?.LastRazerWatchdogState is not null &&
+            (Observation(connection) != SessionObservationScope.Current ||
+                !connection.ServiceAnswers ||
+                status.LastRazerWatchdogObservedAt < status.StartTimestamp);
+    }
+
+    /// <summary>
+    /// The service looks when it starts and while Dynamic runs (BladeRuntime). So "Auto" can stand
+    /// beside a Fixed, and "Manual" beside fans that the laptop has.
+    /// </summary>
+    private static string WhenTheWatchdogLooked(RuntimeConnection connection)
+    {
+        const string Rule =
+            "The watchdog looks when the service starts and while Dynamic runs, and at no other time.";
+        return connection.Status?.LastRazerWatchdogObservedAt is { } at
+            ? $"Seen {at.ToLocalTime():yyyy-MM-dd HH:mm:ss}. {Rule}"
+            : Rule;
     }
 
     private static SessionObservationScope Observation(RuntimeConnection connection) =>

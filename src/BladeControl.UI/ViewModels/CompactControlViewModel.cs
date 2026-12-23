@@ -234,6 +234,10 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     /// <summary>The number under "Fan target", or an em dash when there is nothing truthful to show.</summary>
     public string FanValue => FanPresentation.Value;
 
+    /// <summary>Two speeds of a Fixed stand there. They need smaller letters.</summary>
+    public bool HasTwoFanValues => FanPresentation.Value != Display.Unavailable &&
+        InUse.IsFixedAtTwoSpeeds(Connection);
+
     /// <summary>What the number above it is, in the user's words rather than the protocol's.</summary>
     public string FanCaption => FanPresentation.Caption;
 
@@ -530,6 +534,11 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     {
         get
         {
+            if (Connection.IsStillConnecting)
+            {
+                return (Display.Unavailable, "runtime starting", StatusTone.Neutral);
+            }
+
             if (!Connection.IsOnline)
             {
                 return (Display.Unavailable, "runtime offline", StatusTone.Danger);
@@ -589,7 +598,9 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
                 }
 
                 return Connection.Status?.CurrentEffectiveFanTargetRpm is { } target
-                    ? (target.ToString("N0", CultureInfo.CurrentCulture),
+                    ? (Connection.FixedTargetsInForce is { } speeds
+                            ? Display.Speeds(speeds.Fan1, speeds.Fan2)
+                            : target.ToString("N0", CultureInfo.CurrentCulture),
                         doubtful ? "target · not confirmed" : AskedFor,
                         doubtful ? StatusTone.Warning : StatusTone.Good)
                     : (Display.Unavailable, "fixed target unavailable", StatusTone.Warning);
@@ -613,7 +624,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     {
         get
         {
-            if (Connection.IsAwaitingRuntimeStartup)
+            if (Connection.IsStillConnecting)
             {
                 return ("Connecting to BladeControl Runtime…", StatusTone.Muted);
             }
@@ -696,7 +707,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             nameof(OperationMessage), nameof(OperationIsError), nameof(OperationTone),
             nameof(HasOperationMessage),
             nameof(FooterText), nameof(FooterTone),
-            nameof(FanValue), nameof(FanCaption), nameof(FanTone),
+            nameof(FanValue), nameof(HasTwoFanValues), nameof(FanCaption), nameof(FanTone),
             nameof(FanTarget), nameof(ShowsTwoFans), nameof(Fan1Target), nameof(Fan2Target),
             nameof(CpuCaption), nameof(GpuCaption),
             nameof(OpenPart), nameof(IsLevelsOpen), nameof(IsFixedOpen), nameof(ShowsLinkFans), nameof(IsDynamicOpen),

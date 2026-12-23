@@ -34,6 +34,7 @@ internal static class PerformanceChangeWords
             : "These levels are not possible now while Dynamic runs. Stop Dynamic first.";
 
     /// <remarks>
+    /// The space before each unit does not break: a line must not end between a number and its unit.
     /// A chip stays in the list for some seconds after it has cooled down. It is not named then:
     /// "74.9 °C, works below 75 °C" would be no reason.
     /// </remarks>
@@ -41,8 +42,8 @@ internal static class PerformanceChangeWords
     {
         string warm = string.Join("; ", chips
             .Where(chip => chip.TemperatureCelsius >= chip.WorksBelowCelsius)
-            .Select(chip => $"{chip.Chip} {Number(chip.TemperatureCelsius)} °C, " +
-                $"works below {Number(chip.WorksBelowCelsius)} °C"));
+            .Select(chip => $"{chip.Chip} {Number(chip.TemperatureCelsius)}\u00A0°C, " +
+                $"works below {Number(chip.WorksBelowCelsius)}\u00A0°C"));
         return warm.Length == 0
             ? "It was too warm a moment ago. This works again in a few seconds."
             : $"Too warm to change this now: {warm}. Or stop Dynamic, and start it again once the " +

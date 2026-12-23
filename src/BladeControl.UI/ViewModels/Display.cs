@@ -83,6 +83,16 @@ public static class Display
         ? $"{value.ToString("N0", CultureInfo.CurrentCulture)} RPM"
         : Unavailable;
 
+    /// <summary>"3,500 RPM" when both fans have the same speed, else "3,500 and 4,200 RPM".</summary>
+    public static string Rpm(int fan1, int fan2) => $"{Speeds(fan1, fan2)} RPM";
+
+    /// <summary>The same without the unit.</summary>
+    public static string Speeds(int fan1, int fan2)
+    {
+        string first = fan1.ToString("N0", CultureInfo.CurrentCulture);
+        return fan1 == fan2 ? first : $"{first} and {fan2.ToString("N0", CultureInfo.CurrentCulture)}";
+    }
+
     public static string Text(string? value) =>
         string.IsNullOrWhiteSpace(value) ? Unavailable : value;
 

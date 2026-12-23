@@ -89,6 +89,19 @@ public static class InUse
     public static bool HasCurrentTarget(RuntimeConnection connection) =>
         Cooling(connection) == CoolingMode.DynamicCurve || NamesFixed(connection);
 
+    /// <summary>
+    /// The fan target in force, or both when the fans have two, and an em dash without one. The
+    /// service's status has the higher one only.
+    /// </summary>
+    public static string Target(RuntimeConnection connection) =>
+        !HasCurrentTarget(connection) ? Display.Unavailable
+        : connection.FixedTargetsInForce is { } fixedAt ? Display.Rpm(fixedAt.Fan1, fixedAt.Fan2)
+        : Display.Rpm(connection.Status?.CurrentEffectiveFanTargetRpm);
+
+    /// <summary>A Fixed is in force that holds the two fans at different speeds.</summary>
+    public static bool IsFixedAtTwoSpeeds(RuntimeConnection connection) =>
+        connection.FixedTargetsInForce is { } speeds && speeds.Fan1 != speeds.Fan2;
+
     private static bool AreBoth(RuntimeModeDto mode, string fans) =>
         mode.Zone1FanMode == fans && mode.Zone2FanMode == fans;
 }

@@ -251,9 +251,7 @@ public sealed class FansThermalViewModel : PageViewModel
     public string FixedNoticeDetail => FixedMessage.Detail;
 
     // Live state ------------------------------------------------------------
-    public string EffectiveFanTarget => InUse.HasCurrentTarget(Connection)
-        ? Display.Rpm(Connection.Status?.CurrentEffectiveFanTargetRpm)
-        : Display.Unavailable;
+    public string EffectiveFanTarget => InUse.Target(Connection);
 
     public string? ProfileBlockedReason => Connection.StaticProfileBlockedReason;
 

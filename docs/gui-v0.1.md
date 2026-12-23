@@ -75,6 +75,8 @@ The UI is usable when Runtime Core is absent:
 - A transport failure changes the UI to Offline, disables state-changing actions, and
   retains last-known values only with stale/offline presentation. Telemetry more than
   three seconds old is marked stale.
+- Until the service has answered for the first time, and for at most 90 seconds, it counts as starting: every
+  text says so, and none says offline.
 - Offline mode performs one conservative read-only reconnect probe every five seconds.
   Reconnect also permits an immediate manual probe. The single poll gate prevents
   duplicate loops and overlapping status requests.
@@ -257,7 +259,9 @@ whether they are in use. While Dynamic runs the lines are thick, two rows say fr
 run at full speed and where the laptop takes over, and a dot marks what is asked for now. The speed,
 the dot and the sentence come from the service's latest `ThermalDecision` event; without one that is
 less than three seconds old there is no dot. In every other state the lines are thin and the rows are
-gone. With Fixed in use a flat line shows the speed that ignores the temperature.
+gone. With Fixed in use a flat line shows the speed that ignores the temperature, or two lines when the
+fans have two speeds. The sentence above it, the fan target in the panel, the chart of the fan target and
+Diagnostics then name both.
 
 **Curve points** opens the table, also after an emergency and without the service. The editor in it
 loads Runtime Core's immutable `default` CPU/GPU document as soon as the service answers, whatever
@@ -322,6 +326,11 @@ expanded. **Refresh diagnostics** explicitly runs fresh provider qualification a
 full firmware diagnostic snapshot; ordinary monitoring never runs that heavyweight read.
 **Copy diagnostics** creates a text snapshot. There is no hardware-write console.
 
+The service's watchdog looks when the service starts and every five seconds while Dynamic runs, and at no
+other time. While Dynamic runs it has to see both fans in Manual, so "Known Auto: No" is no bad news then.
+What it saw before the session, or before the service fell silent, is called "Last watchdog fan mode" and
+says when that was.
+
 While Runtime State is Stopped, the watchdog, telemetry, and scheduler rows describe the finished
 session rather than a current fault: they are called "Last watchdog fan mode", "Last session
 telemetry", and "Last session scheduler" and shown muted, so a Balanced+Manual watchdog reading,
@@ -331,7 +340,8 @@ stops, the service answers and the readings are at most three seconds old. Other
 readings", "Not known" (the service does not answer) or "Session over". Scheduler health says
 "Healthy" only while Dynamic runs, under the same conditions, and otherwise keeps what was counted
 without the word. Any other word of the service, such as "Stale", stays. In an emergency or a fault
-"Thermal ownership ready" says "Locked", whatever the sensors allow. Provider-only GUI monitoring telemetry is a separate, genuinely live
+"Thermal ownership ready" says "Locked", whatever the sensors allow, and "Not known" while the service
+does not answer. Provider-only GUI monitoring telemetry is a separate, genuinely live
 reading and is called "Monitoring".
 
 ## Compact control panel

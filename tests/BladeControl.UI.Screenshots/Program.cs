@@ -163,8 +163,9 @@ internal static class Program
     private static void Capture(Scenario scenario, Camera camera, NameCheck names)
     {
         ToolClock.Restart();
-        var fake = new FakeRuntimeUiClient();
+        var fake = new FakeRuntimeUiClient(() => ToolClock.Now);
         scenario.Arrange?.Invoke(fake);
+        fake.Doctor = fake.Doctor with { QualificationTimestamp = ToolClock.Now };
         bool isSilent = false;
         (double? Cpu, double? Gpu) temperatures = scenario.Temperatures;
         var connection = new RuntimeConnection(

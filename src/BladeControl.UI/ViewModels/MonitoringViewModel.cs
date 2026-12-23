@@ -15,6 +15,7 @@ public enum ChartLine
 public sealed class ChartSeriesViewModel : ObservableObject
 {
     private readonly Func<bool>? _isCurrent;
+    private readonly Func<string>? _currentWords;
     private bool _wasCurrent = true;
     private bool _isVisible = true;
 
@@ -24,14 +25,29 @@ public sealed class ChartSeriesViewModel : ObservableObject
     /// Whether the last value may still be shown as the one that holds now, or null when only its
     /// age matters. The line itself is history and stays.
     /// </param>
-    public ChartSeriesViewModel(MetricSeries series, ChartLine line, Func<bool>? isCurrent = null)
+    /// <param name="lower">A second line of the same kind below it, or null.</param>
+    /// <param name="currentWords">What holds now in words, when the last value is not all of it.</param>
+    public ChartSeriesViewModel(
+        MetricSeries series,
+        ChartLine line,
+        Func<bool>? isCurrent = null,
+        MetricSeries? lower = null,
+        Func<string>? currentWords = null)
     {
         Series = series ?? throw new ArgumentNullException(nameof(series));
         Line = line;
         _isCurrent = isCurrent;
+        Lower = lower;
+        _currentWords = currentWords;
     }
 
     public MetricSeries Series { get; }
+
+    /// <summary>The other fan's target, where it is a lower one. Null for a line that has no second.</summary>
+    public MetricSeries? Lower { get; }
+
+    /// <summary>What is drawn for it. The later one is on top.</summary>
+    internal IEnumerable<MetricSeries> Drawn => Lower is null ? [Series] : [Lower, Series];
 
     public ChartLine Line { get; }
 
@@ -50,7 +66,7 @@ public sealed class ChartSeriesViewModel : ObservableObject
     private double? Latest => _isCurrent?.Invoke() == false ? null : Series.Latest;
 
     public string LatestText => Latest is { } value
-        ? $"{Format(value)} {Unit}"
+        ? _currentWords?.Invoke() ?? $"{Format(value)} {Unit}"
         : Display.Unavailable;
 
     /// <summary>The latest, lowest and highest value held, in words.</summary>
@@ -58,8 +74,8 @@ public sealed class ChartSeriesViewModel : ObservableObject
     {
         get
         {
-            double[] values = [.. Enumerable.Range(0, Series.Count)
-                .Select(index => Series[index])
+            double[] values = [.. Drawn
+                .SelectMany(series => Enumerable.Range(0, series.Count).Select(index => series[index]))
                 .Where(double.IsFinite)];
             return values.Length == 0
                 ? $"{Label} no reading."
@@ -218,7 +234,9 @@ public sealed class MonitoringViewModel : PageViewModel
             new ChartSeriesViewModel(
                 _history[TelemetryHistory.FanTargetKey],
                 ChartLine.FanTarget,
-                () => InUse.HasCurrentTarget(Connection)));
+                () => InUse.HasCurrentTarget(Connection),
+                _history[TelemetryHistory.LowerFanTargetKey],
+                () => InUse.Target(Connection)));
         Power = new ChartViewModel(
             "Package power",
             "W",
@@ -332,6 +350,7 @@ public sealed class MonitoringViewModel : PageViewModel
 
     public string StaleLabel => Connection.IsOnline
         ? "Graph paused — telemetry is stale"
+        : Connection.IsStillConnecting ? "Graph paused — Runtime Core is starting"
         : "Graph paused — Runtime Core is offline";
 
     public void Clear()
@@ -382,8 +401,13 @@ public sealed class MonitoringViewModel : PageViewModel
             Connection.Status?.CurrentProfile)
             ? Connection.Status?.CurrentEffectiveFanTargetRpm
             : null;
+        int? lowerTarget = currentTarget is not null &&
+            Connection.FixedTargetsInForce is { } speeds &&
+            speeds.Fan1 != speeds.Fan2
+                ? Math.Min(speeds.Fan1, speeds.Fan2)
+                : null;
         AppendForThePanel(sample, currentTarget);
-        if (!_history.Append(sample, currentTarget))
+        if (!_history.Append(sample, currentTarget, lowerTarget))
         {
             return;
         }

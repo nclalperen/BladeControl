@@ -359,6 +359,11 @@ public sealed class DiagnosticsViewModel : PageViewModel
         Raise(nameof(EventSummary));
     }
 
+    /// <summary>A service that is only starting is not called offline.</summary>
+    private string ConnectionWord => Connection.IsStillConnecting
+        ? "Starting"
+        : Connection.State.ToString();
+
     public string BuildDiagnosticsText()
     {
         var builder = new StringBuilder();
@@ -366,7 +371,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
         builder.AppendLine(CultureInfo.CurrentCulture,
             $"Captured: {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
         builder.AppendLine(CultureInfo.CurrentCulture,
-            $"Connection: {Connection.State}");
+            $"Connection: {ConnectionWord}");
         if (Connection.TransportError is { } transport)
         {
             builder.AppendLine(CultureInfo.CurrentCulture, $"Transport error: {transport}");
@@ -500,9 +505,11 @@ public sealed class DiagnosticsViewModel : PageViewModel
         [
             new DiagnosticItem(
                 "Connection",
-                Connection.State.ToString(),
+                ConnectionWord,
                 Connection.TransportError,
-                Connection.IsOnline ? StatusTone.Good : StatusTone.Danger),
+                Connection.IsOnline ? StatusTone.Good
+                    : Connection.IsStillConnecting ? StatusTone.Warning
+                    : StatusTone.Danger),
             new DiagnosticItem(
                 "Pipe",
                 NamedPipeRuntimeUiClient.PipeName,
@@ -519,7 +526,8 @@ public sealed class DiagnosticsViewModel : PageViewModel
                     ? CurrentStateMessage.RuntimeState(Connection)
                     : observation == SessionObservationScope.LastReported
                         ? "Runtime Core is offline; this is the last state it reported."
-                        : "Runtime Core is offline; no runtime state has been reported.",
+                        : $"Runtime Core is {(Connection.IsStillConnecting ? "starting" : "offline")}; " +
+                            "no runtime state has been reported.",
                 Display.ReportedStateTone(Connection)),
             new DiagnosticItem(
                 observation switch
@@ -584,7 +592,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
         ]);
 
         RuntimeRazerModeStateDto? watchdog = status?.LastRazerWatchdogState;
-        bool retainedWatchdog = watchdog is not null && (!currentSession || isSilent);
+        bool retainedWatchdog = CurrentReadings.IsWatchdogPast(Connection);
         Razer.Replace(
         [
             new DiagnosticItem(
@@ -606,16 +614,18 @@ public sealed class DiagnosticsViewModel : PageViewModel
                 retainedWatchdog ? "Last watchdog zones agree" : "Watchdog zones agree",
                 watchdog is null ? Display.Unavailable : Display.Boolean(watchdog.ZonesAgree),
                 null,
-                watchdog is null || historicalSession
+                watchdog is null || retainedWatchdog
                     ? StatusTone.Muted
                     : Display.BooleanTone(watchdog.ZonesAgree)),
             new DiagnosticItem(
                 retainedWatchdog ? "Last watchdog known Auto" : "Watchdog known Auto",
                 watchdog is null ? Display.Unavailable : Display.Boolean(watchdog.IsKnownAuto),
-                "Auto confirmed by a firmware read rather than inferred.",
-                watchdog is null || historicalSession
-                    ? StatusTone.Muted
-                    : Display.BooleanTone(watchdog.IsKnownAuto)),
+                watchdog is { IsKnownAuto: false } && !retainedWatchdog
+                    ? "While Dynamic runs, the fans are in Manual."
+                    : "Auto confirmed by a firmware read rather than inferred.",
+                watchdog is null || retainedWatchdog ? StatusTone.Muted
+                    : watchdog.IsKnownAuto ? StatusTone.Warning
+                    : StatusTone.Neutral),
             new DiagnosticItem(
                 retainedWatchdog
                     ? "Last watchdog balanced manual"
@@ -624,7 +634,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
                 retainedWatchdog
                     ? "Retained watchdog observation; not a claim about current ownership."
                     : null,
-                watchdog is null || historicalSession ? StatusTone.Muted : StatusTone.Neutral),
+                watchdog is null || retainedWatchdog ? StatusTone.Muted : StatusTone.Neutral),
             new DiagnosticItem(
                 "Firmware-reported fan state · last direct profile read",
                 Connection.Fan is { } fan
@@ -715,9 +725,12 @@ public sealed class DiagnosticsViewModel : PageViewModel
                     : Display.Boolean(capabilities.AcpiZonesAvailable)),
         ]);
 
-        // The doctor speaks of the sensors. In these two states nothing can be started all the same.
+        // The doctor speaks of the sensors. In these two states nothing can be started all the same,
+        // and what it found good is not known to hold while the service is silent.
         (string Value, string? Detail, StatusTone Tone) readiness =
             doctor is null ? (Display.Unavailable, Connection.ThermalReadinessReason, StatusTone.Muted)
+            : doctor.ThermalOwnershipReady && !Connection.IsLocked && !Connection.ServiceAnswers
+                ? ("Not known", "The service does not answer.", StatusTone.Warning)
             : !doctor.ThermalOwnershipReady || !Connection.IsLocked
                 ? (Display.Boolean(doctor.ThermalOwnershipReady),
                     Connection.ThermalReadinessReason,

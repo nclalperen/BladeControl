@@ -309,7 +309,12 @@ internal sealed record Scenario(
             ShowsCpu = 91.0,
             Panel = (fake, panel) => ChangeToSilent(fake, panel, () =>
             {
-                SetEmergency(fake, "EmergencyHandoff", TooWarm);
+                // The app sees the reading that ends Dynamic before it hears of the end.
+                ToolClock.Advance(TimeSpan.FromSeconds(0.5));
+                fake.TelemetrySample = RuntimeUiSampleData.Telemetry(91.0, 74.0, timestamp: fake.Now);
+                fake.Status = fake.Status with { LatestAuthoritativeTelemetry = fake.TelemetrySample };
+                Pump.Wait(panel.Connection.PollOnceAsync(CancellationToken.None));
+                SetEmergency(fake, "EmergencyHandoff", TooWarm, secondsAgo: 0);
                 fake.Status = fake.Status with
                 {
                     GpuLimits = null,
@@ -1031,7 +1036,10 @@ internal sealed record Scenario(
         {
             State = "Running",
             SessionId = Guid.Parse("00000000-0000-0000-0000-000000000001"),
-            StartTimestamp = DateTimeOffset.UtcNow.AddMinutes(-3),
+            StartTimestamp = fake.Now.AddMinutes(-3),
+            LastRazerWatchdogState =
+                RuntimeUiSampleData.Watchdog(isAuto: false, fake.PerformanceState.Mode.Zone1PerformanceMode),
+            LastRazerWatchdogObservedAt = fake.Now,
             CurrentProfile = "Thermal/default",
             CurrentEffectiveFanTargetRpm = target,
             Scheduler = cycles,
@@ -1042,7 +1050,17 @@ internal sealed record Scenario(
         };
     }
 
-    private static void SetEmergency(FakeRuntimeUiClient fake, string state, string reason)
+    /// <param name="fake">The service.</param>
+    /// <param name="state">The state it ends in.</param>
+    /// <param name="reason">What the service says of it.</param>
+    /// <param name="secondsAgo">
+    /// Half a minute, so that the charts show what came before and after.
+    /// </param>
+    private static void SetEmergency(
+        FakeRuntimeUiClient fake,
+        string state,
+        string reason,
+        double secondsAgo = 30)
     {
         fake.Status = fake.Status with
         {
@@ -1055,8 +1073,6 @@ internal sealed record Scenario(
             TelemetryHealth = RuntimeUiSampleData.StaleTelemetry,
             StopWouldHandOver = false
         };
-
-        // Half a minute ago, so that the charts show what came before and after.
-        fake.Append("EmergencyHandoff", reason, DateTimeOffset.UtcNow.AddSeconds(-30));
+        fake.Append("EmergencyHandoff", reason, fake.Now.AddSeconds(-secondsAgo));
     }
 }

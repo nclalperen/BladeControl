@@ -193,9 +193,7 @@ public sealed record FirstLineMessage(
 
     private static FirstLineMessage Offline(RuntimeConnection connection)
     {
-        // An attempt to connect again is not a first start: the trouble stays on screen meanwhile.
-        if (connection.IsAwaitingRuntimeStartup ||
-            (connection.Status is null && connection.TransportError is null))
+        if (connection.IsStillConnecting)
         {
             return new FirstLineMessage("Connecting to the BladeControl service.");
         }

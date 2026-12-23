@@ -101,6 +101,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     private const int EventTickDivisor = 2;
 
+    private const string Connecting = "Connecting to the BladeControl service.";
+
     private const string NotConnected =
         "Not connected to the BladeControl service. It can't tell you who controls the fans.";
 
@@ -195,6 +197,14 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         State != RuntimeConnectionState.Online &&
         _startedAt is { } started &&
         _now() - started < _startupGracePeriod;
+
+    /// <summary>
+    /// True as long as the first line says "Connecting": the service may still be starting, or has not
+    /// been heard of at all yet. Nothing calls it offline then. An attempt to connect again is not a
+    /// first start: the trouble stays on screen meanwhile.
+    /// </summary>
+    public bool IsStillConnecting => !IsOnline &&
+        (IsAwaitingRuntimeStartup || (Status is null && TransportError is null));
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -396,9 +406,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         {
             if (!IsOnline)
             {
-                return IsAwaitingRuntimeStartup
-                    ? "Connecting to the BladeControl service."
-                    : NotConnected;
+                return IsAwaitingRuntimeStartup ? Connecting : NotConnected;
             }
 
             if (IsCommandInFlight)
@@ -574,7 +582,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         {
             if (!IsOnline)
             {
-                return NotConnected;
+                return IsAwaitingRuntimeStartup ? Connecting : NotConnected;
             }
 
             if (_doctor is null)
