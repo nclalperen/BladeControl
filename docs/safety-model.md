@@ -126,11 +126,12 @@ does not move it to Balanced — and changing mode during a session changes the 
 - The ladder relaxes only when a second discovery, at least five seconds later, reports the same
   limits. How quickly the driver follows a mode change has not been measured, so one reading is
   not trusted to raise a threshold.
-- If a discovery finds good temperatures but no limits, the session goes on and asks again at least
-  five seconds later. The two readings behind the limits can be one degree apart, and then they
-  match no signature. Such an answer is never used. After a change of mode the lower row applies
-  meanwhile; while limits are being confirmed, the ones in force stay. The third such discovery in
-  a row ends the session as below. Good limits start the count anew.
+- If a discovery finds good temperatures but no limits, the session goes on and asks again with one
+  of the next regular checks, which come every five seconds. The two readings behind the limits can
+  be one degree apart, and then they match no signature. Such an answer is never used. After a
+  change of mode the lower row applies meanwhile; while limits are being confirmed, the ones in
+  force stay. The third such discovery in a row ends the session as below. Good limits start the
+  count anew.
 - If the new mode does not qualify for any other reason, the fans go back to firmware Auto and the
   emergency latch is set, exactly as if it had failed to qualify at the start.
 

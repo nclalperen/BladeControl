@@ -1277,7 +1277,8 @@ public sealed class BladeRuntime : IAsyncDisposable
 
         if (IsGpuLimitSlip(look, out _))
         {
-            _unconfirmedGpuLimitsAt = _clock.MonotonicNow;
+            // Nothing was reported, so the wait since the last report goes on. It is already long
+            // enough, which makes the very next check ask again.
             AddGpuLimitSlipEvent(look);
             return true;
         }
