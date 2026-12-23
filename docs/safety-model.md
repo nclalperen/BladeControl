@@ -145,8 +145,13 @@ during a session changes the row:
   limits applies at each rung. After a change from outside, the discovery may come up to about five
   seconds later.
 - The ladder relaxes only when a second discovery, at least five seconds later, reports the same
-  limits. How quickly the driver follows a mode change has not been measured, so one reading is
-  not trusted to raise a threshold.
+  limits. The first one may still describe the mode that was left, so one reading is not trusted to
+  raise a threshold.
+- One case is different: BladeControl itself wrote a change to Balanced, or to Custom with the GPU on
+  Medium or High, and read it back. Then the limits the driver reports count at once, also when they
+  are higher. No other mode or level has higher limits, so what the driver may still report from
+  before can be too low, but not too high. The second discovery still comes, and lower limits in it
+  count at once.
 - If the new mode does not qualify, BladeControl tries to give the fans back to firmware Auto and
   sets the emergency latch. After a change made through BladeControl, a single temperature that is
   too high or missing in that first discovery is not enough for that: the ladder answers heat that
@@ -194,10 +199,11 @@ that asks the service.
 | the GPU is at the *keep control* temperature of the lowest limits known for the part or more: 75 °C on the reference part, in every mode | all its readings of the last five seconds were below that |
 | a temperature is missing, implausible or older than two seconds | the next good reading |
 
-The GPU number is the same for every target, because after most changes the lower row counts at
-first. What Dynamic already knows as in use may be asked for again at any temperature. A level that
-other software has set and Dynamic does not know yet is judged like a change. The runtime status
-carries the same verdict at every moment. With Dynamic off nothing is refused for heat.
+The GPU number is the same for every target. After a change to the lower row it leaves 2 °C before
+Dynamic hands back, and after any change the lower row can count for as long as the driver still
+reports it. What Dynamic already knows as in use may be asked for again at any temperature. A level
+that other software has set and Dynamic does not know yet is judged like a change. The runtime
+status carries the same verdict at every moment. With Dynamic off nothing is refused for heat.
 
 This does not cover everything: see *Changing performance mode during a session* in
 [known limitations](known-limitations.md).
