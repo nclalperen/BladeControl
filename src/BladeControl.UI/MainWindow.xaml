@@ -17,12 +17,31 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="400" />
         </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
 
         <controls:Announcer Text="{Binding ResultAnnouncement}" />
 
+        <!-- In trouble only. It shares its row with the first line, so both have one height. -->
+        <views:WhatToDoView Margin="24,12,10,10"
+                            DataContext="{Binding WhatToDo}"
+                            Visibility="{Binding DataContext.HasWhatToDo, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
         <Grid>
+            <Grid.Style>
+                <Style TargetType="Grid">
+                    <Setter Property="Grid.RowSpan" Value="2" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding HasWhatToDo}" Value="True">
+                            <Setter Property="Grid.Row" Value="1" />
+                            <Setter Property="Grid.RowSpan" Value="1" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Grid.Style>
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -34,7 +53,9 @@
                     BorderThickness="0,0,0,1"
                     Padding="12,6,24,6">
                 <DockPanel>
-                    <ListBox DockPanel.Dock="Left"
+                    <ListBox x:Name="Words"
+                             DockPanel.Dock="Left"
+                             KeyboardNavigation.TabIndex="0"
                              AutomationProperties.Name="Pages"
                              ItemsSource="{Binding Pages}"
                              SelectedItem="{Binding SelectedPage, Mode=TwoWay}"
@@ -69,7 +90,7 @@
                 </DockPanel>
             </Border>
 
-            <!-- What the panel has no room for. Above every page and outside the part that scrolls. -->
+            <!-- What the panel has no room for. Above the sheet, so it never scrolls away. -->
             <Border x:Name="WholeMessage"
                     Grid.Row="1"
                     Margin="24,12,24,0"
@@ -100,35 +121,27 @@
                 </StackPanel>
             </Border>
 
-            <StackPanel Grid.Row="3" Margin="24,16,24,14">
-                <TextBlock Text="{Binding CurrentTitle}"
-                           Style="{StaticResource PageTitleTextStyle}" />
-                <TextBlock Text="{Binding CurrentSubtitle}"
-                           Margin="{StaticResource ValueCaptionMargin}"
-                           TextWrapping="Wrap"
-                           Style="{StaticResource SubtitleTextStyle}" />
-            </StackPanel>
-
-            <ContentControl Grid.Row="4"
-                            Focusable="False"
-                            Content="{Binding SelectedPage}" />
+            <!-- Last for the Tab key: it is long, and Stop and the panel must not wait behind it. -->
+            <views:SheetView x:Name="Sheet" Grid.Row="3" KeyboardNavigation.TabIndex="3" />
         </Grid>
 
-        <!-- The same panel as in the small window: beside every page, and the only place to change something. -->
+        <!-- The same panel as in the small window: beside every place, and the only one to change something. -->
         <Border Grid.Column="1"
+                Grid.RowSpan="2"
                 BorderBrush="{StaticResource BorderBrush}"
-                BorderThickness="1,0,0,0">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-                <views:FirstLineView x:Name="FirstLine"
-                                     Margin="14,12,14,10"
-                                     DataContext="{Binding FirstLine}"
-                                     IsNarrow="True" />
-                <views:PanelView x:Name="Panel" Grid.Row="1" />
-            </Grid>
-        </Border>
+                BorderThickness="1,0,0,0" />
+        <views:FirstLineView x:Name="FirstLine"
+                             Grid.Column="1"
+                             Margin="15,12,14,10"
+                             DataContext="{Binding FirstLine}"
+                             KeyboardNavigation.TabNavigation="Local"
+                             KeyboardNavigation.TabIndex="1"
+                             IsNarrow="True" />
+        <views:PanelView x:Name="Panel"
+                         Grid.Row="1"
+                         Grid.Column="1"
+                         Margin="1,0,0,0"
+                         KeyboardNavigation.TabNavigation="Local"
+                         KeyboardNavigation.TabIndex="2" />
     </Grid>
 </Window>

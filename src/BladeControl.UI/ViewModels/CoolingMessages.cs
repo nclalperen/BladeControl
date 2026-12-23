@@ -287,6 +287,73 @@ public sealed record FirstLineMessage(
         FirstLineButton.Stop);
 }
 
+/// <summary>One step of <see cref="WhatToDo"/>, with its number.</summary>
+public sealed record WhatToDoStep(int Number, string Text)
+{
+    // Screen readers read a listed item by its text.
+    public override string ToString() => $"{Number}. {Text}";
+}
+
+/// <summary>
+/// The steps out of an emergency, a fault or a lost service, beside the first line that says what
+/// happened.
+/// </summary>
+/// <remarks>
+/// Whether a restart makes Fixed and Dynamic free again was never tried, so nothing here says it.
+/// </remarks>
+/// <param name="Steps">What to do, one after the other.</param>
+/// <param name="Note">What to know beside the steps.</param>
+/// <param name="Tone">As the first line, so that both have one colour.</param>
+public sealed record WhatToDo(IReadOnlyList<WhatToDoStep> Steps, string? Note, StatusTone Tone)
+{
+    public static WhatToDo? For(RuntimeConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        FirstLineMessage line = FirstLineMessage.For(connection);
+        if (line.Sign is null)
+        {
+            return null;
+        }
+
+        if (!connection.IsOnline)
+        {
+            return Create(
+                line.Tone,
+                "Diagnostics has the technical reason.",
+                "Press Reconnect.",
+                "If that does not help, restart Windows.");
+        }
+
+        // Only then does a new Stop do anything. In every other fault it would change nothing.
+        bool stopTriesAgain = connection.RuntimeStateName is "Faulted" && connection.StopWouldHandOver;
+        bool wasEmergency = !string.IsNullOrWhiteSpace(connection.Status?.EmergencyStatus);
+        return stopTriesAgain && !wasEmergency
+            ? Create(
+                line.Tone,
+                null,
+                "Press Stop Dynamic.",
+                "If the red stays: save your work and restart Windows.",
+                "Choose Restart, not Shut down.")
+            : Create(
+                line.Tone,
+                stopTriesAgain
+                    ? "Stop Dynamic asks the laptop once more to take the fans. It does not replace " +
+                        "the restart."
+                    : null,
+                "Save your work.",
+                "Open Start, then Power.",
+                "Choose Restart, not Shut down.");
+    }
+
+    public override string ToString() =>
+        FirstLineMessage.Join([.. Steps.Select(step => step.ToString()), Note]);
+
+    private static WhatToDo Create(StatusTone tone, string? note, params string[] steps) => new(
+        [.. steps.Select((text, index) => new WhatToDoStep(index + 1, text))],
+        note,
+        tone);
+}
+
 /// <summary>Says plainly that Fixed ignores heat, wherever Fixed is chosen or in force.</summary>
 public static class FixedMessage
 {
@@ -341,6 +408,9 @@ public static class CurrentStateMessage
             ? "The service does not answer. This is the last state it reported."
         : connection.IsFixedInForce && !InUse.NamesFixed(connection)
             ? $"{Display.RuntimeStateDescription("Stopped")} A Fixed speed may still be on."
+        : connection.RuntimeStateName is "Faulted" &&
+            string.IsNullOrWhiteSpace(connection.Status?.LastFailureReason)
+            ? "Runtime Core faulted."
         : Display.RuntimeStateDescription(
             connection.RuntimeStateName,
             connection.Status?.CurrentProfile);

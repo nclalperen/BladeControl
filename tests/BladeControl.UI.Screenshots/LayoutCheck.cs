@@ -366,19 +366,17 @@ internal static class LayoutCheck
         }
     }
 
-    /// <summary>Each chart's names must show at least the letters they showed in version 3.</summary>
-    public static void InspectNarrowCharts(Window window)
+    /// <summary>
+    /// A place that was asked for begins at the top of the sheet, or is whole if it is near its end.
+    /// </summary>
+    public static void InspectPlace(ScrollViewer sheet, FrameworkElement place, string name)
     {
-        string drawn = string.Concat(window.Descendants().OfType<Controls.TelemetryChart>()
-            .Select(chart => Words(VisualTreeHelper.GetDrawing(chart))));
-        foreach (string name in new[] { "CPU pac", "GPU po", "CPU utili", "GPU utiliz" })
+        double top = place.TranslatePoint(new Point(0, 0), sheet).Y;
+        bool isWhole = top >= -1 && top + place.ActualHeight <= sheet.ViewportHeight + 1;
+        if (!isWhole && (top < -1 || top > 40))
         {
-            // The temperature chart has room for "CPU package", so only the shortened ones count.
-            string wanted = name == "CPU pac" ? "Package power" + name : name;
-            if (!drawn.Contains(wanted, StringComparison.Ordinal))
-            {
-                Found.Add($"narrow charts: a name shows less than \"{name}\". Drawn: {drawn}");
-            }
+            Found.Add($"{name}: is from {top:0} to {top + place.ActualHeight:0} of " +
+                $"{sheet.ViewportHeight:0}, although it was asked for");
         }
     }
 
@@ -524,7 +522,7 @@ internal static class LayoutCheck
             $"Fixed {3500:N0}", $"{3400:N0} RPM"
         ];
         foreach (string words in window.Descendants().OfType<TextBlock>()
-            .Where(text => text.IsVisible)
+            .Where(text => text.IsVisible && !Rests(text))
             .Select(text => text.Text)
             .Concat(window.Descendants().OfType<Controls.TelemetryChart>()
                 .Where(chart => chart.IsVisible)
@@ -534,6 +532,17 @@ internal static class LayoutCheck
         {
             Found.Add($"{place}: it is not known who has the fans, but this is shown: \"{words}\"");
         }
+    }
+
+    /// <summary>In a place that is scrolled out of view, and read again before anyone sees it.</summary>
+    private static bool Rests(DependencyObject? element)
+    {
+        while (element is not (null or UserControl { DataContext: PageViewModel }))
+        {
+            element = VisualTreeHelper.GetParent(element);
+        }
+
+        return element is UserControl { DataContext: PageViewModel { IsInView: false } };
     }
 
     private static bool IsAlwaysInView(Window window, FrameworkElement element)

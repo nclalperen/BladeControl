@@ -1,0 +1,56 @@
+<UserControl x:Class="BladeControl.UI.Views.WhatToDoView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             AutomationProperties.Name="What to do"
+             Background="Transparent">
+    <UserControl.Resources>
+        <!-- Dark letters, as on the filled first line beside it. -->
+        <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Foreground" Value="{StaticResource ChosenTextBrush}" />
+            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+    </UserControl.Resources>
+    <Border CornerRadius="{StaticResource PanelCornerRadius}"
+            Padding="16,12"
+            Background="{Binding Tone, Converter={StaticResource StatusToneBrushConverter}}">
+        <StackPanel>
+            <TextBlock Text="What to do"
+                       FontFamily="{StaticResource HeadingFontFamily}"
+                       FontSize="16"
+                       FontWeight="SemiBold"
+                       Margin="0,0,0,8" />
+            <ItemsControl ItemsSource="{Binding Steps}" Focusable="False" AutomationProperties.Name="Steps">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel Margin="0,0,0,5">
+                            <TextBlock Text="{Binding Number}"
+                                       Width="22"
+                                       FontSize="13.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource ChosenTextBrush}" />
+                            <TextBlock Text="{Binding Text}"
+                                       FontSize="13.5"
+                                       FontWeight="SemiBold"
+                                       TextWrapping="Wrap"
+                                       Foreground="{StaticResource ChosenTextBrush}" />
+                        </DockPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{Binding Note}" Margin="22,3,0,0" FontSize="12.5">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                        <Setter Property="Foreground" Value="{StaticResource ChosenTextBrush}" />
+                        <Setter Property="TextWrapping" Value="Wrap" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Note}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </StackPanel>
+    </Border>
+</UserControl>

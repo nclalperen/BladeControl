@@ -4,7 +4,7 @@ using BladeControl.UI.Services;
 namespace BladeControl.UI.ViewModels;
 
 /// <summary>
-/// Application shell and composition root for the four pages and the panel beside them. Hardware
+/// Application shell and composition root for the places of the sheet and the panel beside it. Hardware
 /// access is not represented here: all of them share the one <see cref="RuntimeConnection"/> IPC client.
 /// </summary>
 public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDisposable
@@ -32,6 +32,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     private bool _wasSilent;
     private int _troublesOver;
     private bool _inTrouble;
+    private WhatToDo? _whatToDo;
 
     public ShellViewModel(
         RuntimeConnection connection,
@@ -64,9 +65,6 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
         Settings = new SettingsViewModel(this, connection, _lifetime.Token);
 
-        // What the curve did to the fans, beside the curve. The chart is the one of Monitoring.
-        FansThermal.Chart = Monitoring.FanTarget;
-
         Pages = [FansThermal, Monitoring, Diagnostics, Settings];
         _speakers = [Performance, .. Pages];
         foreach (PageViewModel speaker in _speakers)
@@ -78,7 +76,6 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         _selectedPage = Pages.FirstOrDefault(page =>
                 string.Equals(page.Key, settings.SelectedPage, StringComparison.Ordinal)) ??
             FansThermal;
-        _selectedPage.IsSelected = true;
 
         ReconnectCommand = new AsyncRelayCommand(
             ReconnectAsync,
@@ -96,7 +93,10 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         // The shell can be built after the connection already holds an authoritative
         // snapshot. Seed the pages from it — purely from cached state, no extra IPC — so
         // the first frame matches Runtime Core instead of staying uninitialised (and, for
-        // Performance, unappliable) until the next poll tick.
+        // Performance, unappliable) until the next poll tick. Diagnostics too: an empty place
+        // would get its height only once someone has scrolled to it.
+        Diagnostics.Refresh();
+        SetPlacesInView([_selectedPage]);
         OnConnectionUpdated();
     }
 
@@ -121,32 +121,69 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
     public bool IsDesignPreview { get; }
 
+    /// <summary>
+    /// The place on the sheet whose word is marked: the one chosen last, or the one scrolled to since.
+    /// Setting it brings that place into view.
+    /// </summary>
     public PageViewModel SelectedPage
     {
         get => _selectedPage;
         set
         {
-            if (value is null || ReferenceEquals(value, _selectedPage))
+            if (value is not null && Mark(value))
             {
-                return;
-            }
-
-            _selectedPage.IsSelected = false;
-            if (Set(ref _selectedPage, value))
-            {
-                _selectedPage.IsSelected = true;
-                Monitoring.SetPresentationActive(ChartsAreOnScreen);
-                Connection.SetDecisionsOnScreen(CurveIsOnScreen);
-                RaiseAll(
-                    nameof(CurrentTitle),
-                    nameof(CurrentSubtitle));
+                if (PlaceRequested is { } bringIntoView)
+                {
+                    // Whoever does it says afterwards what else is in view with it.
+                    bringIntoView(value);
+                }
+                else
+                {
+                    SetPlacesInView([value]);
+                }
             }
         }
     }
 
-    public string CurrentTitle => _selectedPage.Title;
+    /// <summary>Asks the window to bring a place into view.</summary>
+    public event Action<PageViewModel>? PlaceRequested;
 
-    public string CurrentSubtitle => _selectedPage.Subtitle;
+    /// <summary>Brings a place into view, also when its word is marked already.</summary>
+    public void Show(PageViewModel page)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        if (ReferenceEquals(page, _selectedPage))
+        {
+            PlaceRequested?.Invoke(page);
+        }
+        else
+        {
+            SelectedPage = page;
+        }
+    }
+
+    /// <summary>Someone scrolled: the word follows, and nothing moves.</summary>
+    public void FollowScrolling(PageViewModel page)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        _ = Mark(page);
+    }
+
+    /// <summary>
+    /// Which places can be seen now. One that comes into view is read again, and one out of view rests.
+    /// </summary>
+    public void SetPlacesInView(IReadOnlyCollection<PageViewModel> places)
+    {
+        ArgumentNullException.ThrowIfNull(places);
+        foreach (PageViewModel page in Pages)
+        {
+            page.IsInView = places.Contains(page);
+        }
+
+        FollowWhatIsInView();
+    }
+
+    private bool Mark(PageViewModel page) => Set(ref _selectedPage, page, nameof(SelectedPage));
 
     public bool MinimizeToTray
     {
@@ -274,10 +311,13 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     public string? ResultAnnouncement => _serviceNews ?? _latestResult?.ResultAnnouncement;
 
     /// <summary>
-    /// What the first line does not say: that nothing here is real, or that a reading failed.
+    /// What the first line does not say: that nothing here is real, or that a reading failed. After an
+    /// emergency or a fault every reading is refused, and <see cref="WhatToDo"/> is there instead.
     /// </summary>
     public bool HasConnectionNotice => IsDesignPreview ||
-        (Connection.IsOnline && !string.IsNullOrWhiteSpace(Connection.LastReadError));
+        (Connection.IsOnline &&
+            !HasWhatToDo &&
+            !string.IsNullOrWhiteSpace(Connection.LastReadError));
 
     public string ConnectionNoticeTitle =>
         IsDesignPreview ? "Design preview · synthetic data" : "Runtime read failed";
@@ -286,32 +326,43 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         ? "No hardware is connected. State changes affect the in-memory preview only."
         : Connection.LastReadError;
 
+    /// <summary>
+    /// What a person can do about the trouble in the first line, or null without trouble. With it the
+    /// charts come before the curve.
+    /// </summary>
+    public WhatToDo? WhatToDo
+    {
+        get => _whatToDo;
+        private set
+        {
+            // The same steps again are no change: whoever reads them keeps the place.
+            if (value?.ToString() != _whatToDo?.ToString() || value?.Tone != _whatToDo?.Tone)
+            {
+                _whatToDo = value;
+                RaiseAll(nameof(WhatToDo), nameof(HasWhatToDo));
+            }
+        }
+    }
+
+    public bool HasWhatToDo => _whatToDo is not null;
+
     public void Start() => Connection.Start();
 
-    /// <summary>
-    /// True when the visible page draws charts, so history keeps redrawing rather than freezing.
-    /// </summary>
-    /// <remarks>
-    /// The Curve page draws from the same history as Monitoring. Gating on Monitoring alone would
-    /// leave its chart static, collecting samples but never repainting.
-    /// </remarks>
-    private bool ChartsAreOnScreen =>
-        _advancedVisible &&
-        (ReferenceEquals(SelectedPage, Monitoring) ||
-         ReferenceEquals(SelectedPage, FansThermal));
-
-    private bool CurveIsOnScreen =>
-        _advancedVisible && ReferenceEquals(SelectedPage, FansThermal);
-
+    /// <summary>Whether the full window is on the screen.</summary>
     public void SetAdvancedVisibility(bool visible)
     {
         _advancedVisible = visible;
-        Monitoring.SetPresentationActive(ChartsAreOnScreen);
-        Connection.SetDecisionsOnScreen(CurveIsOnScreen);
-        if (visible && ReferenceEquals(SelectedPage, Diagnostics))
+        FollowWhatIsInView();
+        if (visible && Diagnostics.IsInView)
         {
             Diagnostics.Refresh();
         }
+    }
+
+    private void FollowWhatIsInView()
+    {
+        Monitoring.SetPresentationActive(_advancedVisible && Monitoring.IsInView);
+        Connection.SetDecisionsOnScreen(_advancedVisible && FansThermal.IsInView);
     }
 
     public UiSettings CaptureSettings(
@@ -412,11 +463,12 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         EndOldSuccesses();
         Performance.Refresh();
         FansThermal.Refresh();
-        if (ChartsAreOnScreen)
+        if (_advancedVisible && Monitoring.IsInView)
         {
             Monitoring.Refresh();
         }
-        if (ReferenceEquals(SelectedPage, Diagnostics))
+
+        if (Diagnostics.IsInView)
         {
             Diagnostics.Refresh();
         }
@@ -506,6 +558,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     {
         FollowService();
         FirstLine.Refresh();
+        WhatToDo = ViewModels.WhatToDo.For(Connection);
         FansThermal.FollowClaim();
         RaiseAll(
             nameof(ConnectionLabel),

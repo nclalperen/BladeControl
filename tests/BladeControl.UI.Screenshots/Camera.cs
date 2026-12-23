@@ -38,6 +38,28 @@ internal sealed class Camera(string output)
         Pump.UntilIdle();
     }
 
+    /// <summary>
+    /// Saves one place of the sheet, from its top to its end, and leaves the window as it was.
+    /// </summary>
+    public void SavePlace(Window window, ScrollViewer sheet, FrameworkElement place, string name)
+    {
+        Pump.UntilIdle();
+        double before = sheet.VerticalOffset;
+        SavePicture(window, name);
+        for (int part = 2; !IsAtEnd(sheet) && EndOf() > sheet.ViewportHeight + 1; part++)
+        {
+            // Overlap the screenfuls a little so nothing is only ever seen cut in half.
+            sheet.ScrollToVerticalOffset(sheet.VerticalOffset + (sheet.ViewportHeight * 0.9));
+            Pump.UntilIdle();
+            SavePicture(window, $"{name}-{part}");
+        }
+
+        sheet.ScrollToVerticalOffset(before);
+        Pump.UntilIdle();
+
+        double EndOf() => place.TranslatePoint(new Point(0, place.ActualHeight), sheet).Y;
+    }
+
     /// <summary>Saves the window as it stands, scrolled to wherever the focus took it.</summary>
     public void SaveAsIs(Window window, string name)
     {

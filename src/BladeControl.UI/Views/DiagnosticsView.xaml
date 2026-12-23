@@ -4,176 +4,169 @@
              xmlns:controls="clr-namespace:BladeControl.UI.Controls"
              AutomationProperties.Name="{Binding Title}"
              Background="Transparent">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="{StaticResource PageContentMargin}">
-            <Border Style="{StaticResource CardStyle}" Margin="{StaticResource CardGapMargin}">
-                <Grid>
+    <StackPanel>
+        <DockPanel Margin="{StaticResource CardGapMargin}">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="14,0,0,0">
+                <Button Content="Refresh diagnostics"
+                        Command="{Binding RefreshDiagnosticsCommand}"
+                        ToolTip="Runs explicit provider qualification and the full firmware diagnostic snapshot."
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Margin="0,0,7,0" />
+                <Button Content="Copy diagnostics"
+                        Command="{Binding CopyDiagnosticsCommand}"
+                        Style="{StaticResource SecondaryButtonStyle}" />
+            </StackPanel>
+            <StackPanel>
+                <TextBlock Text="{Binding Title}" Style="{StaticResource SectionTitleTextStyle}" />
+                <TextBlock Text="Read-only Runtime Core report. No write console or direct hardware path is exposed here."
+                           Margin="{StaticResource LabelValueMargin}"
+                           Style="{StaticResource CaptionTextStyle}" />
+            </StackPanel>
+        </DockPanel>
+
+        <Border Margin="{StaticResource CardGapMargin}"
+                Padding="13,10"
+                CornerRadius="{StaticResource PanelCornerRadius}"
+                Background="{StaticResource NeutralBackgroundBrush}"
+                BorderBrush="{StaticResource BorderStrongBrush}"
+                BorderThickness="1"
+                Visibility="{Binding HasStatusMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" />
+        </Border>
+
+        <ItemsControl ItemsSource="{Binding Groups}" AutomationProperties.Name="Diagnostic details" Margin="{StaticResource CardGapMargin}">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <controls:ColumnsPanel />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Border Style="{StaticResource CardStyle}" Padding="15">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" Style="{StaticResource SectionTitleTextStyle}" Margin="0,0,0,10" />
+                            <ItemsControl ItemsSource="{Binding Items}" AutomationProperties.Name="{Binding Title}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,5">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="1.05*" />
+                                                <ColumnDefinition Width="1.2*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Label}" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Top" />
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="{Binding Value}"
+                                                           FontSize="11.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{Binding Tone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}"
+                                                           TextWrapping="Wrap" />
+                                                <TextBlock Text="{Binding Detail}"
+                                                           Margin="{StaticResource ValueCaptionMargin}"
+                                                           Style="{StaticResource CaptionTextStyle}"
+                                                           TextWrapping="Wrap"
+                                                           Visibility="{Binding HasDetail, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <Border Style="{StaticResource CardStyle}">
+            <StackPanel>
+                <Grid Margin="0,0,0,12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel Margin="0,0,14,0">
-                        <TextBlock Text="Read-only Runtime Core report" TextWrapping="Wrap" Style="{StaticResource SectionTitleTextStyle}" />
-                        <TextBlock Text="No write console or direct hardware path is exposed here."
-                                   Margin="{StaticResource LabelValueMargin}"
-                                   Style="{StaticResource CaptionTextStyle}" />
+                    <StackPanel>
+                        <TextBlock Text="Runtime events" Style="{StaticResource SectionTitleTextStyle}" />
+                        <TextBlock Text="{Binding EventSummary}" Margin="{StaticResource MetricValueMargin}" Style="{StaticResource CaptionTextStyle}" />
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Content="Refresh diagnostics"
-                                Command="{Binding RefreshDiagnosticsCommand}"
-                                ToolTip="Runs explicit provider qualification and the full firmware diagnostic snapshot."
-                                Style="{StaticResource SecondaryButtonStyle}"
-                                Margin="0,0,7,0" />
-                        <Button Content="Copy diagnostics"
-                                Command="{Binding CopyDiagnosticsCommand}"
-                                Style="{StaticResource SecondaryButtonStyle}" />
+                        <ComboBox ItemsSource="{Binding EventKinds}"
+                                  AutomationProperties.Name="Show events of kind"
+                                  SelectedItem="{Binding SelectedKind, Mode=TwoWay}"
+                                  MinWidth="150"
+                                  Margin="0,0,8,0" />
+                        <Button Content="Clear" Command="{Binding ClearEventsCommand}" Style="{StaticResource GhostButtonStyle}" />
                     </StackPanel>
                 </Grid>
-            </Border>
 
-            <Border Margin="{StaticResource CardGapMargin}"
-                    Padding="13,10"
-                    CornerRadius="{StaticResource PanelCornerRadius}"
-                    Background="{StaticResource NeutralBackgroundBrush}"
-                    BorderBrush="{StaticResource BorderStrongBrush}"
-                    BorderThickness="1"
-                    Visibility="{Binding HasStatusMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" />
-            </Border>
+                <Border Padding="12,9"
+                        Margin="0,0,0,10"
+                        CornerRadius="{StaticResource ControlCornerRadius}"
+                        Background="{StaticResource WarningBackgroundBrush}"
+                        BorderBrush="{StaticResource WarningBrush}"
+                        BorderThickness="1"
+                        Visibility="{Binding GapDetected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock Text="The runtime event stream had a retention gap or restarted. Earlier entries may be unavailable."
+                               Foreground="{StaticResource WarningTextBrush}"
+                               FontSize="11.5"
+                               TextWrapping="Wrap" />
+                </Border>
 
-            <ItemsControl ItemsSource="{Binding Groups}" AutomationProperties.Name="Diagnostic details" Margin="{StaticResource CardGapMargin}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <controls:ColumnsPanel />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Border Style="{StaticResource CardStyle}" Padding="15">
-                            <StackPanel>
-                                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" Style="{StaticResource SectionTitleTextStyle}" Margin="0,0,0,10" />
-                                <ItemsControl ItemsSource="{Binding Items}" AutomationProperties.Name="{Binding Title}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Grid Margin="0,5">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="1.05*" />
-                                                    <ColumnDefinition Width="1.2*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{Binding Label}" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Top" />
-                                                <StackPanel Grid.Column="1">
-                                                    <TextBlock Text="{Binding Value}"
-                                                               FontSize="11.5"
-                                                               FontWeight="SemiBold"
-                                                               Foreground="{Binding Tone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}"
-                                                               TextWrapping="Wrap" />
-                                                    <TextBlock Text="{Binding Detail}"
-                                                               Margin="{StaticResource ValueCaptionMargin}"
-                                                               Style="{StaticResource CaptionTextStyle}"
-                                                               TextWrapping="Wrap"
-                                                               Visibility="{Binding HasDetail, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                                </StackPanel>
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-
-            <Border Style="{StaticResource CardStyle}">
-                <StackPanel>
-                    <Grid Margin="0,0,0,12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="Runtime events" Style="{StaticResource SectionTitleTextStyle}" />
-                            <TextBlock Text="{Binding EventSummary}" Margin="{StaticResource MetricValueMargin}" Style="{StaticResource CaptionTextStyle}" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <ComboBox ItemsSource="{Binding EventKinds}"
-                                      AutomationProperties.Name="Show events of kind"
-                                      SelectedItem="{Binding SelectedKind, Mode=TwoWay}"
-                                      MinWidth="150"
-                                      Margin="0,0,8,0" />
-                            <Button Content="Clear" Command="{Binding ClearEventsCommand}" Style="{StaticResource GhostButtonStyle}" />
-                        </StackPanel>
-                    </Grid>
-
-                    <Border Padding="12,9"
-                            Margin="0,0,0,10"
-                            CornerRadius="{StaticResource ControlCornerRadius}"
-                            Background="{StaticResource WarningBackgroundBrush}"
-                            BorderBrush="{StaticResource WarningBrush}"
-                            BorderThickness="1"
-                            Visibility="{Binding GapDetected, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <TextBlock Text="The runtime event stream had a retention gap or restarted. Earlier entries may be unavailable."
-                                   Foreground="{StaticResource WarningTextBrush}"
-                                   FontSize="11.5"
-                                   TextWrapping="Wrap" />
-                    </Border>
-
-                    <ListBox ItemsSource="{Binding FilteredEvents}"
-                             AutomationProperties.Name="Runtime events"
-                             Height="430"
-                             Background="Transparent"
-                             BorderThickness="0"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             VirtualizingPanel.IsVirtualizing="True"
-                             VirtualizingPanel.VirtualizationMode="Recycling">
-                        <ListBox.ItemContainerStyle>
-                            <Style TargetType="ListBoxItem">
-                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                <Setter Property="Padding" Value="0" />
-                                <Setter Property="Margin" Value="0,0,0,7" />
-                                <Setter Property="Background" Value="Transparent" />
-                                <Setter Property="BorderThickness" Value="0" />
-                                <Setter Property="Focusable" Value="False" />
-                            </Style>
-                        </ListBox.ItemContainerStyle>
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <Border Padding="12,9"
-                                        CornerRadius="{StaticResource PanelCornerRadius}"
-                                        Background="{StaticResource WindowBackgroundBrush}"
-                                        BorderBrush="{StaticResource BorderBrush}"
-                                        BorderThickness="1">
-                                    <Expander IsExpanded="{Binding IsExpanded, Mode=TwoWay}"
-                                              AutomationProperties.Name="{Binding Message}"
-                                              Foreground="{StaticResource TextPrimaryBrush}">
-                                        <Expander.Header>
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="92" />
-                                                    <ColumnDefinition Width="125" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{Binding Timestamp}" Style="{StaticResource CaptionTextStyle}" />
-                                                <TextBlock Grid.Column="1"
-                                                           Text="{Binding Kind}"
-                                                           FontSize="11.5"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{Binding Tone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
-                                                <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="11.5" TextWrapping="Wrap" />
-                                            </Grid>
-                                        </Expander.Header>
-                                        <TextBlock Text="{Binding Detail}"
-                                                   Margin="217,9,0,1"
-                                                   Padding="0,8,0,0"
-                                                   Style="{StaticResource CaptionTextStyle}"
-                                                   TextWrapping="Wrap"
-                                                   Visibility="{Binding HasDetail, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                    </Expander>
-                                </Border>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                </StackPanel>
-            </Border>
-        </StackPanel>
-    </ScrollViewer>
+                <ListBox ItemsSource="{Binding FilteredEvents}"
+                         AutomationProperties.Name="Runtime events"
+                         Height="430"
+                         controls:WheelThrough.IsOn="True"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         VirtualizingPanel.IsVirtualizing="True"
+                         VirtualizingPanel.VirtualizationMode="Recycling">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Padding" Value="0" />
+                            <Setter Property="Margin" Value="0,0,0,7" />
+                            <Setter Property="Background" Value="Transparent" />
+                            <Setter Property="BorderThickness" Value="0" />
+                            <Setter Property="Focusable" Value="False" />
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Border Padding="12,9"
+                                    CornerRadius="{StaticResource PanelCornerRadius}"
+                                    Background="{StaticResource WindowBackgroundBrush}"
+                                    BorderBrush="{StaticResource BorderBrush}"
+                                    BorderThickness="1">
+                                <Expander IsExpanded="{Binding IsExpanded, Mode=TwoWay}"
+                                          AutomationProperties.Name="{Binding Message}"
+                                          Foreground="{StaticResource TextPrimaryBrush}">
+                                    <Expander.Header>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="92" />
+                                                <ColumnDefinition Width="125" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Timestamp}" Style="{StaticResource CaptionTextStyle}" />
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding Kind}"
+                                                       FontSize="11.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{Binding Tone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
+                                            <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="11.5" TextWrapping="Wrap" />
+                                        </Grid>
+                                    </Expander.Header>
+                                    <TextBlock Text="{Binding Detail}"
+                                               Margin="217,9,0,1"
+                                               Padding="0,8,0,0"
+                                               Style="{StaticResource CaptionTextStyle}"
+                                               TextWrapping="Wrap"
+                                               Visibility="{Binding HasDetail, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                </Expander>
+                            </Border>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </StackPanel>
+        </Border>
+    </StackPanel>
 </UserControl>

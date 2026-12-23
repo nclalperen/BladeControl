@@ -13,8 +13,7 @@ public sealed class SettingsViewModel(
         connection,
         lifetime,
         "Settings",
-        "Settings",
-        "How BladeControl starts and what closing a window does")
+        "Settings")
 {
     public ShellViewModel Shell { get; } = shell;
 

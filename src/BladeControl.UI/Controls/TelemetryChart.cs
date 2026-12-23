@@ -12,19 +12,25 @@ namespace BladeControl.UI.Controls;
 /// <summary>
 /// Lightweight retained-mode renderer for the bounded telemetry held by a
 /// <see cref="ChartViewModel"/>. The control never samples hardware and owns no timer;
-/// it redraws only when the ViewModel revision or a series' visibility changes.
+/// it redraws only when the ViewModel revision or a series' visibility changes, and not at all
+/// while <see cref="InView"/> says that nobody can see it. Title and legend are beside it.
 /// </summary>
 public sealed class TelemetryChart : FrameworkElement
 {
     private const int MaximumRenderedPoints = 512;
     private const int VerticalGridDivisions = 4;
     private const double DefaultWidth = 420;
-    private const double DefaultHeight = 220;
-    private const double OuterPadding = 12;
-    private const double HeaderHeight = 62;
+    private const double DefaultHeight = 132;
+
+    /// <summary>Above the plot, for the upper half of the highest speed or temperature.</summary>
+    private const double TopHeight = 8;
+
+    /// <summary>Right of the plot, for the mark at the latest reading.</summary>
+    private const double RightWidth = 6;
     private const double TimeAxisHeight = 24;
     private const double MinimumPlotWidth = 80;
     private const double MinimumPlotHeight = 44;
+    private const double LabelHeight = 15;
 
     private readonly Dictionary<ChartLine, SeriesVisual> _seriesVisuals = [];
     private ChartViewModel? _subscribedChart;
@@ -79,6 +85,10 @@ public sealed class TelemetryChart : FrameworkElement
     protected override void OnRender(DrawingContext drawingContext)
     {
         base.OnRender(drawingContext);
+        if (!InView.GetIsSeen(this))
+        {
+            return;
+        }
 
         double width = ActualWidth;
         double height = ActualHeight;
@@ -89,24 +99,13 @@ public sealed class TelemetryChart : FrameworkElement
 
         ChartPalette palette = Palette;
         double pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        Rect frame = new(0.5, 0.5, width - 1, height - 1);
-        drawingContext.DrawRoundedRectangle(
-            palette.Background,
-            palette.Frame,
-            frame,
-            palette.FrameCornerRadius,
-            palette.FrameCornerRadius);
+        Rect frame = new(0, 0, width, height);
+        drawingContext.DrawRectangle(palette.Background, null, frame);
 
         ChartViewModel? chart = Chart;
         if (chart is null)
         {
             DrawCenteredMessage(drawingContext, "Chart unavailable", frame, pixelsPerDip);
-            return;
-        }
-
-        int visibleSeriesCount = DrawHeader(drawingContext, chart, width, pixelsPerDip);
-        if (height <= HeaderHeight + TimeAxisHeight + MinimumPlotHeight)
-        {
             return;
         }
 
@@ -117,10 +116,10 @@ public sealed class TelemetryChart : FrameworkElement
 
         double labelWidth = MeasureAxisLabelWidth(axis, chart.Unit, pixelsPerDip);
         Rect plot = new(
-            OuterPadding + labelWidth + 8,
-            HeaderHeight,
-            width - (OuterPadding * 2) - labelWidth - 8,
-            height - HeaderHeight - TimeAxisHeight);
+            labelWidth + 8,
+            TopHeight,
+            Math.Max(0, width - labelWidth - 8 - RightWidth),
+            Math.Max(0, height - TopHeight - TimeAxisHeight));
 
         if (plot.Width < MinimumPlotWidth || plot.Height < MinimumPlotHeight)
         {
@@ -129,7 +128,7 @@ public sealed class TelemetryChart : FrameworkElement
 
         DrawGridAndAxes(drawingContext, plot, axis, bounds, chart.Unit, pixelsPerDip);
 
-        if (visibleSeriesCount == 0)
+        if (!chart.Series.Any(series => series.IsVisible))
         {
             DrawCenteredMessage(drawingContext, "No series selected", plot, pixelsPerDip);
             return;
@@ -153,6 +152,10 @@ public sealed class TelemetryChart : FrameworkElement
         }
 
         drawingContext.Pop();
+        if (chart.EmergencyAt is { } emergency)
+        {
+            DrawEmergency(drawingContext, plot, bounds, emergency, pixelsPerDip);
+        }
 
         // Outside the clip: the latest reading sits on the edge, and half a mark has no shape.
         foreach ((ChartLine line, Point at) in latest)
@@ -241,7 +244,12 @@ public sealed class TelemetryChart : FrameworkElement
     {
         if (Dispatcher.CheckAccess())
         {
-            InvalidateVisual();
+            // Once it is in view again it is drawn anew anyway.
+            if (InView.GetIsSeen(this))
+            {
+                InvalidateVisual();
+            }
+
             return;
         }
 
@@ -253,121 +261,37 @@ public sealed class TelemetryChart : FrameworkElement
         }
     }
 
-    private int DrawHeader(
+    /// <summary>The moment at which the service handed the fans over, as a line with its name.</summary>
+    private void DrawEmergency(
         DrawingContext drawingContext,
-        ChartViewModel chart,
-        double width,
+        Rect plot,
+        ChartBounds bounds,
+        DateTimeOffset at,
         double pixelsPerDip)
     {
-        FormattedText title = CreateText(
-            chart.Title,
-            13.5,
-            Palette.PrimaryText,
-            Palette.Heading,
-            pixelsPerDip);
-        title.Trimming = TextTrimming.CharacterEllipsis;
-        title.MaxTextWidth = Math.Max(1, width - (OuterPadding * 2));
-        drawingContext.DrawText(title, new Point(OuterPadding, 9));
-
-        int visibleCount = 0;
-        foreach (ChartSeriesViewModel series in chart.Series)
+        long ticks = at.UtcDateTime.Ticks;
+        if (ticks < bounds.StartTicks || ticks > bounds.EndTicks)
         {
-            if (series.IsVisible)
-            {
-                visibleCount++;
-            }
+            return;
         }
 
-        if (visibleCount == 0)
-        {
-            FormattedText hidden = CreateText(
-                "All series hidden",
-                11.5,
-                Palette.MutedText,
-                Palette.Text,
-                pixelsPerDip);
-            drawingContext.DrawText(hidden, new Point(OuterPadding, 35));
-            return 0;
-        }
-
-        double swatchWidth = 17;
-        double valueGap = 6;
-        double slotGap = 14;
-        var entries = new List<(ChartSeriesViewModel Series, FormattedText Label, FormattedText Value)>();
-        foreach (ChartSeriesViewModel series in chart.Series)
-        {
-            if (series.IsVisible)
-            {
-                FormattedText label = CreateLegendText(series.Label);
-                FormattedText value = CreateLegendText(series.LatestText);
-                entries.Add((series, label, value));
-            }
-        }
-
-        if (entries.Sum(Needed) > AvailableWidth())
-        {
-            // Too narrow for every name: closer together, so more letters of them stay.
-            swatchWidth = 15;
-            valueGap = 4;
-            slotGap = 8;
-        }
-
-        double availableWidth = AvailableWidth();
-        double equalSlot = availableWidth / visibleCount;
-
-        // Equal shares, unless one entry needs more than its share and the others can spare it.
-        double spare = availableWidth - entries.Sum(Needed);
-        bool shareUnequally = spare >= 0 && entries.Any(entry => Needed(entry) > equalSlot);
-        double x = OuterPadding;
-
-        foreach (var entry in entries)
-        {
-            (ChartSeriesViewModel series, FormattedText label, FormattedText value) = entry;
-            double needed = Needed(entry);
-            double slotWidth = shareUnequally ? needed + (spare / visibleCount) : equalSlot;
-            SeriesVisual visual = GetSeriesVisual(series.Line);
-            double swatchY = 42;
-            var middle = new Point(x + 5.5, swatchY);
-            if (series.Line == ChartLine.Gpu)
-            {
-                // Too short to show the dashes, so the gaps go beside the mark.
-                drawingContext.DrawLine(visual.LegendPen, new Point(x - 1, swatchY), new Point(x + 1, swatchY));
-                drawingContext.DrawLine(visual.LegendPen, new Point(x + 10, swatchY), new Point(x + 12, swatchY));
-            }
-            else
-            {
-                drawingContext.DrawLine(visual.LegendPen, new Point(x, swatchY), new Point(x + 11, swatchY));
-            }
-
-            DrawMark(drawingContext, series.Line, visual.Brush, middle, 3);
-
-            if (needed > slotWidth)
-            {
-                // Too narrow for everything: the name is shortened, never the reading.
-                label.Trimming = TextTrimming.CharacterEllipsis;
-                label.MaxLineCount = 1;
-                label.MaxTextWidth = Math.Max(1, slotWidth - swatchWidth - valueGap - value.Width);
-            }
-
-            drawingContext.DrawText(label, new Point(x + swatchWidth, 34));
-            drawingContext.DrawText(value, new Point(x + swatchWidth + label.Width + valueGap, 34));
-            x += slotWidth + slotGap;
-        }
-
-        return visibleCount;
-
-        double AvailableWidth() =>
-            Math.Max(1, width - (OuterPadding * 2) - (slotGap * (visibleCount - 1)));
-
-        double Needed((ChartSeriesViewModel Series, FormattedText Label, FormattedText Value) entry) =>
-            swatchWidth + entry.Label.Width + valueGap + entry.Value.Width;
-
-        FormattedText CreateLegendText(string text) => CreateText(
-            text,
+        double x = plot.Left +
+            ((ticks - bounds.StartTicks) / (double)(bounds.EndTicks - bounds.StartTicks) * plot.Width);
+        drawingContext.DrawLine(Palette.Emergency, new Point(x, plot.Top), new Point(x, plot.Bottom));
+        FormattedText name = CreateText(
+            "Emergency",
             11.5,
-            Palette.SecondaryText,
+            Palette.EmergencyText,
             Palette.Text,
             pixelsPerDip);
+
+        // On the side where there is room for it, and on a ground of its own over the lines.
+        double left = x - 5 - name.Width >= plot.Left ? x - 5 - name.Width : x + 5;
+        drawingContext.DrawRectangle(
+            Palette.PlotBackground,
+            null,
+            new Rect(left - 2, plot.Top + 1, name.Width + 4, name.Height));
+        drawingContext.DrawText(name, new Point(left, plot.Top + 1));
     }
 
     private void DrawGridAndAxes(
@@ -384,11 +308,18 @@ public sealed class TelemetryChart : FrameworkElement
             (int)Math.Round((axis.Maximum - axis.Minimum) / axis.Step),
             1,
             10);
+
+        // Every line, but only as many numbers as fit under each other.
+        int numberEvery = (int)Math.Ceiling(LabelHeight / (plot.Height / horizontalIntervals));
         for (int index = 0; index <= horizontalIntervals; index++)
         {
             double fraction = index / (double)horizontalIntervals;
             double y = plot.Bottom - (fraction * plot.Height);
             drawingContext.DrawLine(Palette.Grid, new Point(plot.Left, y), new Point(plot.Right, y));
+            if (index % numberEvery != 0)
+            {
+                continue;
+            }
 
             double value = axis.Minimum + (fraction * (axis.Maximum - axis.Minimum));
             FormattedText label = CreateText(
@@ -814,8 +745,7 @@ public sealed class TelemetryChart : FrameworkElement
         Brush brush = ChartPalette.FindBrush(this, $"{line}Brush");
         visual = new SeriesVisual(
             brush,
-            CreatePen(line == ChartLine.Gpu ? new DashStyle([4, 2.5], 0) : DashStyles.Solid),
-            CreatePen(DashStyles.Solid));
+            CreatePen(line == ChartLine.Gpu ? new DashStyle([4, 2.5], 0) : DashStyles.Solid));
         _seriesVisuals[line] = visual;
         return visual;
 
@@ -846,37 +776,28 @@ public sealed class TelemetryChart : FrameworkElement
 
         public required Brush PlotBackground { get; init; }
 
-        public required Brush PrimaryText { get; init; }
-
-        public required Brush SecondaryText { get; init; }
-
         public required Brush MutedText { get; init; }
 
-        public required Pen Frame { get; init; }
+        public required Brush EmergencyText { get; init; }
+
+        public required Pen Emergency { get; init; }
 
         public required Pen PlotBorder { get; init; }
 
         public required Pen Grid { get; init; }
 
-        public required Typeface Heading { get; init; }
-
         public required Typeface Text { get; init; }
-
-        public required double FrameCornerRadius { get; init; }
 
         public static ChartPalette Resolve(FrameworkElement element) => new()
         {
             Background = FindBrush(element, "WindowBackgroundBrush"),
             PlotBackground = FindBrush(element, "ChartPlotBackgroundBrush"),
-            PrimaryText = FindBrush(element, "TextPrimaryBrush"),
-            SecondaryText = FindBrush(element, "TextSecondaryBrush"),
             MutedText = FindBrush(element, "TextMutedBrush"),
-            Frame = FrozenPen(FindBrush(element, "BorderBrush"), 1),
+            EmergencyText = FindBrush(element, "WarningTextBrush"),
+            Emergency = FrozenPen(FindBrush(element, "WarningBrush"), 2),
             PlotBorder = FrozenPen(FindBrush(element, "ChartPlotBorderBrush"), 1),
             Grid = FrozenPen(FindBrush(element, "ChartGridBrush"), 1, new DashStyle([2, 4], 0)),
-            Heading = FindTypeface(element, "HeadingFontFamily", FontWeights.SemiBold),
-            Text = FindTypeface(element, "TextFontFamily", FontWeights.Normal),
-            FrameCornerRadius = FindDouble(element, "PanelCornerRadius", 10)
+            Text = FindTypeface(element, "TextFontFamily", FontWeights.Normal)
         };
 
         // The tests see to it that the theme has every one of these.
@@ -903,9 +824,6 @@ public sealed class TelemetryChart : FrameworkElement
                 weight,
                 FontStretches.Normal);
 
-        private static double FindDouble(FrameworkElement element, string key, double fallback) =>
-            element.TryFindResource(key) is CornerRadius radius ? radius.TopLeft : fallback;
-
         private static Pen FrozenPen(Brush brush, double thickness, DashStyle? dashStyle = null)
         {
             if (dashStyle?.CanFreeze == true)
@@ -922,7 +840,7 @@ public sealed class TelemetryChart : FrameworkElement
         }
     }
 
-    private sealed record SeriesVisual(Brush Brush, Pen Pen, Pen LegendPen);
+    private sealed record SeriesVisual(Brush Brush, Pen Pen);
 
     private readonly record struct AxisRange(double Minimum, double Maximum, double Step);
 

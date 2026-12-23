@@ -219,9 +219,9 @@ public static class Display
             // verified. Describing a completed, successful safety action as ongoing reads like the
             // machine is still in trouble when it is already safe.
             "EmergencyHandoff" =>
-                "The laptop controls the fans after an emergency. Restart Windows to use Fixed " +
-                "or Dynamic again.",
-            "Faulted" => "Runtime Core faulted; check Diagnostics.",
+                "The laptop controls the fans after an emergency. Restart Windows. Choose Restart, " +
+                "not Shut down.",
+            "Faulted" => "Runtime Core faulted; see Last failure.",
             _ => "Unknown runtime state."
         };
 

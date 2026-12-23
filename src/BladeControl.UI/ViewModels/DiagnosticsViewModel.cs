@@ -223,8 +223,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
             connection,
             lifetime,
             "Diagnostics",
-            "Diagnostics",
-            "Provenance, health and the runtime event stream")
+            "Diagnostics")
     {
         _copyToClipboard = copyToClipboard;
         Readings = new DiagnosticGroup("Readings");
@@ -475,6 +474,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
         bool isSilent = Connection.IsOnline && !Connection.ServiceAnswers;
         bool profileIsCurrent = observation != SessionObservationScope.LastReported &&
             !isSilent &&
+            !(Connection.IsLocked && !string.IsNullOrWhiteSpace(status?.CurrentProfile)) &&
             (!Connection.IsFixedInForce || InUse.NamesFixed(Connection));
         bool currentSession = observation == SessionObservationScope.Current;
         bool historicalSession = !currentSession;
@@ -632,7 +632,8 @@ public sealed class DiagnosticsViewModel : PageViewModel
             new DiagnosticItem(
                 "Firmware-reported fan state · last direct profile read",
                 Connection.Fan is { } fan
-                    ? $"Fan 1 {Display.FirmwareFanValue(fan.Fan1Rpm)} · " +
+                    ? $"{(Connection.IsOnline && !Connection.IsLocked ? null : "Last reported · ")}" +
+                        $"Fan 1 {Display.FirmwareFanValue(fan.Fan1Rpm)} · " +
                         $"Fan 2 {Display.FirmwareFanValue(fan.Fan2Rpm)}"
                     : Display.Unavailable,
                 // This value comes from GetFanState, not LastRazerWatchdogState. It has no

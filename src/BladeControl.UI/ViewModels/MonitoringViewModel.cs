@@ -91,6 +91,7 @@ public sealed class ChartSeriesViewModel : ObservableObject
 public sealed class ChartViewModel : ObservableObject
 {
     private int _revision;
+    private DateTimeOffset? _emergencyAt;
 
     public ChartViewModel(string title, string unit, params ChartSeriesViewModel[] series)
     {
@@ -112,8 +113,25 @@ public sealed class ChartViewModel : ObservableObject
         private set => Set(ref _revision, value);
     }
 
+    /// <summary>When the service handed the fans over in an emergency. Null for never.</summary>
+    public DateTimeOffset? EmergencyAt
+    {
+        get => _emergencyAt;
+        internal set
+        {
+            if (Set(ref _emergencyAt, value))
+            {
+                Revision = unchecked(_revision + 1);
+            }
+        }
+    }
+
     /// <summary>What the drawing shows, in words, for people who cannot see it.</summary>
-    public string Summary
+    public string Summary => EmergencyAt is { } at && IsOnTheChart(at)
+        ? $"{Readings} Emergency at {at.ToLocalTime().ToString("HH:mm:ss", CultureInfo.CurrentCulture)}."
+        : Readings;
+
+    private string Readings
     {
         get
         {
@@ -138,6 +156,11 @@ public sealed class ChartViewModel : ObservableObject
     }
 
     public bool HasAnyData => Series.Any(item => item.Series.Count > 0);
+
+    private bool IsOnTheChart(DateTimeOffset at) => Series.Any(item =>
+        item is { IsVisible: true, Series.Count: > 0 } &&
+        item.Series.TimestampAt(0) <= at &&
+        item.Series.TimestampAt(item.Series.Count - 1) >= at);
 
     public override string ToString() => Title;
 
@@ -168,6 +191,9 @@ public sealed class MonitoringViewModel : PageViewModel
     private bool _presentationActive;
     private TelemetryOrigin _latestAcceptedOrigin;
 
+    /// <summary>What the service says next about an emergency is about the one that is marked.</summary>
+    private bool _isMarked;
+
     public MonitoringViewModel(
         RuntimeConnection connection,
         CancellationToken lifetime,
@@ -176,8 +202,7 @@ public sealed class MonitoringViewModel : PageViewModel
             connection,
             lifetime,
             "Monitoring",
-            "Charts",
-            "Rolling telemetry from the runtime, kept in memory only")
+            "Charts")
     {
         _windowSeconds = windowSeconds is 60 or 120 ? windowSeconds : 120;
         _history = new TelemetryHistory(TimeSpan.FromSeconds(_windowSeconds));
@@ -217,6 +242,7 @@ public sealed class MonitoringViewModel : PageViewModel
             Announce("History cleared.");
         });
         Connection.TelemetryObserved += OnTelemetryObserved;
+        Connection.EventsReceived += OnEventsReceived;
     }
 
     public ChartViewModel Temperatures { get; }
@@ -405,6 +431,29 @@ public sealed class MonitoringViewModel : PageViewModel
     }
 
     private void OnTelemetryObserved(ThermalTelemetrySampleDto sample) => Append(sample);
+
+    /// <summary>
+    /// The moment comes from the service's own list. It can report one emergency more than once, and
+    /// only a new session can bring another.
+    /// </summary>
+    private void OnEventsReceived(IReadOnlyList<RuntimeEventDto> events, bool hasGap)
+    {
+        foreach (RuntimeEventDto item in events)
+        {
+            if (item.Kind is "SessionStarted")
+            {
+                _isMarked = false;
+            }
+            else if (item.Kind is "EmergencyHandoff" && !_isMarked)
+            {
+                _isMarked = true;
+                foreach (ChartViewModel chart in Charts)
+                {
+                    chart.EmergencyAt = item.Timestamp;
+                }
+            }
+        }
+    }
 
     private void InvalidateCharts()
     {

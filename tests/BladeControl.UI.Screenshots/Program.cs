@@ -19,6 +19,10 @@ namespace BladeControl.UI.Screenshots;
 /// </summary>
 internal static class Program
 {
+    /// <summary>Between the smallest window and the first one, where a second column just fits.</summary>
+    private const double BetweenWidth = 1200;
+    private const double BetweenHeight = 800;
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -248,10 +252,7 @@ internal static class Program
             shell.SetAdvancedVisibility(true);
             foreach (string key in scenario.Pages)
             {
-                shell.SelectedPage = shell.Pages.Single(page => page.Key == key);
-                Poll();
-                Pump.UntilIdle();
-                camera.Save(full, $"full-{scenario.Name}-{key.ToLowerInvariant()}");
+                SavePlace(shell.Pages.Single(page => page.Key == key), "full");
                 names.Inspect(full, key, scenario.Name);
                 InspectFull($"{key}, {scenario.Name}");
                 LayoutCheck.InspectLocked(full, $"{key}, {scenario.Name}", connection);
@@ -266,16 +267,6 @@ internal static class Program
 
                 ContrastCheck.Inspect(full, key);
                 SaveFocused(full, key);
-                if (scenario.Name == "firmware" && key == "Monitoring")
-                {
-                    double width = full.Width;
-                    RoomForWindows.Resize(full, FullWindowPlacement.SmallestWidth, full.Height);
-                    camera.Save(full, "full-narrow-monitoring");
-                    LayoutCheck.InspectNarrowCharts(full);
-                    full.Width = width;
-                    Pump.UntilIdle();
-                }
-
                 if (full.Descendants().OfType<DataGrid>().FirstOrDefault(grid => grid.IsVisible) is
                     { Items.Count: > 0 } grid)
                 {
@@ -288,16 +279,39 @@ internal static class Program
                 }
             }
 
+            if (scenario.AlsoBetween)
+            {
+                // Here the charts and the rows of Diagnostics get their second column.
+                foreach (double width in new[] { 1140.0, 1160, 1170, 1180, 1190, BetweenWidth })
+                {
+                    RoomForWindows.Resize(full, width, BetweenHeight);
+                    foreach (PageViewModel page in shell.Pages)
+                    {
+                        shell.Show(page);
+                        Settle();
+                        LayoutCheck.InspectWholeTexts(full, $"{page.Key}, {width} wide, {scenario.Name}");
+                    }
+                }
+
+                foreach (PageViewModel page in shell.Pages)
+                {
+                    SavePlace(page, "between");
+                    string place = $"{page.Key} in a window of {BetweenWidth}, {scenario.Name}";
+                    Settle();
+                    InspectFull(place);
+                    LayoutCheck.InspectFirstLine(full, place, shell);
+                    LayoutCheck.InspectStop(full, place, connection);
+                }
+            }
+
             RoomForWindows.Resize(
                 full,
                 FullWindowPlacement.SmallestWidth,
                 FullWindowPlacement.SmallestHeight);
-            foreach (PageViewModel page in shell.Pages.Take(scenario.AlsoSmallest ? shell.Pages.Count : 1))
+            PageViewModel first = shell.HasWhatToDo ? shell.Monitoring : shell.FansThermal;
+            foreach (PageViewModel page in scenario.AlsoSmallest ? shell.Pages : [first])
             {
-                shell.SelectedPage = page;
-                Poll();
-                Pump.UntilIdle();
-                camera.Save(full, $"smallest-{scenario.Name}-{page.Key.ToLowerInvariant()}");
+                SavePlace(page, "smallest");
                 string place = $"{page.Key} in the smallest window, {scenario.Name}";
                 Settle();
                 InspectFull(place);
@@ -308,6 +322,23 @@ internal static class Program
         finally
         {
             full.CloseExplicitly();
+        }
+
+        void SavePlace(PageViewModel page, string size)
+        {
+            shell.Show(page);
+            Poll();
+            Pump.UntilIdle();
+            FrameworkElement view = full.Descendants().OfType<UserControl>()
+                .Single(item => ReferenceEquals(item.DataContext, page) && item is
+                    FansThermalView or MonitoringView or DiagnosticsView or SettingsView);
+            ScrollViewer sheet = full.Descendants().OfType<SheetView>().Single()
+                .Descendants().OfType<ScrollViewer>().First();
+            string name = $"{size}-{scenario.Name}-{page.Key.ToLowerInvariant()}";
+            LayoutCheck.InspectPlace(sheet, view, name);
+            camera.SavePlace(full, sheet, view, name);
+            shell.Show(page);
+            Pump.UntilIdle();
         }
 
         void InspectFull(string place)

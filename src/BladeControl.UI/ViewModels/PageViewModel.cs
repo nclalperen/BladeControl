@@ -20,20 +20,18 @@ public abstract class PageViewModel : ObservableObject
     private bool _statusIsError;
     private int _commandsRunning;
     private bool _lockedDuringCommand;
-    private bool _isSelected;
+    private bool _isInView;
 
     protected PageViewModel(
         RuntimeConnection connection,
         CancellationToken lifetime,
         string key,
-        string title,
-        string subtitle)
+        string title)
     {
         Connection = connection ?? throw new ArgumentNullException(nameof(connection));
         Lifetime = lifetime;
         Key = key;
         Title = title;
-        Subtitle = subtitle;
     }
 
     public RuntimeConnection Connection { get; }
@@ -45,26 +43,13 @@ public abstract class PageViewModel : ObservableObject
     // Screen readers read a listed item by its text.
     public override string ToString() => Title;
 
-    public string Subtitle { get; }
-
-    /// <summary>
-    /// The chart this page shows, or null for pages that show none.
-    /// </summary>
-    /// <remarks>
-    /// Assigned by the shell from the single <c>TelemetryHistory</c> that Monitoring owns, rather
-    /// than each page collecting its own. One buffer, one collection path, several views of it —
-    /// a second history would drift from the first the moment either missed a sample.
-    /// </remarks>
-    public ChartViewModel? Chart { get; internal set; }
-
-    public bool HasChart => Chart is not null;
-
-    public bool IsSelected
+    /// <summary>Whether someone can see it now. It is read again each time it comes into view.</summary>
+    public bool IsInView
     {
-        get => _isSelected;
-        set
+        get => _isInView;
+        internal set
         {
-            if (Set(ref _isSelected, value) && value)
+            if (Set(ref _isInView, value) && value)
             {
                 Activate();
             }

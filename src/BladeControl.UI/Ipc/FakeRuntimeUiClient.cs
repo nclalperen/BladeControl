@@ -137,6 +137,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                     EmergencyStatus = "Emergency handoff to Balanced + Auto completed: CPU " +
                         "Package temperature reached 100.0 C, at or above the 100 C immediate limit."
                 };
+                Append("EmergencyHandoff", Status.EmergencyStatus);
             }
 
             if (SimulateDrift && Status.LatestAuthoritativeTelemetry is not null)
@@ -431,8 +432,8 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     }
 
     /// <summary>Appends a runtime event, mirroring the bounded server-side log.</summary>
-    public void Append(string kind, string message) =>
-        Append(sequence => RuntimeUiSampleData.Event(kind, sequence, message));
+    public void Append(string kind, string message, DateTimeOffset? timestamp = null) =>
+        Append(sequence => RuntimeUiSampleData.Event(kind, sequence, message, timestamp));
 
     /// <summary>Appends one decision, and before it the readings it was made from.</summary>
     public void AppendDecision(ThermalDecisionDto decision, ThermalTelemetrySampleDto readings)

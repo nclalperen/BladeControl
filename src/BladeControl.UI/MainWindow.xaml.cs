@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using BladeControl.UI.Controls;
@@ -27,9 +28,32 @@ public partial class MainWindow : Window
         var panel = new CompactControlViewModel(shell, isInFullWindow: true);
         Panel.DataContext = panel;
         WholeMessage.DataContext = panel;
-        Panel.PageRequested += page => shell.SelectedPage = page;
+        Panel.PageRequested += page => ShowPlace(
+            page,
+            isFromKeyboard: InputManager.Current.MostRecentInputDevice is KeyboardDevice);
         Panel.OtherWindowRequested += () => CompactRequested?.Invoke();
         Closed += (_, _) => panel.Dispose();
+
+        // Another word is chosen by the list itself. These are for the one that is marked already.
+        Words.PreviewKeyDown += (_, args) =>
+        {
+            if (args.Key is Key.Enter or Key.Space && PageAt(args.OriginalSource) is { } page)
+            {
+                args.Handled = true;
+                ShowPlace(page, isFromKeyboard: true);
+            }
+        };
+        Words.AddHandler(
+            Mouse.MouseUpEvent,
+            new MouseButtonEventHandler((_, args) =>
+            {
+                if (args.ChangedButton == MouseButton.Left &&
+                    ReferenceEquals(PageAt(args.OriginalSource), shell.SelectedPage))
+                {
+                    ShowPlace(shell.SelectedPage, isFromKeyboard: false);
+                }
+            }),
+            handledEventsToo: true);
 
         // As in the small window: Stop is in the first line, what started it is below.
         FocusKeeper.SetHome(FirstLine, Panel.DynamicChoice);
@@ -125,6 +149,19 @@ public partial class MainWindow : Window
 
         base.OnClosing(e);
     }
+
+    private void ShowPlace(PageViewModel page, bool isFromKeyboard)
+    {
+        if (isFromKeyboard)
+        {
+            Sheet.FocusPlace(page);
+        }
+
+        _shell.Show(page);
+    }
+
+    private static PageViewModel? PageAt(object source) =>
+        (source as FrameworkElement)?.DataContext as PageViewModel;
 
     private nint Handle => new WindowInteropHelper(this).Handle;
 

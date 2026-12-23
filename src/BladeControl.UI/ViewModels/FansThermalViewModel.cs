@@ -44,8 +44,7 @@ public sealed class FansThermalViewModel : PageViewModel
             connection,
             lifetime,
             "Fans",
-            "Curve",
-            "The curve that Dynamic follows. Edits stay in this window.")
+            "Curve")
     {
         CurveEditor = new ThermalCurveEditorViewModel(copyToClipboard);
         ApplyFirmwareAutoCommand = new AsyncRelayCommand(

@@ -45,6 +45,11 @@ public sealed class CurveChart : FrameworkElement
     protected override void OnRender(DrawingContext drawingContext)
     {
         base.OnRender(drawingContext);
+        if (!InView.GetIsSeen(this))
+        {
+            return;
+        }
+
         var plot = new Rect(
             LabelWidth,
             Edge,

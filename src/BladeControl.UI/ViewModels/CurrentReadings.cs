@@ -68,7 +68,11 @@ internal static class CurrentReadings
                 performance?.Mode.Zone1PerformanceMode is "Custom"
                     ? $"CPU {Display.Text(performance.CpuLevel)} · GPU {Display.Text(performance.GpuLevel)}"
                     : null),
-            new DiagnosticItem("Performance last read", LastReadPerformance(connection))
+            new DiagnosticItem(
+                "Performance last read",
+                connection is { IsOnline: true, RuntimeStateName: "Faulted", Performance: not null }
+                    ? $"Last reported · {LastReadPerformance(connection)}"
+                    : LastReadPerformance(connection))
         ];
     }
 

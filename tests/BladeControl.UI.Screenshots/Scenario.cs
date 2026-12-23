@@ -41,6 +41,12 @@ internal sealed record Scenario(
     /// <summary>Pictures every page in the smallest window, not only the first.</summary>
     public bool AlsoSmallest { get; init; }
 
+    /// <summary>
+    /// Pictures every page in a window between the smallest and the first size too, and looks for
+    /// words cut off around the width at which the columns change.
+    /// </summary>
+    public bool AlsoBetween { get; init; }
+
     /// <summary>What is then pressed in the small panel, one after the other.</summary>
     public Action<FakeRuntimeUiClient, CompactControlViewModel>? Panel { get; init; }
 
@@ -82,6 +88,7 @@ internal sealed record Scenario(
         new("firmware", null, null, AllPages)
         {
             AlsoSmallest = true,
+            AlsoBetween = true,
             HasGraph = true,
             Focused =
             [
@@ -113,7 +120,12 @@ internal sealed record Scenario(
             ShowsPoints = true,
             Focused = [("Fans", "Temperature, 60 °C")]
         },
-        new("dynamic", SetDynamic, null, AllPages) { HasGraph = true, AlsoSmallest = true },
+        new("dynamic", SetDynamic, null, AllPages)
+        {
+            HasGraph = true,
+            AlsoSmallest = true,
+            AlsoBetween = true
+        },
         new(
             "dynamic-silent",
             fake =>
@@ -200,7 +212,8 @@ internal sealed record Scenario(
             },
             AllPages)
         {
-            AlsoSmallest = true
+            AlsoSmallest = true,
+            AlsoBetween = true
         },
         new(
             "emergency-custom",
@@ -332,7 +345,8 @@ internal sealed record Scenario(
             (fake, _) => SetFault(fake, stopWouldHandOver: true),
             AllPages)
         {
-            AlsoSmallest = true
+            AlsoSmallest = true,
+            AlsoBetween = true
         },
         new(
             "fault",
@@ -356,7 +370,8 @@ internal sealed record Scenario(
         new("fixed-unconfirmed", SetFixedUnconfirmed, null, ["Fans", "Diagnostics"]),
         new("offline", SetFixed, (fake, _) => fake.IsOnline = false, AllPages)
         {
-            AlsoSmallest = true
+            AlsoSmallest = true,
+            AlsoBetween = true
         },
         new(
             "emergency-then-offline",
@@ -800,7 +815,8 @@ internal sealed record Scenario(
             StopWouldHandOver = true
         };
 
-    private static void SetEmergency(FakeRuntimeUiClient fake, string state, string reason) =>
+    private static void SetEmergency(FakeRuntimeUiClient fake, string state, string reason)
+    {
         fake.Status = fake.Status with
         {
             State = state,
@@ -810,4 +826,8 @@ internal sealed record Scenario(
             LastFailureReason = reason,
             StopWouldHandOver = false
         };
+
+        // Half a minute ago, so that the charts show what came before and after.
+        fake.Append("EmergencyHandoff", reason, DateTimeOffset.UtcNow.AddSeconds(-30));
+    }
 }

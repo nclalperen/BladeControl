@@ -92,8 +92,7 @@ public sealed class PerformanceViewModel : PageViewModel
             connection,
             lifetime,
             "Performance",
-            "Performance",
-            "Power policy applied through Runtime Core")
+            "Performance")
     {
         Modes =
         [

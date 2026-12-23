@@ -4,78 +4,73 @@
              xmlns:controls="clr-namespace:BladeControl.UI.Controls"
              AutomationProperties.Name="{Binding Title}"
              Background="Transparent">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="{StaticResource PageContentMargin}">
-            <Border Margin="{StaticResource CardGapMargin}"
-                    Padding="14,10"
-                    CornerRadius="{StaticResource PanelCornerRadius}"
-                    BorderThickness="1"
-                    Background="{StaticResource WarningBackgroundBrush}"
-                    BorderBrush="{StaticResource WarningBrush}"
-                    Visibility="{Binding IsStale, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <TextBlock Text="{Binding StaleLabel}" Foreground="{StaticResource WarningTextBrush}" FontWeight="SemiBold" />
-            </Border>
-
-            <Border Style="{StaticResource CardStyle}" Margin="{StaticResource CardGapMargin}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Margin="0,0,14,0">
-                        <TextBlock Text="{Binding SourceLabel}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding SampleCountLabel}" Margin="{StaticResource LabelValueMargin}" Style="{StaticResource CaptionTextStyle}" />
+    <StackPanel>
+        <DockPanel Margin="0,0,0,8">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="14,0,0,0">
+                <Border Style="{StaticResource SegmentGroupStyle}" Margin="0,0,9,0">
+                    <StackPanel Orientation="Horizontal">
+                        <controls:ChoiceButton Content="60 s" IsChecked="{Binding Is60Seconds}" Style="{StaticResource SegmentToggleStyle}" GroupName="GraphRange" />
+                        <controls:ChoiceButton Content="120 s" IsChecked="{Binding Is120Seconds}" Style="{StaticResource SegmentToggleStyle}" GroupName="GraphRange" />
                     </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Style="{StaticResource SegmentGroupStyle}" Margin="0,0,9,0">
-                            <StackPanel Orientation="Horizontal">
-                                <controls:ChoiceButton Content="60 s" IsChecked="{Binding Is60Seconds}" Style="{StaticResource SegmentToggleStyle}" GroupName="GraphRange" />
-                                <controls:ChoiceButton Content="120 s" IsChecked="{Binding Is120Seconds}" Style="{StaticResource SegmentToggleStyle}" GroupName="GraphRange" />
-                            </StackPanel>
-                        </Border>
-                        <Button Content="Clear history" Command="{Binding ClearCommand}" Style="{StaticResource GhostButtonStyle}" />
-                    </StackPanel>
-                </Grid>
-            </Border>
+                </Border>
+                <Button Content="Clear history" Command="{Binding ClearCommand}" Style="{StaticResource GhostButtonStyle}" />
+            </StackPanel>
+            <StackPanel>
+                <TextBlock Text="{Binding WindowLabel}" Style="{StaticResource SectionTitleTextStyle}" />
+                <TextBlock Margin="{StaticResource LabelValueMargin}" Style="{StaticResource CaptionTextStyle}">
+                    <Run Text="{Binding SourceLabel, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding SampleCountLabel, Mode=OneWay}" />
+                </TextBlock>
+            </StackPanel>
+        </DockPanel>
 
-            <ItemsControl ItemsSource="{Binding Charts}" AutomationProperties.Name="Charts">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <controls:ColumnsPanel />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Border Style="{StaticResource CardStyle}" Padding="14">
-                            <StackPanel>
-                                <controls:TelemetryChart Chart="{Binding}" Height="215" />
-                                <ItemsControl ItemsSource="{Binding Series}" Margin="2,9,0,0"
-                                              AutomationProperties.Name="Lines shown">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <WrapPanel />
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <CheckBox IsChecked="{Binding IsVisible}"
-                                                      AutomationProperties.Name="{Binding Label}"
-                                                      Margin="0,0,14,5"
-                                                      Style="{StaticResource SubtleCheckBoxStyle}">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <Path Style="{StaticResource SeriesMarkStyle}" Margin="0,0,4,0" />
-                                                    <TextBlock Text="{Binding Label}" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" />
-                                                    <TextBlock Text="{Binding LatestText}" Margin="6,0,0,0" FontWeight="SemiBold" FontSize="11.5" />
-                                                </StackPanel>
-                                            </CheckBox>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </StackPanel>
-    </ScrollViewer>
+        <Border Margin="0,0,0,10"
+                Padding="14,8"
+                CornerRadius="{StaticResource PanelCornerRadius}"
+                BorderThickness="1"
+                Background="{StaticResource WarningBackgroundBrush}"
+                BorderBrush="{StaticResource WarningBrush}"
+                Visibility="{Binding IsStale, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <TextBlock Text="{Binding StaleLabel}" Foreground="{StaticResource WarningTextBrush}" FontWeight="SemiBold" />
+        </Border>
+
+        <ItemsControl ItemsSource="{Binding Charts}" AutomationProperties.Name="Charts">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <controls:ColumnsPanel />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel>
+                        <TextBlock FontSize="12.5" FontWeight="SemiBold">
+                            <Run Text="{Binding Title, Mode=OneWay}" /><Run Text=", " /><Run Text="{Binding Unit, Mode=OneWay}" />
+                        </TextBlock>
+                        <ItemsControl ItemsSource="{Binding Series}" Margin="0,4,0,0"
+                                      AutomationProperties.Name="Lines shown">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <CheckBox IsChecked="{Binding IsVisible}"
+                                              AutomationProperties.Name="{Binding Label}"
+                                              Margin="0,0,14,2"
+                                              Style="{StaticResource SubtleCheckBoxStyle}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path Style="{StaticResource SeriesMarkStyle}" Margin="0,0,4,0" />
+                                            <TextBlock Text="{Binding Label}" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" />
+                                            <TextBlock Text="{Binding LatestText}" Margin="6,0,0,0" FontWeight="SemiBold" FontSize="11.5" />
+                                        </StackPanel>
+                                    </CheckBox>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <controls:TelemetryChart Chart="{Binding}" Height="132" />
+                    </StackPanel>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </StackPanel>
 </UserControl>

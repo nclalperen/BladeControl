@@ -132,7 +132,7 @@ public partial class App : Application
     {
         if (_shell is not null && page is not null)
         {
-            _shell.SelectedPage = page;
+            _shell.Show(page);
         }
 
         ShowFullWindow();
