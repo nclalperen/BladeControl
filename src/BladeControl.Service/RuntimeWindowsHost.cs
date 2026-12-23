@@ -124,10 +124,18 @@ public static class RuntimeWindowsHost
         }
         finally
         {
-            callbacks?.Dispose();
             notices.Detach();
-            await dispatcher.DisposeAsync().ConfigureAwait(false);
-            await runtime.DisposeAsync().ConfigureAwait(false);
+            callbacks?.StopListening();
+            try
+            {
+                await dispatcher.DisposeAsync().ConfigureAwait(false);
+                await runtime.DisposeAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                // Last, because Windows may take its time: the laptop already has its fans.
+                callbacks?.Dispose();
+            }
         }
     }
 

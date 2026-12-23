@@ -18,13 +18,14 @@ internal interface IPowerRegistration
 
 /// <summary>
 /// Hears about sleep and the screen through a function that Windows calls, from its creation
-/// until it is disposed.
+/// until <see cref="StopListening"/>.
 /// </summary>
 /// <remarks>
 /// <para>Windows tells the state of the screen at once when it is asked. That first line shows
 /// that its calls reach the service at all.</para>
 /// <para>A refusal is written down and changes nothing else. Neither the constructor nor
-/// <see cref="Dispose"/> throws because of Windows.</para>
+/// <see cref="Dispose"/> throws because of Windows. How long Windows takes to answer is not in
+/// our hands, so nothing that matters may come after <see cref="Dispose"/>.</para>
 /// </remarks>
 internal sealed class PowerCallbacks : IDisposable
 {
@@ -48,6 +49,7 @@ internal sealed class PowerCallbacks : IDisposable
     private readonly nint? _sleep;
     private readonly nint? _screen;
     private volatile bool _ended;
+    private bool _disposed;
 
     internal PowerCallbacks(IPowerRegistration windows, PowerNotices notices)
     {
@@ -71,14 +73,22 @@ internal sealed class PowerCallbacks : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     internal delegate uint NotifyCallback(nint context, uint type, nint setting);
 
+    /// <summary>
+    /// Drops every call from now on. Waits for nothing and asks nothing of Windows, which may go
+    /// on calling until <see cref="Dispose"/>.
+    /// </summary>
+    internal void StopListening() => _ended = true;
+
+    /// <summary>Tells Windows to stop calling, and waits for its answer.</summary>
     public void Dispose()
     {
-        if (_ended)
+        if (_disposed)
         {
             return;
         }
 
-        _ended = true;
+        _disposed = true;
+        StopListening();
         Unregister(_windows.UnregisterSleep, _sleep);
         Unregister(_windows.UnregisterScreen, _screen);
     }

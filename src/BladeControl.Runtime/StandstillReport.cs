@@ -68,7 +68,7 @@ internal sealed class StandstillReport
         string between = $"from {InWords(_from)} to {InWords(_to)}";
         return _count == 1
             ? $"BladeControl did not run for {LockExcuse.InWords(_longest)}, {between}."
-            : $"BladeControl did not run {_count} times, {between}: " +
+            : $"BladeControl stood still {_count} times, {between}: " +
                 $"{LockExcuse.InWords(_together)} together, " +
                 $"{LockExcuse.InWords(_longest)} at the longest.";
     }
