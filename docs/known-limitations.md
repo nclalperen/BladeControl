@@ -266,6 +266,14 @@ even if it looks entirely reasonable — a margin measured against the wrong ref
 two degrees too permissive. A mode or driver policy producing a new anchor is refused until it
 has been checked, which may mean a legitimate configuration is turned away.
 
+**A start of Dynamic can be refused once although nothing is wrong.** The message then names a
+thermal anchor one degree beside the known ones, for example 74 °C instead of 75 °C. The anchor is
+worked out from two readings, and they can be one degree apart. This was seen once on the validated
+laptop, on 23 December 2026 in Silent, with the CPU at 43 °C and the GPU at 33 °C. Nothing is written
+to the laptop when a start is refused this way. Start Dynamic again; that worked there. How long such
+a slip lasts has not been measured. What happens when one comes while Dynamic runs is in the
+[safety model](safety-model.md).
+
 ---
 
 ## Crash recovery leaves a window where nothing owns the fans

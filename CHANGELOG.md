@@ -6,7 +6,7 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 ## [Unreleased]
 
-## [0.1.7] — 2026-12-23
+## [0.1.7] — 2026-12-24
 
 Fixes to cooling, to handing the fans back and to what the app says.
 
@@ -26,6 +26,12 @@ Fixes to cooling, to handing the fans back and to what the app says.
   other software; the app itself still asks you to stop Dynamic first. While Dynamic runs, a mode
   changed outside BladeControl is noticed within about five seconds; a level changed there inside
   Custom is not noticed.
+- **Reading the GPU limits again can give an answer that is one degree off. Such an answer is never
+  used, and one alone does not end Dynamic.** While Dynamic runs, BladeControl asks again at one of
+  the next regular checks. Until then, after a change to Silent or Custom, the strictest limits known
+  for the GPU apply; otherwise the limits in force stay. The third such answer in a row ends Dynamic
+  and locks fan control. Each time it asks, it tries up to three times, with a short pause after a
+  try that failed.
 - **A mode change on a hot laptop can end Dynamic and lock fan control until you restart Windows.**
   That happens with the CPU at 90 °C or more or the GPU at 80 °C or more, and when going from
   Balanced to Silent or Custom already with the GPU at 79 °C, or at 77 °C for three readings. The

@@ -16,7 +16,9 @@ Dynamic refuses to start on hardware it cannot verify.
   service started. After a change of mode, Dynamic could keep working with the previous mode's
   limits, up to 12 °C too high. They are now read again every time Dynamic starts and when the mode
   changes while it runs. If they cannot be read, Dynamic does not start, or tries
-  to hand the fans back.
+  to hand the fans back. An answer that is only one degree off is never used, but while Dynamic runs
+  BladeControl asks again, under limits it already trusts, and only the third such answer in a row
+  ends Dynamic. A start can be refused because of one; starting again worked when we saw it.
 - **Not fixed: Custom does not accept every level.** Only CPU Low or Medium together with GPU Low can
   be applied. The app still lists CPU High and Boost and GPU Medium and High, but the service refuses
   them before anything is written, and the app shows the refusal.
