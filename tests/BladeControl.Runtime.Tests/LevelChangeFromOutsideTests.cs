@@ -1,4 +1,5 @@
 using BladeControl.Razer;
+using BladeControl.Razer.Protocol;
 using BladeControl.Razer.Tests;
 using BladeControl.Runtime;
 using BladeControl.Telemetry;
