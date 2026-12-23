@@ -1,12 +1,12 @@
 # BladeControl, next version: release notes (draft)
 
 A new design for both windows, a clearer picture of who controls the fans, and fixes to handing the
-fans back. Fan, performance and thermal control for the Razer Blade 16, as a Windows service that owns
-the hardware plus a desktop app that talks to it over local IPC.
+fans back. Fan, performance and thermal control for the Razer Blade 16 (2023), as a Windows service
+that owns the hardware plus a desktop app that talks to it over local IPC.
 
-**Read [known limitations](known-limitations.md) before installing.** The short version: this is
-validated on exactly one laptop model, physical fan RPM is not available on that hardware, and
-Dynamic refuses to start on hardware it cannot verify.
+**Read [known limitations](known-limitations.md) before installing.** The short version: this works
+on exactly one laptop model, physical fan RPM is not available on that hardware, and Dynamic refuses
+to start with a graphics card it cannot verify.
 
 ---
 
@@ -27,14 +27,26 @@ The [changelog](../CHANGELOG.md) has the full list.
 - The small panel has a graph of the last two minutes. "Start with Windows", the launch mode and what
   closing the panel does moved to Settings.
 - A tick means "in use". A dashed edge means chosen, but not applied yet.
+- When Dynamic can't start, the app says in plain words what is missing and what to do.
 - Both windows can be used with the keyboard and have names for screen readers.
 
 **Performance**
 
-- You can change the performance mode and the Custom levels in the app while Dynamic runs. Read the
-  first known problem below.
-- Custom accepts every level it lists: CPU Low, Medium, High and Boost, GPU Low, Medium and High.
-  **CPU High and Boost and GPU Medium and High were never tried on a real laptop.**
+- You can change the performance mode and the Custom levels in the app while Dynamic runs.
+- **While Dynamic runs, a change is refused when the laptop is too warm for it**: with the CPU at
+  90 °C or more or the GPU at 75 °C or more, for every mode and level, and also when the temperatures
+  cannot be read. Nothing is changed and Dynamic goes on. The app says what is too warm and from when
+  it works again. In a game that can be most of the time: pause the game, or stop Dynamic, change, and
+  start it again once the laptop is cooler.
+- After a change in BladeControl to Balanced, or to Custom with GPU Medium or High, the higher
+  temperature limits of the GPU count at once if the GPU reports them right after the change, not only
+  5 to 15 seconds later.
+- In Silent and Custom, Dynamic starts only while the GPU is below 75 °C, in Balanced normally below
+  80 °C.
+- Custom accepts every level it lists: CPU Low, Medium, High and Boost, GPU Low, Medium and High. All
+  of them were set on one real laptop and their GPU limits were read, with a cool GPU and Dynamic off.
+  **Dynamic with CPU High or Boost or GPU Medium or High, and these levels under load, were not tried
+  on a laptop.**
 - `runtime perf custom` sets the levels from the command line, and `runtime perf` says what the laptop
   is on afterwards.
 
@@ -44,6 +56,9 @@ The [changelog](../CHANGELOG.md) has the full list.
 - Firmware can be applied when only one fan is still in Manual, unless fan control is locked.
 - Firmware ends Fixed once both fans were read in Auto, also when BladeControl cannot set the mode
   from before again.
+- After an emergency, fan control stays locked until Windows restarts, also when the BladeControl
+  service starts anew or is updated before that.
+- A sleep while Dynamic is on normally no longer locks fan control. Dynamic may be off afterwards.
 
 **Licence**
 
@@ -53,33 +68,48 @@ The [changelog](../CHANGELOG.md) has the full list.
 
 ## Known problems
 
-**Changing the mode or the levels while Dynamic runs can end Dynamic and lock fan control until you
-restart Windows.** BladeControl then tries to hand the fans to the laptop. It happens:
+**Changing the mode with a key or with other software while Dynamic runs can end Dynamic and lock fan
+control until you restart Windows.** BladeControl cannot refuse such a change. It then tries to hand
+the fans to the laptop. It happens, for example:
 
 - with the CPU at 90 °C or more, or the GPU at 80 °C or more;
-- when going from Balanced to Silent or Custom, already with the GPU at 79 °C, or at 77 °C for three
-  readings;
-- when the GPU does not report limits that BladeControl knows. That is possible with CPU High or
-  Boost and GPU Medium or High.
+- when going from Balanced to Silent, or to Custom with GPU Low, already with the GPU at 79 °C, or at
+  77 °C for three readings.
 
-To be safe, stop Dynamic before you change the mode on a hot laptop or try one of those levels.
+To be safe, change the mode in BladeControl, or stop Dynamic first.
 
-**Sleep while Dynamic is on can look like an emergency and lock fan control.** This was found by
-reading the code and has not been tried on a real laptop. It can happen when the laptop falls asleep
-in the middle of a temperature reading. Stop Dynamic before the laptop sleeps, for example before
-closing the lid.
+**A change made in BladeControl can still end Dynamic and lock fan control**, for example:
+
+- when the GPU does not report limits that BladeControl knows. In 0.1.7 this once kept Dynamic from
+  starting on a cool laptop; the next try worked;
+- when the GPU gets warm right after a change to more power and still reports the lower limits of the
+  old mode. On a cool laptop with Dynamic off it reported the new ones within 0.2 seconds.
+
+**After a sleep Dynamic may be off.** If the sleep cut a temperature reading or a command in two,
+Dynamic ends and nothing is locked. Start it again. If the laptop does not answer right after waking,
+the fans may stay at their last speed, and BladeControl does not react to heat until a Stop has worked;
+the app then shows a fault and says to press Stop Dynamic. Too much heat still locks. None of this was
+tried across a real sleep.
 
 **Fixed does not watch temperature.** The app says so for as long as Fixed is on.
 
-After an emergency, restart Windows, and choose Restart, not Shut down. Stopping Dynamic or closing
-the app does not open the lock.
+After an emergency, restart Windows, and choose Restart, not Shut down. Stopping Dynamic, closing the
+app or restarting the service does not open the lock.
 
 ## How this was tested
 
 The changes are covered by automated tests on Windows machines at GitHub, against a simulated laptop.
 Pictures of both windows were made there with sample data. **None of that shows how a real Blade
-behaves.** The GPU limits have never been reached on one, the levels named above were never tried on
-one, and nobody has listened to the app with a real screen reader yet.
+behaves.**
+
+On one real Blade 16, with a cool GPU and only from the command line, earlier versions were tried for a
+few minutes: every mode and level was set and read back with its GPU limits, and Dynamic kept running
+through changes from Balanced to Silent and, in 0.1.7, back.
+
+Not tried on a real laptop: the new windows, the refusal of a change on a warm laptop, a sleep while
+Dynamic is on, the lock across a restart of the service or of Windows, and Dynamic with CPU High or
+Boost or GPU Medium or High. The GPU limits have never been reached on one, and nobody has listened to
+the app with a real screen reader yet.
 
 ---
 
@@ -106,7 +136,7 @@ throttling and the GPU's hardware slowdown and shutdown remain in force througho
 | | |
 |---|---|
 | OS | Windows 11 x64 |
-| Hardware | Razer Blade 16 (RZ09-0483); see limitations for other models |
+| Hardware | Only the Razer Blade 16 (2023), RZ09-0483; the service accepts no other model |
 | Dependency | **PawnIO**, installed separately. Not bundled. |
 | Privileges | Administrator, for installing and for controlling the service |
 
@@ -122,13 +152,13 @@ it, Dynamic does not start; Fixed and the performance modes still work.
 | ≥ 95 °C, 3 readings in a row | hand the fans back to the laptop |
 | ≥ 100 °C, 1 reading | hand the fans back at once |
 
-The GPU steps depend on the performance mode (RTX 4090 Laptop). For Custom they were read with CPU
-Low and GPU Low:
+The GPU steps depend on the performance mode (RTX 4090 Laptop). In Custom only the GPU level decides.
+The limits behind them were read for every mode and level, on a cool GPU:
 
 | Mode | highest fan target ≥ | back to the curve ≤, 3 readings | hand back ≥, 3 readings | hand back at once ≥ |
 |---|---|---|---|---|
-| Balanced | 87 °C | 84 °C | 89 °C | 91 °C |
-| Silent / Custom | 75 °C | 72 °C | 77 °C | 79 °C |
+| Balanced, or Custom with GPU Medium or High | 87 °C | 84 °C | 89 °C | 91 °C |
+| Silent, or Custom with GPU Low | 75 °C | 72 °C | 77 °C | 79 °C |
 
 The GPU numbers come from limits the GPU reports about itself, and are accepted only when they match
 values seen on the validated laptop. For any other GPU, or any other values, Dynamic refuses to
@@ -141,8 +171,11 @@ start.
   noticed.
 - While Dynamic is off, the app reads the fans and the mode every ten seconds, but only with one of
   its windows open.
-- After an emergency, fan control and performance changes stay locked. The app tells you to restart
-  Windows.
+- After an emergency, fan control and performance changes stay locked until Windows restarts, also
+  when the service starts anew. The app tells you to restart Windows.
+- While Dynamic runs on a warm laptop, the modes and Apply are locked, with the reason beside them.
+- After a sleep Dynamic may be off. The event list in Diagnostics then says that BladeControl was
+  interrupted.
 - Actual fan speed is not available on this laptop. The app shows targets, and says so.
 - Uninstalling keeps your settings.
 
