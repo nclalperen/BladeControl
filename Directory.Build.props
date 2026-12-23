@@ -9,8 +9,8 @@
     build is a prerelease) here and nowhere else.
   -->
   <PropertyGroup>
-    <BladeControlVersionPrefix>0.1.7</BladeControlVersionPrefix>
-    <BladeControlVersionSuffix></BladeControlVersionSuffix>
+    <BladeControlVersionPrefix>0.1.8</BladeControlVersionPrefix>
+    <BladeControlVersionSuffix>test</BladeControlVersionSuffix>
   </PropertyGroup>
 
   <PropertyGroup>
