@@ -41,8 +41,9 @@ The installer also accepts Windows 10, but nobody has tried that.
 - **With another graphics card** than the RTX 4090 Laptop GPU, Dynamic does not start. The rest
   should work, but nobody has tried it.
 - **Together with Razer Synapse?** Nobody has tried that. Both can set the fans and the mode. If
-  other software takes the fans, Fixed does not react. Dynamic ends, and fan control is locked until
-  you restart Windows.
+  other software takes the fans, Fixed does not react, and Dynamic may not notice a speed that the
+  other software sets. If that software gives the fans back to the laptop while Dynamic runs, Dynamic
+  ends, and fan control is locked until you restart Windows.
 
 ## Install
 
@@ -74,8 +75,8 @@ you choose something.
 
 ## Update, go back, remove
 
-- **Back to the laptop's own control:** choose **Firmware**. While Dynamic runs, press **Stop
-  Dynamic** instead.
+- **Back to the laptop's own control:** choose **Firmware**. While Dynamic runs, press **Stop**
+  in the box at the top instead.
 - **Update:** run the newer `.msi`. Your settings stay. BladeControl never goes online, so it does
   not tell you about new versions.
 - **Back to an older version:** uninstall first, because the installer refuses to replace a newer
