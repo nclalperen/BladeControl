@@ -352,9 +352,11 @@ offers no Stop in `Stopped`.)
    `AStopWritesNothingOnceOtherSoftwareHasTakenTheFans`,
    `FansThatOtherSoftwareTookAreAFaultUntilTheServiceStartsAnew`)
 7. **A Stop does not open the lock.** That also holds for a Stop that works after an emergency. A Fixed
-   speed that was asked for earlier and had to wait for its turn is refused after an emergency or a
-   fault as well, and nothing is written.
-   (`AStopThatWorksAfterAnEmergencyKeepsTheLock`, `AFixedThatWaitedForItsTurnIsNotWrittenAnyMore`)
+   speed that was asked for earlier and had to wait for its turn is refused as well, and nothing is
+   written, if the runtime was locked or has failed meanwhile, or if Dynamic has started.
+   (`AStopThatWorksAfterAnEmergencyKeepsTheLock`,
+   `AFixedThatWaitedWhileTheRuntimeWasLockedIsNotWrittenAnyMore`,
+   `AFixedThatWaitedForItsTurnIsNotWrittenAnyMore`)
 8. **Firmware takes a single fan too.** That one fan is in Manual and the other in Auto is no reason to
    refuse it, as long as both performance modes are known and the service says `Stopped` (no Dynamic,
    no fault, no lock). With an unknown mode it writes nothing. Once both fans were read in Auto,
@@ -461,9 +463,10 @@ The same holds for a Stop of Dynamic that a pause cuts
 (`AStopThatIsCutLeavesNoFaultThatStopCannotClear`), for a Stop of Fixed, and for Firmware once both fans
 were read in Auto. A Firmware that a pause cuts before that leaves Fixed on, and Firmware or a Stop can
 be sent again (`APauseInAnyExchangeLeavesTheFansBackOrAStopThatTriesAgain`,
-`HoweverLongTheLaptopIsSilentAStopEndsFixed`). Without a pause, a Stop of Fixed or a Firmware that cannot
-put the performance state back can still end in a fault that lasts until the service starts anew
-(`AFailureLongerAfterAPauseEndsAsEver`).
+`HoweverLongTheLaptopIsSilentAStopEndsFixed`). If a pause cuts only the read before Firmware puts the
+performance state back, the event list names a state that was not put back, but not the interruption.
+Without a pause, a Stop of Fixed or a Firmware that cannot put the performance state back can still end
+in a fault that lasts until the service starts anew (`AFailureLongerAfterAPauseEndsAsEver`).
 
 If both fans are found in Auto after a pause, the laptop may have taken them while it slept. Nothing is
 written, and the state is `Stopped` (`FansThatTheLaptopHasAfterWakingAreNoFault`).

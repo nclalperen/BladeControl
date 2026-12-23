@@ -332,7 +332,7 @@ public sealed class FixedWayOutTests
     /// refuse it.
     /// </summary>
     [DataTestMethod]
-    [DataRow("a start that ends in an emergency", RuntimeState.EmergencyHandoff)]
+    [DataRow("a start that works", RuntimeState.Running)]
     [DataRow("a start that fails", RuntimeState.Faulted)]
     [DataRow("a Firmware that fails", RuntimeState.Faulted)]
     public async Task AFixedThatWaitedForItsTurnIsNotWrittenAnyMore(
@@ -408,8 +408,6 @@ public sealed class FixedWayOutTests
             else
             {
                 rig.Runtime.StartThermalControl();
-                rig.Telemetry.FixedCpuTemperature = 100;
-                await rig.RunFor(1);
             }
         }
 
@@ -420,11 +418,84 @@ public sealed class FixedWayOutTests
             refusal is RuntimeOwnershipException or InvalidOperationException,
             $"Refused, not: {refusal}");
         Assert.AreEqual(expected, rig.Runtime.State);
-        Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone1FanMode);
-        Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone2FanMode);
-        Assert.AreEqual(
-            expected == RuntimeState.EmergencyHandoff ? 1 : 0,
-            rig.Lock.Saved.Count);
+        RazerFanMode fan = expected == RuntimeState.Running
+            ? RazerFanMode.Manual
+            : RazerFanMode.Auto;
+        Assert.AreEqual(fan, rig.Transport.Zone1FanMode);
+        Assert.AreEqual(fan, rig.Transport.Zone2FanMode);
+        rig.AssertNothingSaved();
+    }
+
+    /// <summary>
+    /// The same behind an emergency: the runtime is locked before Fixed gets its turn.
+    /// </summary>
+    /// <remarks>
+    /// A running Dynamic refuses Fixed before it can wait, so the emergency is one from before the
+    /// service started. The runtime learns of it when it starts, while a reading of the laptop has
+    /// the turn and Fixed waits behind it.
+    /// </remarks>
+    [TestMethod]
+    public async Task AFixedThatWaitedWhileTheRuntimeWasLockedIsNotWrittenAnyMore()
+    {
+        await using Rig rig = new(RazerPerformanceMode.Silent);
+        using var hasTheTurn = new ManualResetEventSlim();
+        using var mayGoOn = new ManualResetEventSlim();
+        Exception? refusal = null;
+        int callsOfTheWaitingOne = 0;
+        var reading = new Thread(() => _ = rig.Runtime.GetFanState()) { IsBackground = true };
+        var waiting = new Thread(() =>
+        {
+            try
+            {
+                _ = rig.Runtime.ApplyFanProfile(Fixed3000);
+            }
+            catch (Exception exception)
+            {
+                refusal = exception;
+            }
+        })
+        {
+            IsBackground = true
+        };
+        rig.Transport.AfterRequest = _ =>
+        {
+            if (Thread.CurrentThread == waiting)
+            {
+                callsOfTheWaitingOne++;
+            }
+            else if (Thread.CurrentThread == reading && !hasTheTurn.IsSet)
+            {
+                hasTheTurn.Set();
+                _ = mayGoOn.Wait(TimeSpan.FromSeconds(60));
+            }
+        };
+        rig.Lock.OnRead = () =>
+        {
+            Assert.AreEqual(RuntimeState.Stopped, rig.Runtime.State, "Not locked yet.");
+            reading.Start();
+            Assert.IsTrue(hasTheTurn.Wait(TimeSpan.FromSeconds(30)));
+            waiting.Start();
+            Assert.IsTrue(
+                SpinWait.SpinUntil(
+                    () => waiting.ThreadState.HasFlag(ThreadState.WaitSleepJoin),
+                    TimeSpan.FromSeconds(30)),
+                "Fixed must be waiting for its turn.");
+            return "CPU package temperature reached 100 C.";
+        };
+
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        Assert.IsTrue(waiting.IsAlive, "Still waiting, and the runtime is locked.");
+        mayGoOn.Set();
+
+        Assert.IsTrue(reading.Join(TimeSpan.FromSeconds(30)));
+        Assert.IsTrue(waiting.Join(TimeSpan.FromSeconds(30)));
+        Assert.AreEqual(0, callsOfTheWaitingOne, "Neither read nor written.");
+        Assert.IsInstanceOfType<RuntimeOwnershipException>(refusal);
+        StringAssert.Contains(refusal!.Message, "while runtime state is EmergencyHandoff");
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        Assert.AreEqual(0, rig.Transport.WriteCount);
+        rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Auto);
     }
 
     private sealed class Rig : IAsyncDisposable
@@ -550,17 +621,6 @@ public sealed class FixedWayOutTests
             Transport.AfterRequest = null;
             Transport.FailCallNumbers.Clear();
             Transport.FailWriteNumbers.Clear();
-        }
-
-        /// <summary>Runs the control loop across a stretch of virtual time.</summary>
-        internal async Task RunFor(double seconds)
-        {
-            TimeSpan until = Clock.MonotonicNow + TimeSpan.FromSeconds(seconds);
-            while (Clock.MonotonicNow < until && Runtime.State == RuntimeState.Running)
-            {
-                Clock.Advance(BladeRuntime.DefaultControlPeriod);
-                await Runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 1);
-            }
         }
 
         internal string Describe()
@@ -709,7 +769,10 @@ public sealed class FixedWayOutTests
     {
         internal List<string> Saved { get; } = [];
 
-        public string? Read() => null;
+        /// <summary>What an earlier service saved. Nothing, unless a test says otherwise.</summary>
+        internal Func<string?>? OnRead { get; set; }
+
+        public string? Read() => OnRead?.Invoke();
 
         public void Save(string reason) => Saved.Add(reason);
     }

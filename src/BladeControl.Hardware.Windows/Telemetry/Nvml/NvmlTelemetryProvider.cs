@@ -456,8 +456,8 @@ internal sealed class NvmlTelemetryProvider : IDisposable
     internal IReadOnlyList<TelemetryGpuIdentity> Devices { get; }
 
     /// <summary>
-    /// How this provider waits. Tests can replace it. Those that do not really wait after a
-    /// discovery that fails.
+    /// How this provider waits. Tests can replace it. A test that does not replace it really waits
+    /// after a discovery that fails.
     /// </summary>
     internal Action<TimeSpan> Pause { get; set; } = Thread.Sleep;
 
