@@ -631,11 +631,21 @@ public sealed class DesignSystemTests
             foreach (GeometryDrawing line in drawn.OfType<GeometryDrawing>().Where(item =>
                 item.Pen?.Brush == theme["TextPrimaryBrush"] ||
                 item.Pen?.Brush == theme["TextMutedBrush"] ||
+                item.Pen?.Brush == theme["BorderBrush"] ||
                 item.Pen?.Brush == theme["WarningBrush"]))
             {
                 Assert.IsFalse(
                     names.Any(name => name.IntersectsWith(line.Bounds)),
                     $"A line at {line.Bounds} goes through a name, with {picture.Fixed} {picture.Now}");
+            }
+
+            // A name right beside the dot would read as the name of the dot.
+            foreach (GeometryDrawing dot in drawn.OfType<GeometryDrawing>().Where(item =>
+                item.Brush == theme["TextPrimaryBrush"] && item.Geometry is EllipseGeometry))
+            {
+                Assert.IsFalse(
+                    names.Any(name => name.IntersectsWith(Rect.Inflate(dot.Bounds, 12, 12))),
+                    $"A name stands beside the dot, with {picture.Now}");
             }
         }
 
