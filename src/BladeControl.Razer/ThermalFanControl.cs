@@ -203,7 +203,7 @@ public sealed partial class RazerClient
         if (!before.IsOwnedManual)
         {
             throw new FanControlStateException(
-                "A dynamic thermal target requires verified Manual fan mode in both zones, " +
+                "A fan target requires verified Manual fan mode in both zones, " +
                 $"in a known performance mode; firmware reported {before.Describe()}. " +
                 "No SET was sent.");
         }

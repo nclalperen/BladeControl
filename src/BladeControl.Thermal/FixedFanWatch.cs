@@ -130,8 +130,10 @@ internal sealed class FixedFanWatch
                 _raisedAt = _time;
                 _firstHotAt = null;
 
-                // Fans that already run at the maximum cannot be raised.
-                _mayCount = Status.Chosen != FanSpeeds.Maximum;
+                // Only a real raise counts: not when the maximum was chosen, and not when the
+                // fans still run at it because the chosen speeds are within the tolerance.
+                _mayCount = Status.Chosen != FanSpeeds.Maximum &&
+                    WriteUnlessHeld(FanSpeeds.Maximum) is not null;
             }
 
             Status = Status with
