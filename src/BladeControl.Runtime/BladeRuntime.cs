@@ -1895,8 +1895,8 @@ public sealed class BladeRuntime : IAsyncDisposable
 
             if (found == LimitsLook.Slipped)
             {
-                TightenGpuLimits(
-                    current == RazerPerformanceMode.Balanced ? _sessionGpuLimits! : lowest);
+                bool isBalanced = current == RazerPerformanceMode.Balanced && state is not null;
+                TightenGpuLimits(isBalanced ? _sessionGpuLimits! : lowest);
                 AddGpuLimitSlipEvent(look, $"{change}. ", $" {restoration}");
                 return true;
             }
@@ -1966,6 +1966,13 @@ public sealed class BladeRuntime : IAsyncDisposable
         {
             // Nothing was reported, so the wait since the last report goes on. It is already long
             // enough, which makes the very next check ask again.
+            if (_sessionPerformanceMode == RazerPerformanceMode.Silent)
+            {
+                TimeSpan reportedAt = _unconfirmedGpuLimitsAt;
+                TightenGpuLimits(LowestKnownGpuLimits!);
+                _unconfirmedGpuLimitsAt = reportedAt;
+            }
+
             AddGpuLimitSlipEvent(look);
             return true;
         }
