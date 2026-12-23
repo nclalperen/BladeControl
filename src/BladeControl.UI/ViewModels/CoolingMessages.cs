@@ -161,6 +161,8 @@ public sealed record FirstLineMessage(
     /// <summary>What a screen reader says when the service falls silent in an emergency.</summary>
     internal const string Silent = $"{NotKnown} {CannotRead}";
 
+    private const string Reading = "Reading who controls the fans.";
+
     private const string PressFirmware = "Press Firmware to give them back to the laptop.";
 
     /// <summary>A Fixed speed that this line does not name may still hold the fans.</summary>
@@ -168,10 +170,14 @@ public sealed record FirstLineMessage(
 
     public string FullText => Join(Title, Detail, Action, FixedWarning);
 
-    public static FirstLineMessage For(RuntimeConnection connection)
+    /// <param name="connection">What is known.</param>
+    /// <param name="isChanging">A change of the app is not over yet, reading the laptop included.</param>
+    public static FirstLineMessage For(RuntimeConnection connection, bool isChanging = false)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        FirstLineMessage line = connection.IsOnline ? Online(connection) : Offline(connection);
+        FirstLineMessage line = connection.IsOnline
+            ? Online(connection, isChanging)
+            : Offline(connection);
         return !connection.MayFixedBeOn || connection.IsFixedInForce
             ? line
             : line with
@@ -206,7 +212,7 @@ public sealed record FirstLineMessage(
             FirstLineButton.Reconnect);
     }
 
-    private static FirstLineMessage Online(RuntimeConnection connection) =>
+    private static FirstLineMessage Online(RuntimeConnection connection, bool isChanging) =>
         connection.RuntimeStateName switch
         {
             "EmergencyHandoff" => Emergency(connection),
@@ -224,25 +230,32 @@ public sealed record FirstLineMessage(
                 CannotRead,
                 Tone: StatusTone.Warning,
                 Button: FirstLineButton.Stop),
-            "Stopped" => connection.IsFixedInForce ? Fixed(connection) : Stopped(connection),
+            "Stopped" => connection.IsFixedInForce
+                ? Fixed(connection, isChanging)
+                : Stopped(connection, isChanging),
             _ => new FirstLineMessage(NotKnown, CannotRead, Tone: StatusTone.Warning)
         };
 
-    private static FirstLineMessage Stopped(RuntimeConnection connection) =>
+    private static FirstLineMessage Stopped(RuntimeConnection connection, bool isChanging) =>
         InUse.Cooling(connection) == CoolingMode.FirmwareAuto
             ? new FirstLineMessage(
                 "The laptop controls the fans.",
                 "Firmware is on. BladeControl only shows the readings.")
-        : connection.KnownState is not null ? new FirstLineMessage(NotKnown, PressFirmware)
-        : connection.IsReadingFans ? new FirstLineMessage("Reading who controls the fans.")
-        : new FirstLineMessage(NotKnown, CannotRead);
+        : connection.IsReadingFans || InUse.IsSettling(connection, isChanging)
+            ? new FirstLineMessage(Reading)
+        : new FirstLineMessage(
+            NotKnown,
+            connection.KnownState is not null ? PressFirmware : CannotRead,
+            Tone: StatusTone.Warning);
 
-    private static FirstLineMessage Fixed(RuntimeConnection connection) =>
+    private static FirstLineMessage Fixed(RuntimeConnection connection, bool isChanging) =>
         InUse.NamesFixed(connection)
             ? new FirstLineMessage(
                 FixedMessage.Title(connection),
                 FixedMessage.Detail,
                 Tone: StatusTone.Warning)
+            : InUse.IsSettling(connection, isChanging) && connection.FixedTargetsInForce is not null
+                ? new FirstLineMessage(Reading)
             : new FirstLineMessage(
                 NotKnown,
                 "A Fixed speed may still be on, and it does not watch temperature.",
@@ -420,33 +433,27 @@ public static class CurrentStateMessage
 /// A change of the cooling: what to say when it failed, and when it reported an error although what
 /// was asked for is now in use.
 /// </summary>
-/// <param name="Done">What to say in a few words when it worked.</param>
 public sealed record CoolingChange(
-    string Done,
     string Failure,
     string WorkedAnyway,
     Func<RuntimeConnection, bool> IsInUse)
 {
     public static CoolingChange Firmware { get; } = new(
-        "Firmware was applied.",
         "Firmware was not applied.",
         "Firmware is on, but the change reported an error.",
         connection => InUse.Cooling(connection) == CoolingMode.FirmwareAuto);
 
     public static CoolingChange Start { get; } = new(
-        "Dynamic was started.",
         "Dynamic did not start.",
         "Dynamic is running, but starting it reported an error.",
         connection => InUse.Cooling(connection) == CoolingMode.DynamicCurve);
 
     public static CoolingChange Stop { get; } = new(
-        "Dynamic was stopped.",
         "Dynamic did not stop.",
         "Dynamic has stopped, but stopping it reported an error.",
         connection => InUse.Cooling(connection) == CoolingMode.FirmwareAuto);
 
     public static CoolingChange Fixed(int fan1, int fan2) => new(
-        "Fixed was applied.",
         "Fixed was not applied.",
         "Fixed is on, but the change reported an error.",
         connection => InUse.Cooling(connection) == CoolingMode.Fixed &&

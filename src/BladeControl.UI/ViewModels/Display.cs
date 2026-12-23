@@ -1,5 +1,6 @@
 using System.Globalization;
 using BladeControl.Runtime;
+using BladeControl.UI.Services;
 
 namespace BladeControl.UI.ViewModels;
 
@@ -28,6 +29,8 @@ public enum SessionObservationScope
 public static class Display
 {
     public const string Unavailable = "—";
+
+    public const string ReadingsTooOld = "The temperature readings are too old to rely on.";
     public const string NoSessionTelemetry = "No session telemetry yet";
     public const string NoSessionTelemetryDetail =
         "The runtime has not run a thermal session since it started.";
@@ -115,6 +118,19 @@ public static class Display
         "Stopped" => StatusTone.Neutral,
         _ => StatusTone.Muted
     };
+
+    /// <summary>
+    /// The colour of the state the service reported last. While it is silent nobody knows whether the
+    /// state still holds. A fault is bad news either way.
+    /// </summary>
+    public static StatusTone ReportedStateTone(RuntimeConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        string? state = connection.RuntimeStateName;
+        return !connection.IsOnline ? StatusTone.Muted
+            : !connection.ServiceAnswers && state is not "Faulted" ? StatusTone.Warning
+            : RuntimeStateTone(state);
+    }
 
     /// <summary>
     /// Whether a thermal session is actually running, and therefore whether telemetry may be
@@ -250,6 +266,24 @@ public static class Display
         : health.IsHealthy
             ? StatusTone.Good
             : StatusTone.Warning;
+
+    /// <summary>
+    /// The service's words about its cycles. "Healthy" is said only of a session that runs and whose
+    /// readings can be relied on, so for any other the word goes and what was counted stays.
+    /// </summary>
+    public static string SchedulerHealth(string? words, long slowCycles, bool isCurrent)
+    {
+        const string Healthy = "Healthy";
+        if (isCurrent || words is null || !words.StartsWith(Healthy, StringComparison.Ordinal))
+        {
+            return Text(words);
+        }
+
+        string rest = words[Healthy.Length..].TrimStart(':', ' ');
+        return rest.Length > 0 ? char.ToUpperInvariant(rest[0]) + rest[1..]
+            : slowCycles == 0 ? "No slow cycles"
+            : Unavailable;
+    }
 
     public static StatusTone SchedulerTone(string? schedulerHealth) =>
         string.IsNullOrEmpty(schedulerHealth)

@@ -6,16 +6,25 @@ namespace BladeControl.UI.ViewModels;
 public sealed class FirstLineViewModel : ObservableObject
 {
     private readonly RuntimeConnection _connection;
+    private readonly Func<bool> _isChanging;
 
+    /// <param name="connection">What is known.</param>
+    /// <param name="stop">Stops Dynamic.</param>
+    /// <param name="reconnect">Asks for the service again.</param>
+    /// <param name="isChanging">
+    /// Whether a change of the app is not over yet, reading the laptop included.
+    /// </param>
     public FirstLineViewModel(
         RuntimeConnection connection,
         AsyncRelayCommand stop,
-        AsyncRelayCommand reconnect)
+        AsyncRelayCommand reconnect,
+        Func<bool>? isChanging = null)
     {
+        _isChanging = isChanging ?? (() => false);
         _connection = connection ?? throw new ArgumentNullException(nameof(connection));
         StopCommand = stop ?? throw new ArgumentNullException(nameof(stop));
         ReconnectCommand = reconnect ?? throw new ArgumentNullException(nameof(reconnect));
-        Message = FirstLineMessage.For(connection);
+        Message = FirstLineMessage.For(connection, _isChanging());
     }
 
     public AsyncRelayCommand StopCommand { get; }
@@ -59,13 +68,11 @@ public sealed class FirstLineViewModel : ObservableObject
         : ShowsReconnect && ReconnectCommand.IsRunning ? "Trying to connect again."
         : null;
 
-    private string? OldReadings => HasOldReadings
-        ? "The temperature readings are too old to rely on."
-        : null;
+    private string? OldReadings => HasOldReadings ? Display.ReadingsTooOld : null;
 
     public void Refresh()
     {
-        Message = FirstLineMessage.For(_connection);
+        Message = FirstLineMessage.For(_connection, _isChanging());
         RaiseAll(
             nameof(Message),
             nameof(Sign),

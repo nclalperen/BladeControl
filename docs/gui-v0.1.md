@@ -91,7 +91,7 @@ The GUI applies these preconditions before sending a request:
 
 | Action | Required Runtime Core state and health |
 | --- | --- |
-| Apply Balanced, Silent, or Custom | Online, no command pending, state `Stopped`, or `Running` while the service answers |
+| Apply Balanced, Silent, or Custom | Online, no command pending, state `Stopped`, or `Running` while the service answers. Custom also needs another level than the ones known to be on |
 | Apply Firmware or Fixed fan targets | Online, no command pending, state exactly `Stopped` |
 | Start Dynamic Cooling | Online, no command pending, state exactly `Stopped`, no Fixed profile in force, and the latest doctor report says `ThermalOwnershipReady` |
 | Stop Dynamic Cooling | Online, no command pending, state `Running`, `Faulted`, or `EmergencyHandoff` |
@@ -124,6 +124,15 @@ visible rather than being hidden.
   reported heat; lost readings and other safety stops are named as such. When the runtime could not
   verify the return to firmware Auto, the message says BladeControl cannot confirm who controls the
   fans.
+- **While the service does not answer, or nobody knows who controls the fans, nothing looks calm.** The
+  first line and the header are yellow then, and nothing on Diagnostics is called healthy. While the
+  fans are being read again they only say so, without yellow.
+- **A change says whether it changed anything.** "Silent was applied." stands for a change, and "Silent
+  was already on. Nothing was changed." for none. The same goes for Firmware and Fixed. These are the
+  app's own words, the same in both windows and for a screen reader.
+- **Stop does not claim to have stopped what was over.** After an emergency it says "Dynamic had
+  already ended. Nothing was changed.", and when the laptop takes the fans after a fault it says that.
+  Such news is neither a success nor an error, and goes away like a success.
 - **A failed command says what did not happen, what the laptop is on, and the runtime's reason word
   for word.** It is red, and stays above the sheet. The cooling choice returns to what the runtime reports. The
   small panel leaves the reason out; its "Why?" opens the full window, which has it.
@@ -132,6 +141,7 @@ visible rather than being hidden.
   fans back and locks. That can also come a second later, when the laptop is above the new mode's
   limits. The message then says that Dynamic ended, with the service's reason, and the mode shown is
   the one the service says it left. This holds for as long as the message of the change stands.
+  After a change that changed nothing, a later end of Dynamic is not put down to it.
 - **An emergency or a fault leaves no older success on the panel.** Any other message that something
   worked goes with it.
 - **A message that only says something worked goes away by itself** after about eight seconds, in
@@ -277,7 +287,11 @@ While Runtime State is Stopped, the watchdog, telemetry, and scheduler rows desc
 session rather than a current fault: they are called "Last watchdog fan mode", "Last session
 telemetry", and "Last session scheduler" and shown muted, so a Balanced+Manual watchdog reading,
 stale thermal telemetry, or a degraded scheduler count left over from a successful stop is not
-mistaken for a live problem. Provider-only GUI monitoring telemetry is a separate, genuinely live
+mistaken for a live problem. The word "Healthy" is said only while Dynamic runs, the service answers
+and the readings are at most three seconds old. Otherwise the telemetry row says "Old readings", "Not
+known" (the service does not answer) or "Session over", and scheduler health keeps what was counted
+without the word. Any other word of the service, such as "Stale", stays. In an emergency or a fault
+"Thermal ownership ready" says "Locked", whatever the sensors allow. Provider-only GUI monitoring telemetry is a separate, genuinely live
 reading and is called "Monitoring".
 
 ## Compact control panel
@@ -289,6 +303,12 @@ scrolls; the first line, the row that applies something and the bottom line stay
 Placement is computed in physical pixels from the per-monitor effective DPI, so
 it is DPI- and multi-monitor-aware. It is hidden from the taskbar, Escape hides it, and the
 header is drag-movable.
+
+Under the name, as at the top right of the full window, stands who controls the fans: "Firmware · the
+laptop decides", "Fixed · 3,500 RPM" (or both speeds), "Fixed may still be on", "Reading who controls the
+fans", or "Not known who controls the fans". The last is also said
+whenever the service does not answer. While Dynamic runs, starts or stops, and after an emergency or a
+fault, the panel names the state in a few words and the full window by its name.
 
 It shows the BladeControl identity, Runtime Online/Offline, temperature, power and load of CPU
 and GPU, and the fan target that was asked for. Readings that are too old are grey, with the time
@@ -313,7 +333,7 @@ place below the part that scrolls, so nothing can cover them.
 
 Performance offers Balanced, Silent, and Custom. Balanced and Silent apply immediately
 through one typed request; Custom shows the CPU and GPU levels that
-[Runtime Core accepts](#performance) and requires an explicit Apply. Undo takes back a Custom that was not applied. Every apply is single-flight,
+[Runtime Core accepts](#performance) and requires an explicit Apply, which is locked while these levels are already on. Undo takes back a Custom that was not applied. Every apply is single-flight,
 permitted while Runtime State is Stopped or Running, never retried automatically, followed by an authoritative refresh, and — on failure — reverted to the
 state Runtime Core actually reports.
 

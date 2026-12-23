@@ -71,6 +71,18 @@ public static class InUse
         (connection.IsFixedInForce && connection.IsReadingFans && !IsFixedDoubtful(connection));
 
     /// <summary>
+    /// The app has just changed something and read the fans, but not yet the status that says what
+    /// was asked of them. That the two do not fit is no reason for alarm then.
+    /// </summary>
+    /// <param name="connection">What is known.</param>
+    /// <param name="isChanging">A change of the app is not over yet, reading the laptop included.</param>
+    public static bool IsSettling(RuntimeConnection connection, bool isChanging)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return isChanging && connection.ServiceAnswers && connection.KnownState is not null;
+    }
+
+    /// <summary>
     /// Whether the fan target the service reported may be shown as the one in force. Never while
     /// the first line says that nobody knows who controls the fans.
     /// </summary>
