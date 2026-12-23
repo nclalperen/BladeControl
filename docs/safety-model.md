@@ -203,7 +203,10 @@ This does not cover everything: see *Changing performance mode during a session*
 
 Every five seconds BladeControl re-reads both zones and confirms two things: that it still holds
 Manual in both, and that the performance mode is still the one the limits were derived for. If
-firmware or another application has taken the fans back, the session ends.
+firmware or another application has taken both fans back, the session ends and nothing is written. If
+only **one** fan is found in Auto, that is an emergency: BladeControl tries to give both back, and the
+lock stays until Windows restarts. After a pause of the laptop neither of them locks: see *A pause of
+the laptop does not lock* below.
 
 The mode check is there because the GPU thermal limits are derived from the mode's thermal
 target — 87/89/92 in Balanced, 75/77/80 in Silent, one or the other in Custom. A mode change from
@@ -231,7 +234,9 @@ A change of the fan target by Dynamic that succeeds issues exactly eight HID exc
 ```
 
 If one of these checks fails, BladeControl tries in the same cycle to give the fans back to firmware
-Auto.
+Auto. One case is different: if the first two reads find both fans in Auto, in one known performance
+mode, something else has them already. Nothing is written then, and Dynamic ends as it does when the
+regular check finds that (`FansFoundInAutoBeforeTheWriteAreLeftAlone`).
 
 ---
 
@@ -287,13 +292,19 @@ offers no Stop in `Stopped`.)
    app does not offer Firmware, and the service refuses it.)
 5. **A new Stop is a new try.** After a handover of Fixed or Dynamic that was not confirmed, each new
    Stop tries once more, and so does an orderly end of the service, once in all. If a Stop of Fixed got
-   Auto confirmed and only restoring the performance state failed, a new Stop writes nothing.
+   Auto confirmed and only restoring the performance state failed, a new Stop writes nothing. After a
+   pause ended Dynamic, a new Stop goes on trying until the last answer of the laptop is both fans in
+   Auto and both zones in one mode. That also covers a performance state that was put back in one zone
+   only.
    (`EachNewStopTriesAFailedHandoverOnceMore`, `AStopTriesAgainAfterADynamicThatFailedToStart`,
-   `TheEndOfTheServiceTriesOnceInAll`, `AFailedRestoreAfterAConfirmedHandoverIsNotTriedAgain`)
-6. **Dynamic does not fight for the fans.** If its regular check finds both fans in Auto, in one known
-   performance mode, Dynamic ends without a handover, and a later Stop writes nothing.
+   `TheEndOfTheServiceTriesOnceInAll`, `AFailedRestoreAfterAConfirmedHandoverIsNotTriedAgain`,
+   `WithoutAnAnswerAfterAPauseEveryStopTriesAgain`, `AModeThatWasPutBackHalfwayIsRepairedByStop`)
+6. **Dynamic does not fight for the fans.** If its regular check, or the read before a fan write,
+   finds both fans in Auto, in one known performance mode, Dynamic ends without a handover, and a later
+   Stop writes nothing.
    (`ExternalManualToAutoChangeStopsWithoutFightingController`,
-   `AStopWritesNothingOnceOtherSoftwareHasTakenTheFans`)
+   `AStopWritesNothingOnceOtherSoftwareHasTakenTheFans`,
+   `FansThatOtherSoftwareTookAreAFaultUntilTheServiceStartsAnew`)
 7. **A Stop does not open the lock.** That also holds for a Stop that works after an emergency.
    (`AStopThatWorksAfterAnEmergencyKeepsTheLock`)
 8. **Firmware takes a single fan too.** That one fan is in Manual and the other in Auto is no reason to
@@ -353,11 +364,57 @@ start work all the same, and the event list says so. After a failed write the ne
 after a failed read this one is (`AKeyThatCannotBeWrittenChangesNothingButTheEventList`,
 `AKeyThatCannotBeReadLeavesTheStartAsItIsToday`).
 
-A fault without an emergency locks only the running service. If other software has taken the fans, it
-depends on what notices it first. If the regular check finds both fans in Auto, in one known performance
-mode, that is such a fault, and a new start is open (`ANewStartAfterAnythingElseIsOpen`). If a fan write
-finds it first, the service treats it as an emergency, and the lock stays until Windows restarts (read in
-the code, not shown by a test).
+A fault without an emergency locks only the running service. That is how it ends when other software
+has taken both fans, whether the regular check or the read before a fan write finds it: nothing is
+saved, and a new start is open (`ANewStartAfterAnythingElseIsOpen`,
+`FansThatOtherSoftwareTookAreAFaultUntilTheServiceStartsAnew`). If they are taken in the middle of a
+fan write, the check after it fails, and that is an emergency with a lock.
+
+### A pause of the laptop does not lock
+
+A sleep can cut a reading or a command in two, and a laptop that has just woken may not answer yet.
+What comes back then looks like a failure and is none. Dynamic still ends, and the fans are handed
+over at the same moment and in the same way as without a pause
+(`TheHandoverIsTheSameWithAndWithoutAPause`). But nothing is locked, nothing is saved, and Dynamic can
+be started again (`AReadingThatIsCutInTwoDoesNotLock`,
+`ASensorThatFailsRightAfterWakingDoesNotLock`, `ARegularCheckThatIsCutDoesNotLock`,
+`AFanWriteThatIsCutDoesNotLock`, `ALookAfterAChangeFromOutsideDoesNotLockAfterAPause`,
+`ASecondLookAtTheLimitsDoesNotLockAfterAPause`). A start that is cut is refused, and can be tried again
+(`AStartThatIsCutIsRefused`).
+
+BladeControl knows a pause from itself. A thread of its own beats every 0.25 seconds from the start of
+the service to its end. More than 0.5 seconds without a beat is a pause, whether the laptop slept or was
+too busy to let BladeControl run. A sensor or a driver that is slow does not stop the beat, so it locks
+as ever (`ASensorThatFailsWhileBladeControlRunsLocks`). A pause counts if it ended no more than 15
+seconds before the trouble began, or later, up to the moment the cause is found. The trouble begins with
+the cycle, the command or the start it falls into, and with the first of two failures where it takes two.
+A pause that comes only during the handover excuses nothing.
+
+These lock whatever pause there was:
+
+- **Heat.** An emergency for temperature, and any trouble while the newest value of a chip is no older
+  than two seconds and at the CPU's 95 °C or the GPU's hardware slowdown limit in force
+  (`HeatRightAfterAPauseLocks`).
+- **BladeControl's own errors** (`ABrokenRuleRightAfterAPauseLocks`,
+  `AnUnexpectedErrorRightAfterAPauseLocks`).
+
+How it ends depends on the last answer of the laptop. If that is both fans in Auto and both zones in one
+mode, the state is `Stopped`, also when the performance state could not be put back; the event list then
+names it (`AModeThatCouldNotBePutBackIsNamedAndIsNoFault`). If not, the state is `Faulted`, without a
+lock, and each new Stop tries again (rule 5). The event list says how long BladeControl was interrupted.
+The same holds for a Stop of Dynamic that a pause cuts
+(`AStopThatIsCutLeavesNoFaultThatStopCannotClear`).
+
+If both fans are found in Auto after a pause, the laptop may have taken them while it slept. Nothing is
+written, and the state is `Stopped` (`FansThatTheLaptopHasAfterWakingAreNoFault`).
+
+A change of the computer's clock can make a new reading look older than two seconds. If it took less by
+the running clock and has both values, that does not lock either, and the event list names the clock. It
+excuses nothing else (`AClockThatIsSetForwardInsideAReadingDoesNotLock`,
+`AClockThatWasChangedExcusesNothingElse`).
+
+All this was tested with a simulated clock, simulated sensors and a simulated laptop, not across a real
+sleep.
 
 ---
 

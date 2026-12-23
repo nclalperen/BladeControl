@@ -83,7 +83,10 @@ the machine to Balanced in v0.1.1.)*
 
 Stale required data, repeated missing or invalid samples, repeated provider
 failure, or an internal controller failure ends the session as an emergency. The
-loop ends there and does not re-enter Manual by itself.
+loop ends there and does not re-enter Manual by itself. If one of the first three
+comes from a pause of the laptop, such as a sleep, the session ends just the same but
+nothing is locked: see "A pause of the laptop does not lock" in
+[safety-model.md](safety-model.md).
 
 Temperature-driven emergencies are graded rather than a single threshold, and
 the GPU's are derived per device and follow the performance mode. The values are
