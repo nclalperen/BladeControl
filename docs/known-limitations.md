@@ -251,9 +251,10 @@ rule. What it does not cover:
   than the five seconds between the two discoveries, both would report the old limits and the
   session would settle on them. The same applies to a session started immediately after a mode
   change.
-- **The new mode has to qualify like a new session**, which includes the CPU being below 90 °C and
-  the GPU below 80 °C. Changing mode while hotter than that hands the fans back to firmware and
-  latches.
+- **The new mode has to qualify like a new session, with one exception.** That includes the CPU being
+  below 90 °C and the GPU below 80 °C. Changing mode while hotter than that hands the fans back to
+  firmware and latches. The exception: when good temperatures but no usable GPU limits are found, a
+  new session is refused, while a running one goes on and asks again. The third time in a row ends it.
 - **Moving to a lower limit can end the session by itself.** A GPU at 79 °C is ordinary in
   Balanced and is the immediate-handoff point in Silent.
 

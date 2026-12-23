@@ -26,12 +26,13 @@ Fixes to cooling, to handing the fans back and to what the app says.
   other software; the app itself still asks you to stop Dynamic first. While Dynamic runs, a mode
   changed outside BladeControl is noticed within about five seconds; a level changed there inside
   Custom is not noticed.
-- **Reading the GPU limits again can give an answer that is one degree off. Such an answer is never
-  used, and one alone does not end Dynamic.** While Dynamic runs, BladeControl asks again at one of
-  the next regular checks. Until then, after a change to Silent or Custom, the strictest limits known
-  for the GPU apply; otherwise the limits in force stay. The third such answer in a row ends Dynamic
-  and locks fan control. Each time it asks, it tries up to three times, with a short pause after a
-  try that failed.
+- **When reading the GPU limits again gives no usable ones, that alone does not end Dynamic as long
+  as the temperatures are good.** The answer can be one degree off, for example; such an answer is
+  never used. BladeControl asks again at one of the next regular checks. Until then, after a change
+  to Silent or Custom, the strictest limits known for the GPU apply; otherwise the limits in force
+  stay. Dynamic ends, and fan control is locked, when BladeControl has asked three times in a row
+  without getting usable limits. Each time it asks, it already reads the limits up to three times,
+  with a short pause between; those tries count as one.
 - **A mode change on a hot laptop can end Dynamic and lock fan control until you restart Windows.**
   That happens with the CPU at 90 °C or more or the GPU at 80 °C or more, and when going from
   Balanced to Silent or Custom already with the GPU at 79 °C, or at 77 °C for three readings. The
@@ -53,7 +54,7 @@ Fixes to cooling, to handing the fans back and to what the app says.
   started, so changing mode afterwards could leave Dynamic on the previous mode's limits, up to
   12 °C too high. They are now read again every time Dynamic starts and when the mode changes while
   it runs. A start whose read fails is refused rather than using the old numbers. While Dynamic
-  runs, the rule under "Changed" for an answer that is one degree off applies.
+  runs, the rule under "Changed" for when no usable limits come out applies.
 - **Stopping the service tries to return a Fixed fan profile to firmware Auto.** After a Dynamic
   session or a refused start, the fans could be left in Manual at the last fixed speed.
 - Stopping after a refused start no longer reports a failed Auto restoration when nothing had
