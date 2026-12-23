@@ -37,6 +37,34 @@ public sealed record ThermalSessionResult(
     IReadOnlyList<ThermalDecision> Decisions,
     IReadOnlyList<ThermalTraceEntry> Trace);
 
+/// <summary>What kind of thing went wrong, so that nobody has to read it out of a text.</summary>
+public enum ThermalTroubleKind
+{
+    /// <summary>The temperature limits of the running session decided it.</summary>
+    Heat,
+
+    /// <summary>A reading was too old when it was judged.</summary>
+    OldReading,
+
+    /// <summary>A reading, or the limits that come with one, was missing or impossible.</summary>
+    Reading,
+
+    /// <summary>The laptop did not answer, or not as it should.</summary>
+    LaptopAnswer,
+
+    /// <summary>Both fans were found in Auto, so something else has them.</summary>
+    FansInAuto,
+
+    /// <summary>An error of BladeControl's own.</summary>
+    OwnError
+}
+
+/// <param name="LastRead">What the laptop was read in afterwards, if that is known already.</param>
+public sealed record ThermalTrouble(
+    ThermalTroubleKind Kind,
+    string Reason,
+    ThermalMachineState? LastRead = null);
+
 public sealed class ThermalPreflightException : Exception
 {
     public ThermalPreflightException(string message)
@@ -54,6 +82,7 @@ public sealed class ThermalRuntimeController
     private readonly IThermalClock _clock;
     private readonly ThermalDecisionEngine _engine;
     private readonly Func<RazerPerformanceMode, GpuThermalLimits>? _startingGpuLimits;
+    private readonly Action<ThermalTrouble>? _troubleFound;
 
     private readonly List<ThermalMachineState> _restorationCaptures = [];
     private readonly Queue<ThermalDecision> _decisions = [];
@@ -64,9 +93,20 @@ public sealed class ThermalRuntimeController
     private bool _autoAttempted;
     private bool _restoreAttempted;
 
+    /// <summary>
+    /// True when putting the performance state back wrote something and nothing was read after it,
+    /// or when the read before it no longer showed what the handover had confirmed.
+    /// </summary>
+    private bool _confirmationTakenBack;
+
     /// <param name="startingGpuLimits">
     /// The GPU limits a session begins with in a performance mode. A start is refused at or above
     /// the first of them. Null leaves that check out.
+    /// </param>
+    /// <param name="troubleFound">
+    /// Told once what ends a cycle or a start, before the fans are handed over for it. Only a fan
+    /// write that fails hands them over by itself, and is therefore told right after it. Trouble
+    /// that a caller brings to <see cref="EmergencyHandoff"/> is not told: it is known already.
     /// </param>
     public ThermalRuntimeController(
         ITelemetryProvider telemetry,
@@ -75,9 +115,11 @@ public sealed class ThermalRuntimeController
         ThermalPolicy? policy = null,
         IThermalClock? clock = null,
         int historyCapacity = DefaultHistoryCapacity,
-        Func<RazerPerformanceMode, GpuThermalLimits>? startingGpuLimits = null)
+        Func<RazerPerformanceMode, GpuThermalLimits>? startingGpuLimits = null,
+        Action<ThermalTrouble>? troubleFound = null)
     {
         _startingGpuLimits = startingGpuLimits;
+        _troubleFound = troubleFound;
         _telemetry = telemetry ?? throw new ArgumentNullException(nameof(telemetry));
         _control = control ?? throw new ArgumentNullException(nameof(control));
         _clock = clock ?? new SystemThermalClock();
@@ -142,6 +184,17 @@ public sealed class ThermalRuntimeController
     /// be written.
     /// </remarks>
     public bool HandoverUnconfirmed { get; private set; }
+
+    /// <summary>
+    /// Whether the last answer of the laptop was both fans in Auto and both zones in one mode.
+    /// </summary>
+    /// <remarks>
+    /// Not the opposite of <see cref="HandoverUnconfirmed"/>. That is about the handover alone;
+    /// here what comes after it counts too: a performance state that was put back halfway, or two
+    /// different zones in the read before that. A laptop whose zones differ refuses every start
+    /// and every change.
+    /// </remarks>
+    public bool LaptopHasTheFans => FinalState?.IsAuto == true && !_confirmationTakenBack;
 
     public IReadOnlyList<ThermalDecision> Decisions => _decisions.ToArray();
 
@@ -211,7 +264,7 @@ public sealed class ThermalRuntimeController
 
     private ThermalMachineState Capture(string label)
     {
-        ThermalMachineState state = _control.CaptureState();
+        ThermalMachineState state = AskLaptop(_control.CaptureState);
         _restorationCaptures.Add(state);
         AddProtocolTrace(
             state.Exchanges,
@@ -347,8 +400,8 @@ public sealed class ThermalRuntimeController
 
         // Step 8.
         State = ThermalControllerStateKind.Ready;
-        ThermalControlOperationResult entry = _control.EnterManualBaseline(
-            new FanRpm(ThermalCurve.MinimumDynamicRpm));
+        ThermalControlOperationResult entry = AskLaptop(() => _control.EnterManualBaseline(
+            new FanRpm(ThermalCurve.MinimumDynamicRpm)));
         AddProtocolTrace(
             entry.Exchanges,
             "Enter Manual in the current performance mode and set 3000 RPM baseline");
@@ -359,6 +412,7 @@ public sealed class ThermalRuntimeController
                 : ThermalControllerStateKind.Stopped;
             _autoAttempted = entry.AutoRecoveryAttempted;
             HandoverUnconfirmed = entry.AnyWriteAttempted && entry.FinalState?.IsAuto != true;
+            Found(ThermalTroubleKind.LaptopAnswer, entry.Message, entry.FinalState);
             throw new InvalidOperationException(
                 $"Manual baseline entry failed: {entry.Message}");
         }
@@ -394,24 +448,30 @@ public sealed class ThermalRuntimeController
             RecordDecision(decision);
             if (decision.EmergencyAuto)
             {
+                Found(KindOf(decision.Health), decision.Health.Reason);
                 EmergencyAutoAndRestore(decision.Reason);
             }
 
             return decision;
         }
 
+        bool ownError = false;
         try
         {
             decision = _engine.Evaluate(snapshot, _clock.UtcNow);
         }
         catch (Exception exception) when (IsRecoverable(exception))
         {
+            ownError = true;
             decision = _engine.EvaluateInternalFailure(exception.Message, _clock.UtcNow);
         }
 
         RecordDecision(decision);
         if (decision.EmergencyAuto)
         {
+            Found(
+                ownError ? ThermalTroubleKind.OwnError : KindOf(decision.Health),
+                decision.Health.Reason);
             EmergencyAutoAndRestore(decision.Reason);
             return decision;
         }
@@ -431,13 +491,25 @@ public sealed class ThermalRuntimeController
         }
         catch (Exception exception) when (IsRecoverable(exception))
         {
-            EmergencyAutoAndRestore($"Fan target operation threw: {exception.Message}");
+            string threw = $"Fan target operation threw: {exception.Message}";
+            Found(ThermalTroubleKind.LaptopAnswer, threw);
+            EmergencyAutoAndRestore(threw);
             return decision;
         }
 
         AddProtocolTrace(apply.Exchanges, $"Set both fans to {decision.EffectiveTarget.Value} RPM");
+        if (apply.FansWereInAuto)
+        {
+            LastOwnershipObservation = apply.Ownership;
+            Found(ThermalTroubleKind.FansInAuto, apply.Message);
+            AbandonAfterOwnershipLoss(apply.Message);
+            return decision;
+        }
+
         if (!apply.Succeeded)
         {
+            string failed = $"Fan target operation failed: {apply.Message}";
+            Found(ThermalTroubleKind.LaptopAnswer, failed);
             _autoAttempted |= apply.AutoRecoveryAttempted;
             if (apply.AutoActive)
             {
@@ -448,7 +520,7 @@ public sealed class ThermalRuntimeController
             else
             {
                 HandoverUnconfirmed = apply.AutoRecoveryAttempted;
-                EmergencyAutoAndRestore($"Fan target operation failed: {apply.Message}");
+                EmergencyAutoAndRestore(failed);
             }
 
             return decision;
@@ -465,7 +537,22 @@ public sealed class ThermalRuntimeController
 
     /// <summary>Whether <see cref="Stop"/> would hand the fans over if it were called now.</summary>
     public bool WouldHandOver(bool handOverAgain) =>
-        State == ThermalControllerStateKind.Manual || (handOverAgain && HandoverUnconfirmed);
+        State == ThermalControllerStateKind.Manual ||
+        (handOverAgain &&
+         (HandoverUnconfirmed || (TriesUntilTheLaptopHasTheFans && !LaptopHasTheFans)));
+
+    /// <summary>
+    /// From now on every new stop hands the fans over and puts the performance state back once
+    /// more, until <see cref="LaptopHasTheFans"/>.
+    /// </summary>
+    /// <remarks>
+    /// Without it a stop writes nothing once the handover itself was confirmed, even if the
+    /// performance state was then put back in one zone only.
+    /// </remarks>
+    public void KeepTryingToHandOver() => TriesUntilTheLaptopHasTheFans = true;
+
+    /// <summary>Whether <see cref="KeepTryingToHandOver"/> was asked for.</summary>
+    public bool TriesUntilTheLaptopHasTheFans { get; private set; }
 
     /// <summary>Ends the session: fans to firmware first, then the performance state.</summary>
     /// <param name="handOverAgain">
@@ -478,6 +565,7 @@ public sealed class ThermalRuntimeController
         if (WouldHandOver(handOverAgain))
         {
             _autoAttempted = false;
+            _restoreAttempted &= !TriesUntilTheLaptopHasTheFans;
             ReturnToAutoOnce(holdsFans
                 ? "Normal stop: firmware handoff before performance restoration."
                 : "New stop: another firmware handoff after one that was not confirmed.");
@@ -497,12 +585,15 @@ public sealed class ThermalRuntimeController
         return new ThermalSessionResult(
             State,
             restored,
-            restored
-                ? "Thermal session stopped; firmware Auto was established before the performance " +
-                    $"state was restored to {OriginalState!.Zone1PerformanceMode}."
-                : FinalState?.IsAuto == true
-                    ? "Thermal session stopped in Auto, but performance restoration was incomplete."
-                    : "FAN AUTO RESTORATION FAILED",
+            FinalState?.IsAuto == true && !LaptopHasTheFans
+                ? "Both fans were read in Auto, but a later read did not confirm it."
+                : restored
+                    ? "Thermal session stopped; firmware Auto was established before the " +
+                        $"performance state was restored to {OriginalState!.Zone1PerformanceMode}."
+                    : FinalState?.IsAuto == true
+                        ? "Thermal session stopped in Auto, but performance restoration was " +
+                            "incomplete."
+                        : "FAN AUTO RESTORATION FAILED",
             OriginalState,
             FinalState,
             _decisions.ToArray(),
@@ -621,6 +712,7 @@ public sealed class ThermalRuntimeController
         AddProtocolTrace(auto.Exchanges, reason);
         FinalState = auto.FinalState;
         HandoverUnconfirmed = FinalState?.IsAuto != true;
+        _confirmationTakenBack = false;
         if (!auto.Succeeded || !auto.AutoActive)
         {
             State = ThermalControllerStateKind.EmergencyStopped;
@@ -648,6 +740,9 @@ public sealed class ThermalRuntimeController
         }
         catch (Exception exception) when (IsRecoverable(exception))
         {
+            // That exception alone is an answer: the read worked and shows something else than
+            // the Auto from before. After any other one that Auto is still the last answer.
+            _confirmationTakenBack = exception is PerformanceStateException;
             AddRestorationFailure(exception.Message);
             return;
         }
@@ -657,11 +752,39 @@ public sealed class ThermalRuntimeController
         // A restore that could not read the laptop back says nothing about the fans. It never
         // changes the fan mode, so the Auto that was read before it still stands.
         FinalState = restore.FinalState ?? FinalState;
+        _confirmationTakenBack = restore.AnyWriteAttempted && restore.FinalState is null;
         if (!restore.Succeeded)
         {
             AddRestorationFailure(restore.Message);
         }
     }
+
+    /// <summary>Has the laptop asked something, and says so when it does not answer.</summary>
+    private T AskLaptop<T>(Func<T> ask)
+    {
+        try
+        {
+            return ask();
+        }
+        catch (Exception exception) when (IsRecoverable(exception))
+        {
+            Found(ThermalTroubleKind.LaptopAnswer, exception.Message);
+            throw;
+        }
+    }
+
+    private void Found(
+        ThermalTroubleKind kind,
+        string reason,
+        ThermalMachineState? lastRead = null) =>
+        _troubleFound?.Invoke(new ThermalTrouble(kind, reason, lastRead));
+
+    private static ThermalTroubleKind KindOf(TelemetryHealth health) => health.Kind switch
+    {
+        TelemetryHealthKind.Critical => ThermalTroubleKind.Heat,
+        TelemetryHealthKind.Stale => ThermalTroubleKind.OldReading,
+        _ => ThermalTroubleKind.Reading
+    };
 
     private void AddRestorationFailure(string message) =>
         AddTrace(new ThermalTraceEntry(

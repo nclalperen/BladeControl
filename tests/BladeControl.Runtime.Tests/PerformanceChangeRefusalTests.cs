@@ -608,7 +608,7 @@ public sealed class PerformanceChangeRefusalTests
     }
 
     /// <summary>
-    /// It does not raise the limits either, and what the driver named before still counts.
+    /// It changes nothing, and what the driver named before still counts.
     /// </summary>
     [TestMethod]
     public async Task TheSecondLookAfterAChangeMayMissTheGpuTemperatureOnce()
@@ -623,11 +623,33 @@ public sealed class PerformanceChangeRefusalTests
         Assert.AreEqual(3, rig.Telemetry.QualificationReads);
         RuntimeStatusDto status = await rig.Status();
         Assert.AreEqual("Running", status.State, status.EmergencyStatus);
-        Assert.AreEqual(LowLimits, status.GpuLimits, "The limits in force stay.");
+        Assert.AreEqual(HighLimits, status.GpuLimits, "The limits in force stay.");
 
         await rig.RunFor(5);
 
         Assert.AreEqual(4, rig.Telemetry.QualificationReads);
+        Assert.AreEqual(HighLimits, (await rig.Status()).GpuLimits, "Named twice by now.");
+    }
+
+    /// <summary>
+    /// Outside Balanced a start holds the low limits. A missing temperature does not raise them.
+    /// </summary>
+    [TestMethod]
+    public async Task ASecondLookWithoutAGpuTemperatureDoesNotRaiseTheLimits()
+    {
+        await using Rig rig = Rig.Running(OnLowHigh);
+        rig.InNextLook(cpu: 50, gpu: null);
+
+        await rig.RunFor(9);
+
+        Assert.AreEqual(2, rig.Telemetry.QualificationReads);
+        RuntimeStatusDto status = await rig.Status();
+        Assert.AreEqual("Running", status.State, status.EmergencyStatus);
+        Assert.AreEqual(LowLimits, status.GpuLimits, "The limits in force stay.");
+
+        await rig.RunFor(5);
+
+        Assert.AreEqual(3, rig.Telemetry.QualificationReads);
         Assert.AreEqual(HighLimits, (await rig.Status()).GpuLimits, "Named twice by now.");
     }
 

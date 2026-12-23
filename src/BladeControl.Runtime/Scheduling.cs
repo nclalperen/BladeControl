@@ -9,6 +9,16 @@ public interface IRuntimeClock
     TimeSpan MonotonicNow { get; }
 
     ValueTask DelayAsync(TimeSpan delay, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Calls <paramref name="beat"/> now and then once in every interval, until the result is
+    /// disposed. After that it is not called any more.
+    /// </summary>
+    /// <remarks>
+    /// For noticing that this process stood still. The calls may not wait for anything that the
+    /// process does, or being busy would look like standing still.
+    /// </remarks>
+    IDisposable StartBeat(TimeSpan interval, Action beat);
 }
 
 public sealed class SystemRuntimeClock : IRuntimeClock
@@ -23,6 +33,9 @@ public sealed class SystemRuntimeClock : IRuntimeClock
         delay <= TimeSpan.Zero
             ? ValueTask.CompletedTask
             : new ValueTask(Task.Delay(delay, cancellationToken));
+
+    public IDisposable StartBeat(TimeSpan interval, Action beat) =>
+        new BeatThread(interval, beat);
 }
 
 public sealed record SchedulerCycle(

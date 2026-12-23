@@ -93,6 +93,12 @@ public sealed class AsyncRelayCommand : ICommand
         {
             await _execute().ConfigureAwait(true);
         }
+        catch (OperationCanceledException exception) when (
+            exception.CancellationToken.IsCancellationRequested)
+        {
+            // The app is closing and gave up waiting for the answer. A cancellation nobody asked
+            // for is a failure like any other.
+        }
         finally
         {
             _running = false;

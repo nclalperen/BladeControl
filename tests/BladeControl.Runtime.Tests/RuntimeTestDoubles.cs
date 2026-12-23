@@ -6,30 +6,154 @@ using BladeControl.Thermal;
 
 namespace BladeControl.Runtime.Tests;
 
+/// <summary>
+/// A clock that only moves when it is told to.
+/// </summary>
+/// <remarks>
+/// Time is lost in two ways. <see cref="Advance"/> is work that takes long: the beat of the
+/// service goes on. <see cref="Pause"/> is a laptop that stands still: nothing beats, and both
+/// clocks are further on afterwards.
+/// </remarks>
 internal sealed class VirtualRuntimeClock : IRuntimeClock
 {
     private readonly DateTimeOffset _origin =
         new(2026, 8, 17, 0, 0, 0, TimeSpan.Zero);
+    private readonly object _sync = new();
+    private readonly List<Beat> _beats = [];
+    private TimeSpan _awake;
+    private TimeSpan _asleep;
+    private TimeSpan? _awakeLeft;
 
     internal List<TimeSpan> Delays { get; } = [];
 
-    public DateTimeOffset UtcNow => _origin + MonotonicNow;
+    public DateTimeOffset UtcNow => _origin + MonotonicNow + ClockChange;
 
     public TimeSpan MonotonicNow { get; private set; }
 
+    /// <summary>By how much the time of day was set forward.</summary>
+    internal TimeSpan ClockChange { get; set; }
+
+    /// <summary>Runs before the control loop waits for its next cycle.</summary>
+    internal Action? BeforeDelay { get; set; }
+
+    /// <summary>How many beats are being kept up.</summary>
+    internal int BeatsRunning
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _beats.Count;
+            }
+        }
+    }
+
     public ValueTask DelayAsync(TimeSpan delay, CancellationToken cancellationToken)
     {
+        BeforeDelay?.Invoke();
         cancellationToken.ThrowIfCancellationRequested();
         if (delay > TimeSpan.Zero)
         {
             Delays.Add(delay);
-            MonotonicNow += delay;
+            Move(delay, isWork: false);
         }
 
         return ValueTask.CompletedTask;
     }
 
-    internal void Advance(TimeSpan duration) => MonotonicNow += duration;
+    public IDisposable StartBeat(TimeSpan interval, Action beat)
+    {
+        var started = new Beat(this, interval, beat) { Due = MonotonicNow + interval };
+        lock (_sync)
+        {
+            _beats.Add(started);
+        }
+
+        beat();
+        return started;
+    }
+
+    internal void Advance(TimeSpan duration) => Move(duration, isWork: true);
+
+    /// <summary>Everything stands still. The first beat afterwards comes a little late.</summary>
+    internal void Pause(TimeSpan duration)
+    {
+        lock (_sync)
+        {
+            MonotonicNow += duration;
+            foreach (Beat beat in _beats.Where(item => item.Due <= MonotonicNow))
+            {
+                beat.Due = MonotonicNow + beat.Interval;
+            }
+        }
+    }
+
+    /// <summary>From now on the laptop is awake for a moment and then stands still, in turns.</summary>
+    internal void Nap(TimeSpan awake, TimeSpan asleep)
+    {
+        _awake = awake;
+        _asleep = asleep;
+        _awakeLeft = awake;
+    }
+
+    /// <param name="isWork">
+    /// Work goes on where it stopped after a pause. A wait is over once its time has passed.
+    /// </param>
+    private void Move(TimeSpan duration, bool isWork)
+    {
+        lock (_sync)
+        {
+            TimeSpan until = MonotonicNow + duration;
+            while (_awakeLeft is { } left && MonotonicNow + left < until)
+            {
+                BeatUntil(MonotonicNow + left);
+                Pause(_asleep);
+                _awakeLeft = _awake;
+                if (isWork)
+                {
+                    until += _asleep;
+                }
+            }
+
+            if (until <= MonotonicNow)
+            {
+                return;
+            }
+
+            _awakeLeft -= until - MonotonicNow;
+            BeatUntil(until);
+        }
+    }
+
+    private void BeatUntil(TimeSpan until)
+    {
+        while (_beats.Where(beat => beat.Due <= until).MinBy(beat => beat.Due) is { } next)
+        {
+            MonotonicNow = next.Due;
+            next.Due += next.Interval;
+            next.Action();
+        }
+
+        MonotonicNow = until;
+    }
+
+    private sealed class Beat(VirtualRuntimeClock clock, TimeSpan interval, Action action)
+        : IDisposable
+    {
+        internal TimeSpan Interval { get; } = interval;
+
+        internal Action Action { get; } = action;
+
+        internal TimeSpan Due { get; set; }
+
+        public void Dispose()
+        {
+            lock (clock._sync)
+            {
+                clock._beats.Remove(this);
+            }
+        }
+    }
 }
 
 internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemetryProvider
@@ -81,6 +205,15 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
 
     internal Action<long>? BeforeRead { get; set; }
 
+    /// <summary>Runs while the sensors are being read.</summary>
+    internal Action<long>? DuringRead { get; set; }
+
+    /// <summary>
+    /// True to give a reading the time at which it began, as the real session does. Otherwise it
+    /// carries the time at which it was finished, and can never be old.
+    /// </summary>
+    internal bool StampsBeforeReading { get; set; }
+
     public string Name => "fake runtime telemetry";
 
     public TelemetryCapabilities Capabilities => CreateCapabilities();
@@ -127,33 +260,36 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
     {
         long sample = ++_sample;
         BeforeRead?.Invoke(sample);
+        DateTimeOffset began = _clock.UtcNow;
+        DuringRead?.Invoke(sample);
         ControlReads++;
         CpuReads++;
         GpuReads++;
         LastCpuAcquisitionDuration = WorkDuration * CpuShareOfWork;
         LastGpuAcquisitionDuration = WorkDuration - LastCpuAcquisitionDuration;
         _clock.Advance(WorkDuration);
+        DateTimeOffset stamp = StampsBeforeReading ? began : _clock.UtcNow;
         double cpuValue = FixedCpuTemperature ?? (55 + ((sample / 120) % 20));
         double gpuValue = FixedGpuTemperature ?? (50 + ((sample / 180) % 18));
         TelemetryMetric<double> cpu = MissingCpu
             ? TelemetryMetric<double>.Missing(
-                _clock.UtcNow,
+                stamp,
                 TelemetrySources.CpuPackageTemperature,
                 "injected CPU loss")
             : TelemetryMetric<double>.Available(
                 cpuValue,
-                _clock.UtcNow,
+                stamp,
                 TelemetrySources.CpuPackageTemperature);
         TelemetryMetric<double> gpu = MissingGpu
             ? TelemetryMetric<double>.Missing(
-                _clock.UtcNow,
+                stamp,
                 TelemetrySources.GpuTemperature,
                 "injected GPU loss")
             : TelemetryMetric<double>.Available(
                 gpuValue,
-                _clock.UtcNow,
+                stamp,
                 TelemetrySources.GpuTemperature);
-        return new ThermalTelemetrySample(_clock.UtcNow, cpu, gpu);
+        return new ThermalTelemetrySample(stamp, cpu, gpu);
     }
 
     public TelemetrySnapshot GetSnapshot()

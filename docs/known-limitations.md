@@ -224,28 +224,31 @@ temperature within a mode, nor elapsed time.
 ### Changing performance mode during a session
 
 The session continues with limits derived again for the new mode, using the stricter of old and
-new until a second discovery confirms them. The [safety model](safety-model.md) describes the
-rule. What it does not cover:
+new until a second discovery confirms them. After a change through BladeControl to Balanced, or to
+Custom with the GPU on Medium or High, the reported limits count at once. The
+[safety model](safety-model.md) describes the rule. What it does not cover:
 
 - **A change made outside BladeControl is noticed within about five seconds, not at once.** That
   is the watchdog's period. Balanced to Silent is the direction that matters: until then the
   ladder still holds 87-based thresholds against a real target of 75.
 - **A change of CPU or GPU level inside Custom, made outside BladeControl, is not noticed.** The
   watchdog reads the mode, not the levels.
-- **How long the driver takes to move its thermal target is not measured.** If it took longer
-  than the five seconds between the two discoveries, both would report the old limits and the
-  session would settle on them. The same applies to a session started immediately after a mode
-  change.
+- **How long the driver takes to move its thermal target is measured only on a cool laptop with no
+  session running:** at most 0.2 seconds, in four mode changes. If it ever took longer than the five
+  seconds between the two discoveries, both would report the old limits and the session would settle
+  on them. The same applies to a session started immediately after a mode change.
 - **On a warm laptop a change through BladeControl is refused while Dynamic runs:** from CPU 90 °C or
   GPU 75 °C, in every mode and for every target, so also for changes that would probably be safe. In
   a game that can be most of the time. Pause the game, or stop Dynamic, change, and start it again
   once the laptop is cool enough for a start.
-- **A GPU that warms up after a change to higher limits can still end the session, also from 70 °C or
-  less.** After a change from Silent, or from Custom with the GPU on Low, to Balanced or to Custom with
-  the GPU on Medium or High, the GPU gets more power at once. The higher limits count only once they
-  are confirmed, which takes about 5 to 15 seconds and sometimes longer. Until then the session still
-  ends at 77 °C for three readings or 79 °C for one, and fan control is locked. No temperature checked
-  before the change can rule that out.
+- **A GPU that warms up after a change to higher limits can still end the session if the driver is
+  late.** After a change from Silent, or from Custom with the GPU on Low, to Balanced or to Custom with
+  the GPU on Medium or High, the GPU gets more power at once. The higher limits count as soon as the
+  look right after the change finds them. If the driver still reports the old ones there, or the GPU
+  temperature is missing, or the change was made outside BladeControl, they count only once they are
+  confirmed, which takes about 5 to 15 seconds and sometimes longer. Until then the session ends at
+  77 °C for three readings or 79 °C for one, and fan control is locked. That the driver reports the
+  higher limits on a GPU of 75 °C or more has not been tried on the laptop.
 - **A change made outside BladeControl cannot be refused.** The new mode then has to qualify at once,
   which includes the CPU being below 90 °C and the GPU below 80 °C; otherwise the fans go back to
   firmware and fan control is locked. A change to lower limits can end the session by itself: a GPU at

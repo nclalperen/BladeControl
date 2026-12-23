@@ -42,6 +42,9 @@ public sealed record RazerOwnershipObservation(
 
     public bool IsAuto => ZonesAgree && Zone1FanMode == RazerFanMode.Auto;
 
+    /// <summary>Both zones agree and hold Auto, in a performance mode we can name.</summary>
+    public bool IsKnownAuto => IsAuto && Zone1PerformanceMode.IsKnown;
+
     /// <summary>How long ago the second 0x0D82 response arrived.</summary>
     public TimeSpan Age => Stopwatch.GetElapsedTime(CompletedTimestamp);
 
@@ -71,7 +74,14 @@ public sealed record ThermalFanTargetResult(
     string Message,
     RazerOwnershipObservation? OwnershipAfterWrite,
     FanControlState? RecoveredState,
-    IReadOnlyList<RazerExchangeTrace> Exchanges);
+    IReadOnlyList<RazerExchangeTrace> Exchanges)
+{
+    /// <summary>
+    /// True when the laptop already had both fans before the write, so nothing was written.
+    /// </summary>
+    /// <remarks><see cref="OwnershipAfterWrite"/> is then what was read instead of a write.</remarks>
+    public bool FansWereInAuto { get; init; }
+}
 
 public sealed partial class RazerClient
 {
@@ -128,6 +138,8 @@ public sealed partial class RazerClient
     /// actually taken; the reads that were dropped were the ones nothing looked at. Failure
     /// still routes to <c>AttemptEmergencyAuto</c>, which keeps its full state read because a
     /// recovery genuinely needs the complete picture.</para>
+    /// <para>If the precondition finds both fans in Auto, nothing is written and the result says
+    /// so. Any other state that is not owned throws.</para>
     /// <para>Verification reads fan state before ownership deliberately: it puts the 0x0D82
     /// pair last, so the ownership observation this returns is the freshest thing in the
     /// operation.</para>
@@ -147,6 +159,23 @@ public sealed partial class RazerClient
         // --- Precondition: ownership only ---------------------------------------------------
         RazerOwnershipObservation before = ReadOwnershipObservation();
         exchanges.AddRange(before.Exchanges);
+        if (before.IsKnownAuto)
+        {
+            // Not a failed write: something else has the fans, and they must be left to it.
+            return new ThermalFanTargetResult(
+                false,
+                false,
+                false,
+                true,
+                $"Both fans were already in Auto: {before.Describe()}. No SET was sent.",
+                before,
+                null,
+                exchanges)
+            {
+                FansWereInAuto = true
+            };
+        }
+
         if (!before.IsOwnedManual)
         {
             throw new FanControlStateException(

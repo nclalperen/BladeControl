@@ -176,6 +176,82 @@ public sealed class RuntimePerformanceCommandTests
         StringAssert.Contains(outcome.Output, "Read back: Custom, CPU Medium, GPU Low");
     }
 
+    /// <summary>
+    /// After a pause of the laptop a change can end Dynamic without a lock. The change was
+    /// taken, so without a word nobody would notice that Dynamic is off.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true, "The service applied the change, but Dynamic ended. ")]
+    [DataRow(false, "Dynamic ended. ")]
+    public async Task AChangeThatEndsDynamicWithoutALockSaysSo(bool applied, string beginning)
+    {
+        var service = new FakeService
+        {
+            Verified = applied,
+            StatusBefore = ThermalIpcCommandTests.Status("Running"),
+            Status = ThermalIpcCommandTests.Status("Stopped")
+        };
+
+        Outcome outcome = await Run(service, "silent");
+
+        Assert.AreEqual(1, outcome.ExitCode);
+        StringAssert.Contains(
+            outcome.Error,
+            beginning + "The laptop has the fans. Nothing is locked.");
+        Assert.IsFalse(outcome.Error.Contains("Restart Windows", StringComparison.Ordinal));
+        StringAssert.Contains(outcome.Output, "Read back: Silent");
+    }
+
+    [DataTestMethod]
+    [DataRow("Running")]
+    [DataRow("Stopped")]
+    public async Task AChangeThatLeavesDynamicAsItWasSaysNothingAboutIt(string state)
+    {
+        var service = new FakeService { Status = ThermalIpcCommandTests.Status(state) };
+
+        Outcome outcome = await Run(service, "silent");
+
+        Assert.AreEqual(0, outcome.ExitCode);
+        Assert.AreEqual(string.Empty, outcome.Error);
+    }
+
+    /// <summary>Only a fault that Stop can clear, and that is not a lock, points to Stop.</summary>
+    [DataTestMethod]
+    [DataRow(null, true, true, DisplayName = "no lock, and Stop tries again")]
+    [DataRow(null, false, false, DisplayName = "Stop would do nothing")]
+    [DataRow("Emergency handoff to firmware Auto failed: too hot", true, false,
+        DisplayName = "a real lock")]
+    public async Task AFaultNamesWhatHelps(string? emergency, bool stopWouldHandOver, bool stop)
+    {
+        const string Reason = "why it ended";
+        var service = new FakeService
+        {
+            StatusBefore = ThermalIpcCommandTests.Status("Running"),
+            Status = ThermalIpcCommandTests.Status("Faulted") with
+            {
+                LastFailureReason = Reason,
+                EmergencyStatus = emergency,
+                StopWouldHandOver = stopWouldHandOver
+            }
+        };
+
+        Outcome outcome = await Run(service, "silent");
+
+        Assert.AreEqual(1, outcome.ExitCode);
+        StringAssert.Contains(outcome.Error, "cannot confirm who controls the fans");
+        StringAssert.Contains(outcome.Error, $"Reason: {emergency ?? Reason}");
+        Assert.AreEqual(
+            stop,
+            outcome.Error.Contains(
+                "Stop tries again to give the laptop the fans: runtime stop-thermal",
+                StringComparison.Ordinal));
+        Assert.AreEqual(
+            !stop,
+            outcome.Error.Contains(
+                "Restart Windows. Choose Restart, not Shut down.",
+                StringComparison.Ordinal));
+    }
+
     [TestMethod]
     public async Task AReadBackThatDiffersIsAFailure()
     {
@@ -213,6 +289,9 @@ public sealed class RuntimePerformanceCommandTests
 
         internal RuntimeStatusDto Status { get; init; } = ThermalIpcCommandTests.Status("Stopped");
 
+        /// <summary>The status until a change is asked for, if it is another one.</summary>
+        internal RuntimeStatusDto? StatusBefore { get; init; }
+
         public Task<RuntimeIpcResponse> SendAsync(
             RuntimeIpcOperation operation,
             object? payload = null,
@@ -231,7 +310,7 @@ public sealed class RuntimePerformanceCommandTests
 
             if (operation == RuntimeIpcOperation.GetRuntimeStatus)
             {
-                return Answer(Status);
+                return Answer(Applied.Count == 0 ? StatusBefore ?? Status : Status);
             }
 
             Assert.AreEqual(RuntimeIpcOperation.GetPerformanceState, operation);
