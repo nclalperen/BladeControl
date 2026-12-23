@@ -881,9 +881,12 @@ internal static partial class LayoutCheck
             "dynamic target", "Fixed is on", "the laptop decides", "RPM, asked for",
             $"Fixed {3500:N0}", $"{3400:N0} RPM"
         ];
+
+        // Where a sample of the past comes from. It says nothing of now.
+        const string Past = "Latest sample: read by Dynamic";
         foreach (string words in window.Descendants().OfType<TextBlock>()
             .Where(text => text.IsVisible && !Rests(text))
-            .Select(text => Plain(text.Text))
+            .Select(text => Plain(text.Text).Replace(Past, string.Empty, StringComparison.Ordinal))
             .Concat(window.Descendants().OfType<Controls.TelemetryChart>()
                 .Where(chart => chart.IsVisible)
                 .Select(chart => Words(VisualTreeHelper.GetDrawing(chart))))
