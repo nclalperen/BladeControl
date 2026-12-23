@@ -442,9 +442,6 @@ public sealed class PowerNoticeTests
         private nint _sleep;
         private nint _screen;
 
-        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
-        private delegate uint NotifyCallback(nint context, uint type, nint setting);
-
         internal uint SleepAnswer { get; init; }
 
         internal uint ScreenAnswer { get; init; }
@@ -510,8 +507,9 @@ public sealed class PowerNoticeTests
         private static void Call(nint recipient, uint type, nint setting)
         {
             Assert.AreNotEqual((nint)0, recipient, "BladeControl has not asked to be called.");
-            NotifyCallback callback = Marshal.GetDelegateForFunctionPointer<NotifyCallback>(
-                Marshal.ReadIntPtr(recipient));
+            PowerCallbacks.NotifyCallback callback =
+                Marshal.GetDelegateForFunctionPointer<PowerCallbacks.NotifyCallback>(
+                    Marshal.ReadIntPtr(recipient));
             nint context = Marshal.ReadIntPtr(recipient, nint.Size);
             Assert.AreEqual(0u, callback(context, type, setting));
         }

@@ -67,8 +67,9 @@ internal sealed class PowerCallbacks : IDisposable
 
     private delegate uint Registration(nint recipient, out nint handle);
 
+    /// <summary>What Windows calls: DEVICE_NOTIFY_CALLBACK_ROUTINE.</summary>
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
-    private delegate uint NotifyCallback(nint context, uint type, nint setting);
+    internal delegate uint NotifyCallback(nint context, uint type, nint setting);
 
     public void Dispose()
     {
