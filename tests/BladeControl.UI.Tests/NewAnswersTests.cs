@@ -56,6 +56,7 @@ public sealed class NewAnswersTests
         Assert.AreEqual("Fault", bench.Shell.FirstLine.Sign);
         Assert.AreEqual(StopFixed, bench.Shell.FirstLine.StopName);
         Assert.IsTrue(bench.Shell.FirstLine.ShowsFilledStop);
+        Assert.AreEqual(!bench.Small.HasOperationMessage, bench.Small.HasApplyRow);
         Assert.AreEqual(
             "Stop Fixed asks the laptop once more to take them. If this stays, restart Windows.",
             bench.Shell.FirstLine.Action);
@@ -102,6 +103,7 @@ public sealed class NewAnswersTests
             "BladeControl can't confirm who controls the fans.",
             bench.Shell.FirstLine.Title);
         Assert.AreEqual(Unconfirmed, bench.Shell.Row("Last failure").Value);
+        Assert.IsFalse(bench.Small.HasApplyRow, "It says nothing new, and there is no room for it.");
 
         // By the command line: the app's own Stop has a message that takes the place of this one.
         await bench.Client.StopThermalControlAsync(CancellationToken.None);

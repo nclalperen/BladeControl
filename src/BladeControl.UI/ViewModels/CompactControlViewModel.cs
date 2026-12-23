@@ -465,7 +465,15 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public bool HasWhatToDoForDynamic => WhyNotDynamic?.WhatToDo is not null;
 
-    public bool HasApplyRow => OpenPart != PanelPart.None || ApplyNote is not null;
+    public bool HasApplyRow =>
+        OpenPart != PanelPart.None || (ApplyNote is not null && !IsApplyNoteSaidAbove);
+
+    /// <summary>
+    /// In a fault after Fixed the first line and both headings say all of <see cref="ApplyNote"/>. With
+    /// a message as well, the small panel has no room to say it again.
+    /// </summary>
+    private bool IsApplyNoteSaidAbove =>
+        Connection.StopCouldEndFault && Connection.MayFixedBeOn && HasOperationMessage;
 
     /// <summary>Why no mode can be applied, where <see cref="ApplyNote"/> speaks of something else.</summary>
     public string? ModeBlockedReason =>
