@@ -125,8 +125,9 @@ visible rather than being hidden.
   verify the return to firmware Auto, the message says BladeControl cannot confirm who controls the
   fans.
 - **While the service does not answer, or nobody knows who controls the fans, nothing looks calm.** The
-  first line and the header are yellow then, and nothing on Diagnostics is called healthy. While the
-  fans are being read again they only say so, without yellow.
+  first line and the header are yellow then, and nothing on Diagnostics is called healthy. After a
+  fault the header keeps the fault's words and its red dot, also while the service does not answer.
+  While the fans are being read again they only say so, without yellow.
 - **A change says whether it changed anything.** "Silent was applied." stands for a change, and "Silent
   was already on. Nothing was changed." for none. The same goes for Firmware and Fixed. These are the
   app's own words, the same in both windows and for a screen reader.
@@ -287,9 +288,10 @@ While Runtime State is Stopped, the watchdog, telemetry, and scheduler rows desc
 session rather than a current fault: they are called "Last watchdog fan mode", "Last session
 telemetry", and "Last session scheduler" and shown muted, so a Balanced+Manual watchdog reading,
 stale thermal telemetry, or a degraded scheduler count left over from a successful stop is not
-mistaken for a live problem. The word "Healthy" is said only while Dynamic runs, the service answers
-and the readings are at most three seconds old. Otherwise the telemetry row says "Old readings", "Not
-known" (the service does not answer) or "Session over", and scheduler health keeps what was counted
+mistaken for a live problem. The telemetry row says "Healthy" only while Dynamic starts, runs or
+stops, the service answers and the readings are at most three seconds old. Otherwise it says "Old
+readings", "Not known" (the service does not answer) or "Session over". Scheduler health says
+"Healthy" only while Dynamic runs, under the same conditions, and otherwise keeps what was counted
 without the word. Any other word of the service, such as "Stale", stays. In an emergency or a fault
 "Thermal ownership ready" says "Locked", whatever the sensors allow. Provider-only GUI monitoring telemetry is a separate, genuinely live
 reading and is called "Monitoring".
