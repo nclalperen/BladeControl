@@ -725,7 +725,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
                     : Display.Boolean(capabilities.AcpiZonesAvailable)),
         ]);
 
-        // The doctor speaks of the sensors. In these two states nothing can be started all the same,
+        // The doctor speaks of the sensors. In an emergency or a fault nothing can be started now,
         // and what it found good is not known to hold while the service is silent.
         (string Value, string? Detail, StatusTone Tone) readiness =
             doctor is null ? (Display.Unavailable, Connection.ThermalReadinessReason, StatusTone.Muted)
@@ -735,6 +735,10 @@ public sealed class DiagnosticsViewModel : PageViewModel
                 ? (Display.Boolean(doctor.ThermalOwnershipReady),
                     Connection.ThermalReadinessReason,
                     Display.BooleanTone(doctor.ThermalOwnershipReady))
+            : Connection.StopCouldEndFault
+                ? ("Not now",
+                    "A fault is in the way. Press Stop Dynamic. Last failure has the reason.",
+                    StatusTone.Danger)
             : status?.State is "Faulted"
                 ? ("Locked", "Fan control is locked by a fault; see Last failure.", StatusTone.Danger)
             : ("Locked", "Fan control is locked after an emergency.", StatusTone.Warning);

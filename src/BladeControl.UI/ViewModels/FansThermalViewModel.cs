@@ -469,6 +469,7 @@ public sealed class FansThermalViewModel : PageViewModel
     private async Task StopDynamicAsync()
     {
         string? before = Connection.RuntimeStateName;
+        Connection.NoticeStop();
         await RunAndFollowAsync(CoolingChange.Stop, async (client, token) =>
         {
             StopThermalControlResultDto result = await client

@@ -8,9 +8,9 @@ namespace BladeControl.UI.ViewModels;
 /// What to tell someone after an emergency: what is true now, what caused it, what to do.
 /// </summary>
 /// <remarks>
-/// The runtime refuses every fan and performance change after an emergency until its service
-/// restarts, so the only advice that can work is to restart Windows. Restart rather than Shut
-/// down because Windows' fast startup can keep the service's session across a shutdown.
+/// After an emergency the runtime refuses every fan and performance change until Windows restarts,
+/// also over a new start of its service, so that is the only advice that can work. Restart rather
+/// than Shut down because Windows' fast startup can keep the service's session across a shutdown.
 /// </remarks>
 public sealed partial record EmergencyMessage(
     string Title,
@@ -337,8 +337,7 @@ public sealed record WhatToDo(IReadOnlyList<WhatToDoStep> Steps, string? Note, S
 
         // Only then does a new Stop do anything. In every other fault it would change nothing.
         bool stopTriesAgain = connection.RuntimeStateName is "Faulted" && connection.StopWouldHandOver;
-        bool wasEmergency = !string.IsNullOrWhiteSpace(connection.Status?.EmergencyStatus);
-        return stopTriesAgain && !wasEmergency
+        return connection.StopCouldEndFault
             ? Create(
                 line.Tone,
                 null,

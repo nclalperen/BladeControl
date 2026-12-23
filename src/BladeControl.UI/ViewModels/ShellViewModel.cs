@@ -577,6 +577,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         FollowService();
         FirstLine.Refresh();
         WhatToDo = ViewModels.WhatToDo.For(Connection);
+        Performance.FollowClaim();
         FansThermal.FollowClaim();
         RaiseAll(
             nameof(ConnectionLabel),

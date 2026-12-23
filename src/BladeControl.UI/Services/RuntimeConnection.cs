@@ -122,6 +122,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private Task? _ageLoop;
     private long _tick;
     private long _eventCursor;
+    private long _stopsAsked;
     private DateTimeOffset? _lastTelemetryTimestamp;
     private RuntimeConnectionState _state = RuntimeConnectionState.Connecting;
     private RuntimeStatusDto? _status;
@@ -336,6 +337,23 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     public bool StopWouldHandOver => ServiceAnswers && _status?.StopWouldHandOver == true;
 
     /// <summary>
+    /// A fault that is no lock: there was no emergency, and a Stop that works leaves everything free.
+    /// </summary>
+    public bool StopCouldEndFault =>
+        RuntimeStateName is "Faulted" &&
+        StopWouldHandOver &&
+        string.IsNullOrWhiteSpace(_status?.EmergencyStatus);
+
+    /// <summary>
+    /// How often Stop Dynamic was pressed in either window. A change that ended Dynamic is told from
+    /// a Stop by it: the service is Stopped after both.
+    /// </summary>
+    public long StopsAsked => Interlocked.Read(ref _stopsAsked);
+
+    /// <summary>Before the Stop is sent, so that no poll can see its end first.</summary>
+    internal void NoticeStop() => Interlocked.Increment(ref _stopsAsked);
+
+    /// <summary>
     /// Online, and the last status is not too old: a request has no deadline, so a service that
     /// hangs stays online.
     /// </summary>
@@ -423,6 +441,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 "EmergencyHandoff" => LockedByEmergency,
                 "Faulted" when !string.IsNullOrWhiteSpace(_status?.EmergencyStatus) =>
                     LockedByEmergency,
+                "Faulted" when StopCouldEndFault =>
+                    "Press Stop Dynamic first. Diagnostics has the reason.",
                 "Faulted" => "Locked by a fault. Diagnostics has the reason.",
                 null => "Waiting for the BladeControl service.",
                 { } state => $"The BladeControl service is in an unknown state ({state})."
@@ -535,7 +555,10 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         CanIssueCommand &&
         RuntimeStateName is "Running" or "Faulted" or "EmergencyHandoff";
 
-    /// <summary>After an emergency or a fault the service takes no change until it restarts.</summary>
+    /// <summary>
+    /// The service takes no change now. After an emergency that lasts until Windows restarts, and in a
+    /// fault without one until a Stop works or the service starts anew.
+    /// </summary>
     public bool IsLocked => IsOnline && RuntimeStateName is "Faulted" or "EmergencyHandoff";
 
     /// <summary>
@@ -781,7 +804,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// <summary>Re-reads the performance and fan state after a state change.</summary>
     /// <remarks>
     /// A change is reported once, so a read that fails stays due and the next poll tries again.
-    /// Not after an emergency or a fault, when the runtime refuses these reads until it restarts.
+    /// Not after an emergency or in a fault, for as long as the runtime refuses these reads.
     /// After an emergency its status names the state. After a fault nothing does.
     /// </remarks>
     public async Task<bool> RefreshProfilesNowAsync(CancellationToken cancellationToken)
@@ -1423,6 +1446,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(CanStopThermalControl));
         Raise(nameof(MayFixedBeOn));
         Raise(nameof(IsLocked));
+        Raise(nameof(StopCouldEndFault));
         Raise(nameof(CanChoose));
         Raise(nameof(CanRefreshProfiles));
     }
@@ -1435,6 +1459,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(CpuLimits));
         Raise(nameof(GpuLimits));
         Raise(nameof(StopWouldHandOver));
+        Raise(nameof(StopCouldEndFault));
     }
 
     /// <summary>

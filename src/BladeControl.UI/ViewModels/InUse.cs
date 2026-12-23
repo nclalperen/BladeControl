@@ -129,21 +129,12 @@ public static class StateNote
     {
         ArgumentNullException.ThrowIfNull(connection);
         return isKnown || !connection.IsLocked ? null
-            : StopCouldEndIt(connection) ? "Not known while this lasts"
+            : connection.StopCouldEndFault ? "Not known while this lasts"
             : "Not known until you restart Windows";
     }
 
     private static string? Lock(RuntimeConnection connection) =>
         !connection.IsLocked ? null
-        : StopCouldEndIt(connection) ? "Locked by a fault"
+        : connection.StopCouldEndFault ? "Press Stop Dynamic first"
         : "Locked, restart Windows";
-
-    /// <summary>
-    /// Without an emergency a new Stop that succeeds ends the fault. Restarting would be the wrong
-    /// advice there.
-    /// </summary>
-    private static bool StopCouldEndIt(RuntimeConnection connection) =>
-        connection.RuntimeStateName is "Faulted" &&
-        string.IsNullOrWhiteSpace(connection.Status?.EmergencyStatus) &&
-        connection.StopWouldHandOver;
 }
