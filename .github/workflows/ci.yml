@@ -101,7 +101,6 @@ jobs:
   package:
     name: Installer build (verification only)
     runs-on: windows-latest
-    needs: build
 
     steps:
       - name: Check out
@@ -115,8 +114,9 @@ jobs:
       - name: Install WiX
         run: dotnet tool install --global wix --version 5.0.2
 
-      # Proves the packaging path still works on every change. Tests already ran in the
-      # build job, so they are skipped here rather than run twice.
+      # Proves the packaging path still works on every change. The build job runs the tests at
+      # the same time, so they are skipped here rather than run twice. An installer can
+      # therefore come from a run whose tests failed: take one only from a green run.
       - name: Publish and package
         shell: pwsh
         run: ./build/pack.ps1 -SkipTests
@@ -128,11 +128,34 @@ jobs:
           path: |
             artifacts/*.msi
             artifacts/SHA256SUMS.txt
-          retention-days: 7
+          retention-days: 30
           if-no-files-found: error
 
-      # Installs that MSI on this throwaway machine and counts how often Windows starts the
-      # service after a normal stop and after it ends itself because of a failure.
+  # Installs that MSI on a throwaway machine and counts how often Windows starts the service
+  # after a normal stop and after it ends itself because of a failure.
+  service-restart:
+    name: Service restart after a failure
+    runs-on: windows-latest
+    needs: package
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      # The check publishes a small stand-in program for the service.
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      # The check looks for the MSI directly in artifacts.
+      - name: Get this version's installer
+        uses: actions/download-artifact@v4
+        with:
+          name: installer-ci
+          path: artifacts
+
       - name: Service restart after a failure
         shell: pwsh
         timeout-minutes: 10
