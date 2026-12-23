@@ -15,7 +15,8 @@ Dynamic refuses to start on hardware it cannot verify.
 - **Fixed: GPU thermal limits now follow the performance mode.** 0.1.6 read them once, when the
   service started. After a change of mode, Dynamic could keep working with the previous mode's
   limits, up to 12 °C too high. They are now read again every time Dynamic starts and when the mode
-  changes while it runs. If they cannot be read, Dynamic does not start, or hands the fans back.
+  changes while it runs. If they cannot be read, Dynamic does not start, or
+  tries to hand the fans back.
 - **Not fixed: Custom does not accept every level.** Only CPU Low or Medium together with GPU Low can
   be applied. The app still lists CPU High and Boost and GPU Medium and High, but the service refuses
   them before anything is written, and the app shows the refusal.
@@ -26,11 +27,19 @@ The [changelog](../CHANGELOG.md) has the full list.
 
 **Dynamic**
 
-- It keeps running when the performance mode changes, using the stricter of the old and new GPU
-  limits until a second reading confirms the new ones. If the new mode does not qualify, the fans go
-  back to the laptop and fan control is locked. The app itself still asks you to stop Dynamic before
-  you change the mode.
-- Stopping Dynamic or Fixed keeps a performance change made while it was running.
+- When the performance mode changes while it runs, it uses the stricter of the old and new GPU limits
+  until a second reading confirms the new ones. It already kept running after such a change; the
+  fresh limits and this rule are new. The app itself still asks you to stop Dynamic before you change
+  the mode.
+- **Changing the mode while the laptop is hot can end Dynamic and lock fan control until you restart
+  Windows.** That happens with the CPU at 90 °C or more or the GPU at 80 °C or more, and when going
+  from Balanced to Silent or Custom already with the GPU at 79 °C, or at 77 °C for three readings.
+  BladeControl then tries to hand the fans back to the laptop, as it does for any mode that does not
+  qualify.
+- Stopping Dynamic or Fixed keeps a performance change made through BladeControl while it was
+  running. Dynamic also keeps a mode changed by a keyboard shortcut or other software, if it noticed
+  the change and BladeControl can set that mode and its levels. Any other change is undone when you
+  stop.
 - After sleep, it drops the cycles it missed instead of running them all at once.
 
 **Handing the fans back**
@@ -48,14 +57,14 @@ The [changelog](../CHANGELOG.md) has the full list.
 - It says that Fixed does not watch temperature.
 - After an emergency it says what happened and to restart Windows. It no longer advises starting
   Dynamic again, which the service refuses.
-- A change that fails is shown in red on every page, with the reason.
+- A change that fails is shown in red where you made it, with the reason.
 - While Dynamic runs, it shows a performance mode that a keyboard shortcut or other software changed.
 
 **Installing and updating**
 
 - An update keeps "start with Windows" as you left it. Every install used to switch it on again.
 - Windows starts the service again when it ends itself after a failure, twice at most and 20 seconds
-  later each time.
+  later each time. The count starts again after a day without a failure.
 
 ## How this was tested
 
@@ -79,7 +88,7 @@ that shows how a real Blade behaves**, and the GPU limits have never been reache
 ## Safety model in one paragraph
 
 Dynamic borrows fan control from the firmware, holds it only while it can keep proving it still has
-it, and gives it back when it no longer can. Fixed holds a speed and does not watch temperature.
+it, and tries to give it back when it no longer can. Fixed holds a speed and does not watch temperature.
 BladeControl never modifies firmware and never disables a thermal protection. The CPU's own
 throttling and the GPU's hardware slowdown and shutdown remain in force throughout. Full detail in
 [the safety model](safety-model.md).
@@ -118,8 +127,10 @@ start.
 
 ## Known behaviour worth expecting
 
-- **A mode changed outside BladeControl is noticed within about five seconds, not at once.** A change
-  of only the CPU or GPU level inside Custom, made outside BladeControl, is not noticed.
+- **While Dynamic runs, a mode changed outside BladeControl is noticed within about five seconds, not
+  at once.** A change of only the CPU or GPU level inside Custom, made outside BladeControl, is not
+  noticed. While Dynamic is not running, nothing watches for such changes, and the app can keep
+  showing the old mode.
 - A cycle that writes a fan target takes about 125 ms longer than the 500 ms period. A new critical
   temperature is acted on within about 1.1–1.25 seconds in the worst case. Documented rather than
   fixed.

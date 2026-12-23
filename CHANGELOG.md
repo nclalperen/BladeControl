@@ -18,14 +18,19 @@ Fixes to cooling, to handing the fans back and to what the app says.
 
 ### Changed
 
-- **Dynamic keeps running when the performance mode or Custom levels change.** The stricter of
-  the old and new GPU limits applies at once. Higher limits apply only after a second reading, at
-  least five seconds later, confirms them. A session that has just started waits for the same
-  confirmation. This covers changes made with a keyboard shortcut, other software or
-  `BladeControl.Cli`; the app itself still asks you to stop Dynamic first. A mode changed outside
-  BladeControl is noticed within about five seconds; a level changed there inside Custom is not
-  noticed. If the new mode does not qualify, the fans go back to firmware Auto and the emergency
-  lock is set.
+- **When the performance mode changes while Dynamic runs, the stricter of the old and new GPU limits
+  applies as soon as the service knows of the change.** Dynamic already kept running after such a
+  change; new are the fresh limits and this rule. Higher limits apply only after a second reading, at
+  least five seconds later, confirms them. Outside Balanced, a session that has just started waits
+  for the same confirmation. This covers a mode changed with `runtime perf`, a keyboard shortcut or
+  other software; the app itself still asks you to stop Dynamic first. While Dynamic runs, a mode
+  changed outside BladeControl is noticed within about five seconds; a level changed there inside
+  Custom is not noticed.
+- **A mode change on a hot laptop can end Dynamic and lock fan control until you restart Windows.**
+  That happens with the CPU at 90 °C or more or the GPU at 80 °C or more, and when going from
+  Balanced to Silent or Custom already with the GPU at 79 °C, or at 77 °C for three readings. The
+  service then tries to hand the fans back to firmware Auto, as it does for any mode that does not
+  qualify.
 - **The README says which Custom levels can be applied**: CPU Low or Medium, with GPU Low.
 - The third-party list is corrected: four `System.*` libraries it had listed as build-only are
   shipped, and it names files of .NET that are not under the MIT licence. SECURITY, CONTRIBUTING
@@ -37,7 +42,7 @@ Fixes to cooling, to handing the fans back and to what the app says.
   even if you had switched it off, while the app went on saying off. The app now shows what
   Windows has registered.
 - **Windows starts the service again when it ends itself after a failure**, twice at most and 20
-  seconds later each time. Until now it did that only when the process was killed or crashed.
+  seconds later each time. The count starts again after a day without a failure. Until now it did that only when the process was killed or crashed.
 - **GPU thermal limits follow the performance mode.** They were read once, when the service
   started, so changing mode afterwards could leave Dynamic on the previous mode's limits, up to
   12 °C too high. They are now read again every time Dynamic qualifies, and a failed read
@@ -58,8 +63,10 @@ Fixes to cooling, to handing the fans back and to what the app says.
   in an emergency or a fault.
 - `runtime stop-thermal` says that the laptop controls the fans only when that is confirmed, and
   otherwise fails. It could announce a handoff that had not happened.
-- **Stopping Dynamic or Fixed keeps a performance change made while it was running.** It used to
-  put back the mode from before the session.
+- **Stopping Dynamic or Fixed keeps a performance change made through BladeControl while it was
+  running.** Dynamic also keeps a mode changed outside BladeControl, if it noticed the change and
+  BladeControl can set that mode and its levels. Any other change is still undone: stopping puts back
+  the mode and levels from before it.
 - **After sleep, the control loop no longer runs every missed cycle back to back.** A loop more
   than two seconds behind drops the missed cycles and reports them as skipped deadlines.
 - A GPU temperature that changes by a degree while its limits are being read no longer makes them
@@ -69,9 +76,9 @@ Fixes to cooling, to handing the fans back and to what the app says.
   refuses until it restarts. It says what happened, who controls the fans when that is confirmed,
   and to restart Windows.
 - Start Dynamic is no longer offered while Fixed is on, because it always failed.
-- A change that fails is shown in red on every page, with the service's own reason and, when it is
+- A change that fails is shown in red where you made it, with the service's own reason and, when it is
   known, what the laptop is on instead.
-- The app shows a performance mode or level that a keyboard shortcut or other software changed
+- The app shows a performance mode that a keyboard shortcut or other software changed
   while Dynamic runs. It used to keep showing the old one.
 - The Fixed sliders start from the speed in force.
 - The CPU and GPU levels stay readable when Custom is not selected.
