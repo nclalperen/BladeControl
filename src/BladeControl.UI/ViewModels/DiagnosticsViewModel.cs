@@ -296,6 +296,12 @@ public sealed class DiagnosticsViewModel : PageViewModel
 
     public RelayCommand CopyDiagnosticsCommand { get; }
 
+    public string? CopyResult { get; }
+
+    public StatusTone CopyResultTone { get; }
+
+    public bool ShowsMessage => HasStatusMessage;
+
     public AsyncRelayCommand RefreshDiagnosticsCommand { get; }
 
     public RelayCommand ClearEventsCommand { get; }

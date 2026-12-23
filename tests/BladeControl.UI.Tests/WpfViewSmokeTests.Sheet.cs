@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -50,6 +51,74 @@ public sealed partial class WpfViewSmokeTests
 
     [TestMethod]
     public void TheWheelScrollsTheSheetAndNeverChangesAClosedDropDown() => AssertPassed("Drop-downs");
+
+    [TestMethod]
+    public void SettingsSaysWhichVersionTheAppAndTheServiceAre() => AssertPassed("About");
+
+    private static void AssertSettingsSaysWhichVersionItIs()
+    {
+        const string app = "BladeControl 0.1.8-test";
+        const string another = "The service is another version: 0.1.7. Restart Windows. If this stays, " +
+            "install BladeControl again.";
+        const string result = "Diagnostics copied to the clipboard.";
+        var fake = new FakeRuntimeUiClient();
+        fake.Status = fake.Status with { RuntimeBuild = "0.1.7+b" };
+        InTheFullWindow(fake, (full, shell) =>
+        {
+            ScrollViewer sheet = SheetOf(full);
+            sheet.ScrollToEnd();
+            Settle(full);
+            SettingsView view = View<SettingsView>(full);
+            Button button = AllDescendants(view).OfType<Button>()
+                .Single(item => Equals(item.Content, "Copy diagnostics"));
+            Button onDiagnostics = AllDescendants(View<DiagnosticsView>(full)).OfType<Button>()
+                .Single(item => Equals(item.Content, "Copy diagnostics"));
+            Assert.AreSame(onDiagnostics.Command, button.Command);
+
+            // In the order in which a screen reader comes to them.
+            string[] read = [.. Read(UIElementAutomationPeer.CreatePeerForElement(view)!)
+                .SkipWhile(name => name != "ABOUT")];
+            CollectionAssert.AreEqual(new[] { "ABOUT", app, another, "Copy diagnostics" }, read);
+            Assert.AreEqual(
+                ((SolidColorBrush)Application.Current.FindResource("WarningTextBrush")).Color,
+                ((SolidColorBrush)Text(another).Foreground).Color);
+
+            double before = TopIn(sheet, button);
+            button.Command.Execute(button.CommandParameter);
+            Settle(full);
+            Assert.AreEqual(before, TopIn(sheet, button), 0.5, "The button moved.");
+            TextBlock said = Text(result);
+            Assert.IsTrue(TopIn(sheet, said) >= before - 1, "It is above the button.");
+            Assert.IsTrue(
+                TopIn(sheet, said) + said.ActualHeight <= before + button.ActualHeight + 1,
+                "It is below the button.");
+            Assert.IsFalse(
+                AllDescendants(View<DiagnosticsView>(full)).OfType<TextBlock>()
+                    .Any(text => text.IsVisible && text.Text == result));
+
+            TextBlock Text(string words) => AllDescendants(view).OfType<TextBlock>()
+                .Single(text => text.IsVisible && text.Text == words);
+        }, Smallest, new AppVersion("0.1.8-test+a"));
+
+        static IEnumerable<string> Read(AutomationPeer peer)
+        {
+            if (peer.IsControlElement() && peer.GetName() is { Length: > 0 } name)
+            {
+                yield return name;
+            }
+
+            // Not into a button: its words are its name.
+            if (peer is ButtonAutomationPeer or ComboBoxAutomationPeer or CheckBoxAutomationPeer)
+            {
+                yield break;
+            }
+
+            foreach (string nested in (peer.GetChildren() ?? []).SelectMany(Read))
+            {
+                yield return nested;
+            }
+        }
+    }
 
     private static void AssertEveryWordBringsItsPlaceIntoView() =>
         InTheFullWindow(new FakeRuntimeUiClient(), (full, shell) =>

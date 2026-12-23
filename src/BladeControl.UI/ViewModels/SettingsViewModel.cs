@@ -21,4 +21,10 @@ public sealed class SettingsViewModel(
 
     public IReadOnlyList<CompactCloseBehavior> CloseBehaviors { get; } =
         Enum.GetValues<CompactCloseBehavior>();
+
+    public string Version { get; } = string.Empty;
+
+    public string ServiceVersion { get; } = string.Empty;
+
+    public StatusTone ServiceVersionTone { get; }
 }

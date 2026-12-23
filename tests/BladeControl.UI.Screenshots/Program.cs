@@ -176,7 +176,14 @@ internal static class Program
             ClockCheck.InspectEvents(scenario.Name, events, fake);
         connection.SetWindowOnScreen(true);
         var settings = new UiSettings { MinimizeToTray = false };
-        using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { });
+        using var shell = new ShellViewModel(
+            connection,
+            settings,
+            isDesignPreview: false,
+            _ => { },
+
+            // Not its own, or every picture would be another one with each commit.
+            new AppVersion(RuntimeUiSampleData.Build));
         using var compactModel = new CompactControlViewModel(shell);
         using var commands = new HeldCommands(fake, shell.FansThermal);
         shell.FansThermal.ShowsPoints = scenario.ShowsPoints;
@@ -329,6 +336,13 @@ internal static class Program
                 }
             }
 
+            if (scenario.ShowsAbout)
+            {
+                shell.Diagnostics.CopyDiagnosticsCommand.Execute(shell.Settings);
+                SavePlace(shell.Settings, "copied");
+                LayoutCheck.InspectWholeTexts(full, $"Settings after a copy, {scenario.Name}");
+            }
+
             SaveScaled("full");
             if (scenario.AlsoBetween)
             {
@@ -359,7 +373,10 @@ internal static class Program
                 full,
                 FullWindowPlacement.SmallestWidth,
                 FullWindowPlacement.SmallestHeight);
-            foreach (PageViewModel page in scenario.AlsoSmallest ? shell.Pages : [first])
+            PageViewModel[] small = scenario.AlsoSmallest ? [.. shell.Pages]
+                : scenario.ShowsAbout ? [first, shell.Settings]
+                : [first];
+            foreach (PageViewModel page in small)
             {
                 SavePlace(page, "smallest");
                 string place = $"{page.Key} in the smallest window, {scenario.Name}";
@@ -402,6 +419,11 @@ internal static class Program
                     }
 
                     SavePlace(first, $"{size}-at-{scale * 100:0}");
+                    if (scenario.ShowsAbout)
+                    {
+                        SavePlace(shell.Settings, $"{size}-at-{scale * 100:0}");
+                    }
+
                     if (scenario.OpensAnEvent)
                     {
                         SavePlace(shell.Diagnostics, $"{size}-at-{scale * 100:0}");

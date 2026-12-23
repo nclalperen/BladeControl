@@ -50,6 +50,11 @@ internal sealed record Scenario(
     /// <summary>Pictures both windows as Windows shows them at 150 and at 200 % too.</summary>
     public bool AlsoScaled { get; init; }
 
+    /// <summary>
+    /// Pictures Settings in the smallest window, at 150 and at 200 %, and after a copy as well.
+    /// </summary>
+    public bool ShowsAbout { get; init; }
+
     /// <summary>Goes through both windows with the Tab and arrow keys alone.</summary>
     public bool AlsoKeyboard { get; init; }
 
@@ -133,6 +138,27 @@ internal sealed record Scenario(
                 ("Monitoring", "60 s"),
                 ("Diagnostics", "Show events of kind")
             ]
+        },
+        new("version-same", null, null, ["Settings"]) { AlsoScaled = true, ShowsAbout = true },
+        new("version-other", fake => SetBuild(fake, "0.0.9+another"), null, ["Diagnostics", "Settings"])
+        {
+            AlsoScaled = true,
+            ShowsAbout = true
+        },
+        new("version-other-commit", fake => SetBuild(fake, "0.1.0+another"), null, ["Settings"])
+        {
+            AlsoScaled = true,
+            ShowsAbout = true
+        },
+        new("version-none", fake => SetBuild(fake, null), null, ["Settings"])
+        {
+            AlsoScaled = true,
+            ShowsAbout = true
+        },
+        new("version-offline", fake => fake.IsOnline = false, null, ["Settings"])
+        {
+            AlsoScaled = true,
+            ShowsAbout = true
         },
         new("custom", fake => SetPerformance(fake, "Custom"), null, ["Diagnostics"])
         {
@@ -1039,6 +1065,9 @@ internal sealed record Scenario(
             };
         }
     }
+
+    private static void SetBuild(FakeRuntimeUiClient fake, string? build) =>
+        fake.Status = fake.Status with { RuntimeBuild = build };
 
     private static void SetFixed(FakeRuntimeUiClient fake)
     {

@@ -38,8 +38,10 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         RuntimeConnection connection,
         UiSettings settings,
         bool isDesignPreview,
-        Action<string>? copyToClipboard = null)
+        Action<string>? copyToClipboard = null,
+        AppVersion? appVersion = null)
     {
+        _ = appVersion;
         Connection = connection ?? throw new ArgumentNullException(nameof(connection));
         ArgumentNullException.ThrowIfNull(settings);
         IsDesignPreview = isDesignPreview;

@@ -9,6 +9,9 @@ namespace BladeControl.UI.Ipc;
 /// </summary>
 public static class RuntimeUiSampleData
 {
+    /// <summary>The build the sample service reports.</summary>
+    public const string Build = "0.1.0+sample";
+
     /// <summary>Where Dynamic acts on the CPU.</summary>
     public static HandoverLimits CpuLimits { get; } = new(90, 95, 100);
 
@@ -207,7 +210,7 @@ public static class RuntimeUiSampleData
             TelemetryHealth: health,
             Scheduler: cycles,
             SchedulerHealth: schedulerHealth ?? SchedulerHealth(cycles),
-            RuntimeBuild: "0.1.0+sample",
+            RuntimeBuild: Build,
             LastRazerWatchdogState: watchdog,
             LastRazerWatchdogObservedAt: watchdog is null ? null : DateTimeOffset.UtcNow,
             LastFailureReason: lastFailureReason,
