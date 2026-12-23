@@ -110,9 +110,9 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   High, the old, lower limits still counted for 5 to 15 seconds, so Dynamic could end at 77 °C and lock
   fan control. Now the higher limits count at once if the GPU reports them right after the change.
   Tested with a simulated laptop only.
-- **A CPU that gets hot for a moment, or one temperature that is missing, right after a change made in
-  BladeControl no longer ends Dynamic.** Heat that lasts still does. Tested with a simulated laptop
-  only.
+- **A CPU that gets hot for a moment but stays below 100 °C, or one temperature that is missing, right
+  after a change made in BladeControl no longer ends Dynamic.** Heat that lasts still does, and so does
+  a single CPU reading of 100 °C or more, at once. Tested with a simulated laptop only.
 - **When other software has given both fans back to the laptop, Dynamic ends without writing to them**,
   also when a change of the fan speed is the first to notice. In that case it used to count as an
   emergency, and BladeControl tried to write to the fans once more. Fan control still stays locked
