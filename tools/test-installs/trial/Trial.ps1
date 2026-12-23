@@ -36,13 +36,19 @@ function Case {
 
 # --- Counting the starts of msiexec -----------------------------------------------------------
 # Windows itself writes every start of a program into its security log. The script has no part in it.
+$lastRecord = [long]0
 function Get-LastRecord {
     # A program started now must be in the log before the log is complete up to now.
+    $since = (Get-Date).AddSeconds(-1)
     $mark = Start-Process "$system\hostname.exe" -PassThru -Wait -WindowStyle Hidden
     $id = '0x{0:x}' -f $mark.Id
     foreach ($try in 1..100) {
         $found = Get-WinEvent -FilterXPath "*[System[EventID=4688] and EventData[Data[@Name='NewProcessId']='$id']]" -LogName Security -MaxEvents 1 -ErrorAction SilentlyContinue
-        if ($found -and $found.Properties[5].Value -like '*\hostname.exe') { return [long]$found.RecordId }
+        # Windows gives a number again after a while: an older program with the same one does not count.
+        if ($found -and $found.Properties[5].Value -like '*\hostname.exe' -and $found.TimeCreated -ge $since -and $found.RecordId -gt $lastRecord) {
+            $script:lastRecord = [long]$found.RecordId
+            return $lastRecord
+        }
         Start-Sleep -Milliseconds 100
     }
     throw 'Windows does not write down the starts of programs.'
@@ -75,6 +81,12 @@ function New-Package {
     if ($Version -and -not $Product) { $Product = [guid]::NewGuid().ToString('B').ToUpperInvariant() }
     foreach ($pair in @('ProductCode', $Product), @('ProductVersion', $Version), @('UpgradeCode', $Upgrade)) {
         if ($pair[1]) { $changes += "UPDATE ``Property`` SET ``Value`` = '$($pair[1])' WHERE ``Property`` = '$($pair[0])'" }
+    }
+    if ($Version) {
+        # The package also says in a table which versions it replaces and which are newer.
+        $changes += 'DELETE FROM `Upgrade`'
+        $changes += "INSERT INTO ``Upgrade`` (``UpgradeCode``, ``VersionMax``, ``Attributes``, ``ActionProperty``) VALUES ('{559D53D0-73B9-5170-83FA-FA86F23A55EE}', '$Version', 513, 'WIX_UPGRADE_DETECTED')"
+        $changes += "INSERT INTO ``Upgrade`` (``UpgradeCode``, ``VersionMin``, ``Attributes``, ``ActionProperty``) VALUES ('{559D53D0-73B9-5170-83FA-FA86F23A55EE}', '$Version', 2, 'WIX_DOWNGRADE_DETECTED')"
     }
     foreach ($change in $changes) {
         $view = Invoke-Com $database 'OpenView' @($change)
@@ -306,6 +318,8 @@ Case 'no command contains a restart' 'every one has /qn /norestart; no shutdown.
     ($ofScript.Count -ge 5 -and -not @($ofScript | Where-Object { $_ -notmatch ' /qn /norestart ' -or $_ -match 'forcerestart|promptrestart' }).Count -and -not $shutdowns.Count -and -not $restarts.Count)
 
 Step 'Result'
+# Without this file the workflow is red: a trial that is broken off must not look like a good one.
+Set-Content "$In\finished.txt" "$cases"
 Write-Host "$cases cases, $($failed.Count) not as expected."
 if ($failed.Count) { $failed | ForEach-Object { Write-Host "::error::Not as expected: $_" }; exit 1 }
 exit 0

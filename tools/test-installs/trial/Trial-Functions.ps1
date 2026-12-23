@@ -118,12 +118,13 @@ Refused 'another product in the zip' 'The installer is not one of BladeControl' 
 Use-Saved $design
 [IO.File]::Delete("$request\request.zip")
 Refused 'no file' 'There is no request.zip' "$design #"
-$secret = "$In\made\elsewhere.zip"; Copy-Item $good $secret
+$secret = "$trap\elsewhere.zip"; Copy-Item $good $secret
 & $env:ComSpec /c mklink "$request\request.zip" $secret | Out-Null
 Case 'trap: the link works for a normal look' 'the bytes from elsewhere' "$((Get-FileHash "$request\request.zip").Hash -eq (Get-FileHash $secret).Hash)" ((Get-FileHash "$request\request.zip").Hash -eq (Get-FileHash $secret).Hash)
 Refused 'a link as request.zip' 'is a link, or lies in another place' "$design #"
 [IO.File]::Delete("$request\request.zip")
 & $env:ComSpec /c mklink /H "$request\request.zip" $secret | Out-Null
+Case 'trap: the hard link works for a normal look' 'the bytes from elsewhere' "$(Test-Path "$request\request.zip")" (Test-Path "$request\request.zip")
 Refused 'a second name (hard link) as request.zip' 'is a link, or lies in another place' "$design #"
 [IO.File]::Delete("$request\request.zip"); [IO.File]::Delete("$request\request.txt"); Invoke-Poll $opening
 [IO.Directory]::Delete($request, $true)
@@ -194,6 +195,10 @@ function Put {
     $number = Step-Number
     try { $result = Invoke-CheckedBuild $opening $build $number } catch { $result = "Refused: $($_.Exception.Message)" }
     Write-Answer $number "run $Run" $build $result
+    if ($result -like 'Not installed*') {
+        $text = [IO.File]::ReadAllLines("$LogFolder\install-$Run-$number.log")
+        $text | Select-String -SimpleMatch 'Return value 3' -Context 4, 0 | Select-Object -First 1 | ForEach-Object { $_.Context.PreContext } | ForEach-Object { Write-Host "    log: $_" }
+    }
     $script:now = @(Get-Starts $from (Get-LastRecord))
     $script:lines = @(Get-Lines).Count - $count
     $script:put = $build.product
@@ -260,9 +265,14 @@ Set-ItemProperty $session PendingFileRenameOperations ([string[]]($pending + '\?
 Refused 'back while Windows has work in the folder' 'Windows still has work for its next start' 'back #'
 if ($pending.Count) { Set-ItemProperty $session PendingFileRenameOperations ([string[]]$pending) -Type MultiString } else { Remove-ItemProperty $session PendingFileRenameOperations }
 # A file that another program holds open: Windows Installer can only replace it at the next start.
-$held = [IO.File]::Open("$folder\LICENSE.txt", 'Open', 'Read', 'Read')
+# The holder runs as SYSTEM outside this session: Windows Installer would end one inside it.
+$hold = "`$f = [IO.File]::Open('$folder\LICENSE.txt', 'Open', 'Read', 'Read'); Set-Content '$trap\held.txt' 'x'; Start-Sleep 900"
+$action = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -EncodedCommand $([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($hold)))"
+Register-ScheduledTask -TaskName TrialHolder -Action $action -User SYSTEM | Out-Null
+Start-ScheduledTask -TaskName TrialHolder
+Wait-For { Test-Path "$trap\held.txt" } 30 | Out-Null
 $line = Put (New-Package $genuine 'copy7' '0.90.7') '907'
-$held.Dispose()
+Stop-ScheduledTask -TaskName TrialHolder
 Case 'a file in use' 'Installed (3010), Windows wants a restart' "$line; work in our folder: $(Test-WorkForNextStart)" ($line -like '*Installed (3010). Windows wants a restart*')
 $line = Put (New-Package $genuine 'copy8' '0.90.8') '908'
 Case 'a new build after 3010' 'refused, 0 starts' "$line; $($now.Count) starts" ($line -like '*Windows wants a restart. No new build*' -and $now.Count -eq 0)

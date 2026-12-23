@@ -89,4 +89,10 @@ jobs:
 
       - name: Trial
         shell: cmd
-        run: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\test-installs\trial\Trial.ps1 -In "%CD%\in"
+        run: |
+          C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\test-installs\trial\Trial.ps1 -In "%CD%\in"
+          if errorlevel 1 exit /b 1
+
+      - name: The trial came to its end
+        shell: bash
+        run: test -s in/finished.txt
