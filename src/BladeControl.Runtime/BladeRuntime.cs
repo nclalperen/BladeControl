@@ -142,6 +142,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     private readonly ITelemetryProvider _diagnosticTelemetry;
     private readonly IRuntimeHardwareController _hardware;
     private readonly IRuntimeOwnershipGate _ownershipGate;
+    private readonly IEmergencyLock? _emergencyLock;
     private readonly IRuntimeClock _clock;
     private readonly ThermalProfile _profile;
     private readonly TimeSpan _watchdogInterval;
@@ -275,6 +276,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             throw new ArgumentNullException(nameof(diagnosticTelemetry));
         _hardware = hardware ?? throw new ArgumentNullException(nameof(hardware));
         _ownershipGate = ownershipGate ?? throw new ArgumentNullException(nameof(ownershipGate));
+        _emergencyLock = emergencyLock;
         _clock = clock ?? new SystemRuntimeClock();
         _profile = profile ?? BuiltInThermalProfiles.Default;
         _watchdogInterval = watchdogInterval ?? DefaultWatchdogInterval;
@@ -330,6 +332,16 @@ public sealed class BladeRuntime : IAsyncDisposable
             _initialized = true;
         }
 
+        // The fans first: what an earlier emergency left behind must not delay them.
+        bool laptopHasTheFans = GiveBackFansLeftInManual();
+        LockAgainAfterAnEarlierEmergency(laptopHasTheFans);
+        return laptopHasTheFans;
+    }
+
+    /// <summary>Reads the laptop at the start of the service, and gives it its fans back.</summary>
+    /// <returns>True if both fans were read in Auto. Otherwise the runtime is faulted.</returns>
+    private bool GiveBackFansLeftInManual()
+    {
         RuntimeRazerModeState startupState;
         try
         {
@@ -420,6 +432,76 @@ public sealed class BladeRuntime : IAsyncDisposable
         return succeeded;
     }
 
+    /// <summary>
+    /// Locks this start too if there was an emergency since Windows started.
+    /// </summary>
+    private void LockAgainAfterAnEarlierEmergency(bool laptopHasTheFans)
+    {
+        string? reason;
+        try
+        {
+            reason = _emergencyLock?.Read();
+        }
+        catch (Exception exception)
+        {
+            AddEvent((sequence, timestamp) => new RecoveryResultEvent(
+                sequence,
+                timestamp,
+                "Whether there was an emergency since Windows started could not be read, so fan " +
+                $"control is not locked: {exception.Message}",
+                false));
+            return;
+        }
+
+        if (reason is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            reason = "The cause is not known any more.";
+        }
+
+        lock (_sync)
+        {
+            _emergencyLatched = true;
+            _emergencyReason = reason;
+            if (laptopHasTheFans)
+            {
+                _state = RuntimeState.EmergencyHandoff;
+                _emergencyStatus = DescribeCompletedHandoff(
+                    _lastWatchdog!.Zone1PerformanceMode,
+                    reason);
+            }
+            else
+            {
+                // The start has already said what went wrong, and the state stays Faulted.
+                _emergencyStatus = $"Locked by an earlier emergency: {reason}";
+            }
+        }
+    }
+
+    /// <summary>
+    /// Has the next start of the service lock too. Only called once the handover is over.
+    /// </summary>
+    private void SaveEmergencyLock()
+    {
+        try
+        {
+            _emergencyLock?.Save(_emergencyReason ?? string.Empty);
+        }
+        catch (Exception exception)
+        {
+            AddEvent((sequence, timestamp) => new RecoveryResultEvent(
+                sequence,
+                timestamp,
+                "The emergency lock could not be saved, so it ends when the service starts anew: " +
+                exception.Message,
+                false));
+        }
+    }
+
     public void StartThermalControl()
     {
         ThrowIfDisposed();
@@ -442,7 +524,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                 if (_emergencyLatched)
                 {
                     throw new RuntimeOwnershipException(
-                        "This runtime experienced an emergency and cannot re-enter Manual mode. Restart the runtime first.");
+                        "This runtime experienced an emergency and cannot re-enter Manual mode. Restart Windows first.");
                 }
 
                 if (_standaloneManualOriginal is not null)
@@ -647,7 +729,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                     // The laptop has the fans after all. That ends the fault, not the lock.
                     _state = RuntimeState.EmergencyHandoff;
                     _emergencyStatus = DescribeCompletedHandoff(
-                        controller.FinalState!,
+                        controller.FinalState!.Zone1PerformanceMode,
                         _emergencyReason);
                 }
                 else if (confirmedNow ||
@@ -672,6 +754,11 @@ public sealed class BladeRuntime : IAsyncDisposable
                 timestamp,
                 result.Message,
                 _sessionId));
+            if (confirmedNow && _emergencyLatched)
+            {
+                SaveEmergencyLock();
+            }
+
             return result;
         }
         finally
@@ -1100,6 +1187,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                     timestamp,
                     decision.Reason,
                     auto));
+                SaveEmergencyLock();
                 return false;
             }
 
@@ -1549,7 +1637,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         _emergencyLatched = true;
         _emergencyReason = reason;
         _emergencyStatus = auto
-            ? DescribeCompletedHandoff(_controller.FinalState!, reason)
+            ? DescribeCompletedHandoff(_controller.FinalState!.Zone1PerformanceMode, reason)
             : $"Emergency handoff to firmware Auto failed: {reason}";
         lock (_sync)
         {
@@ -1570,12 +1658,13 @@ public sealed class BladeRuntime : IAsyncDisposable
             timestamp,
             _emergencyStatus,
             auto));
+        SaveEmergencyLock();
         return false;
     }
 
     /// <summary>The interface reads the mode and the cause out of this sentence.</summary>
-    private static string DescribeCompletedHandoff(ThermalMachineState state, string? reason) =>
-        $"Emergency handoff to {state.Zone1PerformanceMode} + Auto completed: {reason}";
+    private static string DescribeCompletedHandoff(RazerPerformanceMode mode, string? reason) =>
+        $"Emergency handoff to {mode} + Auto completed: {reason}";
 
     private async ValueTask EmergencyFromUnexpectedExceptionAsync(Exception exception)
     {
@@ -1735,8 +1824,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <para>Fan operations keep the strict gate. Those would take the fans from the controller
     /// that is actively driving them, which is a different thing entirely.</para>
     /// <para>The transitional and broken states are still refused: mid-start and mid-stop the
-    /// ownership picture is being rewritten, and after an emergency or a fault the runtime is
-    /// deliberately inert until someone restarts it.</para>
+    /// ownership picture is being rewritten, and the runtime is deliberately inert after an
+    /// emergency until Windows restarts, and after a fault until the service does.</para>
     /// </remarks>
     private void EnsurePerformanceOperationAllowed()
     {

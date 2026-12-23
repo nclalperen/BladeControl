@@ -397,10 +397,13 @@ release cycle for a layering improvement with no safety consequence.
   and its driver is Authenticode-verified before its readings are trusted. Removing it disables
   closed-loop thermal control; it does not disable the rest of the application.
 - **Elevation is required** for service control and installation, as for any Windows service.
-- **An emergency handoff locks fan control until the service starts anew.** Normally that needs a
-  person. This is intentional — an automatic retry after a thermal emergency is how you get a loop.
-  The exception: if the service itself fails after an emergency, Windows starts it again without
-  the lock. Dynamic still does not resume on its own; someone has to start it.
+- **An emergency handoff locks fan control and performance changes until Windows restarts.** This is
+  intentional — an automatic retry after a thermal emergency is how you get a loop. Restarting the
+  service or updating BladeControl does not end the lock, and neither does "Shut down" while Windows'
+  fast startup is on. The exception: if the lock could not be saved or read, which the event list
+  then says, or if the service dies before saving it, a new start of the service is open. Dynamic
+  still does not resume on its own; someone has to start it. That "Restart" ends the lock and "Shut
+  down" keeps it follows from how Windows treats such a registry key; it has not been tried here.
 - The MSI installs the service, GUI and diagnostic CLI. The portable archive also carries the
   CLI under `Diagnostics\`; neither package adds it to the machine-wide `PATH`. The shipped
   command surface is not read-only: it includes direct hardware writes and self-tests as well

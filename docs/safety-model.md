@@ -298,12 +298,24 @@ If the laptop cannot be read first, Auto is normally still written once, and a r
 (`AFailedWatchdogReadStillWritesAuto`).
 
 The runtime latches in that state and will not resume on its own
-(`EmergencyHandoffDoesNotAutomaticallyRestartThermalControl`). The lock stays until the
-service starts anew, which normally needs a person. If the emergency handoff itself was not confirmed,
-the state is `Faulted`. A later Stop that works turns that into `EmergencyHandoff`, and the lock stays
-(`AStopThatWorksAfterAnEmergencyKeepsTheLock`). If the service itself fails after an emergency, Windows
-normally starts it again, without the lock, but may leave it stopped if it keeps failing. Dynamic then
-normally stays off until someone starts it.
+(`EmergencyHandoffDoesNotAutomaticallyRestartThermalControl`). The lock stays until Windows restarts.
+If the emergency handoff itself was not confirmed, the state is `Faulted`. A later Stop that works
+turns that into `EmergencyHandoff`, and the lock stays (`AStopThatWorksAfterAnEmergencyKeepsTheLock`).
+
+A new start of the service is locked again for the same reason, whether the service failed, was
+restarted by hand or was updated (`ANewStartAfterAnEmergencyIsLockedForTheSameReason`). It first gives
+back a fan it finds in Manual. If it cannot read the laptop or give the fans back, it is `Faulted`,
+with the lock (`AStartThatFailsKeepsTheLockAsWell`). If the service itself fails, Windows normally
+starts it again, but may leave it stopped if it keeps failing.
+
+The service remembers the lock in a registry key that Windows keeps only in memory and drops when it
+restarts (`TheKeyIsOneThatARestartOfWindowsRemoves` shows the kind of key; no restart was tried).
+Nothing else is stored. The fans are handed over before the key is written
+(`TheFansAreHandedOverBeforeAnythingIsSaved`). If it cannot be written or read, the handover and the
+start work all the same, the event list says so, and the next start or this one is open
+(`AKeyThatCannotBeWrittenChangesNothingButTheEventList`,
+`AKeyThatCannotBeReadLeavesTheStartAsItIsToday`). A fault without an emergency, and fans taken by other
+software, still lock only the running service (`ANewStartAfterAnythingElseIsOpen`).
 
 ---
 

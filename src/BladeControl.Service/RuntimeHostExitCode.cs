@@ -11,8 +11,8 @@ namespace BladeControl.Service;
 /// a host that could not start, or could not keep running, is a failure.</para>
 /// <para>Getting this wrong has teeth: the SCM recovery policy starts the service again when it
 /// stops with a non-zero code, twice at most. Classifying a session state as process failure
-/// would turn a safe handoff into restarts that grab and release the hardware, and that clear
-/// the emergency lock.</para>
+/// would turn a safe handoff into restarts that grab and release the hardware. They would not
+/// open the emergency lock, which normally stays until Windows restarts.</para>
 /// </remarks>
 public static class RuntimeHostExitCode
 {
