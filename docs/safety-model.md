@@ -83,8 +83,9 @@ A GPU with no validated signature, or one whose derived limits no longer reprodu
 Limits are discovered afresh at **every** qualification, because the anchor follows the
 performance mode. A discovery that fails leaves no limits; the previous numbers are never kept as
 a substitute, since they may describe a mode the machine has already left. One discovery reads
-the driver up to three times, because the temperature can change between the two readings the
-limits are derived from. Each attempt has to match a validated signature exactly.
+the driver up to three times, with a short pause (0.15 seconds) after a try that failed, because the
+temperature can change between the two readings the limits are derived from. Each attempt has to
+match a validated signature exactly.
 
 There is deliberately no generic fallback. BladeControl previously handed off at a hard-coded
 80 °C; on the reference RTX 4090 Laptop GPU that turned out to be the temperature at which the
@@ -125,13 +126,19 @@ does not move it to Balanced — and changing mode during a session changes the 
 - The ladder relaxes only when a second discovery, at least five seconds later, reports the same
   limits. How quickly the driver follows a mode change has not been measured, so one reading is
   not trusted to raise a threshold.
-- If the new mode does not qualify, the fans go back to firmware Auto and the emergency latch is
-  set, exactly as if it had failed to qualify at the start.
+- If a discovery finds good temperatures but no limits, the session goes on and asks again at least
+  five seconds later. The two readings behind the limits can be one degree apart, and then they
+  match no signature. Such an answer is never used. After a change of mode the lower row applies
+  meanwhile; while limits are being confirmed, the ones in force stay. The third such discovery in
+  a row ends the session as below. Good limits start the count anew.
+- If the new mode does not qualify for any other reason, the fans go back to firmware Auto and the
+  emergency latch is set, exactly as if it had failed to qualify at the start.
 
 A session that has just started treats its first reading the same way, since the mode may have been
 changed a moment earlier. Outside Balanced it uses the lower row until a second reading confirms
 the limits. In Balanced it uses what was reported at once: no other mode has higher limits, so
-nothing left over from one can be too high.
+nothing left over from one can be too high. If that second reading finds no limits, the same rule
+applies: the limits in force stay, and it is asked for again up to twice.
 
 See [known limitations](known-limitations.md).
 

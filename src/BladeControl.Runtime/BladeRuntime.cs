@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using BladeControl.Razer;
 using BladeControl.Telemetry;
 using BladeControl.Thermal;
@@ -164,6 +165,12 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </summary>
     private GpuThermalLimits? _unconfirmedGpuLimits;
     private TimeSpan _unconfirmedGpuLimitsAt;
+
+    /// <summary>How many looks in a row without limits a session puts up with.</summary>
+    private const int GpuLimitSlipsAllowed = 2;
+
+    /// <summary>Looks in a row that found good temperatures but no GPU limits.</summary>
+    private int _gpuLimitSlips;
 
     /// <summary>
     /// True when a performance change may have taken effect without being read back, so the
@@ -405,6 +412,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                 // keeps discovery off the telemetry path.
                 _sessionGpuLimits = qualification.GpuThermalLimits;
                 _unconfirmedGpuLimits = null;
+                _gpuLimitSlips = 0;
                 _performanceStateUncertain = false;
                 _controller = new ThermalRuntimeController(
                     _telemetryAdapter,
@@ -1196,6 +1204,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// the ladder uses the stricter of old and new at every rung, because either set may be the
     /// one the driver is enforcing. Ladder counters and hysteresis are preserved: a GPU sitting
     /// at its slowdown limit a moment ago is still there under a different ceiling.</para>
+    /// <para>A look that finds no limits is repeated, see <see cref="IsGpuLimitSlip"/>. Nothing is
+    /// known about the new mode until then, so the strictest limits known for the part
+    /// apply.</para>
     /// <para>It still fails closed. If the new mode does not qualify — an anchor nobody has
     /// validated, telemetry gone — there are no thresholds to run against and the fans go back to
     /// firmware, which is the one case that genuinely warrants a handoff.</para>
@@ -1216,15 +1227,23 @@ public sealed class BladeRuntime : IAsyncDisposable
                 : $"Stopping will restore the state from before the change: {rejection}.";
         }
 
-        if (!TryDiscoverGpuLimits(change, out GpuThermalLimits? discovered, out string reasons))
+        if (!TryDiscoverGpuLimits(change, out ThermalOwnershipQualification? look))
         {
             return false;
         }
 
-        if (discovered is null || reasons.Length > 0)
+        if (IsGpuLimitSlip(look, out GpuThermalLimits? strictest))
+        {
+            TightenGpuLimits(strictest);
+            AddGpuLimitSlipEvent(look, $"{change}. ", $" {restoration}");
+            return true;
+        }
+
+        if (look.GpuThermalLimits is not { } discovered || !look.ThermalOwnershipReady)
         {
             return EmergencyHandoff(
-                $"{change}, and the new state does not qualify for thermal ownership: {reasons}");
+                $"{change}, and the new state does not qualify for thermal ownership: " +
+                string.Join(" ", look.Reasons));
         }
 
         TightenGpuLimits(discovered);
@@ -1242,7 +1261,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// Asks for the limits a second time, and only then lets the ladder relax to them.
     /// </summary>
     /// <remarks>
-    /// A discovery that finds no limits hands off like any other. One that finds limits while the
+    /// A discovery that finds no limits leaves the ones in force as they are and is repeated, see
+    /// <see cref="IsGpuLimitSlip"/>; after that it hands off. One that finds limits while the
     /// machine is too hot to <i>start</i> a session does not: the running ladder is already
     /// answering that heat, under the stricter limits, and confirmation simply waits. If the
     /// ladder already uses the limits that were found, there is nothing to wait for.
@@ -1250,20 +1270,25 @@ public sealed class BladeRuntime : IAsyncDisposable
     private bool ConfirmGpuLimits()
     {
         const string Confirmation = "GPU thermal limits were being confirmed";
-        if (!TryDiscoverGpuLimits(
-                Confirmation,
-                out GpuThermalLimits? discovered,
-                out string reasons))
+        if (!TryDiscoverGpuLimits(Confirmation, out ThermalOwnershipQualification? look))
         {
             return false;
         }
 
-        if (discovered is null)
+        if (IsGpuLimitSlip(look, out _))
         {
-            return EmergencyHandoff($"{Confirmation} and are no longer available: {reasons}");
+            _unconfirmedGpuLimitsAt = _clock.MonotonicNow;
+            AddGpuLimitSlipEvent(look);
+            return true;
         }
 
-        bool mayAdopt = reasons.Length == 0 || discovered == _sessionGpuLimits;
+        if (look.GpuThermalLimits is not { } discovered)
+        {
+            return EmergencyHandoff(
+                $"{Confirmation} and are no longer available: {string.Join(" ", look.Reasons)}");
+        }
+
+        bool mayAdopt = look.ThermalOwnershipReady || discovered == _sessionGpuLimits;
         if (!mayAdopt || discovered != _unconfirmedGpuLimits)
         {
             TightenGpuLimits(discovered);
@@ -1281,30 +1306,75 @@ public sealed class BladeRuntime : IAsyncDisposable
         return true;
     }
 
-    /// <summary>Runs a full qualification and reports the limits it found.</summary>
-    /// <param name="reasons">Why the machine does not qualify, or empty when it does.</param>
+    /// <summary>Runs a full qualification, which looks for the limits.</summary>
     /// <returns>False when the attempt threw and the fans have been handed back.</returns>
     private bool TryDiscoverGpuLimits(
         string context,
-        out GpuThermalLimits? limits,
-        out string reasons)
+        [NotNullWhen(true)] out ThermalOwnershipQualification? look)
     {
         try
         {
-            ThermalOwnershipQualification qualification =
-                _controlTelemetry.QualifyThermalOwnership();
-            limits = qualification.GpuThermalLimits;
-            reasons = qualification.ThermalOwnershipReady
-                ? string.Empty
-                : string.Join(" ", qualification.Reasons);
+            look = _controlTelemetry.QualifyThermalOwnership();
             return true;
         }
         catch (Exception exception)
         {
-            limits = null;
-            reasons = exception.Message;
-            return EmergencyHandoff($"{context}, and discovery failed: {exception.Message}");
+            look = null;
+            _ = EmergencyHandoff($"{context}, and discovery failed: {exception.Message}");
+            return false;
         }
+    }
+
+    /// <summary>
+    /// True for a look with good temperatures and no GPU limits, unless it is the third in a row.
+    /// </summary>
+    /// <param name="strictest">The strictest limits known for the part.</param>
+    /// <remarks>
+    /// <para>The limits are worked out from two driver readings that can be a degree apart. Such
+    /// an answer is never used, but it says nothing against the laptop either, so the session goes
+    /// on under limits it already trusts and asks again.</para>
+    /// <para>Good limits start the count anew. A part with no known limits, a temperature that
+    /// does not qualify or an unsafe driver is not a slip.</para>
+    /// </remarks>
+    private bool IsGpuLimitSlip(
+        ThermalOwnershipQualification look,
+        [NotNullWhen(true)] out GpuThermalLimits? strictest)
+    {
+        strictest = null;
+        if (look.GpuThermalLimits is not null)
+        {
+            _gpuLimitSlips = 0;
+            return false;
+        }
+
+        strictest = ValidatedGpuThermalSignatures.StrictestFor(look.Capabilities.SelectedGpu?.Name);
+        return strictest is not null &&
+            look.CpuProviderProvenanceSafe &&
+            look.CpuPackageTemperatureHealthy &&
+            look.GpuTemperatureHealthy &&
+            look.GpuSelectionDeterministic &&
+            look.RazerHidAvailable &&
+            ++_gpuLimitSlips <= GpuLimitSlipsAllowed;
+    }
+
+    private void AddGpuLimitSlipEvent(
+        ThermalOwnershipQualification look,
+        string before = "",
+        string after = "")
+    {
+        // The reason is worded for a refused start. Here the session has written to the laptop.
+        string reason = look.GpuThermalLimitDiagnostic.Replace(
+            " No SET was sent.",
+            string.Empty,
+            StringComparison.Ordinal);
+        AddEvent((sequence, timestamp) => new RecoveryResultEvent(
+            sequence,
+            timestamp,
+            $"{before}GPU thermal limits could not be established (attempt {_gpuLimitSlips} of " +
+            $"{GpuLimitSlipsAllowed + 1}). In force until they are: " +
+            $"{_sessionGpuLimits!.Describe()}. The session continues and asks again.{after} " +
+            $"Reason: {reason}",
+            true));
     }
 
     /// <summary>
