@@ -163,7 +163,7 @@ internal static partial class Program
         string mode = profile!.PerformanceMode.ToString();
         try
         {
-            // Only so that it can be told afterwards whether Dynamic ended.
+            // Only so that it can be told afterwards whether Dynamic or Fixed ended.
             RuntimeStatusDto? before = await ReadStatusAsync().ConfigureAwait(false);
             RuntimeIpcResponse applied = await ipc.SendAsync(
                 RuntimeIpcOperation.ApplyPerformanceProfile,
@@ -187,8 +187,8 @@ internal static partial class Program
                     : $"Performance apply failed: {failure}");
             }
 
-            // A change made while Dynamic runs can be taken and still end it, when the GPU's
-            // limits in the new state are not known.
+            // A change made while Dynamic runs or Fixed is watched can be taken and still end it,
+            // when the GPU's limits in the new state are not known.
             RuntimeStatusDto? status = await ReadStatusAsync().ConfigureAwait(false);
             bool stopped = status?.State is "EmergencyHandoff" or "Faulted";
             if (stopped)
@@ -213,13 +213,25 @@ internal static partial class Program
                     : "Restart Windows. Choose Restart, not Shut down.");
             }
 
-            // After a pause of the laptop Dynamic can end without a lock.
-            bool dynamicEnded = before?.State is "Running" && status?.State is "Stopped";
-            if (dynamicEnded)
+            // After a pause of the laptop either of them can end without a lock.
+            string? ended = null;
+            if (status?.State is "Stopped")
+            {
+                ended = before switch
+                {
+                    { State: "Running" } => "Dynamic",
+                    { FixedProtection.IsWatching: true } when
+                        status is { FixedProtection.IsWatching: false, StopWouldHandOver: false } =>
+                        "Fixed",
+                    _ => null
+                };
+            }
+
+            if (ended is not null)
             {
                 error.WriteLine(
                     (failure is null ? "The service applied the change, but " : string.Empty) +
-                    "Dynamic ended. The laptop has the fans. Nothing is locked.");
+                    $"{ended} ended. The laptop has the fans. Nothing is locked.");
             }
 
             PerformanceStateDto? state = status?.PerformanceAfterEmergency;
@@ -238,7 +250,7 @@ internal static partial class Program
             }
 
             output.WriteLine($"Read back: {DescribePerformance(state)}");
-            if (failure is not null || stopped || dynamicEnded)
+            if (failure is not null || stopped || ended is not null)
             {
                 return 1;
             }
@@ -392,15 +404,18 @@ internal static partial class Program
     {
         ArgumentNullException.ThrowIfNull(status);
         ArgumentNullException.ThrowIfNull(output);
-        // Only a Running session produces current readings. Every other state — Stopped,
-        // Faulted, EmergencyHandoff — is showing what was last observed, however long ago.
+        // Only a session with a loop produces current readings: Dynamic, whose state is Running,
+        // or a Fixed that is watched, whose state is Stopped. Everything else is showing what was
+        // last observed, however long ago.
         //
         // Testing for Stopped alone was actively misleading after an emergency handoff: the
         // runtime had returned the fans to firmware Auto, and the report still announced
         // "Current watchdog observation: Balanced + Manual", which reads as BladeControl
         // still owning the fans. The most important moment to be truthful about ownership is
         // the moment ownership has just changed.
-        bool live = status.State.Equals(nameof(RuntimeState.Running), StringComparison.Ordinal);
+        bool fixedIsWatched = status.FixedProtection is { IsWatching: true };
+        bool live = fixedIsWatched ||
+            status.State.Equals(nameof(RuntimeState.Running), StringComparison.Ordinal);
         string sessionPrefix = live ? "Current session" : "Last session";
         bool stopped = !live;
 
@@ -408,8 +423,14 @@ internal static partial class Program
         output.WriteLine("Runtime state");
         output.WriteLine($"  Build                  {status.RuntimeBuild ?? "not reported"}");
         output.WriteLine($"  State                  {status.State}");
-        output.WriteLine($"  Session ID             {status.SessionId?.ToString() ?? "<none>"}");
+
+        // Only Dynamic has one. With Fixed it is still that of the last Dynamic.
+        string? session = fixedIsWatched ? null : status.SessionId?.ToString();
+        output.WriteLine($"  Session ID             {session ?? "<none>"}");
         output.WriteLine($"  Profile                {status.CurrentProfile ?? "<none>"}");
+
+        output.WriteLine();
+        PrintFixedProtection(status, output);
 
         output.WriteLine();
         output.WriteLine(stopped
@@ -487,6 +508,52 @@ internal static partial class Program
         output.WriteLine($"  Retained trace entries {status.RetainedThermalTraceCount}");
         output.WriteLine($"  Last failure           {status.LastFailureReason ?? "<none>"}");
         output.WriteLine($"  Emergency status       {status.EmergencyStatus ?? "<none>"}");
+    }
+
+    /// <summary>Says whether the temperatures are watched while Fixed is on.</summary>
+    private static void PrintFixedProtection(RuntimeStatusDto status, TextWriter output)
+    {
+        output.WriteLine("Fixed");
+        if (status.FixedProtection is not { } protection)
+        {
+            output.WriteLine("  Heat protection        not reported by this runtime");
+            return;
+        }
+
+        if (protection.IsWatching)
+        {
+            string chip = protection.RaisedBecause is FixedProtection.Both
+                ? "CPU and the GPU"
+                : protection.RaisedBecause ?? "heat";
+            output.WriteLine("  Heat protection        on");
+            output.WriteLine(
+                $"  Chosen speeds          fan 1 {protection.ChosenFan1Rpm} RPM, " +
+                $"fan 2 {protection.ChosenFan2Rpm} RPM");
+            output.WriteLine(protection.RaisedToRpm is { } raised
+                ? $"  Raised by heat         both fans to {raised} RPM, because of the {chip}"
+                : "  Raised by heat         no");
+            return;
+        }
+
+        // After a write or a handover that the laptop did not confirm, nobody looks any more. If a
+        // stop has nothing to hand over, the laptop has the fans.
+        bool mayBeOn = status.StopWouldHandOver &&
+            (status.CurrentProfile is "Fan/Fixed" || protection.EndedBecause is not null);
+        output.WriteLine("  Heat protection        " + (mayBeOn
+            ? "off. Fixed may still be on, and nobody watches the temperatures. " +
+                "Give the fans back: runtime stop-thermal"
+            : status.State is "Stopped" or "Running"
+                ? "off (Fixed is not on)"
+                : "off"));
+        if (protection.EndedAt is { } endedAt)
+        {
+            output.WriteLine(
+                $"  Last ended             {endedAt.ToLocalTime():HH:mm:ss} " +
+                $"({FormatAge(DateTimeOffset.UtcNow - endedAt)} ago), because " +
+                (protection.EndedBecause is FixedProtection.Heat
+                    ? "it got too hot three times within 10 minutes"
+                    : "BladeControl was interrupted"));
+        }
     }
 
     /// <summary>

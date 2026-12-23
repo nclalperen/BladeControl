@@ -155,9 +155,6 @@ public sealed class BladeRuntime : IAsyncDisposable
     private readonly IRuntimeHardwareController _hardware;
     private readonly IRuntimeOwnershipGate _ownershipGate;
     private readonly IEmergencyLock? _emergencyLock;
-
-    /// <summary>Whether Fixed is watched. Without it nobody looks at the temperatures.</summary>
-    private readonly bool _watchesFixed;
     private readonly IRuntimeClock _clock;
     private readonly ThermalProfile _profile;
     private readonly TimeSpan _watchdogInterval;
@@ -391,8 +388,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         TimeSpan? controlPeriod = null,
         TimeSpan? watchdogInterval = null,
         int eventCapacity = 2048,
-        IEmergencyLock? emergencyLock = null,
-        bool watchesFixed = true)
+        IEmergencyLock? emergencyLock = null)
     {
         _controlTelemetry = controlTelemetry ??
             throw new ArgumentNullException(nameof(controlTelemetry));
@@ -401,7 +397,6 @@ public sealed class BladeRuntime : IAsyncDisposable
         _hardware = hardware ?? throw new ArgumentNullException(nameof(hardware));
         _ownershipGate = ownershipGate ?? throw new ArgumentNullException(nameof(ownershipGate));
         _emergencyLock = emergencyLock;
-        _watchesFixed = watchesFixed;
         _clock = clock ?? new SystemRuntimeClock();
         _profile = profile ?? BuiltInThermalProfiles.Default;
         _watchdogInterval = watchdogInterval ?? DefaultWatchdogInterval;
@@ -1356,7 +1351,7 @@ public sealed class BladeRuntime : IAsyncDisposable
 
             ThermalRuntimeController? watched = WatchedFixed;
             StartLook? look = null;
-            if (profile.IsFixed && _watchesFixed)
+            if (profile.IsFixed)
             {
                 if (watched?.Fixed is { RaisedToRpm: not null })
                 {
@@ -2045,7 +2040,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// True while there are cycles to run: for Dynamic, or for a Fixed that is watched. The state
     /// of the runtime names only the first of them Running.
     /// </summary>
-    private bool HasALoop => State == RuntimeState.Running || WatchedFixed is not null;
+    internal bool HasALoop => State == RuntimeState.Running || WatchedFixed is not null;
 
     /// <summary>True while a session holds the fans, as distinct from a finished one.</summary>
     private bool SessionHoldsFans =>
@@ -3283,7 +3278,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
     }
 
-    private void EnsureStaticOperationAllowed()
+    internal void EnsureStaticOperationAllowed()
     {
         ThrowIfDisposed();
         if (!InitializeHost())

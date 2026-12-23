@@ -81,7 +81,11 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
         Converters = { new JsonStringEnumConverter() }
     };
 
-    private readonly object _sync = new();
+    /// <summary>
+    /// Held by every command that can start or end the control loop, until it is done. So there is
+    /// never more than one loop. It is not disposed: a stop may still come after the end.
+    /// </summary>
+    private readonly SemaphoreSlim _loopCommand = new(1, 1);
     private readonly BladeRuntime _runtime;
     private readonly Func<object?> _doctorReport;
     private CancellationTokenSource? _thermalCancellation;
@@ -155,8 +159,10 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
                 RuntimeIpcOperation.ApplyPerformanceProfile => ApplyPerformance(request),
                 RuntimeIpcOperation.GetFanState =>
                     RuntimeIpcDtoMapper.ToDto(_runtime.GetFanState()),
-                RuntimeIpcOperation.ApplyFanProfile => ApplyFan(request),
-                RuntimeIpcOperation.StartThermalControl => StartThermal(request, cancellationToken),
+                RuntimeIpcOperation.ApplyFanProfile =>
+                    await ApplyFanAsync(request, cancellationToken).ConfigureAwait(false),
+                RuntimeIpcOperation.StartThermalControl =>
+                    await StartThermalAsync(request, cancellationToken).ConfigureAwait(false),
                 RuntimeIpcOperation.StopThermalControl => await StopThermalAsync().ConfigureAwait(false),
                 RuntimeIpcOperation.GetRuntimeEvents => GetRuntimeEvents(request),
                 RuntimeIpcOperation.GetThermalCurve => GetThermalCurve(request),
@@ -183,11 +189,8 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
         }
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        await StopThermalAsync(serviceEnds: true).ConfigureAwait(false);
-        _thermalCancellation?.Dispose();
-    }
+    public async ValueTask DisposeAsync() =>
+        _ = await StopThermalAsync(serviceEnds: true).ConfigureAwait(false);
 
     private object ApplyPerformance(RuntimeIpcRequest request)
     {
@@ -210,7 +213,15 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
         };
     }
 
-    private object ApplyFan(RuntimeIpcRequest request)
+    /// <summary>Applies Fixed or Firmware, and sees to it that a watched Fixed has a loop.</summary>
+    /// <remarks>
+    /// The loop ends before the command and not after it, because the cycle that is running can end
+    /// Fixed. Whether there has to be one is asked afterwards, also when the command failed:
+    /// Fixed can still be on then.
+    /// </remarks>
+    private async ValueTask<object> ApplyFanAsync(
+        RuntimeIpcRequest request,
+        CancellationToken hostCancellation)
     {
         ApplyFanProfileRequest payload = ReadPayload<ApplyFanProfileRequest>(request);
         FanControlProfile profile = payload.Mode switch
@@ -223,16 +234,36 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
                     new FanRpm(payload.Fan2Rpm.Value)),
             _ => throw new FormatException("Fan profile payload is invalid.")
         };
-        FanControlApplyResult result = _runtime.ApplyFanProfile(profile);
-        return new
+        await _loopCommand.WaitAsync().ConfigureAwait(false);
+        try
         {
-            result.Succeeded,
-            Outcome = result.Outcome.ToString(),
-            result.Verification.Message
-        };
+            // While Dynamic runs this throws, and its loop goes on.
+            _runtime.EnsureStaticOperationAllowed();
+            await EndLoopAsync().ConfigureAwait(false);
+            try
+            {
+                FanControlApplyResult result = _runtime.ApplyFanProfile(profile);
+                return new
+                {
+                    result.Succeeded,
+                    Outcome = result.Outcome.ToString(),
+                    result.Verification.Message
+                };
+            }
+            finally
+            {
+                StartLoopIfNeeded(hostCancellation);
+            }
+        }
+        finally
+        {
+            _ = _loopCommand.Release();
+        }
     }
 
-    private object StartThermal(RuntimeIpcRequest request, CancellationToken hostCancellation)
+    private async ValueTask<object> StartThermalAsync(
+        RuntimeIpcRequest request,
+        CancellationToken hostCancellation)
     {
         StartThermalControlRequest payload = ReadPayload<StartThermalControlRequest>(request);
         if (!payload.Curve.Equals("default", StringComparison.Ordinal))
@@ -240,72 +271,89 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
             throw new FormatException("Only the immutable built-in 'default' curve is available.");
         }
 
-        lock (_sync)
+        await _loopCommand.WaitAsync().ConfigureAwait(false);
+        try
         {
-            if (_thermalTask is { IsCompleted: false })
+            if (_thermalTask is { IsCompleted: false } && _runtime.State == RuntimeState.Running)
             {
                 throw new RuntimeOwnershipException("Thermal control is already running.");
             }
 
+            // Over a Fixed that is on this throws, and the loop of Fixed goes on.
             _runtime.StartThermalControl();
 
-            // A previous session's source can still be here when a stop failed partway through,
-            // and overwriting it would strand its registration on the host token. That token
-            // lives as long as the service does, so a linked source that is never disposed is
-            // never collected either — small, permanent, and accumulating across restarts of a
-            // session in a process designed to run for months.
-            _thermalCancellation?.Dispose();
-            _thermalCancellation = CancellationTokenSource.CreateLinkedTokenSource(hostCancellation);
-            _thermalTask = StartLoopTask(
-                async () => await _runtime.RunScheduledAsync(_thermalCancellation.Token)
-                    .ConfigureAwait(false));
+            // There can still be a loop of a Fixed that has just ended and has not noticed yet.
+            await EndLoopAsync().ConfigureAwait(false);
+            StartLoopIfNeeded(hostCancellation);
+        }
+        finally
+        {
+            _ = _loopCommand.Release();
         }
 
         return RuntimeIpcDtoMapper.ToSummaryDto(_runtime.GetStatus());
     }
 
-    private async ValueTask<object?> StopThermalAsync(bool serviceEnds = false)
+    /// <summary>
+    /// Ends the control loop, if there is one, and waits for the cycle that is running. Nothing in
+    /// that cycle is cut.
+    /// </summary>
+    private async ValueTask EndLoopAsync()
     {
-        CancellationTokenSource? cancellation;
-        Task? task;
-        lock (_sync)
+        _thermalCancellation?.Cancel();
+        if (_thermalTask is { } task)
         {
-            cancellation = _thermalCancellation;
-            task = _thermalTask;
-            cancellation?.Cancel();
+            // However it ended: what waits for it has to reach the runtime all the same.
+            await task.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
 
-        ThermalSessionResult? result;
+        _thermalTask = null;
+
+        // The linked source is registered on the host token, which lives as long as the service.
+        // One that is not disposed is never collected either.
+        _thermalCancellation?.Dispose();
+        _thermalCancellation = null;
+    }
+
+    /// <summary>Starts the loop for Dynamic or a watched Fixed. The one before has ended.</summary>
+    private void StartLoopIfNeeded(CancellationToken hostCancellation)
+    {
+        if (!_runtime.HasALoop)
+        {
+            return;
+        }
+
+        _thermalCancellation = CancellationTokenSource.CreateLinkedTokenSource(hostCancellation);
+        CancellationToken cancellation = _thermalCancellation.Token;
+        _thermalTask = StartLoopTask(() => RunLoopAsync(cancellation));
+    }
+
+    private async Task RunLoopAsync(CancellationToken cancellation)
+    {
         try
         {
-            if (task is not null)
-            {
-                await task.ConfigureAwait(false);
-            }
+            await _runtime.RunScheduledAsync(cancellation).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException) when (!_runtime.HasALoop)
+        {
+            // What it was started for ended before it got going, for example by a mode change.
+        }
+    }
 
+    private async ValueTask<object?> StopThermalAsync(bool serviceEnds = false)
+    {
+        ThermalSessionResult? result;
+        await _loopCommand.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await EndLoopAsync().ConfigureAwait(false);
             result = serviceEnds
                 ? await _runtime.StopForServiceEndAsync().ConfigureAwait(false)
                 : await _runtime.StopThermalControlAsync().ConfigureAwait(false);
         }
         finally
         {
-            // In a finally because the session is over either way. Leaving the source behind on
-            // a failed stop is what allowed it to be overwritten and stranded later, and
-            // leaving the completed task behind makes a subsequent stop await a task belonging
-            // to a session that has already ended.
-            lock (_sync)
-            {
-                if (ReferenceEquals(_thermalTask, task))
-                {
-                    _thermalTask = null;
-                }
-
-                if (ReferenceEquals(_thermalCancellation, cancellation))
-                {
-                    _thermalCancellation?.Dispose();
-                    _thermalCancellation = null;
-                }
-            }
+            _ = _loopCommand.Release();
         }
 
         RuntimeStatus status = _runtime.GetStatus();

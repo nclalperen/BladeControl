@@ -127,6 +127,7 @@ public sealed class StatusRenderingTests
         string report = Render(Status(state) with
         {
             CurrentProfile = profile,
+            StopWouldHandOver = true,
             FixedProtection = new FixedProtection(
                 false,
                 EndedAt: endedBecause is null ? null : DateTimeOffset.UtcNow,
@@ -137,6 +138,22 @@ public sealed class StatusRenderingTests
             report,
             "Heat protection        off. Fixed may still be on, and nobody watches the " +
             "temperatures. Give the fans back: runtime stop-thermal");
+    }
+
+    /// <summary>
+    /// The laptop got its fans, and only the mode from before could not be put back. The fault still
+    /// names the profile.
+    /// </summary>
+    [TestMethod]
+    public void AFaultThatLeftTheFansWithTheLaptopDoesNotSayThatFixedMayBeOn()
+    {
+        string report = Render(Status("Faulted") with
+        {
+            CurrentProfile = "Fan/Fixed",
+            FixedProtection = new FixedProtection(false)
+        });
+
+        AssertHas(report, $"Heat protection        off{Environment.NewLine}");
     }
 
     [DataTestMethod]

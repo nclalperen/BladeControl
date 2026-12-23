@@ -281,7 +281,8 @@ internal static class RuntimeIpcDtoMapper
         CpuLimits = status.CpuLimits,
         GpuLimits = status.GpuLimits,
         PerformanceChange = status.PerformanceChange,
-        StopWouldHandOver = status.StopWouldHandOver
+        StopWouldHandOver = status.StopWouldHandOver,
+        FixedProtection = status.FixedProtection
     };
 
     internal static PerformanceStateDto ToDto(PerformanceState state) => new(

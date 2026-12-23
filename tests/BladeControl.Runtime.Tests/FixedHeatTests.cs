@@ -921,36 +921,6 @@ public sealed class FixedHeatTests
         Assert.AreEqual(reads, rig.Telemetry.ControlReads);
     }
 
-    // --- Without the watch ---------------------------------------------------------------------
-
-    /// <summary>
-    /// A service that does not run the loop switches the watch off. Then Fixed is what it was: it
-    /// also starts on a hot laptop, nobody looks, and nothing is refused.
-    /// </summary>
-    [TestMethod]
-    public async Task SwitchedOffFixedIsAsItWas()
-    {
-        await using var rig = new Rig(OnSilent, watchesFixed: false);
-        (rig.Cpu, rig.Gpu) = (92, 82);
-        int reads = rig.Telemetry.ControlReads;
-
-        rig.Choose(2000, 2600);
-
-        RuntimeStatus status = rig.Runtime.GetStatus();
-        Assert.AreEqual(NotWatching, status.FixedProtection);
-        Assert.IsNull(status.GpuLimits);
-        Assert.IsNull(status.PerformanceChange);
-        Assert.AreEqual(2600, status.CurrentEffectiveFanTargetRpm);
-        Assert.AreEqual(reads, rig.Telemetry.ControlReads, "Nothing is measured for it.");
-        await Assert.ThrowsExceptionAsync<InvalidOperationException>(
-            async () => await rig.Runtime.RunScheduledAsync(CancellationToken.None, 1));
-        Assert.IsTrue(rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Balanced).Succeeded);
-
-        await rig.GiveBack(firmware: true);
-        rig.AssertMachineIs(RazerPerformanceMode.Balanced, RazerFanMode.Auto);
-        Assert.AreEqual(NotWatching, rig.Protection);
-    }
-
     /// <summary>What the status says while Fixed is watched and the fans are not raised.</summary>
     private static FixedProtection WatchingAt(int fan1, int fan2) => new(true, fan1, fan2);
 
@@ -961,7 +931,7 @@ public sealed class FixedHeatTests
     {
         private readonly RuntimeIpcDispatcher _dispatcher;
 
-        internal Rig(string on, bool watchesFixed = true)
+        internal Rig(string on)
         {
             RazerPerformanceMode mode = on switch
             {
@@ -984,8 +954,7 @@ public sealed class FixedHeatTests
                 new RazerRuntimeHardwareController(new RazerClient(Transport)),
                 new SharedTestOwnershipGate(),
                 Clock,
-                emergencyLock: Lock,
-                watchesFixed: watchesFixed);
+                emergencyLock: Lock);
             Runtime.EventPublished += Events.Add;
 
             // The tests run the cycles themselves.
