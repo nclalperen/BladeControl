@@ -430,6 +430,10 @@ public sealed partial class WpfViewSmokeTests
                         $"{name}: the sheet went from {before:0} to {sheet.VerticalOffset:0}");
                 }
 
+                // The keyboard still changes it.
+                Arrow(box, Key.Down, 1, "before it was open");
+                Arrow(box, Key.Up, 0, "before it was open");
+
                 // Open, the wheel belongs to its list.
                 box.IsDropDownOpen = true;
                 Settle(full);
@@ -442,18 +446,27 @@ public sealed partial class WpfViewSmokeTests
                 box.IsDropDownOpen = false;
                 Settle(full);
 
-                // The keyboard still changes it.
-                box.RaiseEvent(new KeyEventArgs(
-                    Keyboard.PrimaryDevice,
-                    PresentationSource.FromVisual(box)!,
-                    Environment.TickCount,
-                    Key.Down)
-                {
-                    RoutedEvent = Keyboard.KeyDownEvent
-                });
-                Assert.AreEqual(1, box.SelectedIndex, $"{name}: the arrow key");
+                Arrow(box, Key.Down, 1, "after it was open");
             }
         }, Smallest);
+
+        static void Arrow(ComboBox box, Key key, int wanted, string when)
+        {
+            var press = new KeyEventArgs(
+                Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(box)!,
+                Environment.TickCount,
+                key)
+            {
+                RoutedEvent = Keyboard.KeyDownEvent
+            };
+            box.RaiseEvent(press);
+            Assert.AreEqual(
+                wanted,
+                box.SelectedIndex,
+                $"{NameOf(box)}: the key {key} {when}; handled: {press.Handled}, open: " +
+                    $"{box.IsDropDownOpen}, focus on {Keyboard.FocusedElement}");
+        }
 
         static void Turn(UIElement element, int delta)
         {
