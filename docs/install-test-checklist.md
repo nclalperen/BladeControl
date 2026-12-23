@@ -13,20 +13,17 @@ that has never had BladeControl installed.
 
 ## Where to run this
 
-**Steps 1–4 and 8–10 (packaging and lifecycle): a disposable Windows 11 x64 VM.** That is enough to
-check the files, the service registration, sign-in launch, upgrade and uninstall without risking
-hardware.
+**All steps: the reference laptop, a Razer Blade 16 (RZ09-0483).** A virtual machine is not enough.
+It has no Razer controller, so the service ends right after its start. The installer waits for the
+service, stops with error 1920 and undoes the install.
 
-A VM has no Razer controller. The runtime stops when it finds none: it logs an error, the service
-does not stay running, and the interface shows **Offline**. So on a VM, do not expect the boxes in
-steps 1, 2, 3 and 8 that need a running service or an Event Log without errors to pass; tick those
-on the reference machine. This follows from the code and has not been tried on a VM, including
-whether the installer finishes when the service stops right after its start.
+GitHub's machines have no controller either. Two scripts check there what works without one, on every
+push: `build/check-startup-choice.ps1` (install and update keep the "start with Windows" choice) and
+`build/check-service-restart.ps1` (what Windows does after the service fails). Both refuse to run
+anywhere else.
 
-**Steps 5, 6 and 7 (connection and hardware acceptance): the RZ09-0483 reference machine, and only
-after the others have been run.** These steps need the real controller, and steps 6 and 7 drive the fans.
-
-Take a VM snapshot before starting. Several steps are only meaningful from a clean state.
+Run steps 5, 6 and 7 after the others; steps 6 and 7 drive the fans. Several steps are only
+meaningful from a clean state, so uninstall an earlier BladeControl before you start.
 
 ## Preparation
 
@@ -60,7 +57,7 @@ msiexec /i BladeControl-<version>-win-x64.msi /l*v install.log
 - [ ] Exactly **one** UAC prompt for the whole install.
 - [ ] The licence page appears and shows the GNU General Public License, version 3.
 - [ ] Final page reports PawnIO state — "detected" or "not detected" with the explanation.
-      On a bare VM expect **not detected**.
+      Without PawnIO expect **not detected**.
 - [ ] Installs to `C:\Program Files\BladeControl\`, with `Runtime\` and `Diagnostics\`
       beneath it.
 - [ ] `BladeControl.UI.exe` at the root; `Runtime\BladeControl.Service.exe` and
@@ -127,7 +124,7 @@ Verify the pipe ACL from a standard (non-administrator) account:
 
 ## 6. Dynamic cooling — **reference machine only**
 
-Skip on a VM; there is no controller to drive.
+This step needs the real controller; nothing can stand in for it.
 
 - [ ] Fixed mode: dragging sliders produces **no** audible fan change until Apply.
 - [ ] Apply changes fan speed once, audibly.

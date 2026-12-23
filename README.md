@@ -2,55 +2,95 @@
 
 ![BladeControl](assets/readme-header.png)
 
-Fan, performance and thermal control for the Razer Blade, as a normal Windows application: a
-privileged runtime service that owns the hardware, and a small desktop panel that talks to it
-over a local typed IPC channel.
+BladeControl is a Windows app for one laptop, the Razer Blade 16 of 2023. With it you choose the
+performance mode and who controls the fans. A service in the background does the work, and a small
+panel shows the temperatures and what is on.
 
 > **BladeControl is not a Razer product.** It is an independent, unofficial project, not
 > produced, endorsed, sponsored or supported by Razer Inc. "Razer" and "Razer Blade" are
 > trademarks of Razer Inc., used here only to identify the hardware this software targets.
 
----
+**It controls the cooling of your laptop, and it comes without any warranty.** Read the
+[warning](#warning) first.
 
-## Supported hardware
+There are three ways to run the fans, and three performance modes:
 
-**Validated reference platform: Razer Blade 16 — RZ09-0483.**
-
-Every hardware claim in this repository was verified on that model. The Razer HID protocol is
-implemented from observed behaviour, and command layout, fan verification semantics and
-performance-level encodings differ across Blade generations.
-
-| | |
-|---|---|
-| **Validated** | Razer Blade 16, RZ09-0483 |
-| **Unvalidated** | Every other Razer model, including other Blade 16 SKUs |
-
-BladeControl does **not** claim universal Razer compatibility. On an unvalidated model it may
-misidentify state or refuse to operate; the failure modes are designed to be safe, not to be
-absent. Closed-loop thermal control refuses to start unless the runtime can independently
-establish an authoritative CPU package temperature, which is the check most likely to stop an
-unvalidated machine — deliberately.
-
-Running on unvalidated hardware is at your own risk. See [Safety architecture](#safety-architecture).
-
-## What it does
-
+- **Firmware**: the laptop decides, as it does without BladeControl.
+- **Fixed**: one speed that you choose, from 2,000 to 5,000 RPM. **Fixed does not watch
+  temperature.** The fans do not speed up when the laptop gets hot; only its own slowdown and
+  shutdown protection is left.
+- **Dynamic**: the speed follows the temperature. If the laptop gets too hot, or the temperatures
+  stay missing, BladeControl tries to hand the fans back to it and locks fan control.
 - **Performance profiles** — Balanced, Silent, and Custom with a CPU level of Low, Medium, High
   or Boost and a GPU level of Low, Medium or High. Applied through the firmware, one typed request
   at a time, never retried automatically. The higher levels
   [have not been tried on a laptop](#performance-levels).
-- **Fan control** — firmware Auto, or fixed targets from 2000–5000 RPM in 100 RPM steps.
-  Dragging a slider performs no hardware write; only an explicit Apply does.
-- **Closed-loop thermal control** — a runtime-owned curve with hysteresis and rate limiting,
-  gated behind a fresh authoritative qualification before it will enter Manual fan mode.
-- **Live telemetry** — CPU package temperature, power and utilisation, and GPU temperature,
-  power, utilisation and clocks, read through the runtime's providers, with in-memory history
-  graphs. Nothing is written to disk. The two GPU power-domain readings are intermittent: NVML
-  refuses them while the discrete GPU is idle and answers once it is active, so they are
-  reported as unavailable rather than guessed at, and a reading the device's own declared limit
-  says is impossible is refused too — see [known limitations](docs/known-limitations.md).
-- **Diagnostics** — provider qualification, PawnIO provenance, watchdog observations,
-  scheduler statistics and the runtime event stream.
+
+## Is it for my laptop?
+
+**Only if it is a Razer Blade 16 of 2023, model RZ09-0483.** The service accepts no other laptop,
+and no other Blade either. It was tried on one such laptop, with an RTX 4090 and 64-bit Windows 11.
+The installer also accepts Windows 10, but nobody has tried that.
+
+- **Where to look.** The model number is on the bottom of the laptop. Windows shows it too: press
+  the Windows key + R, type `msinfo32`, press Enter and look for "System Model". It should contain
+  `RZ09-0483`.
+- **On any other laptop** expect the installer to stop with "Error 1920. Service 'BladeControl
+  Runtime' failed to start" and to undo what it did. That was seen on a computer without Razer's
+  controller; nobody has tried it on another Blade. Its advice about privileges does not help.
+- **With another graphics card** than the RTX 4090 Laptop GPU, Dynamic does not start. The rest
+  should work, but nobody has tried it.
+- **Together with Razer Synapse?** Nobody has tried that. Both can set the fans and the mode. If
+  other software takes the fans, Fixed does not react. Dynamic ends, and fan control is locked until
+  you restart Windows.
+
+## Install
+
+1. **Only for Dynamic: install PawnIO first.** It is a separate driver that lets BladeControl read
+   the processor's temperature. Without it Dynamic does not start; Firmware, Fixed and the
+   performance modes work. Get the normal, signed edition from <https://pawnio.eu>, not the
+   "Unrestricted" one. BladeControl looks for it only when its service starts, so if you install
+   PawnIO later, restart Windows afterwards. BladeControl does not bring it along;
+   [the notices](THIRD-PARTY-NOTICES.md) say why.
+2. **Download the `.msi` file** from the
+   [newest release](https://github.com/nclalperen/BladeControl/releases/latest). The two `.zip`
+   files are for developers ([about the portable one](docs/portable-build.md)).
+3. **Check the download.** Get `SHA256SUMS.txt` from the same page. Open PowerShell in the download
+   folder and run `Get-FileHash .\BladeControl-<version>-win-x64.msi`, with the real file name. The
+   long number has to be the one beside that name in `SHA256SUMS.txt`; capital or small letters do
+   not matter. This proves that the file arrived as it is on the release page. It does not prove who
+   made it.
+4. **Run it.** The build [is not signed](docs/code-signing.md), so Windows is expected to warn you:
+   first "Windows protected your PC", where you choose **More info** and then **Run anyway**, then
+   one question for administrator rights that names an unknown publisher. If Smart App Control is
+   on, Windows may refuse the file with no way past it; that was not tried.
+5. **Open BladeControl from the Start menu**, because nothing opens by itself after the install. The
+   box at the top should say "The laptop controls the fans."
+
+From then on BladeControl opens when you sign in to Windows; the switch for that is in Settings.
+Each time its service starts, it tries to give the fans back to the laptop if they stand at a fixed
+speed, also one that another program has set. Otherwise it leaves the fans and the mode alone until
+you choose something.
+
+## Update, go back, remove
+
+- **Back to the laptop's own control:** choose **Firmware**. While Dynamic runs, press **Stop
+  Dynamic** instead.
+- **Update:** run the newer `.msi`. Your settings stay. BladeControl never goes online, so it does
+  not tell you about new versions.
+- **Back to an older version:** uninstall first, because the installer refuses to replace a newer
+  version with an older one. Afterwards BladeControl opens with Windows again, even if you had
+  switched that off.
+- **Remove:** in Windows' Settings under Apps, Installed apps. As the service stops, it tries to give
+  the fans back to the laptop. Your settings stay in `%LocalAppData%\BladeControl`, and PawnIO
+  stays installed.
+
+## If something is wrong
+
+- **Fan control is locked:** restart Windows. Choose Restart, not Shut down.
+- **A bug:** [fill in the form](https://github.com/nclalperen/BladeControl/issues/new/choose).
+- **A security problem:** report it privately, as [SECURITY.md](SECURITY.md) says, never as a public
+  issue.
 
 ## The compact panel
 
@@ -114,45 +154,6 @@ hands the fans back to firmware.
 Overclock is not listed, so that BladeControl cannot interfere with tuning done in XTU. A machine
 already sitting in a level BladeControl will not set is still read and reported accurately.
 
-## Installation
-
-Download `BladeControl-<version>-win-x64.msi` from the releases page, run it, and accept the
-single elevation prompt. That installs:
-
-- the application under `%ProgramFiles%\BladeControl\`;
-- the **BladeControl Runtime** Windows service, started automatically with Windows (delayed
-  start, so hardware initialisation does not compete with the boot storm);
-- the diagnostic CLI under `%ProgramFiles%\BladeControl\Diagnostics\` (the installer does not
-  add it to the machine-wide `PATH`);
-- a Start Menu shortcut and normal Installed Apps metadata;
-- sign-in launch for the installing user, which can be turned off under Settings in the full window or
-  from Task Manager's Startup tab.
-
-You never need PowerShell, and the user interface itself never asks for elevation — it is a
-thin IPC client with no hardware access of its own.
-
-**Verify your download.** The builds are unsigned, so Windows shows an
-unknown-publisher warning. Check the SHA-256 hash against `SHA256SUMS.txt` published with the
-release. See [docs/code-signing.md](docs/code-signing.md).
-
-**Uninstall** from Installed Apps. It stops the runtime through its safe shutdown path, removes
-the service and the installed files, and leaves your preferences in
-`%LocalAppData%\BladeControl\` in case you reinstall. It does not remove PawnIO, NVIDIA drivers,
-or any other component BladeControl merely used.
-
-A [portable archive](docs/portable-build.md) is also published. It does **not** install or start
-the service and is intended for developers.
-
-### PawnIO
-
-BladeControl does not bundle PawnIO, and does not download or install it. Without it, fan and
-performance control work normally; closed-loop thermal control is refused, because the
-authoritative CPU package temperature it depends on is unavailable. The installer detects
-PawnIO and reports the dependency state rather than acting on your behalf.
-
-The full reasoning — licensing, kernel-driver trust, and why bundling would weaken a validated
-safety property — is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
-
 ## Safety architecture
 
 The design principle is that the runtime is the only component that touches hardware, and it
@@ -167,15 +168,15 @@ refuses to act when it cannot prove the preconditions hold.
   [documented as one](docs/known-limitations.md); the exclusion itself holds.
 - **The GUI has no hardware path.** `BladeControl.UI` references neither the hardware provider
   assembly nor the service host, and this is enforced by a test rather than by convention.
-- **Qualification before Manual mode.** Entering Manual fan control requires a fresh
-  authoritative qualification: CPU package temperature present and provenance-safe, GPU
-  telemetry healthy, deterministic GPU selection, Razer HID available. Any failure refuses the
-  transition and says which check failed.
+- **Qualification before Dynamic.** Starting Dynamic requires a fresh authoritative
+  qualification: CPU package temperature present and provenance-safe, GPU telemetry healthy,
+  deterministic GPU selection, Razer HID available. Any failure refuses the start and says which
+  check failed. A Fixed speed has no such check.
 - **Provenance, not assumption.** PawnIO's driver image is verified by Authenticode or Windows
   catalog trust, with publisher subject and file hash recorded. Failed verification disables
   authoritative CPU telemetry and therefore thermal control.
-- **Emergency handoff.** On fault or loss of telemetry the runtime returns the fans to firmware
-  Auto rather than holding a stale manual target.
+- **Emergency handoff, only in Dynamic.** On a fault or loss of telemetry the runtime tries to
+  return the fans to firmware Auto rather than holding a stale target. It is a try, and it can fail.
 - **Safe shutdown.** A clean SCM stop, `Ctrl+C`, uninstall or an upgrade all run the same path:
   restore firmware fan mode, drain the event stream within a bound, stop any thermal session
   exactly once. Hiding or exiting the user interface never stops thermal control.
@@ -195,8 +196,6 @@ Stated plainly, because the alternative is implying precision that does not exis
 - **After a thermal session stops**, watchdog, telemetry-health and scheduler readings describe
   the finished session, not current firmware state. The interface relabels them as last-session
   observations and mutes them, so a successfully stopped session does not read as a live fault.
-- **Only the immutable default thermal curve is usable**, because the runtime does not yet
-  expose typed save/select for user curves.
 - **Custom curves cannot be saved.** The runtime serves `GetThermalCurve` but has no typed
   save or select operation, so the default curve is the only one available.
 
@@ -254,7 +253,7 @@ Stop the installed service first — only one host may own the hardware.
 
 | Document | Contents |
 |---|---|
-| [docs/release-notes-v0.1.7.md](docs/release-notes-v0.1.7.md) | What is in this release and what it deliberately does not claim |
+| [CHANGELOG.md](CHANGELOG.md) | What changed in each version |
 | [docs/safety-model.md](docs/safety-model.md) | What the software will and will not do to your cooling, and why |
 | [docs/known-limitations.md](docs/known-limitations.md) | Measured limits, unavailable data, and what is not yet done |
 | [docs/engineering-log.md](docs/engineering-log.md) | Chronological record of changes, evidence and rejected hypotheses |

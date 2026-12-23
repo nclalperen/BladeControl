@@ -4,9 +4,10 @@
 
 **Do not open a public issue for a security vulnerability.**
 
-GitHub's private vulnerability reporting is not switched on for this repository, so there is no
-**Report a vulnerability** button. Open an issue that only asks for a private way to send a
-security report, with no details about the problem, and wait for the maintainer to reply with one.
+Send it privately instead: press **Report a vulnerability** under
+[Security](https://github.com/nclalperen/BladeControl/security), or
+[open the private report directly](https://github.com/nclalperen/BladeControl/security/advisories/new).
+You need a GitHub account for it.
 
 In the private report, please include: what an attacker gains, the privilege level they need to start, affected
 version, and a reproduction if you have one. A rough report of a real problem is far more
@@ -27,9 +28,10 @@ performance and embedded-controller hardware. Reports that matter most:
   account), or getting the user interface to trust a pipe it should refuse. The intended model
   is in [docs/ipc-security.md](docs/ipc-security.md); a demonstrated gap between that document
   and the implementation is a valid report.
-- **Safety-gate bypass** — driving the hardware into Manual fan mode, or holding a manual fan
-  target, without passing the runtime's qualification, or defeating emergency handoff. These
-  gates exist to prevent a thermal event; bypassing them is a security issue, not just a bug.
+- **Safety-gate bypass** — getting BladeControl to take or hold the fans although one of its own
+  checks refuses it ([docs/safety-model.md](docs/safety-model.md) lists them), or defeating an
+  emergency handover. These gates exist to prevent a thermal event; bypassing them is a security
+  issue, not just a bug.
 - **Installer issues** — unquoted service paths, writable install directories, DLL or EXE
   planting, or elevation reachable through the MSI beyond the single intended prompt.
 - **Supply-chain issues** in what BladeControl actually redistributes (see
@@ -54,12 +56,8 @@ performance and embedded-controller hardware. Reports that matter most:
 
 ## Supported versions
 
-| Version | Supported |
-|---|---|
-| `0.1.x` | Yes — current development line |
-| earlier | No |
-
-Pre-1.0 BladeControl has no long-term support branches. Fixes land on the current line.
+Only the [newest release](https://github.com/nclalperen/BladeControl/releases/latest) is supported.
+Fixes come in a new release; older releases do not get them.
 
 ## Disclosure
 

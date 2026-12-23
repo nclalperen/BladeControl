@@ -110,10 +110,11 @@ duplicate.
 
 ## Reporting hardware findings
 
-Reports from models other than the RZ09-0483 reference platform are genuinely valuable, and
-currently the main way BladeControl's compatibility picture can improve. Useful reports include
-the exact model string, BIOS/EC version, what Diagnostics shows (**Copy diagnostics**
-produces a text snapshot), and what you expected versus what happened.
+BladeControl works only on the RZ09-0483. On another model the installer is expected to stop with an
+error, and no service runs, so **Copy diagnostics** has nothing to show there. A report from such a
+laptop still helps: please send the exact model, the error number and the entry of
+`BladeControl Runtime` in Windows' Event Viewer, with the
+[bug form](https://github.com/nclalperen/BladeControl/issues/new/choose).
 
 Please do not send fan-control experiments performed by patching out safety gates. A report that
 "it works if I remove the qualification check" tells us that the check does its job.

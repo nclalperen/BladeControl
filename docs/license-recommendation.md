@@ -3,8 +3,10 @@
 > ## Decision: GPL-3.0. Applied.
 >
 > The copyright holder chose **GPL-3.0**, not the Apache-2.0 recommended below. The
-> recommendation is retained unedited because its dependency analysis is still correct and
-> because a decision is easier to review against the argument it overrode.
+> recommendation is retained unedited because its dependency analysis is still correct, with one
+> exception, and because a decision is easier to review against the argument it overrode. The
+> exception: six files of .NET are not under MIT but under Microsoft's own licences
+> ([THIRD-PARTY-NOTICES](../THIRD-PARTY-NOTICES.md) names them).
 >
 > **Why the answer changed: the objective changed.** The analysis below optimises for adoption
 > and reuse — explicitly counting it against GPL-3.0 that copyleft "prevents the vendor or a
@@ -24,9 +26,11 @@
 > Apache-2.0 (HidSharp) is one-way compatible with GPL-3.0; MPL-2.0 §3.3 and MIT impose no
 > obstacle. GPL-2.0-*only* remains unavailable, which is why bundling PawnIO stays off the table.
 >
-> **Open follow-up: contributor licensing.** Relicensing is free only while there is a single
-> copyright holder. Accepting outside contributions without a CLA makes any future change
-> require every contributor's agreement. That decision is still open.
+> **Contributor licensing: decided.** Contributions come under the project's own licence, with a
+> sign-off on every commit and no contributor agreement
+> ([CONTRIBUTING](../CONTRIBUTING.md#licence-of-contributions-and-sign-off)). Relicensing is free only
+> while there is a single copyright holder; after an outside contribution, a change of licence needs
+> that contributor's agreement too.
 
 ---
 

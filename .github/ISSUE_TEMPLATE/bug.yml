@@ -1,0 +1,57 @@
+name: Bug report
+description: Something in BladeControl does not work as it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Is it a security problem?** Then stop here and [report it privately](https://github.com/nclalperen/BladeControl/security/advisories/new).
+
+        **Everything you send here is public.** Read text that you copied, for example from "Copy diagnostics", before you paste it, and take out what nobody else should see.
+  - type: dropdown
+    id: laptop
+    attributes:
+      label: Which laptop?
+      description: The model number is on the bottom of the laptop. Windows shows it in System Information (Windows key + R, "msinfo32") beside "System Model". BladeControl works only on the RZ09-0483.
+      options:
+        - Razer Blade 16 (2023), RZ09-0483
+        - Another laptop
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Exact model and graphics card
+      description: For another laptop, its exact model. For the RZ09-0483, its graphics card.
+      placeholder: "RZ09-0483, RTX 4090"
+  - type: input
+    id: version
+    attributes:
+      label: BladeControl version
+      description: In Windows' Settings under Apps, Installed apps. If the install failed, the number in the name of the file.
+      placeholder: "0.1.7"
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: before
+    attributes:
+      label: What did you do before?
+      description: The steps that led to it, one after the other. Other programs that control the fans count too, for example Razer Synapse.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Text of "Copy diagnostics"
+      description: In the full window under Diagnostics. Press "Copy diagnostics" and paste the text here. Read it first, because it will be public.
+      render: text
+  - type: textarea
+    id: install-error
+    attributes:
+      label: If the install or the start failed
+      description: The error number, for example 1920, and the entry of "BladeControl Runtime" in Windows' Event Viewer, under Windows Logs, Application. Read it first, because it will be public.
+      render: text
