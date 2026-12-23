@@ -283,7 +283,7 @@ public sealed record FirstLineMessage(
                 "BladeControl can't confirm who controls the fans.",
                 "Diagnostics has the reason.",
                 connection.StopWouldHandOver
-                    ? "Stop Dynamic asks the laptop once more to take them. If this stays, " +
+                    ? $"{connection.StopName} asks the laptop once more to take them. If this stays, " +
                         "restart Windows."
                     : "Restart Windows. Choose Restart, not Shut down.",
                 StatusTone.Danger),
@@ -341,14 +341,14 @@ public sealed record WhatToDo(IReadOnlyList<WhatToDoStep> Steps, string? Note, S
             ? Create(
                 line.Tone,
                 null,
-                "Press Stop Dynamic.",
+                $"Press {connection.StopName}.",
                 "If the red stays: save your work and restart Windows.",
                 "Choose Restart, not Shut down.")
             : Create(
                 line.Tone,
                 stopTriesAgain
-                    ? "Stop Dynamic asks the laptop once more to take the fans. It does not replace " +
-                        "the restart."
+                    ? $"{connection.StopName} asks the laptop once more to take the fans. It does not " +
+                        "replace the restart."
                     : null,
                 "Save your work.",
                 "Open Start, then Power.",
@@ -448,6 +448,15 @@ public sealed record CoolingChange(
     public static CoolingChange Stop { get; } = new(
         "Dynamic did not stop.",
         "Dynamic has stopped, but stopping it reported an error.",
+        connection => InUse.Cooling(connection) == CoolingMode.FirmwareAuto);
+
+    /// <summary>
+    /// A Stop in a fault after Fixed. Not "Fixed did not stop": the service can say that it ended, but
+    /// not who has the fans.
+    /// </summary>
+    public static CoolingChange StopFixed { get; } = new(
+        "Stop Fixed did not work.",
+        "Fixed has stopped, but stopping it reported an error.",
         connection => InUse.Cooling(connection) == CoolingMode.FirmwareAuto);
 
     public static CoolingChange Fixed(int fan1, int fan2) => new(

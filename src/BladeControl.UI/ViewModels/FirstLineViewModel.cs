@@ -9,7 +9,7 @@ public sealed class FirstLineViewModel : ObservableObject
     private readonly Func<bool> _isChanging;
 
     /// <param name="connection">What is known.</param>
-    /// <param name="stop">Stops Dynamic.</param>
+    /// <param name="stop">Stops Dynamic, or a Fixed that ended in a fault.</param>
     /// <param name="reconnect">Asks for the service again.</param>
     /// <param name="isChanging">
     /// Whether a change of the app is not over yet, reading the laptop included.
@@ -60,7 +60,7 @@ public sealed class FirstLineViewModel : ObservableObject
     public bool ShowsFilledStop => Message.Button == FirstLineButton.Stop && IsFilled;
 
     /// <summary>The name of the button that stops, also for a screen reader.</summary>
-    public string StopName => "Stop Dynamic";
+    public string StopName => _connection.StopName;
 
     public bool ShowsReconnect => Message.Button == FirstLineButton.Reconnect;
 
@@ -90,6 +90,7 @@ public sealed class FirstLineViewModel : ObservableObject
             nameof(HasOldReadings),
             nameof(ShowsStop),
             nameof(ShowsFilledStop),
+            nameof(StopName),
             nameof(ShowsReconnect),
             nameof(HasButton));
     }

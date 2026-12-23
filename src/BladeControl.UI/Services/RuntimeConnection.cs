@@ -123,6 +123,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private long _tick;
     private long _eventCursor;
     private long _stopsAsked;
+    private long _commandsSent;
     private DateTimeOffset? _lastTelemetryTimestamp;
     private RuntimeConnectionState _state = RuntimeConnectionState.Connecting;
     private RuntimeStatusDto? _status;
@@ -356,10 +357,29 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         string.IsNullOrWhiteSpace(_status.EmergencyStatus);
 
     /// <summary>
-    /// How often Stop Dynamic was pressed in either window. A change that ended Dynamic is told from
+    /// A fault, and no emergency, in which a Stop is about a Fixed: one may still be on, or the service
+    /// has run no Dynamic since it started.
+    /// </summary>
+    /// <remarks>
+    /// The service does not say which of the two failed. An app that starts during such a fault, after
+    /// an earlier Dynamic, cannot tell.
+    /// </remarks>
+    public bool StopEndsFixed =>
+        RuntimeStateName is "Faulted" &&
+        string.IsNullOrWhiteSpace(_status?.EmergencyStatus) &&
+        (MayFixedBeOn || _status?.SessionId is null);
+
+    /// <summary>What the button that stops is called, in every text that names it in a fault.</summary>
+    public string StopName => StopEndsFixed ? "Stop Fixed" : "Stop Dynamic";
+
+    /// <summary>
+    /// How often Stop was pressed in either window. A change that ended Dynamic is told from
     /// a Stop by it: the service is Stopped after both.
     /// </summary>
     public long StopsAsked => Interlocked.Read(ref _stopsAsked);
+
+    /// <summary>How many commands of either window were sent.</summary>
+    public long CommandsSent => Interlocked.Read(ref _commandsSent);
 
     /// <summary>Before the Stop is sent, so that no poll can see its end first.</summary>
     internal void NoticeStop() => Interlocked.Increment(ref _stopsAsked);
@@ -453,7 +473,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 "Faulted" when !string.IsNullOrWhiteSpace(_status?.EmergencyStatus) =>
                     LockedByEmergency,
                 "Faulted" when StopCouldEndFault =>
-                    "Press Stop Dynamic first. Diagnostics has the reason.",
+                    $"Press {StopName} first. Diagnostics has the reason.",
                 "Faulted" when StopCouldHaveEndedFault => "The service does not answer right now.",
                 "Faulted" => "Locked by a fault. Diagnostics has the reason.",
                 null => "Waiting for the BladeControl service.",
@@ -730,6 +750,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 "Another Runtime Core request is still in flight.");
         }
 
+        Interlocked.Increment(ref _commandsSent);
         _looks.ForgetState();
         _isPerformanceChanging = changesPerformance;
         Publish(NotifyCommandStateChanged);
@@ -1460,6 +1481,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(IsLocked));
         Raise(nameof(StopCouldEndFault));
         Raise(nameof(StopCouldHaveEndedFault));
+        Raise(nameof(StopEndsFixed));
+        Raise(nameof(StopName));
         Raise(nameof(CanChoose));
         Raise(nameof(CanRefreshProfiles));
     }

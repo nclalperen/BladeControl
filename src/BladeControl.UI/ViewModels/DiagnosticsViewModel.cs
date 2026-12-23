@@ -107,16 +107,17 @@ public sealed class RuntimeEventViewModel : ObservableObject
             false => StatusTone.Danger,
             null => StatusTone.Danger
         },
+        // Nothing here is praise. The service also reports a look that found no GPU limits as a
+        // recovery that succeeded, because the session goes on.
         "RecoveryResult" => item.Succeeded switch
         {
-            true => StatusTone.Good,
+            true => StatusTone.Neutral,
             false => StatusTone.Danger,
             null => StatusTone.Warning
         },
         "OwnershipLost" => StatusTone.Danger,
         "SchedulerOverrun" or "RecoveryAttempt" => StatusTone.Warning,
-        "SessionStarted" => StatusTone.Good,
-        "SessionStopped" => StatusTone.Neutral,
+        "SessionStarted" or "SessionStopped" => StatusTone.Neutral,
         _ => StatusTone.Muted
     };
 
@@ -412,6 +413,10 @@ public sealed class DiagnosticsViewModel : PageViewModel
         builder.AppendLine(
             CultureInfo.InvariantCulture,
             $"Windows version: {Environment.OSVersion.Version}");
+
+        // Up to here nothing can name anyone, and a computer called TEST would spoil "0.1.8-test".
+        string versions = builder.ToString();
+        builder.Clear();
         builder.AppendLine(CultureInfo.CurrentCulture,
             $"Captured: {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
         builder.AppendLine(CultureInfo.CurrentCulture,
@@ -445,7 +450,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
                 $"  {item.Timestamp} #{item.Sequence} {item.Kind}: {item.Message}");
         }
 
-        return _publicText.Clean(builder.ToString());
+        return versions + _publicText.Clean(builder.ToString());
     }
 
     private string ServiceVersionInReport
@@ -570,8 +575,11 @@ public sealed class DiagnosticsViewModel : PageViewModel
         RuntimeDoctorReportDto? doctor = Connection.Doctor;
         RuntimeTelemetryCapabilitiesDto? capabilities = doctor?.Capabilities;
         RuntimePawnIoProvenanceDto? pawnIo = doctor?.PawnIoProvenance;
-        Qualification.Title = (Connection.ServiceAnswers || status is null ? "Most recent" : "Last reported") +
-            " thermal ownership qualification";
+        Qualification.Title = Connection.ServiceAnswers || status is null
+            ? "Most recent thermal ownership qualification"
+            : doctor is null
+                ? "Thermal ownership qualification"
+                : "Last reported thermal ownership qualification";
         foreach (DiagnosticGroup group in Groups)
         {
             group.IsLastReported = !Connection.ServiceAnswers;
@@ -584,7 +592,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
             new DiagnosticItem(
                 "Connection",
                 ConnectionWord,
-                Connection.TransportError,
+                Connection.TransportError ?? (isSilent ? "The service does not answer." : null),
                 Connection.ServiceAnswers ? StatusTone.Good
                     : Connection.IsOnline || Connection.IsStillConnecting ? StatusTone.Warning
                     : StatusTone.Danger),
@@ -824,7 +832,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
                     Display.BooleanTone(doctor.ThermalOwnershipReady))
             : Connection.StopCouldEndFault
                 ? ("Not now",
-                    "A fault is in the way. Press Stop Dynamic. Last failure has the reason.",
+                    $"A fault is in the way. Press {Connection.StopName}. Last failure has the reason.",
                     StatusTone.Danger)
             : status?.State is "Faulted"
                 ? ("Locked", "Fan control is locked by a fault; see Last failure.", StatusTone.Danger)

@@ -53,7 +53,7 @@ public sealed class PublicText
                 parts.Add($@"(?<account>{Begins}{accounts}\\+{users}{Ends})");
             }
 
-            parts.Add($@"(?<user>(?<=\\){users}{Ends})");
+            parts.Add($@"(?<user>(?<=[\\/]){users}{Ends})");
         }
 
         if (computers is not null)

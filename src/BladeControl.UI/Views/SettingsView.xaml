@@ -31,9 +31,8 @@
                 <TextBlock Text="CLOSING" Style="{StaticResource EyebrowTextStyle}" Margin="0,0,0,12" />
                 <CheckBox Content="Close to notification area"
                           IsChecked="{Binding Shell.MinimizeToTray, Mode=TwoWay}"
-                          Style="{StaticResource SubtleCheckBoxStyle}"
-                          ToolTip="When enabled, closing this window keeps only the UI in the notification area. Runtime Core continues independently." />
-                <TextBlock Text="Closing this window keeps BladeControl in the notification area. The BladeControl service runs on in either case."
+                          Style="{StaticResource SubtleCheckBoxStyle}" />
+                <TextBlock Text="Ticked: closing this window hides it and opens the small panel, and BladeControl stays in the notification area. Not ticked: closing it exits BladeControl. The BladeControl service runs on in either case."
                            Margin="{StaticResource ValueCaptionMargin}"
                            Style="{StaticResource CaptionTextStyle}" />
                 <TextBlock Text="Compact close" Margin="0,16,0,0" />

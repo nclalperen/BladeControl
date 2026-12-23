@@ -135,7 +135,7 @@ public static class StateNote
 
     private static string? Lock(RuntimeConnection connection) =>
         !connection.IsLocked ? null
-        : connection.StopCouldEndFault ? "Press Stop Dynamic first"
+        : connection.StopCouldEndFault ? $"Press {connection.StopName} first"
         : connection.StopCouldHaveEndedFault ? "Not known"
         : "Locked, restart Windows";
 }
