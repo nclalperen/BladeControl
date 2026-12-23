@@ -218,15 +218,19 @@ public sealed class DiagnosticsViewModel : PageViewModel
     public const int MaximumRetainedEvents = 500;
 
     private readonly Action<string>? _copyToClipboard;
+    private readonly AppVersion _appVersion;
     private readonly ObservableCollection<RuntimeEventViewModel> _events = [];
     private readonly ObservableCollection<string> _kinds = ["All"];
     private string _selectedKind = "All";
     private bool _gapDetected;
+    private bool _isAboutACopy;
+    private bool _wasCopiedOnSettings;
 
     public DiagnosticsViewModel(
         RuntimeConnection connection,
         CancellationToken lifetime,
-        Action<string>? copyToClipboard = null)
+        Action<string>? copyToClipboard = null,
+        AppVersion? appVersion = null)
         : base(
             connection,
             lifetime,
@@ -234,6 +238,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
             "Diagnostics")
     {
         _copyToClipboard = copyToClipboard;
+        _appVersion = appVersion ?? AppVersion.Own;
         Readings = new DiagnosticGroup("Readings");
         CoolingAndPerformance = new DiagnosticGroup("Cooling and performance");
         Runtime = new DiagnosticGroup("Runtime");
@@ -256,6 +261,13 @@ public sealed class DiagnosticsViewModel : PageViewModel
         ClearEventsCommand = new RelayCommand(ClearEvents);
         Connection.EventsReceived += OnEventsReceived;
         Connection.EventStreamReset += OnEventStreamReset;
+        PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(HasStatusMessage) or nameof(StatusIsError))
+            {
+                RaiseMessagePlaces();
+            }
+        };
     }
 
     /// <summary>What was measured last.</summary>
@@ -294,13 +306,19 @@ public sealed class DiagnosticsViewModel : PageViewModel
 
     public ReadOnlyObservableCollection<string> EventKinds { get; }
 
+    /// <summary>Also behind the button on Settings, which gives its own page along.</summary>
     public RelayCommand CopyDiagnosticsCommand { get; }
 
-    public string? CopyResult { get; }
+    /// <summary>What came of the last copy, for the button on Settings. Null for any other message.</summary>
+    public string? CopyResult => _isAboutACopy ? StatusMessage : null;
 
-    public StatusTone CopyResultTone { get; }
+    public StatusTone CopyResultTone => StatusIsError ? StatusTone.Warning : StatusTone.Neutral;
 
-    public bool ShowsMessage => HasStatusMessage;
+    /// <summary>
+    /// Whether the message stands on Diagnostics. That of a copy made on Settings stands there: here,
+    /// above it, it would move the button away from under the mouse.
+    /// </summary>
+    public bool ShowsMessage => HasStatusMessage && !(_isAboutACopy && _wasCopiedOnSettings);
 
     public AsyncRelayCommand RefreshDiagnosticsCommand { get; }
 
@@ -378,10 +396,19 @@ public sealed class DiagnosticsViewModel : PageViewModel
         ? "Starting"
         : Connection.State.ToString();
 
+    /// <summary>
+    /// Everything on this page, for a report on a public page. It leaves out who and which computer it
+    /// comes from.
+    /// </summary>
     public string BuildDiagnosticsText()
     {
         var builder = new StringBuilder();
         builder.AppendLine("BladeControl UI diagnostics");
+        builder.AppendLine(CultureInfo.InvariantCulture, $"App version: {_appVersion.Whole}");
+        builder.AppendLine(CultureInfo.InvariantCulture, $"Service version: {ServiceVersionInReport}");
+        builder.AppendLine(
+            CultureInfo.InvariantCulture,
+            $"Windows version: {Environment.OSVersion.Version}");
         builder.AppendLine(CultureInfo.CurrentCulture,
             $"Captured: {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
         builder.AppendLine(CultureInfo.CurrentCulture,
@@ -415,16 +442,36 @@ public sealed class DiagnosticsViewModel : PageViewModel
                 $"  {item.Timestamp} #{item.Sequence} {item.Kind}: {item.Message}");
         }
 
-        return builder.ToString();
+        return PublicText.OfThisComputer.Clean(builder.ToString());
     }
 
-    private void CopyDiagnostics()
+    private string ServiceVersionInReport
+    {
+        get
+        {
+            if (Connection.Status is not { } status)
+            {
+                return "not known";
+            }
+
+            string build = string.IsNullOrWhiteSpace(status.RuntimeBuild)
+                ? "none, the service is older and does not say it"
+                : status.RuntimeBuild;
+            return Connection.IsOnline ? build : $"not known now; last reported: {build}";
+        }
+    }
+
+    private void CopyDiagnostics(object? askedOn)
     {
         if (_copyToClipboard is null)
         {
             return;
         }
 
+        // Out of view this page rests, and Settings can be all that is in view.
+        Refresh();
+        _isAboutACopy = true;
+        _wasCopiedOnSettings = askedOn is SettingsViewModel;
         try
         {
             _copyToClipboard(BuildDiagnosticsText());
@@ -437,13 +484,20 @@ public sealed class DiagnosticsViewModel : PageViewModel
             StatusMessage = $"Clipboard unavailable: {exception.Message}";
             StatusIsError = true;
         }
+
+        // The same words again are no change, but the other button can have asked for them.
+        RaiseMessagePlaces();
     }
+
+    private void RaiseMessagePlaces() =>
+        RaiseAll(nameof(CopyResult), nameof(CopyResultTone), nameof(ShowsMessage));
 
     private async Task RefreshDiagnosticsAsync()
     {
         ClearStatus();
         bool succeeded = await Connection.RefreshDiagnosticsNowAsync(Lifetime)
             .ConfigureAwait(true);
+        _isAboutACopy = false;
         StatusMessage = succeeded
             ? "Diagnostics refreshed from Runtime Core."
             : Connection.LastReadError ?? Connection.TransportError ??
@@ -509,6 +563,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
             SessionObservationScope.LastSession => "Last session scheduler",
             _ => "Scheduler"
         };
+        bool isAnotherVersion = VersionCheck.IsAnother(_appVersion, status?.RuntimeBuild);
         RuntimeDoctorReportDto? doctor = Connection.Doctor;
         RuntimeTelemetryCapabilitiesDto? capabilities = doctor?.Capabilities;
         RuntimePawnIoProvenanceDto? pawnIo = doctor?.PawnIoProvenance;
@@ -567,6 +622,8 @@ public sealed class DiagnosticsViewModel : PageViewModel
                     ? null
                     : "Retained status snapshot; not a claim about current hardware state.",
                 profileIsCurrent ? StatusTone.Neutral : StatusTone.Muted),
+            new DiagnosticItem("App version", _appVersion.Whole, "This app, from its own file."),
+
             // Reported by the server process itself, not inferred from this executable. The
             // two can differ - an upgrade that replaced the GUI while the old service was
             // still running is exactly the case worth catching - so deriving it here would
@@ -577,9 +634,13 @@ public sealed class DiagnosticsViewModel : PageViewModel
                 status is null
                     ? "No runtime status snapshot is available."
                     : status.RuntimeBuild is { Length: > 0 }
-                        ? "Reported by the runtime host over IPC."
+                        ? isAnotherVersion
+                            ? "Reported by the runtime host over IPC. It is not the app's version."
+                            : "Reported by the runtime host over IPC."
                         : "This runtime is older than the build identifier and reports none.",
-                status?.RuntimeBuild is { Length: > 0 } ? StatusTone.Neutral : StatusTone.Muted),
+                isAnotherVersion ? StatusTone.Warning
+                    : status?.RuntimeBuild is { Length: > 0 } ? StatusTone.Neutral
+                    : StatusTone.Muted),
             new DiagnosticItem(
                 "Protocol version",
                 RuntimeIpcDispatcher.ProtocolVersion.ToString(CultureInfo.CurrentCulture)),

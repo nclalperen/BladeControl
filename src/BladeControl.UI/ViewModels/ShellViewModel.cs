@@ -34,6 +34,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     private bool _inTrouble;
     private WhatToDo? _whatToDo;
 
+    /// <param name="appVersion">Null for the version of this app itself.</param>
     public ShellViewModel(
         RuntimeConnection connection,
         UiSettings settings,
@@ -41,7 +42,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         Action<string>? copyToClipboard = null,
         AppVersion? appVersion = null)
     {
-        _ = appVersion;
+        appVersion ??= AppVersion.Own;
         Connection = connection ?? throw new ArgumentNullException(nameof(connection));
         ArgumentNullException.ThrowIfNull(settings);
         IsDesignPreview = isDesignPreview;
@@ -63,9 +64,10 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         Diagnostics = new DiagnosticsViewModel(
             connection,
             _lifetime.Token,
-            copyToClipboard);
+            copyToClipboard,
+            appVersion);
 
-        Settings = new SettingsViewModel(this, connection, _lifetime.Token);
+        Settings = new SettingsViewModel(this, connection, appVersion, _lifetime.Token);
 
         Pages = [FansThermal, Monitoring, Diagnostics, Settings];
         _speakers = [Performance, .. Pages];
@@ -582,6 +584,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     {
         FollowService();
         FirstLine.Refresh();
+        Settings.Refresh();
         WhatToDo = ViewModels.WhatToDo.For(Connection);
         Performance.FollowClaim();
         FansThermal.FollowClaim();

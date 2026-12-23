@@ -30,7 +30,7 @@
                 Background="{StaticResource NeutralBackgroundBrush}"
                 BorderBrush="{StaticResource BorderStrongBrush}"
                 BorderThickness="1"
-                Visibility="{Binding HasStatusMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
+                Visibility="{Binding ShowsMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
             <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" />
         </Border>
 

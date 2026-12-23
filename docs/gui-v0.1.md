@@ -326,7 +326,8 @@ Diagnostics is a read-only health and provenance surface with these groups:
   state, the last watchdog observation, the mode in use with its levels in Custom, and the mode as it
   was last read.
 - **Runtime:** connection, pipe, state, session, active profile, protocol, event count,
-  failure, emergency status, and the runtime version, as the runtime itself reports it.
+  failure, emergency status, the version of this app, from its own file, and the runtime version, as the
+  runtime itself reports it. The latter is yellow when the two differ.
 - **Razer:** HID availability, watchdog zones, zone agreement, known Auto/Manual state,
   and explicitly qualified firmware-reported fan values.
 - **Telemetry:** CPU Package health/provenance, GPU/NVML health, deterministic GPU
@@ -344,7 +345,10 @@ kind, and bounded to 500 entries in the UI. Cursor gaps and runtime restarts are
 structured decision, watchdog, exchange, timing, result, and session detail can be
 expanded. **Refresh diagnostics** explicitly runs fresh provider qualification and the
 full firmware diagnostic snapshot; ordinary monitoring never runs that heavyweight read.
-**Copy diagnostics** creates a text snapshot. There is no hardware-write console. A number and its unit
+**Copy diagnostics** creates a text snapshot. It works without a service too, and begins with the versions
+of the app, the service and Windows. It is meant for a report on a public page, so the path of the user's
+folder, the computer's name, and the user name in a path or in `computer\user` are replaced by a mark such
+as `[computer]`. Everything else stays as it is. There is no hardware-write console. A number and its unit
 stay on one line there; the copy has ordinary spaces.
 
 The service's watchdog looks when the service starts and every five seconds while Dynamic runs, and at no
@@ -463,6 +467,22 @@ not hold back the larger window; everything else in such a file stays.
 Values are sanitized when loaded, and a missing, corrupt, or unwritable preference file
 falls back safely without preventing startup. No performance profile, fan target, thermal
 curve, hardware ownership state, or runtime configuration is duplicated in UI storage.
+
+### About
+
+The last card of Settings names the version of the app and says whether the running service is the same
+build. The app reads its version from its own built file, the service sends its own.
+
+| The service | What Settings says |
+| --- | --- |
+| Same build | The service is the same version. |
+| Another build | The service is another version: 0.1.7. Restart Windows. If this stays, install BladeControl again. |
+| Reports no version | The service is older and does not say its version. Install BladeControl again. |
+| Not connected, or no answer yet | The service's version is not known. |
+
+The second and the third are yellow. The versions are shown without the commit, unless only the commit
+differs. **Copy diagnostics** beside it is the same as on Diagnostics, and says there how it went. There is
+no Windows message and nothing in the small panel: this is not an alarm.
 
 ## Pictures of the interface
 
