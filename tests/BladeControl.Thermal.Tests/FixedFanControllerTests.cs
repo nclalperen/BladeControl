@@ -274,8 +274,30 @@ public sealed class FixedFanControllerTests
         session.AssertWrites(Raise);
     }
 
+    /// <summary>
+    /// The laptop sleeps while the processor is hot for the third time. The five seconds start
+    /// anew with the first hot reading after it.
+    /// </summary>
     [TestMethod]
     public void AfterAPauseHeatCountsFiveSecondsLater()
+    {
+        var session = Session.OfFixed(Chosen);
+        session.HotFor(5);
+        session.HotFor(5);
+
+        session.Run(3, Hot);
+        session.Clock.Advance(TimeSpan.FromMinutes(1));
+        session.Cycle(Hot);
+        Assert.IsFalse(session.Controller.Fixed!.RaisedTooOften, "The pause itself counted.");
+        session.Run(4.5, Hot);
+        Assert.IsFalse(session.Controller.Fixed.RaisedTooOften, "It counted too early.");
+        session.Cycle(Hot);
+
+        Assert.IsTrue(session.Controller.Fixed.RaisedTooOften);
+    }
+
+    [TestMethod]
+    public void TimesFromBeforeALongPauseAreTooOldToCount()
     {
         var session = Session.OfFixed(Chosen);
         session.HotFor(5);
@@ -308,6 +330,25 @@ public sealed class FixedFanControllerTests
 
         session.AssertWrites();
         Assert.IsFalse(session.Controller.Fixed!.RaisedTooOften);
+    }
+
+    /// <summary>
+    /// Choosing Fixed accepts fans that are up to 100 RPM away. Fans that still run at the maximum
+    /// are not raised the first time, so that one does not count.
+    /// </summary>
+    [TestMethod]
+    public void ATimeWithoutAnyRaisingDoesNotCount()
+    {
+        var session = Session.OfFixed(Speeds(4900, 4900), held: FanSpeeds.Maximum);
+
+        session.HotFor(5);
+        session.AssertWrites("Fans 4900/4900");
+        session.HotFor(5);
+        session.HotFor(5);
+        Assert.IsFalse(session.Controller.Fixed!.RaisedTooOften);
+        session.HotFor(5);
+
+        Assert.IsTrue(session.Controller.Fixed.RaisedTooOften);
     }
 
     // --- A new speed -----------------------------------------------------------------------------
