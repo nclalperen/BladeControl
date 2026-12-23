@@ -444,9 +444,14 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     /// <summary>
     /// What stands beside the button that applies something: why it is locked, or what it sends.
     /// </summary>
+    /// <remarks>
+    /// Without a button there, that the service would refuse a change stands under the modes, which
+    /// are what it locks.
+    /// </remarks>
     public string? ApplyNote =>
         IsFixedOpen ? Fans.ProfileBlockedReason ?? "Asked for, not a measured speed."
-        : !IsDynamicOpen ? Performance.ApplyBlockedReason
+        : !IsDynamicOpen
+            ? IsLevelsOpen || ModeLockedHelp is null ? Performance.ApplyBlockedReason : null
         : DynamicBlockedReason is { Length: > LongestNote }
             ? "Dynamic can't start here. Diagnostics has the reason."
             : DynamicBlockedReason;
@@ -458,6 +463,12 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
         Performance.ModeBlockedReason is { } reason && reason != ApplyNote ? reason : null;
 
     public bool HasModeBlockedReason => ModeBlockedReason is not null;
+
+    /// <summary>
+    /// The help text of the modes while the service would refuse a change of them, wherever the
+    /// sentence stands. Nothing announces it: its numbers change twice a second.
+    /// </summary>
+    public string? ModeLockedHelp => Connection.PerformanceChangeBlockedReason;
 
     private PanelPart CoolingPart => Fans.Mode switch
     {
@@ -687,7 +698,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             nameof(IsLevelsFolded), nameof(IsCoolingFolded), nameof(LevelsLine),
             nameof(CoolingLine), nameof(ShowCoolingText), nameof(ShowsUndo),
             nameof(ApplyNote), nameof(HasApplyRow),
-            nameof(ModeBlockedReason), nameof(HasModeBlockedReason),
+            nameof(ModeBlockedReason), nameof(HasModeBlockedReason), nameof(ModeLockedHelp),
             nameof(OperationBrief), nameof(HasOperationReason),
             nameof(ShowsWhy), nameof(HasWholeMessage), nameof(LinkFans), nameof(RefreshNote),
             nameof(FirmwareDetail), nameof(HasFirmwareDetail),

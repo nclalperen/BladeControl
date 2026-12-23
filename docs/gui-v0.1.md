@@ -91,7 +91,7 @@ The GUI applies these preconditions before sending a request:
 
 | Action | Required Runtime Core state and health |
 | --- | --- |
-| Apply Balanced, Silent, or Custom | Online, no command pending, state `Stopped`, or `Running` while the service answers. Custom also needs another level than the ones known to be on |
+| Apply Balanced, Silent, or Custom | Online, no command pending, state `Stopped`, or `Running` while the service answers and its status says that it would take a change. Custom also needs another level than the ones known to be on, and one the service lists as allowed |
 | Apply Firmware or Fixed fan targets | Online, no command pending, state exactly `Stopped` |
 | Start Dynamic Cooling | Online, no command pending, state exactly `Stopped`, no Fixed profile in force, and the latest doctor report says `ThermalOwnershipReady` |
 | Stop Dynamic Cooling | Online, no command pending, state `Running`, `Faulted`, or `EmergencyHandoff` |
@@ -100,8 +100,25 @@ The GUI applies these preconditions before sending a request:
 
 Runtime Core rejects fan-profile applies unless its state is `Stopped`, and performance applies
 unless it is `Stopped` or `Running`. The UI offers each in the same states, so the mode and the
-levels can be changed while Dynamic runs, and the fans only once it is stopped. Thermal readiness
-in the GUI is only an early gate;
+levels can be changed while Dynamic runs, and the fans only once it is stopped.
+
+While Dynamic runs, a change of the mode can end it and lock fan control. So Runtime Core refuses one
+when the laptop is too warm for it, and says in every status (`PerformanceChange`) whether it would.
+The UI follows that answer and has no limit of its own:
+
+- **Too warm:** the three modes and Apply are locked, and a sentence names the chip, its temperature,
+  from when on it works, and the way out. It stands under the modes, or beside Apply while the levels
+  are open, and is the help text of what it locks. Levels that are open stay as chosen.
+- **Cannot tell:** they are locked too when the service cannot tell, when it is one that does not say,
+  when it says something this version does not know, and when the UI's own readings are older than
+  three seconds or missing.
+- **Levels that the service does not list** can be chosen but not applied. Today it lists every pair.
+
+Without an answer nothing is locked while Dynamic does not run. The last answer counts until the next
+one, half a second later. If the service refuses after all, the message says that the mode was not
+applied and why.
+
+Thermal readiness in the GUI is only an early gate;
 Runtime Core performs the authoritative qualification again before entering Manual mode.
 Fault and emergency status, stale sensors, blocked reasons, and backend errors remain
 visible rather than being hidden.
@@ -137,9 +154,9 @@ visible rather than being hidden.
 - **A failed command says what did not happen, what the laptop is on, and the runtime's reason word
   for word.** It is red, and stays above the sheet. The cooling choice returns to what the runtime reports. The
   small panel leaves the reason out; its "Why?" opens the full window, which has it.
-- **A change that ends Dynamic is an error too, although it was applied.** The new mode has to
-  qualify like a new session, so on a laptop that is too warm the service takes the change, hands the
-  fans back and locks. That can also come a second later, when the laptop is above the new mode's
+- **A change that ends Dynamic is an error too, although it was applied.** The service refuses one
+  that it knows to be too warm. But the new mode has to qualify like a new session, so if the laptop
+  does not qualify in it after all, the service has taken the change, hands the fans back and locks. That can also come a second later, when the laptop is above the new mode's
   limits. The message then says that Dynamic ended, with the service's reason, and the mode shown is
   the one the service says it left. This holds for as long as the message of the change stands.
   After a change that changed nothing, a later end of Dynamic is not put down to it.
@@ -197,7 +214,8 @@ Overclock is not listed. If Runtime Core reports it, or the two zones disagree, 
 is shown without substituting Balanced and Apply remains blocked until the user deliberately
 chooses a listed mode and levels. Apply is available while Runtime Core is `Stopped` or `Running`.
 
-While Dynamic runs, a change leaves it running. From the request until the app has read the laptop
+While Dynamic runs, a change leaves it running, and is locked while the service would refuse it (see
+Safety gating). From the request until the app has read the laptop
 again, no mode has a tick and the GPU's limit is "not known". After it the mark is the limit Runtime
 Core uses, which is the stricter of old and new until it has confirmed higher ones.
 

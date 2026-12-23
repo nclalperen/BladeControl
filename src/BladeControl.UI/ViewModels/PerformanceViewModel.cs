@@ -188,10 +188,18 @@ public sealed class PerformanceViewModel : PageViewModel
           !string.Equals(_selectedGpuLevel, _currentGpuLevel, StringComparison.Ordinal)));
 
     public bool CanApply =>
-        Connection.CanApplyPerformance && IsPendingSelectionValid && !IsAlreadyOn;
+        Connection.CanApplyPerformance &&
+        IsPendingSelectionValid &&
+        !IsAlreadyOn &&
+        LevelsBlockedReason is null;
 
     public string? ApplyBlockedReason => ModeBlockedReason ??
-        (IsAlreadyOn ? "These levels are already on." : null);
+        (IsAlreadyOn ? "These levels are already on." : LevelsBlockedReason);
+
+    /// <summary>Why the service would refuse just these levels. They can be chosen all the same.</summary>
+    private string? LevelsBlockedReason => IsCustomSelected
+        ? Connection.LevelsBlockedReason(_selectedCpuLevel, _selectedGpuLevel)
+        : null;
 
     /// <summary>
     /// Custom with these levels is in use, so to apply it would change nothing. False while it is not

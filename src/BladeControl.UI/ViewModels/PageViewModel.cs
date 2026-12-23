@@ -373,6 +373,13 @@ public abstract class PageViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(result);
         if (!result.Succeeded)
         {
+            if (result is { Outcome: "Refused", Message: { } reason } &&
+                !string.IsNullOrWhiteSpace(reason))
+            {
+                // The service said no before it did anything, in a whole sentence.
+                return RuntimeCommandOutcome.Fail(reason);
+            }
+
             string outcome = result.Outcome ?? "Applied";
             return RuntimeCommandOutcome.Fail(string.IsNullOrWhiteSpace(result.Message)
                 ? $"{outcome}."

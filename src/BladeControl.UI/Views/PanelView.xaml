@@ -148,16 +148,19 @@
                                                Style="{StaticResource SegmentToggleStyle}"
                                                IsChecked="{Binding IsBalancedSelected, Mode=OneWay}"
                                                controls:Choice.Mark="{Binding BalancedMark}"
+                                               controls:Choice.LockedHelp="{Binding ModeLockedHelp}"
                                                Command="{Binding SelectBalancedCommand}" />
                         <controls:ChoiceButton Content="Silent" GroupName="PerformanceMode"
                                                Style="{StaticResource SegmentToggleStyle}"
                                                IsChecked="{Binding IsSilentSelected, Mode=OneWay}"
                                                controls:Choice.Mark="{Binding SilentMark}"
+                                               controls:Choice.LockedHelp="{Binding ModeLockedHelp}"
                                                Command="{Binding SelectSilentCommand}" />
                         <controls:ChoiceButton x:Name="CustomChoice" Content="Custom" GroupName="PerformanceMode"
                                                Style="{StaticResource SegmentToggleStyle}"
                                                IsChecked="{Binding IsCustomSelected, Mode=OneWay}"
                                                controls:Choice.Mark="{Binding CustomMark}"
+                                               controls:Choice.LockedHelp="{Binding ModeLockedHelp}"
                                                Command="{Binding SelectCustomCommand}" />
                     </UniformGrid>
                 </Border>
@@ -440,6 +443,7 @@
                 <Button Grid.Column="2" Content="Apply" VerticalAlignment="Center"
                         controls:FocusKeeper.Home="{Binding ElementName=CustomChoice}"
                         Command="{Binding ApplyCustomCommand}"
+                        AutomationProperties.HelpText="{Binding ApplyNote, TargetNullValue=''}"
                         Style="{StaticResource CompactPrimaryButtonStyle}"
                         Visibility="{Binding IsLevelsOpen, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <Button Grid.Column="2" Content="Apply Fixed" VerticalAlignment="Center"
