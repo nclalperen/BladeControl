@@ -6,6 +6,91 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 ## [Unreleased]
 
+### Added in the new design
+
+- **The first line of both windows says who controls the fans**: the laptop, Dynamic or a Fixed
+  speed. It names one only when the service confirmed it, and otherwise says "Not known who
+  controls the fans." An emergency, a fault and a lost service fill it with colour. Stop is there
+  while Dynamic runs, and Reconnect when the service is lost.
+- **"What to do" stands above everything else in the full window** after an emergency, a fault or a
+  lost service, as short numbered steps.
+- **A Windows message tells you about an emergency or a fault** when no BladeControl window is in
+  front. It comes once for each, and waits while a full-screen program is open, the screen is
+  locked or nobody has used the PC for a minute. A click on it opens the small panel. The app has
+  to be running, at least in the notification area, and "Do not disturb" in Windows may hide the
+  message.
+- **A line for the CPU and one for the GPU show how far each is from its limit**, from 40 to 100
+  °C. While Dynamic runs, the white mark is the temperature at which BladeControl tries to hand the
+  fans to the laptop and locks fan control, if the chip stays there for about a second. Without
+  Dynamic it is where the chip slows itself down. A limit the service does not report is shown as
+  "not known".
+- **The small panel shows the CPU and GPU temperature of the last two minutes.** It leaves the
+  graph out when it needs the room.
+- **The curve is drawn, not only listed.** While Dynamic runs, a dot shows the speed it asks for
+  now, with the reason beside it. "Curve points" opens the table. The charts mark the moment of an
+  emergency, and the GPU line is dashed, so colour is not the only difference. The curve still
+  cannot be changed.
+- **Both windows can be used with the keyboard and have names for screen readers.** In the mode and
+  cooling buttons the arrow keys only move; Space or Enter chooses. An emergency, a fault, a lost
+  service and the result of a change are announced. Nobody has listened to it with a real screen
+  reader yet.
+- `runtime perf custom --cpu low|medium|high|boost --gpu low|medium|high` sets Custom from the
+  command line.
+
+### Changed in the new design
+
+- **The small panel is new.** Temperatures, performance and cooling are in one column, and one part
+  opens at a time. One slider sets both fans, or two if you do not link them. "Why?" opens the full
+  window with the whole reason. "Start with Windows", the launch mode and what closing the panel
+  does are now in Settings.
+- **The full window is one sheet to scroll**: Curve, Charts, Diagnostics and Settings, with the
+  small panel's controls always on the right. It opens at 1400 × 940, or smaller on a small screen,
+  and comes back at its last size and place. A size saved by an earlier version is dropped once.
+- **A tick means "in use", as far as the service confirmed it.** A dashed edge means you have
+  chosen something that is not applied yet. Messages that something worked go away after eight
+  seconds; errors stay.
+- **The app lets you change the performance mode and the Custom levels while Dynamic runs.** You no
+  longer have to stop Dynamic first; for the fans you still do. This also brings a risk into the
+  app: if the service cannot accept the new state for Dynamic, it tries to hand the fans to the
+  laptop and locks fan control until Windows restarts. That happens with the CPU at 90 °C or more
+  or the GPU at 80 °C or more, and after a change from Balanced to Silent or Custom already with
+  the GPU at 79 °C, or at 77 °C for three readings. It can also happen with CPU High or Boost and
+  GPU Medium or High: these levels were never tried on a real laptop, and their GPU limits are not
+  known. The app then shows an error with the reason.
+- **While Dynamic is off and a window is open, the app reads the fans and the mode every ten
+  seconds.** A change made with a key or by other software then shows up by itself.
+- **The licence now permits shipping BladeControl together with six of Microsoft's .NET files** (an
+  additional permission under section 7 of the GPL). THIRD-PARTY-NOTICES names each file, its
+  licence and where its terms are, and the installer's licence page shows both.
+- Contributions need a sign-off (`git commit -s`), as CONTRIBUTING explains.
+
+### Fixed in the new design
+
+- **After a fault the app no longer shows an old mode or old levels as in use.** Nothing is ticked
+  then.
+- **The app says that the laptop controls the fans only after both fans were read in Auto**, or
+  after a handover was confirmed. It used to say so whenever neither Dynamic nor Fixed was on.
+- **Stop tries again after a handover that was not confirmed.** Before, a second Stop did nothing.
+  Every new Stop is one more try, also with `runtime stop-thermal`, and so is the end of the
+  service. BladeControl does not repeat it by itself. After an emergency a try that works gives the
+  fans back, but fan control stays locked.
+- **Firmware can be applied when only one fan is still in Manual.** This was refused, and that fan
+  could keep its speed. It does not work while fan control is locked.
+- **Firmware ends Fixed once both fans were read in Auto**, also when BladeControl cannot set the
+  mode from before again. That used to be a fault. The mode then stays as it is, and Diagnostics
+  says so. A write that goes wrong is still a fault.
+- **A second Fixed speed that fails is no longer shown as on** when the fans were given back to the
+  laptop.
+- **Start Dynamic comes back by itself when what blocked it is over**, for example a hot CPU. The
+  app asks again about every ten seconds. Before, a refresh was often needed.
+- **`runtime perf` says what the laptop is on after the change.** It reports a failure when the
+  change was refused, when something else was read back, or when the change ended Dynamic.
+
+### Removed in the new design
+
+- The Dashboard and Performance pages and the bar at the side. The Dashboard's values are in
+  Diagnostics, and performance is in the controls on the right. "Restore selection" is now "Undo".
+
 ### Added
 
 - **The app says that Fixed does not watch temperature**, while you are choosing it and for as
