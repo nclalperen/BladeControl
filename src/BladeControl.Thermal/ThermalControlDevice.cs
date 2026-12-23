@@ -138,7 +138,14 @@ public sealed record ThermalControlOperationResult(
     string Message,
     ThermalMachineState? FinalState,
     IReadOnlyList<RazerExchangeTrace> Exchanges,
-    RazerOwnershipObservation? Ownership = null);
+    RazerOwnershipObservation? Ownership = null)
+{
+    /// <summary>
+    /// True when a fan write found both fans in Auto and therefore wrote nothing.
+    /// <see cref="Ownership"/> is then what it found.
+    /// </summary>
+    public bool FansWereInAuto { get; init; }
+}
 
 public interface IThermalControlDevice
 {
@@ -217,7 +224,10 @@ public sealed class RazerThermalControlDevice : IThermalControlDevice
             // being handed a synthesized one; a recovery still returns the complete picture.
             result.RecoveredState is null ? null : Convert(result.RecoveredState),
             result.Exchanges,
-            result.OwnershipAfterWrite);
+            result.OwnershipAfterWrite)
+        {
+            FansWereInAuto = result.FansWereInAuto
+        };
     }
 
     /// <inheritdoc/>

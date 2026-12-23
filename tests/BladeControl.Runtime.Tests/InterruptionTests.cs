@@ -727,6 +727,8 @@ public sealed class InterruptionTests
                 break;
         }
 
+        // Twice, because a pause uses up the time of the first one.
+        await rig.RunFor(2);
         await rig.RunFor(2);
 
         Assert.AreNotEqual(RuntimeState.Running, rig.Runtime.State);
@@ -1284,7 +1286,7 @@ public sealed class InterruptionTests
             Assert.AreEqual(0, Events.OfType<EmergencyHandoffEvent>().Count());
             AssertNothingSaved();
             LetEverythingWork();
-            Assert.ThrowsException<RuntimeOwnershipException>(Runtime.StartThermalControl);
+            Assert.ThrowsException<InvalidOperationException>(Runtime.StartThermalControl);
         }
 
         /// <summary>In the order in which the service host does it.</summary>

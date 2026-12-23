@@ -184,6 +184,9 @@ public sealed class SchedulerLongGapTests
             return ValueTask.CompletedTask;
         }
 
+        public IDisposable StartBeat(TimeSpan interval, Action beat) =>
+            throw new NotSupportedException("The scheduler keeps no beat.");
+
         internal void Advance(TimeSpan duration) => MonotonicNow += duration;
     }
 }

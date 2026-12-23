@@ -130,6 +130,38 @@ public sealed class FanControlTests
         Assert.IsNull(result.OwnershipAfterWrite);
     }
 
+    /// <summary>Something else has the fans, so nothing is written and nothing taken back.</summary>
+    [TestMethod]
+    public void FansFoundInAutoBeforeTheWriteAreLeftAlone()
+    {
+        using var transport = CreateManualTransport(3000, 3000);
+        transport.Zone1FanMode = RazerFanMode.Auto;
+        transport.Zone2FanMode = RazerFanMode.Auto;
+        var client = new RazerClient(transport);
+
+        ThermalFanTargetResult result = client.ApplyThermalFanTarget(new FanRpm(3100));
+
+        Assert.IsTrue(result.FansWereInAuto);
+        Assert.IsFalse(result.Succeeded);
+        Assert.IsFalse(result.AutoRecoveryAttempted);
+        Assert.IsTrue(result.OwnershipAfterWrite!.IsKnownAuto);
+        Assert.AreEqual(0, transport.WriteCount);
+        Assert.AreEqual(2, transport.Requests.Count);
+    }
+
+    /// <summary>One fan in Auto is not that: nobody can say who has the fans.</summary>
+    [TestMethod]
+    public void AMixedFanModeBeforeTheWriteIsStillAnError()
+    {
+        using var transport = CreateManualTransport(3000, 3000);
+        transport.Zone2FanMode = RazerFanMode.Auto;
+        var client = new RazerClient(transport);
+
+        Assert.ThrowsException<FanControlStateException>(
+            () => client.ApplyThermalFanTarget(new FanRpm(3100)));
+        Assert.AreEqual(0, transport.WriteCount);
+    }
+
     [TestMethod]
     public void ThermalTargetFailureDoesNotRetryAndAttemptsAutoOnce()
     {
