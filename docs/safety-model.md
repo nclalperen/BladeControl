@@ -208,8 +208,8 @@ Every five seconds BladeControl re-reads both zones and confirms two things: tha
 Manual in both, and that the performance mode is still the one the limits were derived for. If
 firmware or another application has taken both fans back, the session ends and nothing is written. If
 only **one** fan is found in Auto, that is an emergency: BladeControl tries to give both back, and the
-lock stays until Windows restarts. After a pause of the laptop neither of them locks: see *A pause of
-the laptop does not lock* below.
+lock stays until Windows restarts. After a pause of the laptop neither locks: see *A pause of the
+laptop does not lock* below.
 
 The mode check is there because the GPU thermal limits are derived from the mode's thermal
 target — 87/89/92 in Balanced, 75/77/80 in Silent, one or the other in Custom. A mode change from
@@ -370,8 +370,9 @@ after a failed read this one is (`AKeyThatCannotBeWrittenChangesNothingButTheEve
 A fault without an emergency locks only the running service. That is how it ends when other software
 has taken both fans, whether the regular check or the read before a fan write finds it: nothing is
 saved, and a new start is open (`ANewStartAfterAnythingElseIsOpen`,
-`FansThatOtherSoftwareTookAreAFaultUntilTheServiceStartsAnew`). If they are taken in the middle of a
-fan write, the check after it fails, and that is an emergency with a lock.
+`FansThatOtherSoftwareTookAreAFaultUntilTheServiceStartsAnew`). Two cases are an emergency instead, and
+the lock stays until Windows restarts: the regular check finds only one fan in Auto, or the fans are
+taken in the middle of a fan write, so that the check after it fails.
 
 ### A pause of the laptop does not lock
 
