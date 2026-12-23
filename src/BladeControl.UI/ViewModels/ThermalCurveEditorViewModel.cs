@@ -145,7 +145,6 @@ public sealed class ThermalCurveEditorViewModel : ObservableObject
                     nameof(ActivePoints),
                     nameof(IsCpuSelected),
                     nameof(IsGpuSelected),
-                    nameof(ActiveTargetLabel),
                     nameof(CanAddPoint));
                 AddPointCommand.RaiseCanExecuteChanged();
                 RemovePointCommand.RaiseCanExecuteChanged();
@@ -177,8 +176,6 @@ public sealed class ThermalCurveEditorViewModel : ObservableObject
             }
         }
     }
-
-    public string ActiveTargetLabel => _target == ThermalCurveTarget.Cpu ? "CPU" : "GPU";
 
     public ObservableCollection<ThermalCurvePointViewModel> ActivePoints =>
         _target == ThermalCurveTarget.Cpu ? CpuPoints : GpuPoints;
@@ -259,13 +256,10 @@ public sealed class ThermalCurveEditorViewModel : ObservableObject
         "Runtime Core V1 accepts only its immutable built-in \"default\" curve over IPC. " +
         "Edits here are validated and previewed locally; they are not sent to the runtime.";
 
-    public IReadOnlyList<StoredThermalCurvePoint> ActiveSnapshot =>
-        ActivePoints.Select(point => point.ToPoint()).ToArray();
-
-    public IReadOnlyList<StoredThermalCurvePoint> CpuSnapshot =>
+    private IReadOnlyList<StoredThermalCurvePoint> CpuSnapshot =>
         CpuPoints.Select(point => point.ToPoint()).ToArray();
 
-    public IReadOnlyList<StoredThermalCurvePoint> GpuSnapshot =>
+    private IReadOnlyList<StoredThermalCurvePoint> GpuSnapshot =>
         GpuPoints.Select(point => point.ToPoint()).ToArray();
 
     public void Load(StoredThermalCurveDocument document)
@@ -378,7 +372,6 @@ public sealed class ThermalCurveEditorViewModel : ObservableObject
         IsDirty = true;
         Validate();
         AddPointCommand.RaiseCanExecuteChanged();
-        RaiseAll(nameof(ActiveSnapshot), nameof(CpuSnapshot), nameof(GpuSnapshot));
     }
 
     private void RemoveSelectedPoint()

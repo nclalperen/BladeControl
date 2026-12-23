@@ -103,7 +103,7 @@ sc.exe qfailureflag BladeControl.Runtime
 ## 4. Sign-in auto-start
 
 - [ ] BladeControl appears after sign-in without being launched.
-- [ ] The **compact** panel opens — not the full application.
+- [ ] The **compact** panel opens — not the full window.
 - [ ] It is at the bottom-right of the monitor under the cursor, ~400 px wide.
 - [ ] **No UAC prompt.** The interface must never elevate.
 - [ ] Task Manager → Startup apps lists BladeControl and can disable it.
@@ -112,9 +112,9 @@ sc.exe qfailureflag BladeControl.Runtime
 ## 5. GUI ↔ service connection
 
 - [ ] If the panel opens before the service is ready it shows
-      **Connecting to BladeControl Runtime…**, muted — not a red failure.
+      **Connecting to the BladeControl service.** in its first line — not a red failure.
 - [ ] It connects on its own within ~90 s, with no user action and no aggressive spinning.
-- [ ] Header shows **Online**; CPU and GPU temperatures populate.
+- [ ] The bottom line of the panel shows **Online**; CPU and GPU temperatures populate.
 - [ ] Diagnostics reports the runtime as reachable and shows the PawnIO provenance report.
 - [ ] Run a second copy of `BladeControl.UI.exe`: it must connect too, and **not** start a
       second runtime.
@@ -139,8 +139,9 @@ Skip on a VM; there is no controller to drive.
 
 - [ ] Dynamic Stop returns fans to firmware Auto.
 - [ ] Runtime state reads **Stopped**.
-- [ ] Watchdog, telemetry and scheduler tiles relabel as **last session** observations and mute
-      — no permanent scary warning after a successful stop.
+- [ ] In Diagnostics the watchdog, telemetry and scheduler rows are called **Last watchdog fan mode**,
+      **Last session telemetry** and **Last session scheduler** and are muted — no permanent scary
+      warning after a successful stop.
 - [ ] `Stop-Service BladeControl.Runtime` while Dynamic is running also restores firmware Auto
       (safe shutdown on SCM stop), and the service reaches Stopped without timing out.
 - [ ] Closing or exiting the interface while Dynamic is running does **not** stop thermal control.
@@ -169,7 +170,7 @@ Build a second MSI with a bumped `BladeControlVersionPrefix`, then install it ov
 - [ ] Old service stopped and removed; **exactly one** `BladeControl.Runtime` service afterwards.
 - [ ] Binaries replaced; no duplicate install directory, no orphaned files.
 - [ ] Service running again after upgrade, still delayed-auto, recovery actions intact.
-- [ ] `%LocalAppData%\BladeControl\ui-settings.json` **preserved** — window size, launch mode,
+- [ ] `%LocalAppData%\BladeControl\ui-settings.json` **preserved** — size and place of the full window, launch mode,
       close behaviour and the start-with-Windows preference all survive.
 - [ ] Sign-in registration as it was: still present and pointing at the new path, or still absent if
       it was switched off.

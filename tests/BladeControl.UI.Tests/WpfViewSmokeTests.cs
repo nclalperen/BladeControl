@@ -204,7 +204,7 @@ public sealed partial class WpfViewSmokeTests
                     int stops = shown.OfType<Button>()
                         .Count(item => NameOf(item).StartsWith("Stop", StringComparison.Ordinal));
                     Assert.AreEqual(
-                        shell.Connection.ShowsStop ? 1 : 0,
+                        state is "Dynamic" or "Fault" ? 1 : 0,
                         stops,
                         $"{state}, {page.Key}: Stop");
                 }
@@ -761,10 +761,10 @@ public sealed partial class WpfViewSmokeTests
         BladeControl.UI.App application)
     {
         FansThermalView? view = FindVisualDescendant<FansThermalView>(window);
-        Assert.IsNotNull(view, "Selecting the Fans & Thermal page must load its real compiled view.");
+        Assert.IsNotNull(view, "Asking for Curve must load its real compiled view.");
 
         DataGrid? curveEditor = FindVisualDescendant<DataGrid>(view!);
-        Assert.IsNotNull(curveEditor, "The real Fans & Thermal view must contain its curve editor grid.");
+        Assert.IsNotNull(curveEditor, "The real Curve place must contain its curve editor grid.");
 
         var expectedStyle = (Style)application.FindResource("DataGridEditorTextBoxStyle");
         DataGridTextColumn[] textColumns = curveEditor!.Columns.OfType<DataGridTextColumn>().ToArray();

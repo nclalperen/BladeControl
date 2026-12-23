@@ -64,7 +64,7 @@ public sealed class ViewModelPolicyTests
             level => level != RazerGpuPerformanceLevel.High);
         viewModel.Refresh();
 
-        Assert.AreEqual("Custom · CPU Boost · GPU High", viewModel.CurrentSummary);
+        Assert.AreEqual("Custom · CPU Boost · GPU High", connection.Row("Performance last read").Value);
         Assert.IsFalse(viewModel.CanApply);
         StringAssert.Contains(viewModel.ApplyBlockedReason, "not locked");
         PolicyOptionViewModel boost = viewModel.CpuLevels.Single(item => item.Value == "Boost");
@@ -317,12 +317,10 @@ public sealed class ViewModelPolicyTests
         Assert.AreEqual("Thermal/default", shell.Row("Last reported active profile").Value);
         Assert.AreEqual("Not known", shell.Row("Performance").Value);
         StringAssert.StartsWith(shell.Row("Performance last read").Value, "Last reported ·");
-        StringAssert.StartsWith(shell.Performance.CurrentSummary, "Last reported ·");
         Assert.AreEqual(Display.Unavailable, shell.FansThermal.EffectiveFanTarget);
 
         Assert.IsFalse(compact.IsDynamicRunning);
         StringAssert.StartsWith(compact.DynamicState, "Last reported · Running");
-        Assert.AreEqual(Display.Unavailable, compact.DynamicTarget);
         Assert.AreEqual(Display.Unavailable, compact.FanValue);
         Assert.AreEqual("Runtime offline", compact.FooterText);
         Assert.IsNull(shell.Monitoring.History[TelemetryHistory.FanTargetKey].Latest);
@@ -1105,11 +1103,12 @@ public sealed class ViewModelPolicyTests
 
         viewModel.Refresh();
 
-        Assert.AreEqual("Custom", viewModel.CurrentMode);
+        Assert.AreEqual(
+            "Custom · CPU Medium · GPU Low",
+            connection.Row("Performance last read").Value);
         Assert.AreEqual("Custom", viewModel.SelectedMode);
         Assert.AreEqual("Medium", viewModel.SelectedCpuLevel);
         Assert.AreEqual("Low", viewModel.SelectedGpuLevel);
-        Assert.AreEqual("Custom · CPU Medium · GPU Low", viewModel.PendingSummary);
         Assert.IsFalse(viewModel.HasPendingChanges);
         Assert.AreEqual(0, client.PerformanceRequests.Count);
     }
@@ -1154,7 +1153,9 @@ public sealed class ViewModelPolicyTests
         viewModel.RefreshCommand.Execute(null);
         await UiTestWait.UntilAsync(() => !viewModel.RefreshCommand.IsRunning);
 
-        Assert.AreEqual("Custom", viewModel.CurrentMode);
+        Assert.AreEqual(
+            "Custom · CPU Low · GPU Low",
+            connection.Row("Performance last read").Value);
         Assert.AreEqual("Custom", viewModel.SelectedMode);
         Assert.AreEqual("Low", viewModel.SelectedCpuLevel);
         Assert.AreEqual("Low", viewModel.SelectedGpuLevel);
@@ -1219,8 +1220,8 @@ public sealed class ViewModelPolicyTests
         viewModel.Refresh();
 
         Assert.AreEqual("Balanced / Silent", viewModel.SelectedMode);
-        StringAssert.Contains(viewModel.CurrentSummary, "Zone 1 Balanced");
-        StringAssert.Contains(viewModel.CurrentSummary, "Zone 2 Silent");
+        StringAssert.Contains(connection.Row("Performance last read").Value, "Zone 1 Balanced");
+        StringAssert.Contains(connection.Row("Performance last read").Value, "Zone 2 Silent");
         Assert.IsFalse(viewModel.CanApply);
         Assert.IsTrue(viewModel.HasPendingChanges);
         Assert.AreEqual(0, client.PerformanceRequests.Count);

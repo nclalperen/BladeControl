@@ -15,7 +15,6 @@
     <SolidColorBrush x:Key="TransparentBrush" Color="#00000000" />
     <SolidColorBrush x:Key="BorderBrush" Color="#2B525C" />
     <SolidColorBrush x:Key="BorderStrongBrush" Color="#7BA2AC" />
-    <SolidColorBrush x:Key="DangerBorderBrush" Color="#FF806C" />
     <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F4F1E8" />
     <SolidColorBrush x:Key="TextSecondaryBrush" Color="#B7CBCF" />
     <SolidColorBrush x:Key="TextMutedBrush" Color="#B7CBCF" />
@@ -24,7 +23,6 @@
     <SolidColorBrush x:Key="AccentPressedBrush" Color="#DAD5C6" />
     <SolidColorBrush x:Key="AccentSoftBrush" Color="#28525E" />
     <SolidColorBrush x:Key="DangerBrush" Color="#FF806C" />
-    <SolidColorBrush x:Key="DangerHoverBrush" Color="#FF9A89" />
     <SolidColorBrush x:Key="WarningBrush" Color="#FFC24A" />
     <SolidColorBrush x:Key="GoodBrush" Color="#F4F1E8" />
     <SolidColorBrush x:Key="NeutralBrush" Color="#B7CBCF" />
@@ -65,15 +63,14 @@
     <SolidColorBrush x:Key="ChartGridBrush" Color="#7A2B525C" />
 
     <!--
-    Corner radii. Six roles cover the whole application: interactive controls, inset
-    panels and notices, cards, the compact window shell, pills and buttons. WPF bends a corner
-    larger than half the height into an ellipse, so the last two are half of the lowest one.
+    Corner radii. Five roles cover the whole application: interactive controls, inset
+    panels and notices, cards, the compact window shell, and buttons. WPF bends a corner
+    larger than half the height into an ellipse, so the last one is half of the lowest button.
     -->
     <CornerRadius x:Key="ControlCornerRadius">8</CornerRadius>
     <CornerRadius x:Key="PanelCornerRadius">10</CornerRadius>
     <CornerRadius x:Key="CardCornerRadius">13</CornerRadius>
     <CornerRadius x:Key="WindowCornerRadius">15</CornerRadius>
-    <CornerRadius x:Key="PillCornerRadius">11</CornerRadius>
     <CornerRadius x:Key="ButtonCornerRadius">15</CornerRadius>
 
     <!--
@@ -87,11 +84,6 @@
     <Thickness x:Key="LabelValueMargin">0,5,0,0</Thickness>
     <Thickness x:Key="MetricValueMargin">0,4,0,0</Thickness>
     <Thickness x:Key="ValueCaptionMargin">0,3,0,0</Thickness>
-
-    <!-- Compact density equivalents of the shared rhythms above. -->
-    <Thickness x:Key="CompactCardGapMargin">0,0,0,8</Thickness>
-    <Thickness x:Key="CompactSectionGapMargin">0,9,0,0</Thickness>
-    <Thickness x:Key="CompactEyebrowMargin">0,0,0,8</Thickness>
 
     <!--
     Where the keyboard is. The stock mark is a thin black dotted line, which cannot be seen on

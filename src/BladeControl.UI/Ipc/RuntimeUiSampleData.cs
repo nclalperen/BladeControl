@@ -32,17 +32,6 @@ public static class RuntimeUiSampleData
         value.HasValue,
         diagnostic);
 
-    public static TelemetryMetricDto<double> Unsupported(string metric, string reason) => new(
-        null,
-        null,
-        "none",
-        metric,
-        "Unavailable",
-        false,
-        false,
-        false,
-        reason);
-
     public static TelemetryMetricDto<ulong> Bytes(ulong? value) => new(
         value,
         value.HasValue ? DateTimeOffset.UtcNow : null,

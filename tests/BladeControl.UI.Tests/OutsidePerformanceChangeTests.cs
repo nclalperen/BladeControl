@@ -26,7 +26,7 @@ public sealed class OutsidePerformanceChangeTests
         ChangeOutside(client, "Silent", "Medium");
         await PollTwiceAsync(shell);
 
-        Assert.AreEqual("Silent", shell.Performance.CurrentSummary);
+        Assert.AreEqual("Silent", shell.Row("Performance last read").Value);
         Assert.AreEqual("Silent", shell.Row("Performance").Value);
         Assert.IsTrue(compact.IsSilentSelected);
         Assert.IsFalse(compact.IsBalancedSelected);
@@ -43,7 +43,7 @@ public sealed class OutsidePerformanceChangeTests
         ChangeOutside(client, "Custom", "Medium");
         await PollTwiceAsync(shell);
 
-        StringAssert.Contains(shell.Performance.CurrentSummary, "CPU Medium");
+        StringAssert.Contains(shell.Row("Performance last read").Value, "CPU Medium");
         Assert.AreEqual("Medium", shell.Performance.SelectedCpuLevel);
     }
 
@@ -57,7 +57,7 @@ public sealed class OutsidePerformanceChangeTests
         ChangeOutside(client, "Silent", "Medium");
         await PollTwiceAsync(shell);
 
-        Assert.AreEqual("Silent", shell.Performance.CurrentSummary);
+        Assert.AreEqual("Silent", shell.Row("Performance last read").Value);
         Assert.AreEqual("Custom", shell.Performance.SelectedMode);
     }
 
@@ -71,7 +71,7 @@ public sealed class OutsidePerformanceChangeTests
         client.Status = RuntimeUiSampleData.Status(state: "Stopped");
         await PollTwiceAsync(shell);
 
-        Assert.AreEqual("Silent", shell.Performance.CurrentSummary);
+        Assert.AreEqual("Silent", shell.Row("Performance last read").Value);
     }
 
     /// <summary>
@@ -89,7 +89,7 @@ public sealed class OutsidePerformanceChangeTests
             CancellationToken.None);
         await shell.Connection.PollOnceAsync(CancellationToken.None);
 
-        Assert.AreEqual("Custom · CPU Medium · GPU Low", shell.Performance.CurrentSummary);
+        Assert.AreEqual("Custom · CPU Medium · GPU Low", shell.Row("Performance last read").Value);
         Assert.AreEqual("Medium", shell.Performance.SelectedCpuLevel);
     }
 
@@ -109,13 +109,13 @@ public sealed class OutsidePerformanceChangeTests
             CancellationToken.None);
         client.RejectReadsWith = "The laptop could not be read.";
         await PollTwiceAsync(shell);
-        Assert.AreEqual("Custom · CPU Low · GPU Low", shell.Performance.CurrentSummary);
+        Assert.AreEqual("Custom · CPU Low · GPU Low", shell.Row("Performance last read").Value);
         Assert.IsTrue(shell.HasConnectionNotice, "The old level is not shown without a word.");
 
         client.RejectReadsWith = null;
         await shell.Connection.PollOnceAsync(CancellationToken.None);
 
-        Assert.AreEqual("Custom · CPU Medium · GPU Low", shell.Performance.CurrentSummary);
+        Assert.AreEqual("Custom · CPU Medium · GPU Low", shell.Row("Performance last read").Value);
         Assert.AreEqual("Medium", shell.Performance.SelectedCpuLevel);
         int reads = client.PerformanceStateRequestCount;
         await PollTwiceAsync(shell);
@@ -142,7 +142,7 @@ public sealed class OutsidePerformanceChangeTests
         client.RejectReadsWith = "Runtime host initialization failed.";
         await PollTwiceAsync(shell);
 
-        Assert.AreEqual(Display.Unavailable, shell.Performance.CurrentSummary);
+        Assert.AreEqual(Display.Unavailable, shell.Row("Performance last read").Value);
         StringAssert.StartsWith(shell.Row("Performance").Value, "Not known");
         Assert.IsNull(shell.Row("Performance").Detail);
         Assert.IsFalse(shell.Performance.CanApply);
@@ -226,7 +226,7 @@ public sealed class OutsidePerformanceChangeTests
         client.RejectReadsWith = "Runtime read rejected during the EmergencyHandoff transition.";
         await PollTwiceAsync(shell);
 
-        Assert.AreEqual("Silent", shell.Performance.CurrentSummary);
+        Assert.AreEqual("Silent", shell.Row("Performance last read").Value);
         Assert.AreEqual("Silent", shell.Row("Performance").Value);
         Assert.IsNull(shell.Row("Performance").Detail);
         Assert.IsTrue(compact.IsSilentSelected);
@@ -255,7 +255,7 @@ public sealed class OutsidePerformanceChangeTests
         client.RejectReadsWith = "Runtime read rejected during the EmergencyHandoff transition.";
         await PollTwiceAsync(shell);
 
-        Assert.AreEqual("Custom · CPU Medium · GPU Low", shell.Performance.CurrentSummary);
+        Assert.AreEqual("Custom · CPU Medium · GPU Low", shell.Row("Performance last read").Value);
         Assert.AreEqual("CPU Medium · GPU Low", shell.Row("Performance").Detail);
     }
 
@@ -270,7 +270,7 @@ public sealed class OutsidePerformanceChangeTests
             emergencyStatus: $"Emergency handoff to Balanced + Auto completed: {Reason}");
         await PollTwiceAsync(shell);
 
-        Assert.AreEqual("Balanced", shell.Performance.CurrentSummary);
+        Assert.AreEqual("Balanced", shell.Row("Performance last read").Value);
         StringAssert.StartsWith(shell.Row("Performance").Value, "Not known");
         Assert.IsNull(shell.Row("Performance").Detail);
     }
@@ -356,7 +356,7 @@ public sealed class OutsidePerformanceChangeTests
         client.RejectReadsWith = null;
         await PollTwiceAsync(shell);
 
-        Assert.AreEqual("Silent", shell.Performance.CurrentSummary);
+        Assert.AreEqual("Silent", shell.Row("Performance last read").Value);
         Assert.IsTrue(compact.IsSilentSelected);
         Assert.IsTrue(shell.Performance.CanApply);
     }
@@ -384,7 +384,7 @@ public sealed class OutsidePerformanceChangeTests
         };
         await PollTwiceAsync(shell);
 
-        Assert.AreEqual("Silent", shell.Performance.CurrentSummary);
+        Assert.AreEqual("Silent", shell.Row("Performance last read").Value);
         Assert.AreEqual("Silent", shell.Row("Performance").Value);
         Assert.IsTrue(compact.IsSilentSelected);
         Assert.IsFalse(shell.Performance.CanApply, "The lock stays.");
@@ -557,8 +557,7 @@ public sealed class OutsidePerformanceChangeTests
         ShellViewModel shell,
         CompactControlViewModel compact)
     {
-        Assert.AreEqual(Display.Unavailable, shell.Performance.CurrentSummary);
-        Assert.AreEqual(Display.Unavailable, shell.Performance.PendingSummary);
+        Assert.AreEqual(string.Empty, shell.Performance.SelectedMode);
         StringAssert.StartsWith(shell.Row("Performance").Value, "Not known");
         Assert.IsNull(shell.Row("Performance").Detail);
         Assert.AreEqual(Display.Unavailable, shell.Row("Performance last read").Value);

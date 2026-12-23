@@ -193,9 +193,6 @@ public sealed class FansThermalViewModel : PageViewModel
 
     public bool HasUnknown => Unknown is not null;
 
-    /// <summary>Whatever is chosen: the way out must not hide behind a choice.</summary>
-    public bool ShowsStop => Connection.ShowsStop;
-
     public int Fan1Target
     {
         get => _fan1Target;
@@ -502,8 +499,7 @@ public sealed class FansThermalViewModel : PageViewModel
         nameof(DynamicMark),
         nameof(Note),
         nameof(Unknown),
-        nameof(HasUnknown),
-        nameof(ShowsStop));
+        nameof(HasUnknown));
 
     private int Snap(int value)
     {

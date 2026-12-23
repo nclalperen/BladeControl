@@ -481,14 +481,6 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         CanIssueCommand &&
         RuntimeStateName is "Running" or "Faulted" or "EmergencyHandoff";
 
-    /// <summary>
-    /// Whether Stop belongs on the screen. Unlike <see cref="CanStopThermalControl"/> also while
-    /// another command is on its way, and while Dynamic starts or stops.
-    /// </summary>
-    public bool ShowsStop =>
-        IsOnline &&
-        RuntimeStateName is "Starting" or "Running" or "Stopping" or "Faulted" or "EmergencyHandoff";
-
     /// <summary>After an emergency or a fault the service takes no change until it restarts.</summary>
     public bool IsLocked => IsOnline && RuntimeStateName is "Faulted" or "EmergencyHandoff";
 
@@ -1366,7 +1358,6 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(ThermalStartBlockedReason));
         Raise(nameof(CanStopThermalControl));
         Raise(nameof(MayFixedBeOn));
-        Raise(nameof(ShowsStop));
         Raise(nameof(IsLocked));
         Raise(nameof(CanChoose));
         Raise(nameof(CanRefreshProfiles));

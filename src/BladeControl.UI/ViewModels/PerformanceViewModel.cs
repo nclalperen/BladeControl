@@ -174,30 +174,6 @@ public sealed class PerformanceViewModel : PageViewModel
 
     public bool IsCustomSelected => string.Equals(_selectedMode, "Custom", StringComparison.Ordinal);
 
-    public string CurrentMode
-    {
-        get => _currentMode;
-        private set => Set(ref _currentMode, value);
-    }
-
-    public string CurrentCpuLevel
-    {
-        get => _currentCpuLevel;
-        private set => Set(ref _currentCpuLevel, value);
-    }
-
-    public string CurrentGpuLevel
-    {
-        get => _currentGpuLevel;
-        private set => Set(ref _currentGpuLevel, value);
-    }
-
-    public string PendingSummary => IsCustomSelected
-        ? $"Custom · CPU {_selectedCpuLevel} · GPU {_selectedGpuLevel}"
-        : Display.Text(_selectedMode);
-
-    public string CurrentSummary => CurrentReadings.LastReadPerformance(Connection);
-
     public bool HasPendingChanges => _hasCurrentState &&
         (!string.Equals(_currentMode, _currentZone2Mode, StringComparison.Ordinal) ||
          !string.Equals(_selectedMode, _currentMode, StringComparison.Ordinal) ||
@@ -242,7 +218,7 @@ public sealed class PerformanceViewModel : PageViewModel
 
     private bool IsModeKnown => InUse.Performance(Connection) is not null;
 
-    public bool CanApplyCustomSelection =>
+    private bool CanApplyCustomSelection =>
         _pendingInitialized &&
         HasAvailableCpuLevel(_selectedCpuLevel) &&
         HasAvailableGpuLevel(_selectedGpuLevel);
@@ -331,10 +307,10 @@ public sealed class PerformanceViewModel : PageViewModel
                 (!HasPendingChanges || !_modeSelectionConfirmed);
             _lastState = state;
             _hasCurrentState = true;
-            CurrentMode = state.Mode.Zone1PerformanceMode;
+            _currentMode = state.Mode.Zone1PerformanceMode;
             _currentZone2Mode = state.Mode.Zone2PerformanceMode;
-            CurrentCpuLevel = state.CpuLevel;
-            CurrentGpuLevel = state.GpuLevel;
+            _currentCpuLevel = state.CpuLevel;
+            _currentGpuLevel = state.GpuLevel;
             if (Connection.IsOnline && (!_pendingInitialized || followsChange))
             {
                 SynchronizePendingFromCurrent(state);
@@ -365,12 +341,9 @@ public sealed class PerformanceViewModel : PageViewModel
 
         SyncMarks();
         RaiseAll(
-            nameof(CurrentSummary),
-            nameof(PendingSummary),
             nameof(HasPendingChanges),
             nameof(CanApply),
-            nameof(ApplyBlockedReason),
-            nameof(CanApplyCustomSelection));
+            nameof(ApplyBlockedReason));
         RaiseNotes();
         ApplyCommand.RaiseCanExecuteChanged();
         RefreshCommand.RaiseCanExecuteChanged();
@@ -472,10 +445,10 @@ public sealed class PerformanceViewModel : PageViewModel
 
     private void ClearCurrent()
     {
-        CurrentMode = Display.Unavailable;
+        _currentMode = Display.Unavailable;
         _currentZone2Mode = Display.Unavailable;
-        CurrentCpuLevel = Display.Unavailable;
-        CurrentGpuLevel = Display.Unavailable;
+        _currentCpuLevel = Display.Unavailable;
+        _currentGpuLevel = Display.Unavailable;
     }
 
     /// <summary>
@@ -508,11 +481,9 @@ public sealed class PerformanceViewModel : PageViewModel
     {
         RaiseAll(
             nameof(IsCustomSelected),
-            nameof(PendingSummary),
             nameof(HasPendingChanges),
             nameof(CanApply),
-            nameof(ApplyBlockedReason),
-            nameof(CanApplyCustomSelection));
+            nameof(ApplyBlockedReason));
         RaiseNotes();
         ApplyCommand.RaiseCanExecuteChanged();
     }

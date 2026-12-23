@@ -92,7 +92,7 @@ duplicate.
 
 Reports from models other than the RZ09-0483 reference platform are genuinely valuable, and
 currently the main way BladeControl's compatibility picture can improve. Useful reports include
-the exact model string, BIOS/EC version, what the Diagnostics page shows (Copy Diagnostics
+the exact model string, BIOS/EC version, what Diagnostics shows (**Copy diagnostics**
 produces a text snapshot), and what you expected versus what happened.
 
 Please do not send fan-control experiments performed by patching out safety gates. A report that

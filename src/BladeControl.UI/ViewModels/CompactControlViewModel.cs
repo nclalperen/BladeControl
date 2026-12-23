@@ -356,13 +356,11 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public ChoiceMark DynamicMark => Fans.DynamicMark;
 
-    public bool ShowsStop => Fans.ShowsStop;
-
     // The selected ones below open a part of the panel. They say nothing about what is in use.
     public bool IsFirmwareSelected => Fans.Mode == CoolingMode.FirmwareAuto;
 
     /// <summary>Which firmware curve is running, named rather than duplicated as a control.</summary>
-    public string FirmwareCurveLabel =>
+    private string FirmwareCurveLabel =>
         InUse.Performance(Connection)?.Mode.Zone1PerformanceMode switch
         {
             "Silent" => "Silent curve",
@@ -389,18 +387,12 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
         Connection.IsOnline,
         Connection.RuntimeStateName);
 
-    public bool IsDynamicStopped => !IsDynamicRunning;
-
     public string DynamicState => !Connection.ServiceAnswers &&
         !string.IsNullOrWhiteSpace(Connection.RuntimeStateName)
         ? $"Last reported · {Display.ThermalSession(Connection.RuntimeStateName)}"
         : Display.ThermalSession(Connection.RuntimeStateName);
 
-    public string DynamicTarget => Fans.EffectiveFanTarget;
-
     public string? DynamicBlockedReason => Fans.StartBlockedReason;
-
-    public bool HasDynamicBlockedReason => !string.IsNullOrWhiteSpace(DynamicBlockedReason);
 
     // --- One part open, and one place to apply it ---------------------------------------
 
@@ -470,7 +462,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     private PanelPart CoolingPart => Fans.Mode switch
     {
         CoolingMode.Fixed => PanelPart.Fixed,
-        CoolingMode.DynamicCurve when IsDynamicStopped => PanelPart.Dynamic,
+        CoolingMode.DynamicCurve when !IsDynamicRunning => PanelPart.Dynamic,
         _ => PanelPart.None
     };
 
@@ -682,12 +674,12 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             nameof(IsBalancedSelected), nameof(IsSilentSelected), nameof(IsCustomSelected),
             nameof(ShowsLevels), nameof(LockedLevels), nameof(HasLockedLevels),
             nameof(BalancedMark), nameof(SilentMark), nameof(CustomMark),
-            nameof(FirmwareMark), nameof(FixedMark), nameof(DynamicMark), nameof(ShowsStop),
-            nameof(IsFirmwareSelected), nameof(FirmwareCurveLabel),
+            nameof(FirmwareMark), nameof(FixedMark), nameof(DynamicMark),
+            nameof(IsFirmwareSelected),
             nameof(IsFixedSelected), nameof(IsDynamicSelected),
-            nameof(IsDynamicRunning), nameof(IsDynamicStopped),
-            nameof(DynamicState), nameof(DynamicTarget),
-            nameof(DynamicBlockedReason), nameof(HasDynamicBlockedReason),
+            nameof(IsDynamicRunning),
+            nameof(DynamicState),
+            nameof(DynamicBlockedReason),
             nameof(OperationMessage), nameof(OperationIsError), nameof(OperationTone),
             nameof(HasOperationMessage),
             nameof(FooterText), nameof(FooterTone),

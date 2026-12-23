@@ -137,9 +137,9 @@ single snapshot.
 
 ## GPU power and utilization are intermittent, and power is occasionally absurd
 
-The GPU card sometimes shows a temperature with `—` for power and utilization. Both metrics
-come and go; neither is permanently unavailable, and the dash means "not right now", not
-"never".
+The GPU sometimes has a temperature but no power and load: the panel then leaves them out, and
+Diagnostics shows `—`. Both metrics come and go; neither is permanently unavailable, and the dash
+means "not right now", not "never".
 
 **Both are intermittent, and it is not a privilege or session-0 restriction.** Two rounds of
 measurement, on the same build and the same machine:
@@ -183,8 +183,7 @@ been exercised against a captured legitimate transient on hardware.
 
 **Nothing in the control path depends on either metric.** The thermal ladders run on
 temperature, which is reliable in every condition observed. This costs display detail and no
-capability. Diagnostics reports the metric as unavailable and carries NVML's own return code;
-the dashboard's dash has that same reason as its tooltip.
+capability. Diagnostics reports the metric as unavailable and carries NVML's own return code.
 
 ---
 

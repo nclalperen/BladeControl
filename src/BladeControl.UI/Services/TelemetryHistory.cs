@@ -131,7 +131,7 @@ public sealed class MetricSeries
 }
 
 /// <summary>
-/// Bounded in-memory telemetry history for the Monitoring page. It only ever records what
+/// Bounded in-memory telemetry history for the charts. It only ever records what
 /// arrived over IPC; the UI never acquires telemetry of its own.
 /// </summary>
 public sealed class TelemetryHistory

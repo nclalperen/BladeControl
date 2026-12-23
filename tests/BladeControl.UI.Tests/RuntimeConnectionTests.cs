@@ -48,7 +48,7 @@ public sealed class RuntimeConnectionTests
         StringAssert.Contains(panel.CpuTemperature, "61");
         Assert.AreEqual(panel.CpuTemperature, shell.Row("CPU package temperature").Value);
         Assert.AreEqual("Balanced", shell.Row("Performance").Value);
-        Assert.AreEqual("Balanced", shell.Performance.CurrentMode);
+        Assert.AreEqual("Balanced", shell.Row("Performance last read").Value);
         Assert.AreEqual(TelemetryOrigin.ProviderSample, connection.TelemetryOrigin);
     }
 
@@ -601,7 +601,8 @@ public sealed class RuntimeConnectionTests
             fans.Refresh();
         }
 
-        Assert.AreEqual("Balanced", performance.CurrentMode);
+        Assert.AreEqual("Balanced", bench.Connection.Row("Performance last read").Value);
+        Assert.IsTrue(performance.HasPendingChanges);
         Assert.AreEqual("Silent", performance.SelectedMode);
         Assert.AreEqual(3500, fans.Fan1Target);
         Assert.AreEqual(4000, fans.Fan2Target);

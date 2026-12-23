@@ -91,7 +91,7 @@ The GUI applies these preconditions before sending a request:
 | Action | Required Runtime Core state and health |
 | --- | --- |
 | Apply Balanced, Silent, or Custom | Online, no command pending, state `Stopped`, or `Running` while the service answers |
-| Apply Firmware Auto or Fixed fan targets | Online, no command pending, state exactly `Stopped` |
+| Apply Firmware or Fixed fan targets | Online, no command pending, state exactly `Stopped` |
 | Start Dynamic Cooling | Online, no command pending, state exactly `Stopped`, no Fixed profile in force, and the latest doctor report says `ThermalOwnershipReady` |
 | Stop Dynamic Cooling | Online, no command pending, state `Running`, `Faulted`, or `EmergencyHandoff` |
 | Reconnect | Read-only; available while Offline |
@@ -150,8 +150,8 @@ mouse and the keyboard. The marked name follows the scrolling. At 1400 x 940 the
 charts are in view without scrolling. In an emergency, a fault or with the service lost, the charts
 come first and the curve after them.
 
-A chart out of view does not draw, and shows the newest readings once it is back. Diagnostics is read
-again when it comes into view. The mouse wheel scrolls the sheet also over a closed drop-down, which
+A chart out of view does not draw, and shows the newest readings once it is back. Diagnostics is shown
+afresh when it comes into view. The mouse wheel scrolls the sheet also over a closed drop-down, which
 it never changes, and over a list that is at its end.
 
 An older settings file can name a page that is gone, such as Dashboard; the window then opens on
@@ -270,7 +270,7 @@ kind, and bounded to 500 entries in the UI. Cursor gaps and runtime restarts are
 structured decision, watchdog, exchange, timing, result, and session detail can be
 expanded. **Refresh diagnostics** explicitly runs fresh provider qualification and the
 full firmware diagnostic snapshot; ordinary monitoring never runs that heavyweight read.
-Copy Diagnostics creates a text snapshot. There is no hardware-write console.
+**Copy diagnostics** creates a text snapshot. There is no hardware-write console.
 
 While Runtime State is Stopped, the watchdog, telemetry, and scheduler rows describe the finished
 session rather than a current fault: they are called "Last watchdog fan mode", "Last session
@@ -353,7 +353,7 @@ emergency, start the preview with `--design --emergency`, close the panel and wa
 
 ## UI settings
 
-UI-only preferences are stored as version-2 JSON at:
+UI-only preferences are stored as JSON, file version 4, at:
 
 ```text
 %LocalAppData%\BladeControl\ui-settings.json
@@ -374,13 +374,16 @@ curve, hardware ownership state, or runtime configuration is duplicated in UI st
 
 `tests/BladeControl.UI.Screenshots` opens the real compact panel and the full window on sample data and
 saves a PNG of each state: every cooling mode, the emergencies, a refused command, and no
-connection. It uses the in-memory client, so it needs no service and cannot reach hardware.
+connection. Each is drawn as the compact panel and as the full window at 1400 x 940 and at 1000 x 692,
+and a few of them at 150 and 200 % scaling as well. It uses the in-memory client, so it needs no service and cannot reach hardware.
 
 CI runs it on every push and keeps the result for 14 days as the `interface-pictures` artifact.
 Nothing compares the pictures. The job fails if a window does not draw, if the small panel is not
 692 high, if its middle part has to scroll at that height, or if a warning, a message or the button
-that applies something is not whole and in view, in every mix of choices and refusals. It also fails
-if the panel says anything about a limit that the state does not allow. The same artifact has
+that applies something is not whole and in view, also in 13 mixes of choices and refusals. It also fails
+if the panel says anything about a limit that the state does not allow. In nine states it goes through
+both windows with the Tab and arrow keys, and fails if a control is not reached, if the mark around it
+is missing or out of view, or if a key alone sends Runtime Core anything. The same artifact has
 `names.md`, which lists every control a screen reader would announce with no name, a bare symbol,
 or an internal type name.
 

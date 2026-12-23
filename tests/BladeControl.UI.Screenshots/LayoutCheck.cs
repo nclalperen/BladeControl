@@ -545,6 +545,9 @@ internal static class LayoutCheck
         return element is UserControl { DataContext: PageViewModel { IsInView: false } };
     }
 
+    /// <summary>Half of what an edge is thick.</summary>
+    private const double SmallestCut = 0.5;
+
     private static bool IsAlwaysInView(Window window, FrameworkElement element)
     {
         if (!element.IsVisible)
@@ -562,14 +565,35 @@ internal static class LayoutCheck
 
         for (DependencyObject? item = element; item is not null; item = VisualTreeHelper.GetParent(item))
         {
-            if (item is ScrollViewer ||
-                (item is FrameworkElement part && LayoutInformation.GetLayoutClip(part) is not null))
+            if (item is ScrollViewer || (item is FrameworkElement part && CutOff(part) >= SmallestCut))
             {
                 return false;
             }
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// How much of an element its place takes away. At 150 % WPF rounds an odd size up to the next
+    /// pixel of the screen, and then says that it cut the element off by that part of one.
+    /// </summary>
+    private static double CutOff(FrameworkElement part)
+    {
+        if (LayoutInformation.GetLayoutClip(part)?.Bounds is not { } seen)
+        {
+            return 0;
+        }
+
+        double cut = Math.Max(
+            Math.Max(seen.X, seen.Y),
+            Math.Max(part.ActualWidth - seen.Right, part.ActualHeight - seen.Bottom));
+        if (cut > 0)
+        {
+            Console.WriteLine($"cut     {part.GetType().Name} \"{part.Name}\" by {cut:0.##}");
+        }
+
+        return cut;
     }
 
     private static bool IsWhole(FrameworkElement element)

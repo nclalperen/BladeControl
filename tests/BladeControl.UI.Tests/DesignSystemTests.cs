@@ -23,7 +23,7 @@ public sealed class DesignSystemTests
     private static readonly string[] RequiredBrushKeys =
     [
         "WindowBackgroundBrush", "SurfaceBrush", "SurfaceRaisedBrush", "SurfaceHoverBrush",
-        "TransparentBrush", "BorderBrush", "BorderStrongBrush", "DangerBorderBrush",
+        "TransparentBrush", "BorderBrush", "BorderStrongBrush",
         "TextPrimaryBrush", "TextSecondaryBrush", "TextMutedBrush",
         "AccentBrush", "AccentSoftBrush",
         "GoodBrush", "WarningBrush", "DangerBrush", "NeutralBrush", "MutedBrush",
@@ -36,14 +36,13 @@ public sealed class DesignSystemTests
     private static readonly string[] RequiredCornerRadiusKeys =
     [
         "ControlCornerRadius", "PanelCornerRadius", "CardCornerRadius",
-        "WindowCornerRadius", "PillCornerRadius"
+        "WindowCornerRadius"
     ];
 
     private static readonly string[] RequiredThicknessKeys =
     [
         "PageContentMargin", "CardGapMargin", "SectionGapMargin",
-        "LabelValueMargin", "MetricValueMargin", "ValueCaptionMargin",
-        "CompactCardGapMargin", "CompactSectionGapMargin", "CompactEyebrowMargin"
+        "LabelValueMargin", "MetricValueMargin", "ValueCaptionMargin"
     ];
 
     /// <summary>

@@ -313,8 +313,6 @@ public sealed class MonitoringViewModel : PageViewModel
 
     public string WindowLabel => $"Last {_windowSeconds} s";
 
-    public int SampleCount => _history.SampleCount;
-
     public string SampleCountLabel =>
         $"{_history.SampleCount} samples retained (nothing written to disk)";
 
@@ -343,7 +341,7 @@ public sealed class MonitoringViewModel : PageViewModel
         PanelTemperatures.Invalidate();
         _latestAcceptedOrigin = TelemetryOrigin.None;
         InvalidateCharts();
-        RaiseAll(nameof(SourceLabel), nameof(SampleCount), nameof(SampleCountLabel));
+        RaiseAll(nameof(SourceLabel), nameof(SampleCountLabel));
     }
 
     public override void Refresh()
@@ -399,7 +397,7 @@ public sealed class MonitoringViewModel : PageViewModel
         if (_presentationActive)
         {
             InvalidateCharts();
-            RaiseAll(nameof(SourceLabel), nameof(SampleCount), nameof(SampleCountLabel));
+            RaiseAll(nameof(SourceLabel), nameof(SampleCountLabel));
         }
     }
 

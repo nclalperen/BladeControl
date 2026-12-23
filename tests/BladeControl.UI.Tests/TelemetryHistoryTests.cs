@@ -67,7 +67,7 @@ public sealed class TelemetryHistoryTests
         monitoring.Append(sample);
         monitoring.Append(RuntimeUiSampleData.Telemetry(timestamp: timestamp.AddTicks(-1)));
 
-        Assert.AreEqual(1, monitoring.SampleCount);
+        Assert.AreEqual(1, monitoring.History.SampleCount);
         Assert.AreEqual(revision, monitoring.Temperatures.Revision);
         Assert.IsTrue(monitoring.Temperatures.HasAnyData);
         Assert.AreEqual("Last 60 s", monitoring.WindowLabel);
@@ -103,7 +103,7 @@ public sealed class TelemetryHistoryTests
             telemetry: RuntimeUiSampleData.Telemetry(timestamp: first.AddSeconds(1)));
         await connection.PollOnceAsync(CancellationToken.None);
 
-        Assert.AreEqual(2, monitoring.SampleCount);
+        Assert.AreEqual(2, monitoring.History.SampleCount);
         StringAssert.StartsWith(monitoring.SourceLabel, "Latest sample:");
         StringAssert.Contains(monitoring.SourceLabel, "authoritative thermal-session sample");
         Assert.IsFalse(
@@ -143,7 +143,7 @@ public sealed class TelemetryHistoryTests
         await connection.PollOnceAsync(CancellationToken.None);
 
         Assert.AreEqual(TelemetryOrigin.ThermalSession, connection.TelemetryOrigin);
-        Assert.AreEqual(1, monitoring.SampleCount);
+        Assert.AreEqual(1, monitoring.History.SampleCount);
         Assert.AreEqual(retained, monitoring.History.LatestTimestamp);
         StringAssert.Contains(monitoring.SourceLabel, "provider-only Runtime Core sample");
         Assert.IsFalse(
@@ -159,12 +159,12 @@ public sealed class TelemetryHistoryTests
         var monitoring = new MonitoringViewModel(connection, CancellationToken.None);
         await connection.PollOnceAsync(CancellationToken.None);
 
-        Assert.AreEqual(1, monitoring.SampleCount);
+        Assert.AreEqual(1, monitoring.History.SampleCount);
         Assert.IsFalse(monitoring.SourceLabel.Contains("waiting", StringComparison.Ordinal));
 
         monitoring.Clear();
 
-        Assert.AreEqual(0, monitoring.SampleCount);
+        Assert.AreEqual(0, monitoring.History.SampleCount);
         StringAssert.Contains(monitoring.SourceLabel, "waiting for the first runtime sample");
     }
 }

@@ -292,8 +292,6 @@ public sealed class DiagnosticsViewModel : PageViewModel
 
     public RelayCommand ClearEventsCommand { get; }
 
-    public bool CanCopyDiagnostics => _copyToClipboard is not null;
-
     public string SelectedKind
     {
         get => _selectedKind;

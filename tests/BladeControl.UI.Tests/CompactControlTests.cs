@@ -286,7 +286,6 @@ public sealed class CompactControlTests
         {
             compact.SelectDynamicCommand.Execute(null);
             Assert.IsFalse(compact.StartDynamicCommand.CanExecute(null));
-            Assert.IsTrue(compact.HasDynamicBlockedReason);
             StringAssert.Contains(compact.DynamicBlockedReason, "CPU telemetry");
             compact.StartDynamicCommand.Execute(null);
             Assert.AreEqual(0, client.StartThermalRequests.Count);

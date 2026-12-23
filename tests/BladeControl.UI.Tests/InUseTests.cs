@@ -581,8 +581,7 @@ public sealed class InUseTests
                 Assert.AreEqual(canStop, bench.Compact.StopDynamicCommand.CanExecute(null));
                 if (canStop || state == "Stopped")
                 {
-                    Assert.AreEqual(canStop, bench.Compact.ShowsStop, $"Small, {choice}");
-                    Assert.AreEqual(canStop, bench.Shell.FansThermal.ShowsStop, $"Full, {choice}");
+                    Assert.AreEqual(canStop, HasStop(bench), $"{choice}");
                 }
 
                 void Choose(bool now)
@@ -605,14 +604,17 @@ public sealed class InUseTests
         bench.Shell.FirstLine.StopCommand.Execute(null);
         await UiTestWait.UntilAsync(() => bench.Client.StopThermalRequestCount == 1);
 
-        Assert.IsTrue(bench.Compact.ShowsStop);
-        Assert.IsTrue(bench.Shell.FansThermal.ShowsStop);
+        Assert.IsTrue(HasStop(bench));
         Assert.IsFalse(bench.Compact.StopDynamicCommand.CanExecute(null));
 
         bench.Client.CommandGate.SetResult();
         await UiTestWait.UntilAsync(() => !bench.Shell.FirstLine.StopCommand.IsRunning);
-        Assert.IsFalse(bench.Compact.ShowsStop);
+        Assert.IsFalse(HasStop(bench));
     }
+
+    /// <summary>Stop in the first line, which both windows share and never scroll away.</summary>
+    private static bool HasStop(Bench bench) =>
+        bench.Compact.FirstLine.ShowsStop || bench.Compact.FirstLine.ShowsFilledStop;
 
     [DataTestMethod]
     [DataRow("Auto", "Auto", "Auto")]

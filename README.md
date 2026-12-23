@@ -99,9 +99,9 @@ window has **Link fans** to set them apart. The machine has
 two fans and the runtime addresses and verifies each zone separately, but setting them independently is a decision with no basis and an
 easy way to desynchronise them.
 
-The **full window** has the same panel on its right side, and beside it the pages Curve, Charts,
-Diagnostics and Settings — same shell, same connection, created only when asked for. Both share one runtime connection and one
-polling loop.
+The **full window** has the same panel on its right side, and beside it one sheet with Curve, Charts,
+Diagnostics and Settings below each other — same shell, same connection, created only when asked for.
+Both share one runtime connection and one polling loop.
 
 ### Performance levels
 
@@ -125,7 +125,7 @@ single elevation prompt. That installs:
 - the diagnostic CLI under `%ProgramFiles%\BladeControl\Diagnostics\` (the installer does not
   add it to the machine-wide `PATH`);
 - a Start Menu shortcut and normal Installed Apps metadata;
-- sign-in launch for the installing user, which can be turned off on the Settings page or
+- sign-in launch for the installing user, which can be turned off under Settings in the full window or
   from Task Manager's Startup tab.
 
 You never need PowerShell, and the user interface itself never asks for elevation — it is a
@@ -246,7 +246,7 @@ Stop the installed service first — only one host may own the hardware.
 | `BladeControl.Hardware.Windows` | Windows providers (LibreHardwareMonitor, NVML, HID) |
 | `BladeControl.Ipc` | Pipe endpoint identity and access-control policy |
 | `BladeControl.Service` | Windows service host — the sole hardware owner |
-| `BladeControl.UI` | WPF compact panel and advanced application |
+| `BladeControl.UI` | WPF compact panel and full window |
 | `BladeControl.Cli` | Diagnostics and development command line |
 | `installer/` | WiX 5 MSI |
 

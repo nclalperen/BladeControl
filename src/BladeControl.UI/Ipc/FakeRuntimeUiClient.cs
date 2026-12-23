@@ -90,9 +90,6 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
 
     public int DiagnosticSnapshotRequestCount { get; private set; }
 
-    public int TelemetryRequestCount =>
-        FastTelemetryRequestCount + DiagnosticSnapshotRequestCount;
-
     public int EventRequestCount { get; private set; }
 
     public int DoctorRequestCount { get; private set; }
@@ -103,8 +100,6 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     public int LookRequestCount { get; private set; }
 
     public int FanStateRequestCount { get; private set; }
-
-    public long LastRequestedEventCursor { get; private set; } = -1;
 
     public List<ApplyPerformanceProfileRequest> PerformanceRequests { get; } = [];
 
@@ -232,7 +227,6 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         lock (_sync)
         {
             EventRequestCount++;
-            LastRequestedEventCursor = afterSequence;
             RuntimeEventDto[] batch = _events
                 .Where(item => item.Sequence > afterSequence)
                 .Take(maximumEvents)
