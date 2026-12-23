@@ -370,9 +370,9 @@ after a failed read this one is (`AKeyThatCannotBeWrittenChangesNothingButTheEve
 A fault without an emergency locks only the running service. That is how it ends when other software
 has taken both fans, whether the regular check or the read before a fan write finds it: nothing is
 saved, and a new start is open (`ANewStartAfterAnythingElseIsOpen`,
-`FansThatOtherSoftwareTookAreAFaultUntilTheServiceStartsAnew`). Two cases are an emergency instead, and
-the lock stays until Windows restarts: the regular check finds only one fan in Auto, or the fans are
-taken in the middle of a fan write, so that the check after it fails.
+`FansThatOtherSoftwareTookAreAFaultUntilTheServiceStartsAnew`). It is an emergency instead, and the
+lock stays until Windows restarts, if the regular check or the read before a fan write finds only one
+fan in Auto, or if the fans are taken in the middle of a fan write, so that the check after it fails.
 
 ### A pause of the laptop does not lock
 
@@ -392,7 +392,9 @@ too busy to let BladeControl run. A sensor or a driver that is slow does not sto
 as ever (`ASensorThatFailsWhileBladeControlRunsLocks`). A pause counts if it ended no more than 15
 seconds before the trouble began, or later, up to the moment the cause is found. The trouble begins with
 the cycle, the command or the start it falls into, and with the first of two failures where it takes two.
-A pause that comes only during the handover excuses nothing.
+A pause that comes only during the handover excuses nothing. One case is different: a fan write that
+fails, also at a start, hands the fans over in the same step, and there a pause anywhere in that step
+counts.
 
 These lock whatever pause there was:
 
