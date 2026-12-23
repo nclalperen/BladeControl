@@ -73,10 +73,16 @@ public sealed class RuntimeConnectionTests
         performance.Refresh();
 
         Assert.IsFalse(connection.CanApplyStaticProfile);
-        Assert.IsFalse(performance.ApplyCommand.CanExecute(null));
         Assert.AreEqual(canStop, connection.CanStopThermalControl);
         Assert.IsNotNull(connection.StaticProfileBlockedReason);
         StringAssert.Contains(connection.StaticProfileBlockedReason!, expectedReason);
+
+        // The one write that the service takes besides: it keeps Dynamic running.
+        Assert.AreEqual(state == "Running", performance.ApplyCommand.CanExecute(null));
+        if (state == "Running")
+        {
+            return;
+        }
 
         performance.ApplyCommand.Execute(null);
         Assert.AreEqual(0, client.PerformanceRequests.Count);

@@ -13,12 +13,13 @@ public abstract class PageViewModel : ObservableObject
     private string? _briefMessage;
     private Claim? _claim;
     private bool _claimHolds = true;
+    private Func<string?>? _describeEnd;
     private string? _spokenResult;
     private long _statusMessageRevision;
     private DateTimeOffset _reportedAt;
     private bool _statusIsError;
     private int _commandsRunning;
-    private bool _faultedDuringCommand;
+    private bool _lockedDuringCommand;
     private bool _isSelected;
 
     protected PageViewModel(
@@ -88,6 +89,7 @@ public abstract class PageViewModel : ObservableObject
     {
         _claim = claim;
         _claimHolds = true;
+        _describeEnd = null;
         _briefMessage = brief;
         _reportedAt = Connection.Now;
         if (!string.Equals(_statusMessage, message, StringComparison.Ordinal))
@@ -147,6 +149,7 @@ public abstract class PageViewModel : ObservableObject
         bool hadResult = hadMessage || _spokenResult is not null;
         _statusMessage = null;
         _claim = null;
+        _describeEnd = null;
         _spokenResult = null;
         if (!keepsOrder)
         {
@@ -180,26 +183,46 @@ public abstract class PageViewModel : ObservableObject
         Raise(nameof(ResultAnnouncement));
     }
 
-    /// <summary>
-    /// Takes away the result of an earlier command when the runtime faults, on screen and for a
-    /// screen reader: it can name a mode that is no longer known. The refusal of a command still
-    /// running stays, because that command may be what caused the fault.
-    /// </summary>
-    internal void DropMessageFromBeforeFault()
-    {
-        _faultedDuringCommand = _commandsRunning > 0;
-        bool dropsMessage = _statusMessage is not null &&
-            !(_faultedDuringCommand && _statusIsError);
-        bool dropsResult = dropsMessage || _spokenResult is not null;
+    /// <summary>True until a command of this page has also read what became of the laptop.</summary>
+    internal bool IsCommandRunning => _commandsRunning > 0;
 
-        // Never the refusal to keep: that one is the message, and is spoken from there.
-        _spokenResult = null;
+    /// <summary>
+    /// The runtime locked itself after an emergency or a fault. No success stays beside that: the
+    /// one of a change made while Dynamic ran turns into the error that Dynamic ended, and any other
+    /// goes, on screen and for a screen reader.
+    /// </summary>
+    /// <remarks>
+    /// A fault takes older errors too: they can name a mode that is no longer known. The refusal of
+    /// a command still running stays, because that command may be what caused the fault.
+    /// </remarks>
+    /// <param name="isOtherCommandRunning">
+    /// Whether a command of another page is under way, which then has more to do with it.
+    /// </param>
+    internal void FollowLock(bool isOtherCommandRunning)
+    {
+        _lockedDuringCommand = _commandsRunning > 0;
+        if (!isOtherCommandRunning && TellEnd())
+        {
+            return;
+        }
+
+        bool faulted = Connection.RuntimeStateName is "Faulted";
+        bool dropsMessage = _statusMessage is not null &&
+            (!_statusIsError || (faulted && !_lockedDuringCommand));
+        bool dropsResult = dropsMessage || (faulted && _spokenResult is not null);
+        if (dropsResult)
+        {
+            // Never the refusal to keep: that one is the message, and is spoken from there.
+            _spokenResult = null;
+        }
+
         if (dropsMessage)
         {
             // The revision stays: nothing new happened here, and a newer one would make the
             // compact panel prefer this page over the one whose message is kept.
             _statusMessage = null;
             _claim = null;
+            _describeEnd = null;
             Raise(nameof(StatusMessage));
             Raise(nameof(BriefStatusMessage));
             Raise(nameof(HasStatusMessage));
@@ -213,6 +236,24 @@ public abstract class PageViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Says as an error that Dynamic ended, when the message on this page is about a change that
+    /// this belongs to. A fault after the emergency says it anew: the mode is not known any more.
+    /// </summary>
+    private bool TellEnd()
+    {
+        if (_describeEnd is not { } describe || describe() is not { } ended)
+        {
+            return false;
+        }
+
+        string? reason = Connection.Status?.EmergencyStatus ?? Connection.Status?.LastFailureReason;
+        StatusIsError = true;
+        Report($"{ended} {reason}".TrimEnd(), ended);
+        _describeEnd = describe;
+        return true;
+    }
+
+    /// <summary>
     /// Takes a message that only says something worked off the screen once it was there long
     /// enough. An error stays until the next command, however old it is.
     /// </summary>
@@ -222,6 +263,12 @@ public abstract class PageViewModel : ObservableObject
     /// </returns>
     internal bool EndOldSuccess()
     {
+        if (Connection.RuntimeStateName is "Stopped")
+        {
+            // Dynamic was stopped in the ordinary way, so no later trouble ends it.
+            _describeEnd = null;
+        }
+
         if (_statusMessage is null ||
             _statusIsError ||
             RuntimeConnection.Elapsed(_reportedAt, Connection.Now) < SuccessMessageTime)
@@ -238,6 +285,7 @@ public abstract class PageViewModel : ObservableObject
         // The revision stays, or the compact panel would prefer this page over a newer message.
         _briefMessage = null;
         _statusMessage = null;
+        _describeEnd = null;
         Raise(nameof(StatusMessage));
         Raise(nameof(BriefStatusMessage));
         Raise(nameof(HasStatusMessage));
@@ -272,6 +320,11 @@ public abstract class PageViewModel : ObservableObject
     /// <summary>
     /// Runs a performance change, whose failure message also says what the laptop is on.
     /// </summary>
+    /// <remarks>
+    /// The service can take a change and end Dynamic with it, when the laptop does not qualify in
+    /// the new state, or shortly after it, when the laptop is too warm for the new limits. It
+    /// answers that the change was applied, but that is no success.
+    /// </remarks>
     protected Task RunPerformanceCommandAsync(
         string mode,
         string? cpuLevel,
@@ -279,6 +332,7 @@ public abstract class PageViewModel : ObservableObject
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command)
     {
         string? before = CurrentStateMessage.Performance(Connection);
+        bool ranDynamic = Connection.RuntimeStateName is "Running";
         return RunCommandAsync(
             command,
             $"{mode} was applied.",
@@ -287,11 +341,17 @@ public abstract class PageViewModel : ObservableObject
                 ? ($"The laptop is {(now == before ? "still" : "now")} on {now}.",
                     $"{(now == before ? "Still" : "Now")} on {now}.")
                 : null,
-            () => InUse.Performance(Connection) is { } state &&
-                state.Mode.Zone1PerformanceMode == mode &&
-                (mode != "Custom" || (state.CpuLevel == cpuLevel && state.GpuLevel == gpuLevel))
-                ? $"{mode} is on, but the change reported an error."
-                : null);
+            () => IsInUse() ? $"{mode} is on, but the change reported an error." : null,
+            changesPerformance: true,
+            describeEnd: !ranDynamic
+                ? null
+                : () => !Connection.IsLocked ? null
+                    : IsInUse() ? $"{mode} was applied, but Dynamic ended."
+                    : "Dynamic ended after the change.");
+
+        bool IsInUse() => InUse.Performance(Connection) is { } state &&
+            state.Mode.Zone1PerformanceMode == mode &&
+            (mode != "Custom" || (state.CpuLevel == cpuLevel && state.GpuLevel == gpuLevel));
     }
 
     /// <summary>Runs a cooling change, whose failure message also says who has the fans.</summary>
@@ -324,16 +384,23 @@ public abstract class PageViewModel : ObservableObject
     /// <param name="namesWhoHasTheFans">
     /// Whether those two say who has the fans, which holds only as long as it is known.
     /// </param>
+    /// <param name="changesPerformance">Whether it changes the mode or the levels.</param>
+    /// <param name="describeEnd">
+    /// What to say, as an error, when the command worked but the service locked itself with it or
+    /// while its success still stands, or null when it did not.
+    /// </param>
     protected async Task RunCommandAsync(
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
         string done,
         string failure,
         Func<(string Full, string Brief)?> describeCurrent,
         Func<string?> describeWorkedAnyway,
-        bool namesWhoHasTheFans = false)
+        bool namesWhoHasTheFans = false,
+        bool changesPerformance = false,
+        Func<string?>? describeEnd = null)
     {
         _commandsRunning++;
-        _faultedDuringCommand = false;
+        _lockedDuringCommand = false;
         try
         {
             await RunAndReportAsync(
@@ -342,7 +409,9 @@ public abstract class PageViewModel : ObservableObject
                 failure,
                 describeCurrent,
                 describeWorkedAnyway,
-                namesWhoHasTheFans).ConfigureAwait(true);
+                namesWhoHasTheFans,
+                changesPerformance,
+                describeEnd).ConfigureAwait(true);
         }
         finally
         {
@@ -357,11 +426,13 @@ public abstract class PageViewModel : ObservableObject
         string failure,
         Func<(string Full, string Brief)?> describeCurrent,
         Func<string?> describeWorkedAnyway,
-        bool namesWhoHasTheFans)
+        bool namesWhoHasTheFans,
+        bool changesPerformance,
+        Func<string?>? describeEnd)
     {
         ClearStatus();
         RuntimeCommandOutcome outcome = await Connection
-            .ExecuteAsync(command, Lifetime).ConfigureAwait(true);
+            .ExecuteAsync(command, Lifetime, changesPerformance).ConfigureAwait(true);
         // Publish severity before making the message visible. CompactControlViewModel listens to
         // each child notification; the opposite order briefly rendered a new failure in the
         // previous success tone until the second notification arrived.
@@ -373,8 +444,8 @@ public abstract class PageViewModel : ObservableObject
         else
         {
             Report(
-                _faultedDuringCommand ? null : outcome.Message,
-                _faultedDuringCommand ? null : done);
+                _lockedDuringCommand ? null : outcome.Message,
+                _lockedDuringCommand ? null : done);
         }
 
         if (Connection.IsOnline)
@@ -384,7 +455,16 @@ public abstract class PageViewModel : ObservableObject
             // The status names a Fixed, so with the one from before the command the new reading
             // of the fans would not make sense. A refused command can have changed it as well.
             await Connection.PollOnceAsync(Lifetime).ConfigureAwait(true);
-            if (!outcome.Succeeded)
+            if (outcome.Succeeded)
+            {
+                _describeEnd = describeEnd;
+                if (!TellEnd() && _statusMessage is null)
+                {
+                    // The success is over already, so what comes later is not put down to it.
+                    _describeEnd = null;
+                }
+            }
+            else
             {
                 // The error is marked again below: Refresh or another change on this page
                 // can have cleared it since, and a refusal without it would look like a success.

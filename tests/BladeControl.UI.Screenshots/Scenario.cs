@@ -225,6 +225,48 @@ internal sealed record Scenario(
             },
             []),
         new("dynamic-custom", SetDynamicInCustom, null, []),
+
+        // The mode changed while Dynamic runs: taken, still to be applied, refused, and taken but
+        // on a laptop too warm to go on.
+        new("dynamic-changed-to-silent", SetDynamic, null, ["Fans"])
+        {
+            Panel = (fake, panel) => ChangeToSilent(fake, panel, () =>
+                fake.Status = fake.Status with { GpuLimits = LowGpuLimits }),
+            HasMessage = true
+        },
+        new("dynamic-custom-chosen", SetDynamic, null, ["Fans"])
+        {
+            Panel = (_, panel) => panel.SelectCustomCommand.Execute(null),
+            Applies = "Apply"
+        },
+        new("dynamic-change-refused", SetDynamic, null, ["Fans"])
+        {
+            Panel = (fake, panel) =>
+            {
+                fake.RejectCommandsWith = "The firmware did not confirm the change.";
+                ChangeToSilent(fake, panel, () => { });
+                fake.RejectCommandsWith = null;
+            },
+            HasMessage = true
+        },
+        new("dynamic-ended-by-change", SetDynamic, null, ["Fans"])
+        {
+            Temperatures = (91.0, 74.0),
+            Panel = (fake, panel) => ChangeToSilent(fake, panel, () =>
+            {
+                SetEmergency(fake, "EmergencyHandoff", TooWarm);
+                fake.Status = fake.Status with
+                {
+                    GpuLimits = null,
+                    PerformanceAfterEmergency = fake.PerformanceState with
+                    {
+                        Mode = new RuntimeModeDto("Silent", "Auto", "Silent", "Auto")
+                    }
+                };
+                fake.RejectReadsWith = "Runtime read rejected during the EmergencyHandoff transition.";
+            }),
+            HasMessage = true
+        },
         new(
             "emergency-no-readings",
             SetDynamic,
@@ -610,9 +652,31 @@ internal sealed record Scenario(
         fake.RejectCommandsWith = null;
     }
 
+    /// <summary>Presses Silent.</summary>
+    /// <param name="meanwhile">What the service does before it answers.</param>
+    private static void ChangeToSilent(
+        FakeRuntimeUiClient fake,
+        CompactControlViewModel panel,
+        Action meanwhile)
+    {
+        var gate = new TaskCompletionSource();
+        fake.CommandGate = gate;
+        panel.SelectSilentCommand.Execute(null);
+        Pump.UntilIdle();
+        meanwhile();
+        fake.CommandGate = null;
+        gate.SetResult();
+        WaitFor(panel.ApplyCustomCommand);
+    }
+
     private static void Press(AsyncRelayCommand command)
     {
         command.Execute(null);
+        WaitFor(command);
+    }
+
+    private static void WaitFor(AsyncRelayCommand command)
+    {
         while (command.IsRunning)
         {
             Pump.UntilIdle();
@@ -632,6 +696,11 @@ internal sealed record Scenario(
     private const string Heat =
         "Emergency firmware handoff required: CPU Package temperature reached 100.0 C, at or above " +
             "the 100 C immediate limit.";
+
+    private const string TooWarm =
+        "Emergency handoff to Silent + Auto completed: Performance mode changed from Balanced to " +
+            "Silent, and the new state does not qualify for thermal ownership: CPU Package " +
+            "temperature reached 91.0 C.";
 
     private const string NoReadings =
         "Emergency firmware handoff required: CPU Package temperature is stale (age 3.2 s, " +
