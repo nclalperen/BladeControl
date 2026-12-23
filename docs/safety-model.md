@@ -11,17 +11,25 @@ whose name begins with `Fixed`.
 
 ## The short version
 
-BladeControl borrows fan control from firmware. While **Dynamic** or **Fixed** is on, it reads the
-temperatures twice a second and regularly checks that it still has the fans. It normally tries to give
-them back when that is in doubt, when the temperatures it needs stay missing, or when the laptop gets
-too hot.
+BladeControl borrows fan control from firmware. While **Dynamic** or **Fixed** is on, its service reads
+the temperatures twice a second and regularly checks that it still has the fans. It normally tries to
+give them back when that is in doubt, when the temperatures it needs stay missing, or when the laptop
+gets too hot.
 
 Before that, heat brings both fans to 5000 RPM. A **Fixed** speed is therefore the speed the fans have
 while the laptop is cool enough. If heat raises them too often, Fixed ends and the laptop gets its fans
 back.
 
-One case has no such check: a Fixed that only *may* be on, because the laptop did not confirm the last
-command. The status says so. See *Fixed* below.
+Nobody watches in these cases:
+
+- fans that Fixed or Dynamic only *may* still hold, because the laptop did not confirm the last command.
+  The status says so. See *Fixed* below.
+- a Fixed that was set with the command line tool (`fan apply fixed`) while the service is stopped.
+- fans that a crash of the service left in Manual, from Fixed or from Dynamic, until the service starts
+  again and tries to give them back.
+- whatever is on while the laptop sleeps.
+
+Only the first of these can be read in the status.
 
 ---
 
@@ -179,8 +187,8 @@ during a session changes the row:
 - The ladder relaxes only when a second discovery, at least five seconds later, reports the same
   limits. The first one may still describe the mode that was left, so one reading is not trusted to
   raise a threshold. Heat does not hold the second one back, because the tables above already answer
-  it. If a temperature is missing or too old in it, nothing is relaxed, and the discovery is repeated
-  at least five seconds later (`AfterAStartTheSecondAnswerCountsWhileTheCpuIsHot`,
+  it. If it names limits but a temperature is missing or too old, nothing is relaxed, and the discovery
+  is repeated at least five seconds later (`AfterAStartTheSecondAnswerCountsWhileTheCpuIsHot`,
   `ALookThatCannotBeTrustedLoosensNothing`).
 - One case is different: BladeControl itself wrote a change to Balanced, or to Custom with the GPU on
   Medium or High, and read it back. Then the limits the driver reports count at once, also when they
@@ -253,9 +261,10 @@ different:
 
 - **Up.** At the *keep control* temperature of either chip both fans go to 5000 RPM with that reading,
   and stay there for at least 30 seconds (`HeatBringsBothFansToFullSpeedWithThatReading`). After a
-  start in Custom with the GPU on Medium or High that is 75 °C at first, until a check finds the CPU
-  below 90 °C and the GPU below 80 °C and confirms the higher limits. The first one comes after five
-  seconds (`RightAfterTheStartTheLowestLimitRaisesTheFans`).
+  start in Custom with the GPU on Medium or High that is 75 °C at first, until the driver has named the
+  higher limits a second time. That normally takes about five seconds, however hot the CPU is. Until
+  then the lower row of the GPU table also decides when the fans are handed back
+  (`RightAfterTheStartTheLowestLimitRaisesTheFans`, `AHotProcessorDoesNotHoldBackTheHigherLimits`).
 - **Back.** After three cool readings in a row they return to the chosen speeds in one step
   (`CoolerFansGoBackToTheChosenSpeedsInOneStep`, `ItTakesThreeCoolReadingsInARow`).
 - **Too often.** The third time within 10 minutes ends Fixed: its speed is too low for the work. That
@@ -345,7 +354,7 @@ not count, and the observation is discarded every cycle.
 
 ### A new fan target is verified
 
-A change of the fan target during a session that succeeds issues exactly eight HID exchanges:
+A fan write of the control loop that succeeds issues exactly eight HID exchanges:
 
 ```
 0x0D82 ×2   ownership still Manual, zones agree, mode known
@@ -358,6 +367,11 @@ If one of these checks fails, BladeControl tries in the same cycle to give the f
 Auto. One case is different: if the first two reads find both fans in Auto, in one known performance
 mode, something else has them already. Nothing is written then, and the session ends as it does when the
 regular check finds that (`FansFoundInAutoBeforeTheWriteAreLeftAlone`).
+
+A new speed that the user chooses while Fixed is on is not such a write. BladeControl reads the whole
+state of the laptop before and after it, which takes more exchanges. If it finds both fans in Auto, it
+takes them again, because that is what was asked for, and goes on watching
+(`ANewSpeedTakesFansBackThatOtherSoftwareHasTaken`). While heat holds the fans up it only reads.
 
 ---
 
@@ -424,8 +438,9 @@ offers no Stop in `Stopped`.)
    `WithoutAnAnswerAfterAPauseEveryStopTriesAgain`, `AModeThatWasPutBackHalfwayIsRepairedByStop`,
    `EveryStopTriesAgainUntilTheLaptopHasTheFans`)
 6. **Neither Dynamic nor Fixed fights for the fans.** If the regular check, or the read before a fan
-   write, finds both fans in Auto, in one known performance mode, the session ends without a handover,
-   and a later Stop writes nothing.
+   write of the control loop, finds both fans in Auto, in one known performance mode, the session ends
+   without a handover, and a later Stop writes nothing. Only a new speed that the user chooses takes
+   them again, if it comes before the loop has noticed: see *A new fan target is verified*.
    (`ExternalManualToAutoChangeStopsWithoutFightingController`,
    `AStopWritesNothingOnceOtherSoftwareHasTakenTheFans`,
    `FansThatOtherSoftwareTookAreAFaultUntilTheServiceStartsAnew`)
@@ -498,11 +513,11 @@ after a failed read this one is (`AKeyThatCannotBeWrittenChangesNothingButTheEve
 `AKeyThatCannotBeReadLeavesTheStartAsItIsToday`).
 
 A fault without an emergency locks only the running service. That is how it ends when other software
-has taken both fans, whether the regular check or the read before a fan write finds it: nothing is
-saved, and a new start is open (`ANewStartAfterAnythingElseIsOpen`,
+has taken both fans, whether the regular check or the read before a fan write of the control loop finds
+it: nothing is saved, and a new start is open (`ANewStartAfterAnythingElseIsOpen`,
 `FansThatOtherSoftwareTookAreAFaultUntilTheServiceStartsAnew`). It is an emergency instead, and the
-lock stays until Windows restarts, if the regular check or the read before a fan write finds only one
-fan in Auto, or if the fans are taken in the middle of a fan write, so that the check after it fails.
+lock stays until Windows restarts, if one of the two finds only one fan in Auto, or if the fans are
+taken in the middle of such a write, so that the check after it fails.
 
 ### A pause of the laptop does not lock
 

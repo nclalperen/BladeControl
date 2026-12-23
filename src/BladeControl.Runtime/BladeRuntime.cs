@@ -2293,10 +2293,10 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// Asks for the limits a second time, and only then lets the ladder relax to them.
     /// </summary>
     /// <remarks>
-    /// A discovery that does not qualify hands off like any other. One that finds limits while the
-    /// machine is too hot to <i>start</i> a session does not, and it counts: the running ladder is
-    /// already answering that heat, and it says nothing against the limits. Without two sound
-    /// temperatures nothing relaxes, and confirmation waits for the next look. If the
+    /// A discovery that finds no limits, and is not forgiven, hands off. One that finds limits
+    /// while the machine is too hot to <i>start</i> a session does not, and it counts: the running
+    /// ladder is already answering that heat, and it says nothing against the limits. Without two
+    /// sound temperatures nothing relaxes, and confirmation waits for the next look. If the
     /// ladder already uses the limits that were found, there is nothing to wait for. One that
     /// finds none, but is forgiven by <see cref="JudgeLook"/>, changes nothing: the limits in
     /// force stay, which are no higher than those reported, and the report still waits for one
