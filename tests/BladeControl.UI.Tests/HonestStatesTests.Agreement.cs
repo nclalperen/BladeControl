@@ -117,7 +117,76 @@ public sealed partial class HonestStatesTests
         Assert.AreEqual(Display.Unavailable, bench.Shell.FansThermal.EffectiveFanTarget);
     }
 
+    // --- What the service said before it fell silent ------------------------------------
+
+    /// <summary>
+    /// Nothing that came from the service looks good while it is silent or lost, in no group.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("firmware", false)]
+    [DataRow("firmware", true)]
+    [DataRow("fixed", false)]
+    [DataRow("fixed", true)]
+    [DataRow("dynamic", false)]
+    [DataRow("dynamic", true)]
+    [DataRow("emergency", false)]
+    [DataRow("emergency", true)]
+    [DataRow("fault", false)]
+    [DataRow("fault", true)]
+    [DataRow("fault, stop again", false)]
+    [DataRow("fault, stop again", true)]
+    public async Task WithoutTheServiceNothingOnDiagnosticsLooksGood(string state, bool isLost)
+    {
+        using Bench bench = await Bench.InAsync(state);
+        DiagnosticsViewModel diagnostics = bench.Shell.Diagnostics;
+        diagnostics.Refresh();
+        Assert.AreEqual("Most recent thermal ownership qualification", diagnostics.Qualification.Title);
+        Assert.AreNotEqual(0, Good().Length, "Nothing looked good before, so this proves nothing.");
+
+        if (isLost)
+        {
+            bench.Client.IsOnline = false;
+            await bench.PollFor(1);
+        }
+        else
+        {
+            bench.FallSilent();
+        }
+
+        diagnostics.Refresh();
+        Assert.IsFalse(bench.Shell.Connection.ServiceAnswers);
+        Assert.AreEqual("Yes", diagnostics.Row("GPU thermal limits").Value, "The last word stays.");
+        Assert.AreEqual(0, Good().Length, string.Join(Environment.NewLine, Good()));
+        Assert.AreEqual(
+            "Last reported thermal ownership qualification",
+            diagnostics.Qualification.Title);
+
+        string[] Good() =>
+        [
+            .. diagnostics.Groups.SelectMany(group => group.Items
+                .Where(item => item.Tone == StatusTone.Good)
+                .Select(item => $"{group.Title}: {item}"))
+        ];
+    }
+
     // --- What the watchdog saw ----------------------------------------------------------
+
+    /// <summary>"No" has a meaning of its own, also once it is of the past.</summary>
+    [DataTestMethod]
+    [DataRow(true, "Yes", "Auto confirmed by a firmware read rather than inferred.")]
+    [DataRow(false, "No", "When the watchdog last looked, it did not confirm both fans in Auto.")]
+    public async Task ThePastKnownAutoSaysWhatItsAnswerMeans(bool isAuto, string value, string detail)
+    {
+        using Bench bench = await Bench.InAsync("emergency", change: status => status with
+        {
+            LastRazerWatchdogState = RuntimeUiSampleData.Watchdog(isAuto)
+        });
+
+        DiagnosticItem row = bench.Shell.Row("Last watchdog known Auto");
+        Assert.AreEqual(value, row.Value);
+        Assert.AreEqual(detail, row.Detail);
+        Assert.AreEqual(StatusTone.Muted, row.Tone);
+    }
 
     /// <summary>
     /// While Dynamic runs the service's check passes only with both fans in Manual

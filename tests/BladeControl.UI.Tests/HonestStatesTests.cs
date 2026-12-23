@@ -431,7 +431,7 @@ public sealed partial class HonestStatesTests
         Assert.AreEqual("Required telemetry is healthy.", status.TelemetryHealth!.Reason);
     }
 
-    /// <summary>BladeRuntime.DescribeSchedulerHealth (BladeRuntime.cs 1163-1181).</summary>
+    /// <summary>BladeRuntime.DescribeSchedulerHealth.</summary>
     [DataTestMethod]
     [DataRow(0, 0, 0, 0, "No session has run.")]
     [DataRow(12, 0, 0, 0, "Healthy")]
@@ -503,8 +503,8 @@ public sealed partial class HonestStatesTests
     }
 
     /// <summary>
-    /// BladeRuntime.StopAsync (BladeRuntime.cs 595-655) and ThermalRuntime.cs 453-488: an emergency
-    /// stays one, and a fault ends only when the laptop takes the fans now.
+    /// BladeRuntime.StopAsync and ThermalRuntimeController.Stop: an emergency stays one, and a fault ends
+    /// only when the laptop takes the fans now.
     /// </summary>
     [DataTestMethod]
     [DataRow("dynamic", true, "Stopped")]

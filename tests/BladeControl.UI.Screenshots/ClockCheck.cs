@@ -44,10 +44,23 @@ internal static class ClockCheck
         }
     }
 
-    public static void InspectEvents(string scenario, IReadOnlyList<RuntimeEventDto> events)
+    /// <summary>
+    /// The same for its events. The watchdog looks only while Dynamic runs, so what it saw is older
+    /// than an emergency.
+    /// </summary>
+    public static void InspectEvents(
+        string scenario,
+        IReadOnlyList<RuntimeEventDto> events,
+        FakeRuntimeUiClient service)
     {
         foreach (RuntimeEventDto item in events)
         {
+            if (item.Kind == "EmergencyHandoff" &&
+                service.Status.LastRazerWatchdogObservedAt >= item.Timestamp)
+            {
+                Found.Add($"{scenario}: the watchdog looked after the emergency");
+            }
+
             InspectTime(scenario, $"the event {item.Kind}", item.Timestamp);
         }
     }

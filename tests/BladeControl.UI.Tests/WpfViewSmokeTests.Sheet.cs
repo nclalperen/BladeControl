@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -40,6 +41,9 @@ public sealed partial class WpfViewSmokeTests
 
     [TestMethod]
     public void DiagnosticsIsReadAgainWhenItComesIntoView() => AssertPassed("Read again");
+
+    [TestMethod]
+    public void OnDiagnosticsNoLineEndsBetweenANumberAndItsUnit() => AssertPassed("Units");
 
     [TestMethod]
     public void TheWheelMovesTheSheetOnceTheEventsAreAtTheirEnd() => AssertPassed("Wheel");
@@ -345,6 +349,42 @@ public sealed partial class WpfViewSmokeTests
                 .Any(text => text.Text == "9.9.9+new");
         }, Smallest);
     }
+
+    /// <summary>Shown with a space that does not break. The copy keeps the ordinary one.</summary>
+    private static void AssertANumberKeepsItsUnit()
+    {
+        var fake = new FakeRuntimeUiClient();
+        const string heat = "CPU Package temperature reached 100.0 C, at or above the 100 C limit.";
+        fake.Append("EmergencyHandoff", heat);
+        InTheFullWindow(fake, (full, shell) =>
+        {
+            for (int poll = 0; poll < 2; poll++)
+            {
+                shell.Connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
+            }
+
+            shell.SelectedPage = shell.Diagnostics;
+            Settle(full);
+            string[] shown = [.. AllDescendants(View<DiagnosticsView>(full)).OfType<TextBlock>()
+                .Select(text => text.Text)];
+            CollectionAssert.Contains(
+                shown,
+                "max operating 87\u00A0C, hardware slowdown 89\u00A0C, hardware shutdown 92\u00A0C");
+            CollectionAssert.Contains(
+                shown,
+                "CPU Package temperature reached 100.0\u00A0C, at or above the 100\u00A0C limit.");
+            string[] split = [.. shown.Where(text => NumberAndUnit().IsMatch(text))];
+            Assert.AreEqual(0, split.Length, string.Join(Environment.NewLine, split));
+
+            string copied = shell.Diagnostics.BuildDiagnosticsText();
+            StringAssert.Contains(copied, "hardware slowdown 89 C,");
+            StringAssert.Contains(copied, heat);
+            Assert.IsFalse(copied.Contains('\u00A0'), "The copy has a space that does not break.");
+        }, Smallest);
+    }
+
+    [GeneratedRegex(@"\d (°?C|W|%|RPM|ms|s)(?!\w)")]
+    private static partial Regex NumberAndUnit();
 
     private static void AssertTheWheelGoesOnBelowTheEvents() =>
         InTheFullWindow(new FakeRuntimeUiClient(), (full, shell) =>

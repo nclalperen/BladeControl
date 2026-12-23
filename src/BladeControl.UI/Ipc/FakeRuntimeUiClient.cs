@@ -172,7 +172,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         {
             DiagnosticSnapshotRequestCount++;
             return Task.FromResult(new TelemetrySnapshotDto(
-                SimulateDrift ? Drift() : TelemetrySample,
+                AsItCanRead(SimulateDrift ? Drift() : TelemetrySample),
                 [],
                 null,
                 []));
@@ -188,8 +188,20 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         lock (_sync)
         {
             FastTelemetryRequestCount++;
-            return Task.FromResult(SimulateDrift ? Drift() : TelemetrySample);
+            return Task.FromResult(AsItCanRead(SimulateDrift ? Drift() : TelemetrySample));
         }
+    }
+
+    /// <summary>
+    /// The sample without the CPU's power where <see cref="Doctor"/> says that it cannot be read: the
+    /// service needs a PawnIO that it trusts for it.
+    /// </summary>
+    public ThermalTelemetrySampleDto AsItCanRead(ThermalTelemetrySampleDto sample)
+    {
+        ArgumentNullException.ThrowIfNull(sample);
+        return Doctor.Capabilities is { CpuPackagePowerAvailable: false }
+            ? sample with { CpuPackagePowerWatts = RuntimeUiSampleData.Metric(null) }
+            : sample;
     }
 
     public Task<PerformanceStateDto> GetPerformanceStateAsync(CancellationToken cancellationToken)

@@ -363,6 +363,27 @@ internal sealed record Scenario(
             HasMessage = false,
             AlsoSmallest = true
         },
+        new(
+            "fault-nothing-locked-no-answer",
+            SetDynamic,
+            (fake, _) => fake.EndWithoutLock(laptopHasTheFans: false, NoLimits),
+            AllPages)
+        {
+            FallsSilent = true,
+            HasMessage = false,
+            AlsoSmallest = true
+        },
+        new("dynamic-started-ended-without-lock", null, null, ["Fans"])
+        {
+            Panel = (fake, panel) =>
+            {
+                StartDynamic(fake, panel);
+                fake.EndWithoutLock(laptopHasTheFans: true, NoReadings);
+            },
+            PanelLater = TimeSpan.FromSeconds(1),
+            HasMessage = true,
+            AlsoSmallest = true
+        },
 
         // The service would not take a change of the mode now: too warm, no reading to go by, too
         // warm with a level already chosen, and too warm only by the time it was asked.
@@ -841,7 +862,7 @@ internal sealed record Scenario(
             Applies = "Start Dynamic Cooling",
             SaysWhyNot = (
                 "BladeControl does not know this graphics card's heat limits, so it can't protect it.",
-                "Choose Firmware. It works without them."),
+                "Firmware is on. It works without them."),
             AlsoSmallest = true
         },
         new("dynamic-too-warm-to-start", fake => fake.Doctor = RuntimeUiSampleData.DoctorTooWarm, null, [])
@@ -1103,6 +1124,14 @@ internal sealed record Scenario(
         string reason,
         double secondsAgo = 30)
     {
+        // The watchdog looks every five seconds, and not after the end of the session.
+        DateTimeOffset at = fake.Now.AddSeconds(-secondsAgo);
+        DateTimeOffset seen = at.AddSeconds(-2);
+        if (fake.Status.LastRazerWatchdogObservedAt is { } before && before < seen)
+        {
+            seen = before;
+        }
+
         fake.Status = fake.Status with
         {
             State = state,
@@ -1112,8 +1141,9 @@ internal sealed record Scenario(
             LastFailureReason = reason,
             PerformanceChange = null,
             TelemetryHealth = RuntimeUiSampleData.StaleTelemetry,
-            StopWouldHandOver = false
+            StopWouldHandOver = false,
+            LastRazerWatchdogObservedAt = seen
         };
-        fake.Append("EmergencyHandoff", reason, fake.Now.AddSeconds(-secondsAgo));
+        fake.Append("EmergencyHandoff", reason, at);
     }
 }

@@ -172,7 +172,8 @@ internal static class Program
             fake,
             new WpfUiDispatcher(Dispatcher.CurrentDispatcher),
             now: () => ToolClock.Now);
-        connection.EventsReceived += (events, _) => ClockCheck.InspectEvents(scenario.Name, events);
+        connection.EventsReceived += (events, _) =>
+            ClockCheck.InspectEvents(scenario.Name, events, fake);
         connection.SetWindowOnScreen(true);
         var settings = new UiSettings { MinimizeToTray = false };
         using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { });
@@ -187,7 +188,7 @@ internal static class Program
         // Before the first poll: the history ignores a sample older than the last one it holds.
         if (fake.IsOnline)
         {
-            SeedHistory(shell, scenario, ToolClock.Now);
+            SeedHistory(shell, scenario, fake, ToolClock.Now);
         }
 
         Poll();
@@ -624,7 +625,11 @@ internal static class Program
         TimeSpan.FromSeconds(scenario.HasOldReadings ? -10 : 0);
 
     /// <summary>Two minutes that end at the temperatures of this state.</summary>
-    private static void SeedHistory(ShellViewModel shell, Scenario scenario, DateTimeOffset now)
+    private static void SeedHistory(
+        ShellViewModel shell,
+        Scenario scenario,
+        FakeRuntimeUiClient fake,
+        DateTimeOffset now)
     {
         const int Samples = 238;
         DateTimeOffset end = now + AgeOf(scenario);
@@ -633,14 +638,14 @@ internal static class Program
         for (int age = Samples; age >= 1; age--)
         {
             double progress = (Samples - age) / (double)Samples;
-            shell.Monitoring.Append(RuntimeUiSampleData.Telemetry(
+            shell.Monitoring.Append(fake.AsItCanRead(RuntimeUiSampleData.Telemetry(
                 cpuTemperature: cpu + (8.5 * progress) + (2.2 * Math.Sin(age / 9d)),
                 gpuTemperature: gpu + (5 * progress) + (1.1 * Math.Sin(age / 14d)),
                 cpuPower: 34 + (8 * Math.Sin(age / 17d)),
                 cpuLoad: 14 + (6 * Math.Sin(age / 7d)),
                 gpuPower: 21 + (4 * Math.Sin(age / 23d)),
                 gpuUtilization: 6 + (4 * Math.Sin(age / 11d)),
-                timestamp: end.AddMilliseconds(-500 * age)));
+                timestamp: end.AddMilliseconds(-500 * age))));
         }
     }
 }

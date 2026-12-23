@@ -619,6 +619,14 @@ internal static partial class LayoutCheck
             Found.Add($"{place}: \"{line.Title}\" is {line.Tone}, not yellow");
         }
 
+        // Judged by the report itself: a grey "Yes" is what the service said last.
+        foreach (DiagnosticItem row in seen.Select(text => text.DataContext).OfType<DiagnosticItem>()
+            .Where(row => !connection.ServiceAnswers && row.Tone == StatusTone.Good)
+            .Distinct())
+        {
+            Found.Add($"{place}: the service does not answer, but \"{row}\" looks good");
+        }
+
         if (connection.ServiceAnswers &&
             !connection.IsLocked &&
             !connection.IsTelemetryStale &&
@@ -650,6 +658,7 @@ internal static partial class LayoutCheck
         TextBlock[] seen = [.. window.Descendants().OfType<TextBlock>()
             .Where(text => text.IsVisible && !Rests(text))];
         InspectEndOfDynamic(window, place, shell, seen);
+        InspectPlainWords(place, seen);
         string[] offline = [.. seen.Select(text => text.Text)
             .Where(words => words.Contains("offline", StringComparison.OrdinalIgnoreCase))];
         if (connection.IsAwaitingRuntimeStartup)
@@ -674,7 +683,8 @@ internal static partial class LayoutCheck
                     text,
                     nameof(CompactControlViewModel.FanValue),
                     nameof(FansThermalViewModel.CurveNote)) ||
-                text.DataContext is DiagnosticItem { Label: "Fan target" } item && text.Text == item.Value ||
+                text.DataContext is DiagnosticItem { Label: "Fan target" } &&
+                    IsBoundTo(text, nameof(DiagnosticItem.Value)) ||
                 IsBoundTo(text, nameof(ChartSeriesViewModel.LatestText)) &&
                     text.DataContext is ChartSeriesViewModel { Line: ChartLine.FanTarget }))
             {
@@ -702,8 +712,22 @@ internal static partial class LayoutCheck
         }
     }
 
+    /// <summary>The service's names for its readings are on Diagnostics only.</summary>
+    private static void InspectPlainWords(string place, IEnumerable<TextBlock> seen)
+    {
+        foreach (string words in seen
+            .Where(text => !IsIn<DiagnosticsView>(text))
+            .Select(text => text.Text)
+            .Where(words => new[] { "Runtime Core sample", "provider-only", "thermal-session sample" }
+                .Any(name => words.Contains(name, StringComparison.OrdinalIgnoreCase))))
+        {
+            Found.Add($"{place}: \"{words}\" is the service's name for a reading");
+        }
+    }
+
     /// <summary>
-    /// While the service says "Nothing is locked", or a Stop can end its fault, no text says "locked".
+    /// While the service says "Nothing is locked", or a Stop can end its fault, no text says "locked",
+    /// also not once the service has fallen silent in it.
     /// A green success never stands beside an end of Dynamic that nobody asked for.
     /// </summary>
     private static void InspectEndOfDynamic(
@@ -720,7 +744,7 @@ internal static partial class LayoutCheck
             last?.Message.Contains(NothingIsLocked, StringComparison.Ordinal) == true;
 
         // By the service's own rule, not by the app's.
-        bool stopCanEndIt = connection is { ServiceAnswers: true, RuntimeStateName: "Faulted" } &&
+        bool stopCanEndIt = connection is { IsOnline: true, RuntimeStateName: "Faulted" } &&
             connection.Status is { StopWouldHandOver: true, EmergencyStatus: null };
         if (endedFree || stopCanEndIt)
         {
@@ -776,7 +800,7 @@ internal static partial class LayoutCheck
     {
         if (item.Detail is not { Length: > 0 } detail ||
             !window.Descendants().OfType<TextBlock>().Any(text =>
-                text.IsVisible && text.Text == detail && IsWholeRow(text) && WhatCovers(window, text) is null))
+                text.IsVisible && Plain(text.Text) == detail && IsWholeRow(text) && WhatCovers(window, text) is null))
         {
             Found.Add($"{place}: what the service said of \"{item.Message}\" is not whole and in view");
         }
@@ -859,7 +883,7 @@ internal static partial class LayoutCheck
         ];
         foreach (string words in window.Descendants().OfType<TextBlock>()
             .Where(text => text.IsVisible && !Rests(text))
-            .Select(text => text.Text)
+            .Select(text => Plain(text.Text))
             .Concat(window.Descendants().OfType<Controls.TelemetryChart>()
                 .Where(chart => chart.IsVisible)
                 .Select(chart => Words(VisualTreeHelper.GetDrawing(chart))))
@@ -869,6 +893,9 @@ internal static partial class LayoutCheck
             Found.Add($"{place}: it is not known who has the fans, but this is shown: \"{words}\"");
         }
     }
+
+    /// <summary>The words without the spaces that only keep a number and its unit on one line.</summary>
+    private static string Plain(string shown) => shown.Replace('\u00A0', ' ');
 
     /// <summary>In a place that is scrolled out of view, and read again before anyone sees it.</summary>
     private static bool Rests(DependencyObject? element)
