@@ -293,7 +293,8 @@ temperature is judged during such a press, which can take a few seconds.
 **A Fixed that only may be on is not watched.** That is how it ends when the laptop confirmed neither a
 new speed nor the way back to Auto, and when a handover was not confirmed. BladeControl does not know
 then who has the fans, and writes nothing until somebody asks: a Stop tries again, and so does Firmware
-unless the service is `Faulted`. The status says that nobody watches
+unless the service is `Faulted`. Only after a pause it tries by itself for a short time (rule 5). The
+status says that nobody watches
 (`AFixedThatCouldNotBeTakenBackIsNotWatched`, `AFirmwareThatGivesBackOnlyOneFanEndsTheWatch`,
 `AnEndByHeatThatIsNotConfirmedLetsEveryStopTryAgain`). A Fixed that is chosen there is a new one, with
 the checks of a start (`FixedChosenAgainThereIsANewFixed`).
@@ -436,7 +437,9 @@ offers no Stop in `Stopped`.)
    fans in Auto and both zones in one mode. That also covers a performance state that was put back in
    one zone only.
    After a pause BladeControl also repeats that Stop by itself, every 2 seconds, until the laptop has
-   the fans or until 15 seconds after the ending or the last pause, whichever is later. It never does
+   the fans or until 15 seconds after the ending or the last pause, whichever is later. Tries that
+   have run out do not begin again after a later pause. Such a try puts back what a Stop puts back, so
+   also the performance mode from before, over a change that was made in those seconds. It never does
    so after an emergency, after an end by heat or after a change of the clock, and it never starts
    Dynamic or Fixed again. See *A pause of the laptop does not lock*.
    (`EachNewStopTriesAFailedHandoverOnceMore`, `AStopTriesAgainAfterADynamicThatFailedToStart`,
@@ -559,11 +562,13 @@ How it ends depends on the last answer of the laptop. If that is both fans in Au
 one mode, the state is `Stopped`, also when the performance state could not be put back; the event
 list then names it (`AModeThatCouldNotBePutBackIsNamedAndIsNoFault`). If not, the state is `Faulted`,
 without a lock, and each new Stop tries again (rule 5). BladeControl tries by itself too: every 2
-seconds, and no longer than 15 seconds after the ending or the end of the last pause. A laptop that
-wakes for a second now and then gets a try each time
+seconds, and no longer than 15 seconds after the ending or the end of the last pause. While the
+laptop only wakes for a second now and then, BladeControl goes on trying in such slices. Tries that have
+run out do not begin again after a later pause
 (`ALaptopThatAnswersLateGetsItsFansBackWithoutAPress`,
 `ALaptopThatNeverAnswersEndsTheTriesAndALaterStopTriesAgain`,
-`AwakeForOneSecondInThirtyTheTriesGoOnInEachSlice`). Meanwhile the state stays `Faulted`, and a try
+`AwakeForOneSecondInThirtyTheTriesGoOnInEachSlice`,
+`TriesThatHaveRunOutDoNotBeginAgainAfterALaterPause`). Meanwhile the state stays `Faulted`, and a try
 of its own that fails does not change the reason. A Stop is one more try, and Dynamic, Fixed and
 Firmware are refused as in every fault
 (`APressBetweenTwoTriesIsRefusedAndTheTriesGoOn`,
@@ -573,10 +578,14 @@ Firmware are refused as in every fault
 `AfterAChangeOfTheClockNobodyTriesByItself`). The event list says how long BladeControl was
 interrupted, and the status says in `DynamicEnding` when and why BladeControl ended Dynamic by itself
 (`EveryStatusSaysWhenAndWhyAPauseEndedDynamic`). The same holds for a Stop of Dynamic that a pause cuts
-(`AStopThatIsCutLeavesNoFaultThatStopCannotClear`), for a Stop of Fixed, and for Firmware once both
-fans were read in Auto. A Firmware that a pause cuts before that leaves Fixed on, watched if the last
-answer was both fans in Manual, and Firmware or a Stop can be sent again
-(`APauseInAnyExchangeLeavesTheFansBackOrAStopThatTriesAgain`,
+(`AStopThatIsCutLeavesNoFaultThatStopCannotClear`), for a Stop of Fixed, for Firmware once both
+fans were read in Auto, and for a press of Fixed or Firmware that a pause cuts at or after its first
+write, if neither the press nor the way back to Auto was confirmed and nobody watches Fixed any more
+(`APressThatAPauseCutsIsTriedAgain`, `ACutSpeedThatLeavesBothFansInManualIsTriedAgain`). A Firmware
+that is cut before its first write, or that leaves both fans of a watched Fixed in Manual, leaves it on
+and watched, and Firmware or a Stop can be sent again
+(`AFirmwareThatAPauseCutsAndThatLeavesBothFansLeavesFixedWatched`,
+`APauseInAnyExchangeLeavesTheFansBackOrAStopThatTriesAgain`,
 `HoweverLongTheLaptopIsSilentAStopEndsFixed`). If a pause cuts only the read before Firmware puts the
 performance state back, the event list names a state that was not put back, but not the interruption.
 Without a pause, a Stop of Fixed or a Firmware that cannot put the performance state back can still

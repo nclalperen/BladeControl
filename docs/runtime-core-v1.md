@@ -13,14 +13,15 @@ GPU thermal limits, and reads the whole state from the laptop only when they hav
 
 When a pause of the laptop ended Dynamic or Fixed and the laptop did not confirm that it has the fans,
 the task of the control loop goes on after its last cycle and repeats the stop, 2 seconds after the try
-before, for about 15 seconds. It also starts only for that, after a Stop, a start of Dynamic or a
-Firmware that the pause cut. There is still never more than one such task. Every press that may write
+before, for about 15 seconds. It also starts only for that, after a Stop, a start of Dynamic, a Fixed
+or a Firmware that the pause cut. There is still never more than one such task. Every press that may write
 ends it first or is refused, and the end of the service ends it. The rules are in
 [safety-model.md](safety-model.md).
 
-`RuntimeStatus` and its IPC form carry `DynamicEnding`, with `EndedAt` and `EndedBecause`, once
-BladeControl has ended Dynamic by itself without an emergency. The only word so far is `Pause`. It is
-null when the user ended Dynamic, and again after the next Dynamic, Fixed or Firmware that worked.
+`RuntimeStatus` and its IPC form carry `DynamicEnding`, with `EndedAt` and `EndedBecause`, when a pause
+or a change of the computer's clock ended a running Dynamic without a lock. The only word so far is
+`Pause`, and it stands for both. It is null when the user or anything else ended Dynamic, and again
+after the next Dynamic or Firmware that worked and after any Fixed that was not refused.
 
 The runtime publishes typed, bounded events and observes every exchange at the single
 `RazerClient` boundary. Its named pipe accepts strict, versioned JSON requests for the

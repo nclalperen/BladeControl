@@ -1484,7 +1484,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// laptop is cooler.</para>
     /// <para>If the laptop does not confirm what was asked for and perhaps still holds a fan in
     /// Manual, Fixed is remembered but not watched any more, and nothing is written for it until
-    /// somebody asks.</para>
+    /// somebody asks. If a pause cut it, Fixed ends like at a stop that was cut, and BladeControl
+    /// tries by itself.</para>
     /// </remarks>
     public FanControlApplyResult ApplyFanProfile(FanControlProfile profile)
     {
@@ -1639,11 +1640,40 @@ public sealed class BladeRuntime : IAsyncDisposable
                 ForgetStandaloneManual();
             }
 
+            EndFixedThatAPauseLeftUnwatched(result, wasWatched: watched is not null);
             return result;
         }
         finally
         {
             _operationGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Ends a Fixed that may hold the fans while nobody watches them, because a pause cut the
+    /// profile that was just written. Without a pause it stays noted until somebody asks.
+    /// </summary>
+    private void EndFixedThatAPauseLeftUnwatched(FanControlApplyResult result, bool wasWatched)
+    {
+        if (result.Outcome != FanControlApplyOutcome.AutoRestorationFailed ||
+            _standaloneManualOriginal is not { } original ||
+            WatchedFixed is not null ||
+            ExcuseFor(ThermalTroubleKind.LaptopAnswer) is not { } excuse)
+        {
+            return;
+        }
+
+        ThermalMachineState? last = HandedOverState(result);
+        _ = EndFixedWithoutLock(
+            excuse,
+            original,
+            last,
+            LastAnswerIsAuto(last, restore: null, failure: null),
+            result.Verification.Message);
+        if (result.RequestedProfile.IsFixed && wasWatched)
+        {
+            // The user asked for another speed and not for the end.
+            NoteThatFixedEnded(FixedProtection.Pause);
         }
     }
 
@@ -2170,7 +2200,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <remarks>
     /// Null as well for a Fixed that only may be on: after a write or a handover that the laptop
     /// did not confirm, and in every fault. Nobody looks at the temperatures then, and nothing is
-    /// written until somebody asks.
+    /// written until somebody asks, except for a short time after a pause: see
+    /// <see cref="HandOverByItselfAsync"/>.
     /// </remarks>
     private ThermalRuntimeController? WatchedFixed =>
         State == RuntimeState.Stopped &&
