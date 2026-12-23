@@ -17,7 +17,7 @@
   -->
   <PropertyGroup>
     <BladeControlVersionPrefix>0.1.6</BladeControlVersionPrefix>
-    <BladeControlVersionSuffix>test</BladeControlVersionSuffix>
+    <BladeControlVersionSuffix></BladeControlVersionSuffix>
   </PropertyGroup>
 
   <PropertyGroup>
