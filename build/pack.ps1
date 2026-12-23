@@ -126,8 +126,8 @@ foreach ($required in @(
         throw "Publish output is missing $required."
     }
 }
-# The SDK in global.json decides which runtime patch is shipped, so say which one it was. The
-# release notes state it, because a self-contained product is how its users get runtime fixes.
+# The SDK that builds decides which runtime patch is shipped, so print which one it was. The
+# product is self-contained: its users get runtime fixes only with a new version of it.
 $runtimes = Get-ChildItem -Recurse -File -Filter 'BladeControl.*.runtimeconfig.json' $publishRoot |
     ForEach-Object {
         (Get-Content -Raw -LiteralPath $_.FullName | ConvertFrom-Json).runtimeOptions.includedFrameworks
