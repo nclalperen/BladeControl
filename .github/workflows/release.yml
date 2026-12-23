@@ -2,8 +2,8 @@ name: Release
 
 # Three ways to run this; docs/install-test-checklist.md gives their order.
 #   Started by hand, "build":     tests, packs, and checks the installer. Its files get tested.
-#   Started by hand, "rehearsal": does what a tag does, except making the draft.
-#   Started by a tag:             builds nothing. It makes a draft from the files of the "build" run.
+#   Started by hand, "rehearsal": does what a tag does, except filling the draft.
+#   Started by a tag:             builds nothing. It fills the draft with the files of the "build" run.
 run-name: >-
   ${{ github.event_name == 'push' && format('Draft for {0}', github.ref_name)
   || inputs.mode == 'rehearsal' && 'Rehearsal' || 'Release build' }}
@@ -34,10 +34,10 @@ jobs:
 
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up .NET 8
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '8.0.x'
 
@@ -56,7 +56,7 @@ jobs:
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-test-results
           path: artifacts/test-results
@@ -71,10 +71,10 @@ jobs:
 
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up .NET 8
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '8.0.x'
 
@@ -92,7 +92,7 @@ jobs:
         run: ./build/pack.ps1
 
       - name: Upload release assets
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-assets
           path: |
@@ -114,17 +114,17 @@ jobs:
 
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # The check publishes a small stand-in program for the service.
       - name: Set up .NET 8
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '8.0.x'
 
       # The check looks for the MSI directly in artifacts.
       - name: Get the release files
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-assets
           path: artifacts
@@ -146,10 +146,10 @@ jobs:
 
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Get the release files
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-assets
           path: artifacts/new
@@ -184,7 +184,7 @@ jobs:
 
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Get the tested files
         shell: pwsh
@@ -206,7 +206,7 @@ jobs:
 
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Get the tested files
         id: tested
@@ -215,13 +215,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: ./build/get-tested-release.ps1 -Folder release -Tag $env:GITHUB_REF_NAME
 
-      - name: Create draft release
-        uses: softprops/action-gh-release@v2
-        with:
-          draft: true
-          name: BladeControl ${{ steps.tested.outputs.version }}
-          files: |
-            release/assets/*.msi
-            release/assets/*.zip
-            release/assets/SHA256SUMS.txt
-          body_path: release/text.md
+      # gh is GitHub's own tool and is already on the machine, so nothing foreign runs in the one
+      # job that may write. The draft is made by hand before the tag is pushed, so the page is by
+      # a person and not by the robot. This step cannot publish: it only uploads and edits.
+      - name: Fill the draft
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.tested.outputs.version }}
+        run: |
+          $answer = gh release list --limit 100 --json tagName,isDraft
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub did not list the releases.' }
+          $pages = @($answer | ConvertFrom-Json | Where-Object tagName -ceq $env:TAG)
+          if (-not $pages.Count) {
+              Write-Host "::error::There is no draft for $env:TAG. Make an empty one, then re-run this run."
+              exit 1
+          }
+          if ($pages.Count -gt 1 -or -not $pages[0].isDraft) {
+              Write-Host "::error::$env:TAG is already public, or it has two pages. Nothing was changed."
+              exit 1
+          }
+          $files = (Get-ChildItem -LiteralPath release/assets -File).FullName
+          gh release upload $env:TAG $files --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub did not take the files.' }
+          gh release edit $env:TAG --title "BladeControl $env:VERSION" --notes-file release/text.md
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub did not take the title and the text.' }
