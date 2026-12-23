@@ -680,7 +680,17 @@ public sealed class FixedLoopTests
             Assert.IsTrue(tries.Wait(TimeSpan.FromSeconds(30)), "BladeControl tries.");
 
             Task<RuntimeIpcResponse> pressed = Task.Run(() => Press(press));
-            await Task.Delay(50);
+            if (press == "Stop")
+            {
+                await Task.Delay(50);
+                Assert.IsFalse(pressed.IsCompleted, "It waits for the try.");
+            }
+            else
+            {
+                // In a fault the others are refused at once.
+                _ = await pressed.WaitAsync(TimeSpan.FromSeconds(30));
+            }
+
             then();
             goOn.Set();
             return await pressed.WaitAsync(TimeSpan.FromSeconds(30));

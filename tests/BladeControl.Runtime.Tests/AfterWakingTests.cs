@@ -442,15 +442,26 @@ public abstract class AfterWakingCases
         await AssertOverAndFree(rig);
     }
 
-    /// <summary>The try gives the fans back first, and then Dynamic gets its turn.</summary>
+    /// <summary>
+    /// The fault is not over yet, so Dynamic is refused and nothing starts later. The try gives the
+    /// fans back, and the next press starts Dynamic.
+    /// </summary>
     [TestMethod]
-    public async Task DynamicPressedDuringATryThatTheLaptopAnswersStarts()
+    public async Task DynamicPressedDuringATryThatTheLaptopAnswersIsRefusedAndTheNextPressStartsIt()
     {
         await using Rig rig = await Running();
         await EndWithoutAnAnswer(rig);
 
-        _ = Answered(await rig.PressDuringATry("Dynamic", then: () => Answer(rig)));
+        string failure = await AssertNotConfirmed(rig);
 
+        RuntimeIpcResponse response =
+            await rig.PressDuringATry("Dynamic", then: () => Answer(rig));
+
+        Assert.IsFalse(response.Succeeded);
+        Assert.AreEqual(failure, response.Error);
+        await AssertOverAndFree(rig);
+        Assert.AreEqual(1, rig.LoopsStarted);
+        _ = Answered(await rig.PressDynamic());
         await rig.Cycle(20);
         Assert.AreEqual("Running", (await rig.Status()).State);
         Assert.AreEqual(1, rig.Loops);
@@ -635,7 +646,7 @@ public abstract class AfterWakingCases
         Assert.AreEqual(mode ?? RazerPerformanceMode.Balanced, rig.Transport.Zone2Mode);
         Assert.AreEqual(0, rig.SavedLocks.Count);
         int writes = rig.Transport.WriteCount;
-        Assert.AreEqual("No thermal-control session was active.", (await Stop(rig)).Message);
+        Assert.IsTrue((await Stop(rig)).Succeeded);
         Assert.AreEqual(writes, rig.Transport.WriteCount);
         Assert.AreEqual(0, rig.Loops);
     }
