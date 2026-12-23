@@ -121,9 +121,10 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// The least time between two GPU limit discoveries for the second to confirm the first.
     /// </summary>
     /// <remarks>
-    /// How quickly the driver's thermal target follows a performance change has not been
-    /// measured. Two reads taken together could both describe the mode that was left, so
-    /// agreement only counts once the driver has had time to move.
+    /// The driver named the new limits at most 0.2 s after a mode change, measured four times on
+    /// a cool laptop with no session running. On a warm one nobody has measured it. Two reads
+    /// taken together could both describe the mode that was left, so agreement only counts once
+    /// the driver has had ample time to move.
     /// </remarks>
     public static readonly TimeSpan GpuLimitConfirmationInterval = TimeSpan.FromSeconds(5);
 
@@ -1126,7 +1127,9 @@ public sealed class BladeRuntime : IAsyncDisposable
 
             if (result.Succeeded && result.FinalState is { } final)
             {
-                OnPerformanceApplied(Convert(final));
+                OnPerformanceApplied(
+                    Convert(final),
+                    writtenHere: result.Outcome == PerformanceApplyOutcome.Applied);
             }
             else
             {
@@ -1147,7 +1150,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </summary>
     /// <remarks>
     /// The GPU number is where full fans begin with the lowest limits known for the part. They
-    /// are what a change can lead to, and what counts for some seconds after most of them.
+    /// are what a change can lead to, and what counts after any change for as long as the driver
+    /// still names them.
     /// </remarks>
     private PerformanceChangeVerdict? JudgePerformanceChange() =>
         SessionHoldsFans && _sessionGpuLimits is { } inForce
@@ -1655,14 +1659,18 @@ public sealed class BladeRuntime : IAsyncDisposable
     }
 
     /// <summary>
-    /// Takes in a performance state that was written through this runtime and read back.
+    /// Takes in a performance state that was asked for through this runtime and read back.
     /// </summary>
+    /// <param name="applied">The state the laptop is in.</param>
+    /// <param name="writtenHere">
+    /// False when the laptop was in that state already, because something else had set it.
+    /// </param>
     /// <remarks>
     /// Acted on here rather than left to the watchdog for two reasons. The watchdog may be five
     /// seconds away, and it compares only the mode, so it can never see the levels change inside
     /// Custom.
     /// </remarks>
-    private void OnPerformanceApplied(ThermalMachineState applied)
+    private void OnPerformanceApplied(ThermalMachineState applied, bool writtenHere)
     {
         if (_standaloneManualOriginal is not null)
         {
@@ -1676,8 +1684,23 @@ public sealed class BladeRuntime : IAsyncDisposable
             return;
         }
 
-        _ = AdoptPerformanceState(applied.Zone1PerformanceMode, applied, fromOutside: false);
+        _ = AdoptPerformanceState(
+            applied.Zone1PerformanceMode,
+            applied,
+            fromOutside: false,
+            limitsCountAtOnce: writtenHere && HasTheHighestGpuLimits(applied));
     }
+
+    /// <summary>
+    /// Whether the GPU limits of this state are the highest of any: Balanced, and Custom with the
+    /// GPU on Medium or High. All twelve pairs of Custom levels were measured.
+    /// </summary>
+    private static bool HasTheHighestGpuLimits(ThermalMachineState state) =>
+        state.ZonesAgree &&
+        (state.Zone1PerformanceMode == RazerPerformanceMode.Balanced ||
+         (state.Zone1PerformanceMode == RazerPerformanceMode.Custom &&
+          (state.GpuLevel == RazerGpuPerformanceLevel.Medium ||
+           state.GpuLevel == RazerGpuPerformanceLevel.High)));
 
     /// <summary>Whether the running session has taken in exactly this performance state.</summary>
     private bool SessionKnows(ThermalMachineState state) =>
@@ -1716,7 +1739,8 @@ public sealed class BladeRuntime : IAsyncDisposable
         return AdoptPerformanceState(
             observed.Zone1PerformanceMode,
             settled ? state : null,
-            fromOutside);
+            fromOutside,
+            limitsCountAtOnce: false);
     }
 
     /// <summary>
@@ -1728,6 +1752,10 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </param>
     /// <param name="fromOutside">
     /// Whether something else made the change, and not a request to this runtime.
+    /// </param>
+    /// <param name="limitsCountAtOnce">
+    /// Whether the limits that are reported now replace the old ones without waiting to be
+    /// confirmed. Only for a state that was written here, read back, and has the highest limits.
     /// </param>
     /// <remarks>
     /// <para>This used to hand off to firmware and latch an emergency. That was wrong twice
@@ -1741,6 +1769,11 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// the ladder uses the stricter of old and new at every rung, because either set may be the
     /// one the driver is enforcing. Ladder counters and hysteresis are preserved: a GPU sitting
     /// at its slowdown limit a moment ago is still there under a different ceiling.</para>
+    /// <para>Not after a change written here to a state with the highest limits there are. What
+    /// the driver may still report from another state is lower or the same, so the report can be
+    /// too strict there but never too high, as at a start in Balanced. Such a change gives the GPU
+    /// more power. Holding the low limits would end the session at 77 C, which is ordinary in the
+    /// new state. The second look still comes, and can still tighten.</para>
     /// <para>It still fails closed. If the new mode does not qualify — an anchor nobody has
     /// validated, telemetry gone — there are no thresholds to run against and the fans go back to
     /// firmware, which is the one case that genuinely warrants a handoff.</para>
@@ -1753,7 +1786,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     private bool AdoptPerformanceState(
         RazerPerformanceMode current,
         ThermalMachineState? state,
-        bool fromOutside)
+        bool fromOutside,
+        bool limitsCountAtOnce)
     {
         string change = _sessionPerformanceMode is { } previous && previous != current
             ? $"Performance mode changed from {previous} to {current}"
@@ -1794,7 +1828,15 @@ public sealed class BladeRuntime : IAsyncDisposable
                 string.Join(" ", look.Reasons));
         }
 
-        TightenGpuLimits(discovered);
+        if (limitsCountAtOnce)
+        {
+            HoldGpuLimitsUntilConfirmed(discovered, discovered);
+        }
+        else
+        {
+            TightenGpuLimits(discovered);
+        }
+
         AddEvent((sequence, timestamp) => new RecoveryResultEvent(
             sequence,
             timestamp,
@@ -2000,8 +2042,18 @@ public sealed class BladeRuntime : IAsyncDisposable
         GpuThermalLimits stricter = _sessionGpuLimits is { } inForce
             ? GpuThermalLimits.Stricter(inForce, discovered)
             : discovered;
-        _sessionGpuLimits = stricter;
-        _controller!.AdoptGpuThermalLimits(stricter);
+        HoldGpuLimitsUntilConfirmed(stricter, discovered);
+    }
+
+    /// <summary>
+    /// Has the ladder use one set, and starts waiting for a second report of the discovered one.
+    /// </summary>
+    private void HoldGpuLimitsUntilConfirmed(
+        GpuThermalLimits inForce,
+        GpuThermalLimits discovered)
+    {
+        _sessionGpuLimits = inForce;
+        _controller!.AdoptGpuThermalLimits(inForce);
         _unconfirmedGpuLimits = discovered;
         _unconfirmedGpuLimitsAt = _clock.MonotonicNow;
     }
