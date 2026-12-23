@@ -210,6 +210,27 @@ a missing executable. Windows ignores it; the user can remove it from Task Manag
 
 - [ ] Confirm this is the only leftover, and that it is harmless.
 
+## How a release is made
+
+What people download is the file that was tested here, not a new build of it. The order:
+
+1. On the release commit the number stands in `Directory.Build.props` without a suffix, and
+   `CHANGELOG.md` and `docs/release-notes-v<version>.md` are finished. Push it and wait for the
+   ordinary run to be green. Push nothing more to that branch until step 5 is done.
+2. On GitHub: Actions → Release → Run workflow, choose the branch, mode **build**. It tests, packs,
+   and tries the installer on throwaway machines.
+3. When the whole run is green, download `release-assets` from its page and go through this
+   checklist with the MSI in it. Compare its SHA-256 with the one in the run's log.
+4. Run workflow again on the same branch, mode **rehearsal**. It makes nothing. It has to name the
+   run of step 2 and show the checksum of the file you tested.
+5. Put the tag `v<version>` on exactly that commit and push the tag. A merge makes another commit,
+   which has no release build. The tag's run builds nothing: it makes a draft from the files of step 2.
+6. Read the draft, compare the checksum once more, finish the text, and publish by hand.
+
+If anything has to change, begin again at step 1. Start **build** only once per commit: a tag takes the
+newest green one. The files are kept for 90 days. "Start the release build on this commit first."
+means that step 2 is missing for this commit, was not green, or is older than that.
+
 ## Recording results
 
 Note the Windows build, whether the machine was a VM or the reference laptop, PawnIO

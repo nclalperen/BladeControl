@@ -10,15 +10,15 @@
     The choice is the BladeControl value in the user's Run key. The app adds that value when the
     setting is switched on and deletes it when it is switched off; this script does the same.
 
-    Two updates are checked: from the released 0.1.6 to this version, and from this version to a
+    Two updates are checked: from a public release to this version, and from this version to a
     later one. The later one is this MSI with another product code and version number.
 
-    It also checks that this version leaves the same files behind over 0.1.6, and over a package
-    of its own number, as in a plain first install.
+    It also checks that this version leaves the same files behind over that release, and over a
+    package of its own number, as in a plain first install.
 #>
 [CmdletBinding()]
 param(
-    # The MSI of release 0.1.6.
+    # The MSI of a public release.
     [Parameter(Mandatory)][string]$ReleasedMsi,
     # The MSI built from this commit.
     [Parameter(Mandatory)][string]$NewMsi
@@ -75,6 +75,20 @@ function New-Package {
         [Runtime.InteropServices.Marshal]::FinalReleaseComObject($object) | Out-Null
     }
     $copy
+}
+
+function Get-PackageVersion {
+    param([string]$Msi)
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $database = Invoke-Com $installer 'OpenDatabase' @($Msi, 0)
+    $view = Invoke-Com $database 'OpenView' @("SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = 'ProductVersion'")
+    Invoke-Com $view 'Execute' | Out-Null
+    $record = Invoke-Com $view 'Fetch'
+    Invoke-Com $record 'StringData' @(1) 'GetProperty'
+    Invoke-Com $view 'Close' | Out-Null
+    foreach ($object in $record, $view, $database, $installer) {
+        [Runtime.InteropServices.Marshal]::FinalReleaseComObject($object) | Out-Null
+    }
 }
 
 function Invoke-Setup {
@@ -147,6 +161,7 @@ function Assert-Startup {
 }
 
 $released = New-Package $ReleasedMsi 'released'
+$old = Get-PackageVersion $released
 $new = New-Package $NewMsi 'new'
 $later = New-Package $NewMsi 'later' '0.99.0'
 
@@ -175,12 +190,12 @@ Set-Startup $true
 Uninstall-Package $later
 Assert-Startup $false 'After switching it on again and removing BladeControl'
 
-Write-Step 'On in 0.1.6, then an update to this version'
+Write-Step "On in $old, then an update to this version"
 Install-Package $released
-Assert-Startup $true 'After a first install of 0.1.6'
+Assert-Startup $true "After a first install of $old"
 Install-Package $new
-Assert-Startup $true 'On before an update from 0.1.6, after it'
-Assert-Files $files 'After an update from 0.1.6'
+Assert-Startup $true "On before an update from $old, after it"
+Assert-Files $files "After an update from $old"
 
 Write-Step 'Another package of the same number over it'
 $same = New-Package $NewMsi 'same' $number
@@ -188,11 +203,11 @@ Install-Package $same
 Assert-Files $files 'After a package of the same number'
 Uninstall-Package $same
 
-Write-Step 'Off in 0.1.6, then an update to this version'
+Write-Step "Off in $old, then an update to this version"
 Install-Package $released
 Set-Startup $false
 Install-Package $new
-Assert-Startup $false 'Off before an update from 0.1.6, after it'
+Assert-Startup $false "Off before an update from $old, after it"
 Uninstall-Package $new
 
 Write-Step 'Result'
@@ -201,5 +216,5 @@ if ($problems.Count) {
     exit 1
 }
 Write-Host 'A first install switches it on. An update keeps the choice. Removing BladeControl removes it.'
-Write-Host 'Over 0.1.6 and over its own number, this version leaves the files of a first install.'
+Write-Host "Over $old and over its own number, this version leaves the files of a first install."
 exit 0
