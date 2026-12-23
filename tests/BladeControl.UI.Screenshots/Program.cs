@@ -23,6 +23,9 @@ internal static class Program
     private const double BetweenWidth = 1200;
     private const double BetweenHeight = 800;
 
+    /// <summary>What Windows suggests for the laptop's own screen and what it offers beside it.</summary>
+    private static readonly double[] Scales = [1.5, 2];
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -59,6 +62,12 @@ internal static class Program
         {
             failures++;
             Console.Error.WriteLine($"FAILED  focus: {problem}");
+        }
+
+        foreach (string problem in KeyboardCheck.Problems)
+        {
+            failures++;
+            Console.Error.WriteLine($"FAILED  keys: {problem}");
         }
 
         foreach (string problem in PlaceCheck.Run())
@@ -132,7 +141,17 @@ internal static class Program
             BindingFlags.NonPublic | BindingFlags.Static) ??
             throw new InvalidOperationException("WPF no longer has the switch for the focus mark.");
         setting.SetValue(null, true);
+        UseTheKeyboard();
     }
+
+    /// <summary>
+    /// WPF brings a control into view when it gets the focus from the keyboard, and asks for that
+    /// which device was used last. That is only set by a real one.
+    /// </summary>
+    private static void UseTheKeyboard() =>
+        (typeof(InputManager).GetProperty(nameof(InputManager.MostRecentInputDevice)) ??
+            throw new InvalidOperationException("WPF no longer has the device that was used last."))
+        .SetValue(InputManager.Current, Keyboard.PrimaryDevice);
 
     private static void Capture(Scenario scenario, Camera camera, NameCheck names)
     {
@@ -227,6 +246,15 @@ internal static class Program
             LayoutCheck.InspectFirstLine(compact, $"small panel, {scenario.Name}", shell);
             ContrastCheck.Inspect(compact, "Compact");
             SaveFocused(compact, "Compact");
+            foreach (double scale in scenario.AlsoScaled ? Scales : [])
+            {
+                Scaling.Set(compact, scale);
+                Settle();
+                camera.Save(compact, $"compact-{scenario.Name}-at-{scale * 100:0}");
+                LayoutCheck.InspectSmallPanel(compact, scenario, compactModel);
+                LayoutCheck.InspectWholeTexts(compact, $"small panel at {scale * 100:0} %, {scenario.Name}");
+                Scaling.Set(compact, 1);
+            }
         }
         finally
         {
@@ -250,7 +278,8 @@ internal static class Program
             RoomForWindows.Allow(full);
             RoomForWindows.Resize(full, FullWindowPlacement.FirstWidth, FullWindowPlacement.FirstHeight);
             shell.SetAdvancedVisibility(true);
-            foreach (string key in scenario.Pages)
+            PageViewModel first = shell.HasWhatToDo ? shell.Monitoring : shell.FansThermal;
+            foreach (string key in scenario.Pages.Count > 0 ? scenario.Pages : [first.Key])
             {
                 SavePlace(shell.Pages.Single(page => page.Key == key), "full");
                 names.Inspect(full, key, scenario.Name);
@@ -304,11 +333,11 @@ internal static class Program
                 }
             }
 
+            SaveScaled("full");
             RoomForWindows.Resize(
                 full,
                 FullWindowPlacement.SmallestWidth,
                 FullWindowPlacement.SmallestHeight);
-            PageViewModel first = shell.HasWhatToDo ? shell.Monitoring : shell.FansThermal;
             foreach (PageViewModel page in scenario.AlsoSmallest ? shell.Pages : [first])
             {
                 SavePlace(page, "smallest");
@@ -318,10 +347,52 @@ internal static class Program
                 LayoutCheck.InspectFirstLine(full, place, shell);
                 LayoutCheck.InspectStop(full, place, connection);
             }
+
+            SaveScaled("smallest");
+            if (scenario.AlsoKeyboard)
+            {
+                KeyboardCheck.Walk(full, $"full window, {scenario.Name}", fake);
+            }
+
+            void SaveScaled(string size)
+            {
+                foreach (double scale in scenario.AlsoScaled ? Scales : [])
+                {
+                    Scaling.Set(full, scale);
+                    foreach (PageViewModel page in shell.Pages)
+                    {
+                        string place = $"{page.Key} at {scale * 100:0} %, {size}, {scenario.Name}";
+                        shell.Show(page);
+                        Settle();
+                        InspectFull(place);
+                        LayoutCheck.InspectFirstLine(full, place, shell);
+                        LayoutCheck.InspectStop(full, place, connection);
+                    }
+
+                    SavePlace(first, $"{size}-at-{scale * 100:0}");
+                    Scaling.Set(full, 1);
+                }
+            }
         }
         finally
         {
             full.CloseExplicitly();
+        }
+
+        if (scenario.AlsoKeyboard)
+        {
+            // Last, because the arrows move the sliders.
+            var again = new CompactControlWindow(compactModel);
+            again.Show();
+            try
+            {
+                Pump.UntilIdle();
+                KeyboardCheck.Walk(again, $"small panel, {scenario.Name}", fake);
+            }
+            finally
+            {
+                again.CloseExplicitly();
+            }
         }
 
         void SavePlace(PageViewModel page, string size)

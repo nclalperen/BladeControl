@@ -9,8 +9,8 @@ namespace BladeControl.UI.Screenshots;
 /// <param name="Arrange">Sets up the sample runtime before the app first asks it anything.</param>
 /// <param name="Change">What happens once the app is connected and showing readings.</param>
 /// <param name="Pages">
-/// Page keys. Without any, the full window is pictured in its smallest size only. The small panel is
-/// always captured.
+/// Page keys. Without any, only the first place on the sheet is pictured. The small panel is always
+/// captured.
 /// </param>
 internal sealed record Scenario(
     string Name,
@@ -46,6 +46,12 @@ internal sealed record Scenario(
     /// words cut off around the width at which the columns change.
     /// </summary>
     public bool AlsoBetween { get; init; }
+
+    /// <summary>Pictures both windows as Windows shows them at 150 and at 200 % too.</summary>
+    public bool AlsoScaled { get; init; }
+
+    /// <summary>Goes through both windows with the Tab and arrow keys alone.</summary>
+    public bool AlsoKeyboard { get; init; }
 
     /// <summary>What is then pressed in the small panel, one after the other.</summary>
     public Action<FakeRuntimeUiClient, CompactControlViewModel>? Panel { get; init; }
@@ -89,6 +95,7 @@ internal sealed record Scenario(
         {
             AlsoSmallest = true,
             AlsoBetween = true,
+            AlsoKeyboard = true,
             HasGraph = true,
             Focused =
             [
@@ -105,9 +112,13 @@ internal sealed record Scenario(
                 ("Diagnostics", "Show events of kind")
             ]
         },
-        new("custom", fake => SetPerformance(fake, "Custom"), null, ["Diagnostics"]),
+        new("custom", fake => SetPerformance(fake, "Custom"), null, ["Diagnostics"])
+        {
+            AlsoKeyboard = true
+        },
         new("fixed-chosen", null, (_, shell) => shell.FansThermal.Mode = CoolingMode.Fixed, ["Fans"])
         {
+            AlsoKeyboard = true,
             Focused = [("Fans", "Fixed"), ("Fans", "Fan target in RPM"), ("Fans", "Link fans")]
         },
         new("fixed", SetFixed, null, AllPages) { AlsoSmallest = true },
@@ -118,13 +129,16 @@ internal sealed record Scenario(
             ["Fans"])
         {
             ShowsPoints = true,
+            AlsoKeyboard = true,
             Focused = [("Fans", "Temperature, 60 °C")]
         },
         new("dynamic", SetDynamic, null, AllPages)
         {
             HasGraph = true,
             AlsoSmallest = true,
-            AlsoBetween = true
+            AlsoBetween = true,
+            AlsoScaled = true,
+            AlsoKeyboard = true
         },
         new(
             "dynamic-silent",
@@ -213,7 +227,9 @@ internal sealed record Scenario(
             AllPages)
         {
             AlsoSmallest = true,
-            AlsoBetween = true
+            AlsoBetween = true,
+            AlsoScaled = true,
+            AlsoKeyboard = true
         },
         new(
             "emergency-custom",
@@ -358,7 +374,8 @@ internal sealed record Scenario(
             AllPages)
         {
             AlsoSmallest = true,
-            AlsoBetween = true
+            AlsoBetween = true,
+            AlsoKeyboard = true
         },
         new(
             "fault",
@@ -376,14 +393,16 @@ internal sealed record Scenario(
             (fake, _) => SetFault(fake, stopWouldHandOver: true),
             AllPages)
         {
-            AlsoSmallest = true
+            AlsoSmallest = true,
+            AlsoScaled = true
         },
         new("one-fan-manual", fake => SetFans(fake, "Auto", "Manual", 0), null, ["Fans"]),
         new("fixed-unconfirmed", SetFixedUnconfirmed, null, ["Fans", "Diagnostics"]),
         new("offline", SetFixed, (fake, _) => fake.IsOnline = false, AllPages)
         {
             AlsoSmallest = true,
-            AlsoBetween = true
+            AlsoBetween = true,
+            AlsoKeyboard = true
         },
         new(
             "emergency-then-offline",
@@ -530,6 +549,8 @@ internal sealed record Scenario(
                 panel.SelectFixedCommand.Execute(null);
                 panel.SelectCustomCommand.Execute(null);
             },
+            AlsoScaled = true,
+            AlsoKeyboard = true,
             Applies = "Apply"
         },
         new("mix-old-readings", null, null, [])
