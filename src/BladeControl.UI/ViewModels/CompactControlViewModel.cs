@@ -21,9 +21,6 @@ public enum PanelPart
 /// </summary>
 public sealed class CompactControlViewModel : ObservableObject, IDisposable
 {
-    /// <summary>Two lines beside the button. The service can give reasons of any length.</summary>
-    private const int LongestNote = 90;
-
     private readonly ShellViewModel _shell;
 
     /// <summary>One of the two sliders was moved to the speed of the other.</summary>
@@ -452,9 +449,17 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
         IsFixedOpen ? Fans.ProfileBlockedReason ?? "Asked for, not a measured speed."
         : !IsDynamicOpen
             ? IsLevelsOpen || ModeLockedHelp is null ? Performance.ApplyBlockedReason : null
-        : DynamicBlockedReason is { Length: > LongestNote }
-            ? "Dynamic can't start here. Diagnostics has the reason."
-            : DynamicBlockedReason;
+        : WhyNotDynamic is null ? DynamicBlockedReason : null;
+
+    /// <summary>
+    /// What Dynamic is missing and what to do. It stands above the button, over the whole width:
+    /// beside it there is room for two short lines.
+    /// </summary>
+    public MissingForDynamic? WhyNotDynamic => IsDynamicOpen ? Connection.WhyNotDynamic : null;
+
+    public bool HasWhyNotDynamic => WhyNotDynamic is not null;
+
+    public bool HasWhatToDoForDynamic => WhyNotDynamic?.WhatToDo is not null;
 
     public bool HasApplyRow => OpenPart != PanelPart.None || ApplyNote is not null;
 
@@ -698,6 +703,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             nameof(IsLevelsFolded), nameof(IsCoolingFolded), nameof(LevelsLine),
             nameof(CoolingLine), nameof(ShowCoolingText), nameof(ShowsUndo),
             nameof(ApplyNote), nameof(HasApplyRow),
+            nameof(WhyNotDynamic), nameof(HasWhyNotDynamic), nameof(HasWhatToDoForDynamic),
             nameof(ModeBlockedReason), nameof(HasModeBlockedReason), nameof(ModeLockedHelp),
             nameof(OperationBrief), nameof(HasOperationReason),
             nameof(ShowsWhy), nameof(HasWholeMessage), nameof(LinkFans), nameof(RefreshNote),

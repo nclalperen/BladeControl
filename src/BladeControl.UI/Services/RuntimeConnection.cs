@@ -509,10 +509,19 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         : ServiceAnswers && RuntimeStateName is "Running"
             ? "Dynamic is already running."
             : StaticProfileBlockedReason ??
-                (!IsFixedInForce ? ThermalReadinessReason
+                (!IsFixedInForce ? WhyNotDynamic?.ToString()
                 : InUse.NamesFixed(this)
                     ? "Fixed is on. Return to Firmware first, then start Dynamic."
                     : "A Fixed speed may still be on. Return to Firmware first, then start Dynamic.");
+
+    /// <summary>
+    /// What the service's report says is missing, or that there is no report yet. Null while something
+    /// else keeps Dynamic from starting, or nothing does.
+    /// </summary>
+    public MissingForDynamic? WhyNotDynamic =>
+        StaticProfileBlockedReason is null && !IsFixedInForce && !IsThermalOwnershipReady
+            ? MissingForDynamic.For(_doctor, InUse.Cooling(this) == CoolingMode.FirmwareAuto)
+            : null;
 
     public bool CanStopThermalControl =>
         CanIssueCommand &&
@@ -558,6 +567,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </summary>
     public bool IsThermalOwnershipReady => _doctor?.ThermalOwnershipReady == true;
 
+    /// <summary>The service's own reasons, for Diagnostics. See <see cref="WhyNotDynamic"/>.</summary>
     public string ThermalReadinessReason
     {
         get
@@ -1401,6 +1411,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(IsFixedInForce));
         Raise(nameof(CanStartThermalControl));
         Raise(nameof(ThermalStartBlockedReason));
+        Raise(nameof(WhyNotDynamic));
         Raise(nameof(CanStopThermalControl));
         Raise(nameof(MayFixedBeOn));
         Raise(nameof(IsLocked));

@@ -118,6 +118,26 @@ Without an answer nothing is locked while Dynamic does not run. The last answer 
 one, half a second later. If the service refuses after all, the message says that the mode was not
 applied and why.
 
+While Dynamic is chosen and the doctor report keeps it from starting, two sentences above the locked
+button say what is missing and what to do, in both windows, and the button reads both out. The first
+line that fits counts:
+
+| Doctor report | What is said |
+| --- | --- |
+| None yet | It is still being checked |
+| `RazerHidAvailable` is no | The laptop's fan control can't be reached; restart Windows |
+| PawnIO is not installed | Dynamic needs it; install it from its maker, then restart Windows |
+| PawnIO is not safe for thermal ownership | Windows does not confirm that it is genuine; install it again |
+| A reason says that a chip's temperature "reached" a number | Too warm now, with the chip and its temperature; start once the laptop is cooler |
+| CPU temperature is not healthy | It can't be read right now; wait, then restart Windows |
+| GPU is not chosen, or its temperature is not healthy | The same for the graphics card |
+| `GpuThermalLimitsKnown` is no | The heat limits are not known; choose Firmware |
+| Anything else | Dynamic can't start right now; Diagnostics has the reason |
+
+"Firmware is on" is added to the advice for a laptop that is too warm only when the service confirmed
+it. Runtime Core's own reasons are on Diagnostics only. A start that Runtime Core refuses after it was
+pressed shows its reason as it is.
+
 Thermal readiness in the GUI is only an early gate;
 Runtime Core performs the authoritative qualification again before entering Manual mode.
 Fault and emergency status, stale sensors, blocked reasons, and backend errors remain

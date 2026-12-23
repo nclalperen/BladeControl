@@ -426,6 +426,18 @@
                 </StackPanel>
             </Border>
 
+            <!-- What Dynamic is missing, and what to do. Read out in this order. -->
+            <StackPanel Margin="0,6,0,0"
+                        Visibility="{Binding HasWhyNotDynamic, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock Text="{Binding WhyNotDynamic.Sentence}"
+                           Style="{StaticResource CompactCaptionTextStyle}"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="{Binding WhyNotDynamic.WhatToDo}"
+                           Margin="{StaticResource ValueCaptionMargin}"
+                           Style="{StaticResource CompactCaptionTextStyle}"
+                           Visibility="{Binding HasWhatToDoForDynamic, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            </StackPanel>
+
             <Grid Margin="0,6,0,0"
                   Visibility="{Binding HasApplyRow, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <Grid.ColumnDefinitions>
@@ -454,6 +466,7 @@
                 <Button x:Name="StartDynamic" Grid.Column="2" Content="Start Dynamic Cooling" VerticalAlignment="Center"
                         controls:FocusKeeper.Home="{Binding ElementName=DynamicChoice}"
                         Command="{Binding StartDynamicCommand}"
+                        AutomationProperties.HelpText="{Binding DynamicBlockedReason, TargetNullValue=''}"
                         Style="{StaticResource CompactPrimaryButtonStyle}"
                         Visibility="{Binding IsDynamicOpen, Converter={StaticResource BooleanToVisibilityConverter}}" />
             </Grid>
