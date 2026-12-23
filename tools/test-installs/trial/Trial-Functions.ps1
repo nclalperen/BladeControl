@@ -2,7 +2,6 @@
 Step 'The functions, with GitHub''s answers from files'
 . "$place\Allow-TestInstalls.ps1"
 Set-StrictMode -Version Latest
-$realAsk = ${function:Get-GitHubAnswer}
 
 # The only function that is replaced: it reads the answers that the workflow saved before.
 $answers = @{}
@@ -28,6 +27,11 @@ function Use-Saved {
     $answers['compare/*'] = New-Answer (ConvertTo-Json $compared -Depth 20)
 }
 
+# The same beginning whatever the live install did: the older build is on, and nothing is kept.
+$setup = Start-Process "$system\msiexec.exe" -Wait -PassThru -ArgumentList '/x', (Get-InstalledProduct), '/qn', '/norestart'
+$again = Start-Process "$system\msiexec.exe" -Wait -PassThru -ArgumentList '/i', "`"$old`"", '/qn', '/norestart'
+Write-Host "Removed ($($setup.ExitCode)), the older build installed again ($($again.ExitCode)): $(Get-Products)"
+$state = Read-State; $state.on = ''; $state.before = ''; Write-State $state
 $opening = New-Opening 1
 [IO.File]::Delete("$request\request.txt"); Invoke-Poll $opening
 
@@ -106,7 +110,7 @@ Refused 'two installers in the zip' 'does not hold exactly one installer' "$desi
 $zip = New-Zip 'path' @{ "..\..\$name" = $genuine }
 Use-Saved $design $null $zip
 Refused 'an installer with ..\ in its name' 'does not have the expected name' "$design #" $zip
-$foreign = New-Package $genuine 'foreign' -Upgrade '{0AAAAAAA-1111-4222-8333-444444444444}' -KeepStart
+$foreign = New-Package $genuine 'foreign' -Upgrade '{0AAAAAAA-1111-4222-8333-444444444444}'
 $zip = New-Zip 'foreign' @{ $name = $foreign }
 Use-Saved $design $null $zip
 Refused 'another product in the zip' 'The installer is not one of BladeControl' "$design #" $zip
@@ -198,6 +202,10 @@ function Put {
 # Looks every quarter of a second whether an msiexec shows a window.
 $watch = Start-Process $ps -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "while (`$true) { Get-Process msiexec -ErrorAction SilentlyContinue | ForEach-Object { `$_.MainWindowHandle.ToString() } | Add-Content '$In\windows.txt'; Start-Sleep -Milliseconds 250 }"
 $put = ''
+$line = Put (New-Package $genuine 'copy0' '0.90.0') '900'
+Case 'a new build before the installed one is kept' 'refused, 0 starts' "$line; $($now.Count) starts" ($line -like '*is not kept yet. Ask for its run first*' -and $now.Count -eq 0)
+$line = Put (Get-Installer $installed) $installed
+Case 'the installed build is kept' 'Kept, 0 starts' "$line; $($now.Count) starts" ($line -like '*Kept: this very build is installed*' -and $now.Count -eq 0)
 $codes = @{}
 foreach ($n in 1..5) {
     $msi = New-Package $genuine "copy$n" "0.90.$n"
@@ -206,6 +214,11 @@ foreach ($n in 1..5) {
     Case "a newer package over an older one, number $n (0.90.$n)" 'Installed (0), 1 start, 1 new line, this product on' "$line; $(@($now | Where-Object { $_ -match ' /i ' }).Count) start, $lines line, $(Get-Products)" `
         ($line -like '*| Installed (0).*' -and @($now | Where-Object { $_ -match ' /i ' }).Count -eq 1 -and $lines -eq 1 -and (Get-InstalledProduct) -eq $put -and @(Get-Products).Count -eq 1)
     if ($n -eq 2) {
+        $before = Get-Picture
+        $line = Put (New-Package $genuine 'broken' '0.90.3' -Fails) '903'
+        Case 'a newer build whose service does not start' 'Not installed (1603, Error 1920), not counted among the five' "$line; counted $($opening.Installs)" ($line -like '*Not installed (1603, Error 1920). The build before is there again.*' -and $opening.Installs -eq 2)
+        $after = Get-Picture
+        Case 'the version before is there again' "$($before.Count) files the same, the service registered the same" "$($after.Count) files, same: $($after.Text -ceq $before.Text), $($after.Service), $(Get-Products)" ($before.Count -gt 100 -and $after.Text -ceq $before.Text -and $after.Service -ceq $before.Service -and (Get-InstalledProduct) -eq $codes[2])
         $line = Put (New-Package $genuine 'lower' '0.80.0') '800'
         Case 'a lower number as a new build' 'refused, 0 starts' "$line; $($now.Count) starts" ($line -like '*lower than that of the installed one*' -and $now.Count -eq 0)
     }
@@ -227,7 +240,7 @@ $state = Read-State
 $entry = $state.builds | Where-Object { $_.product -eq $state.before }
 $file = "$place\kept\$($entry.product).msi"
 $goodCopy = "$In\made\good.msi"; Copy-Item $file $goodCopy
-Copy-Item (New-Package $genuine 'fails' '0.90.5' $entry.product -KeepStart) $file -Force
+Copy-Item (New-Package $genuine 'fails' '0.90.5' $entry.product -Fails) $file -Force
 Refused 'a kept installer that was changed' 'No installer of a build before is kept' 'back #'
 $entry.fileSha256 = Get-Sha256 $file; Write-State $state
 $line = Ask 'back #'

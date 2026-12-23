@@ -60,15 +60,18 @@ function Invoke-Com {
     $Target.GetType().InvokeMember($Name, $Kind, $null, $Target, $plain)
 }
 function New-Package {
-    param([string]$Source, [string]$Name, [string]$Version, [string]$Product, [string]$Upgrade, [switch]$KeepStart)
+    param([string]$Source, [string]$Name, [string]$Version, [string]$Product, [string]$Upgrade, [switch]$Fails)
     $copy = "$In\made\$Name.msi"
     New-Item -ItemType Directory -Force "$In\made" | Out-Null
     Copy-Item -LiteralPath $Source -Destination $copy -Force
     $installer = New-Object -ComObject WindowsInstaller.Installer
     $database = Invoke-Com $installer 'OpenDatabase' @($copy, 1)
     $changes = @()
-    # Without the hardware the service ends itself at once, and the install fails with error 1920.
-    if (-not $KeepStart) { $changes += "DELETE FROM ``InstallExecuteSequence`` WHERE ``Action`` = 'StartServices'" }
+    # Without the hardware the service ends itself, and an install that waits for it can fail with
+    # error 1920. So the copies leave that step out. With -Fails they keep it, and the service
+    # needs another one that does not exist: then it never starts.
+    if ($Fails) { $changes += "UPDATE ``ServiceInstall`` SET ``Dependencies`` = 'NoSuchService[~][~]'" }
+    else { $changes += "DELETE FROM ``InstallExecuteSequence`` WHERE ``Action`` = 'StartServices'" }
     if ($Version -and -not $Product) { $Product = [guid]::NewGuid().ToString('B').ToUpperInvariant() }
     foreach ($pair in @('ProductCode', $Product), @('ProductVersion', $Version), @('UpgradeCode', $Upgrade)) {
         if ($pair[1]) { $changes += "UPDATE ``Property`` SET ``Value`` = '$($pair[1])' WHERE ``Property`` = '$($pair[0])'" }
@@ -217,8 +220,8 @@ $window = Get-WindowProcess
 if (-not $window) {
     # A variable too long to be removed: Start.cmd must stop. Closed here, then started again without it.
     $stopped = Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object { $_.CommandLine -like '*Start.cmd*' } | Select-Object -First 1
-    Case 'a variable that cannot be removed (20000 characters)' 'Start.cmd stops, PowerShell is not started' "Start.cmd waits: $([bool]$stopped), PowerShell: no" ([bool]$stopped)
-    if ($stopped) { Write-Host (Use-Console $stopped.ProcessId 'CLOSE') }
+    $look = if ($stopped) { Use-Console $stopped.ProcessId 'CLOSE' } else { 'nothing' }
+    Case 'a variable that cannot be removed (20000 characters)' 'Start.cmd stops with its sentence, PowerShell is not started' "$look" ("$look" -like '*A variable could not be removed. Nothing was started.*')
     Start-Sleep 2
     [Environment]::SetEnvironmentVariable('TrialLong', $null, 'Process')
     Start-Process -FilePath "$place\Allow test installs.lnk"
@@ -258,10 +261,12 @@ $line = Ask-Window $installed "$In\zips\$installed.zip"
 Case 'live: the run of the installed build' 'kept, 0 starts of msiexec' "$line; $($now.Count) starts" ($line -like "*run $installed*checksum $hash*Kept: this very build is installed*" -and $now.Count -eq 0)
 $hash = (Get-FileHash "$In\zips\$design.zip").Hash.ToLower()
 $line = Ask-Window $design "$In\zips\$design.zip"
-Case 'live: a green run of design/one-screen, whose service cannot start here' 'accepted with run, commit and checksum; 1603, Error 1920' "$line; $($now.Count) starts" `
-    ($line -like "*run $design | branch design/one-screen | commit a2ce9056c08f05d7fc3e83c0ea1b875fed32b6c3 | checksum $hash | Not installed (1603, Error 1920). The build before is there again.*" -and @($now | Where-Object { $_ -match ' /i ' }).Count -eq 1)
-$after = Get-Picture
-Case 'the version before is there again' "$($before.Count) files the same, the service registered the same" "$($after.Count) files, same: $($after.Text -ceq $before.Text), $($after.Service), $(Get-Products)" ($after.Text -ceq $before.Text -and $after.Service -ceq $before.Service)
+# The genuine file, unchanged. Whether its service lives long enough here for the install to go on is
+# chance, so both ends are right; the failing one is tried for sure in part 2.
+$accepted = $line -like "*run $design | branch design/one-screen | commit a2ce9056c08f05d7fc3e83c0ea1b875fed32b6c3 | checksum $hash | *"
+$right = ($line -like '*| Installed (0).*| installed now: 0.1.8-test+a2ce9056c08f |*' -and @(Get-Products).Count -eq 1) -or
+    ($line -like '*| Not installed (1603, Error 1920). The build before is there again.*' -and (Get-Picture).Text -ceq $before.Text)
+Case 'live: a green run of design/one-screen' 'accepted with run, commit and checksum, 1 start with /i; Installed (0), or 1603 with Error 1920' "$line; $($now -join ' ; '); $(Get-Products)" ($accepted -and $right -and @($now | Where-Object { $_ -match ' /i ' }).Count -eq 1)
 
 $window = Get-WindowProcess
 Use-Console $window.ProcessId 'CLOSE' | Out-Null
@@ -287,6 +292,7 @@ Case 'traps: planted module and profile with the protection' "not in the window'
 Remove-ItemProperty $autorun AutoRun
 Remove-Item $modules, $profileFile -Recurse
 
+$env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
 . "$PSScriptRoot\Trial-Functions.ps1"
 
 Step 'All starts of msiexec in this trial'

@@ -30,6 +30,7 @@ $class = New-Object Text.StringBuilder 200
 [Con]::GetClassNameW($window, $class, 200) | Out-Null
 $mode = [Con]::Mode()
 $screen = @(0..40 | ForEach-Object { [Con]::Line($_) } | Where-Object { $_ })
+[IO.File]::WriteAllText($Out, "$attached|$class|$mode|$([Con]::IsWindowVisible($window))|$($screen -join ' / ')")
 switch ($Text) {
     '' { }
     'CLICK' { [Con]::PostMessageW($window, 0x201, [IntPtr]1, [IntPtr]0x140014) | Out-Null }   # left button down
@@ -37,4 +38,3 @@ switch ($Text) {
     'CLOSE' { [Con]::PostMessageW($window, 0x10, [IntPtr]0, [IntPtr]0) | Out-Null }
     default { [Con]::Type("$Text`r") }
 }
-[IO.File]::WriteAllText($Out, "$attached|$class|$mode|$([Con]::IsWindowVisible($window))|$($screen -join ' / ')")
