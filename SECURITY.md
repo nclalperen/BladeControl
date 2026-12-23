@@ -4,8 +4,8 @@
 
 **Do not open a public issue for a security vulnerability.**
 
-Send it privately instead: press **Report a vulnerability** under
-[Security](https://github.com/nclalperen/BladeControl/security), or
+Send it privately instead: press **Report a vulnerability** on the
+[security page](https://github.com/nclalperen/BladeControl/security) of this project, or
 [open the private report directly](https://github.com/nclalperen/BladeControl/security/advisories/new).
 You need a GitHub account for it.
 
