@@ -1626,8 +1626,13 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
 
         _lastChangeCameFromOutside = fromOutside;
-        if (CarriesOnWithoutGpuTemperature(look, $"{change}. {restoration}"))
+        if (MissesTheGpuTemperatureOnce(look) && LowestKnownGpuLimits is { } lowest)
         {
+            // Nothing has been reported for the new state yet, so the limits in force may be too
+            // high for it. The lowest known ones act early, never late. A part without any ends
+            // the session below.
+            TightenGpuLimits(lowest);
+            AddMissedGpuTemperatureEvent($"{change}. {restoration}");
             return true;
         }
 
@@ -1658,7 +1663,10 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// machine is too hot to <i>start</i> a session does not: the running ladder is already
     /// answering that heat, under the stricter limits, and confirmation simply waits. If the
     /// ladder already uses the limits that were found, there is nothing to wait for. One that
-    /// finds none because the GPU temperature is missing is asked once more.
+    /// finds none because the GPU temperature is missing changes nothing, once: the limits in
+    /// force stay, which are no higher than those reported, and the report still waits for one
+    /// that agrees. The lowest known limits would be wrong here. In Balanced they would end the
+    /// session at an ordinary 77 C, over one missing reading.
     /// </remarks>
     private bool ConfirmGpuLimits()
     {
@@ -1668,8 +1676,10 @@ public sealed class BladeRuntime : IAsyncDisposable
             return false;
         }
 
-        if (CarriesOnWithoutGpuTemperature(look, $"{Confirmation}."))
+        if (MissesTheGpuTemperatureOnce(look))
         {
+            _unconfirmedGpuLimitsAt = _clock.MonotonicNow;
+            AddMissedGpuTemperatureEvent($"{Confirmation}.");
             return true;
         }
 
@@ -1698,20 +1708,16 @@ public sealed class BladeRuntime : IAsyncDisposable
     }
 
     /// <summary>
-    /// Goes on under the lowest limits known for the part when a look found none only because the
-    /// GPU temperature was missing, and has the driver asked again later.
+    /// Whether a look found no limits only because the GPU temperature was missing, for the first
+    /// time in a row. The session then goes on, and the driver is asked again later.
     /// </summary>
     /// <remarks>
-    /// <para>The limits are derived from that temperature, so a single reading that fails takes
-    /// them along. That is not a mode with limits nobody knows. The control loop puts up with a
-    /// single missing reading as well, and with the lowest limits it acts early, never late.</para>
+    /// <para>The limits are derived from that temperature, so without it there are none. The
+    /// control loop puts up with a single missing reading as well.</para>
     /// <para>Once. A second such look in a row leaves nothing to go by, and the session ends. So
-    /// does the first one after a change that something else made, and one on a part whose
-    /// lowest limits are not known.</para>
+    /// does the first one after a change that something else made.</para>
     /// </remarks>
-    private bool CarriesOnWithoutGpuTemperature(
-        ThermalOwnershipQualification look,
-        string context)
+    private bool MissesTheGpuTemperatureOnce(ThermalOwnershipQualification look)
     {
         if (look.GpuThermalLimits is not null)
         {
@@ -1725,13 +1731,16 @@ public sealed class BladeRuntime : IAsyncDisposable
                 sample.GpuTemperatureCelsius,
                 sample.Timestamp).IsHealthy;
         if (!missing || _lastLookMissedTheGpuTemperature || _lastChangeCameFromOutside ||
-            !OnlyReadingsFail(look) || LowestKnownGpuLimits is not { } lowest)
+            !OnlyReadingsFail(look))
         {
             return false;
         }
 
         _lastLookMissedTheGpuTemperature = true;
-        TightenGpuLimits(lowest);
+        return true;
+    }
+
+    private void AddMissedGpuTemperatureEvent(string context) =>
         AddEvent((sequence, timestamp) => new RecoveryResultEvent(
             sequence,
             timestamp,
@@ -1739,8 +1748,6 @@ public sealed class BladeRuntime : IAsyncDisposable
             $"known. In force until they are: {_sessionGpuLimits!.Describe()}. " +
             "The session continues.",
             true));
-        return true;
-    }
 
     /// <summary>
     /// Whether nothing but temperatures, and the limits that rest on one, can keep this look from
