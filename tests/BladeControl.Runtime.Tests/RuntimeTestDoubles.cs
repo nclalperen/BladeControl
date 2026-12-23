@@ -518,14 +518,19 @@ internal sealed class FakeRuntimeHardware : IRuntimeHardwareController
     /// <summary>Replaces what the write reports observing, to model firmware moving.</summary>
     internal RazerOwnershipObservation? OwnershipObservationOverride { get; set; }
 
-    public ThermalControlOperationResult SetBothFans(FanRpm target)
+    public ThermalControlOperationResult SetBothFans(FanRpm target) =>
+        SetFans(new FanSpeeds(target, target));
+
+    public ThermalControlOperationResult SetFans(FanSpeeds speeds)
     {
-        Operations.Add($"Set {target.Value}");
+        Operations.Add(speeds.Fan1 == speeds.Fan2
+            ? $"Set {speeds.Fan1.Value}"
+            : $"Set {speeds.Fan1.Value}/{speeds.Fan2.Value}");
         FanWrites++;
         _state = _state with
         {
-            FirmwareReportedFan1Rpm = target.Value,
-            FirmwareReportedFan2Rpm = target.Value
+            FirmwareReportedFan1Rpm = speeds.Fan1.Value,
+            FirmwareReportedFan2Rpm = speeds.Fan2.Value
         };
 
         // A real scoped write reads ownership last and reports no full machine state.

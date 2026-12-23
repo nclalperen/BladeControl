@@ -35,7 +35,11 @@ public static class RuntimeWindowsHost
                 telemetry,
                 new RazerRuntimeHardwareController(razer.Client),
                 new NamedSemaphoreRuntimeOwnershipGate(),
-                emergencyLock: RegistryEmergencyLock.ForThisComputer());
+                emergencyLock: RegistryEmergencyLock.ForThisComputer(),
+
+                // Until this service runs the loop of a watched Fixed too. Without the loop the
+                // status would promise a protection that is not there.
+                watchesFixed: false);
             var dispatcher = new RuntimeIpcDispatcher(
                 runtime,
                 () => CreateDoctorReport(telemetry, runtime));

@@ -9,18 +9,17 @@ using BladeControl.Thermal;
 namespace BladeControl.Runtime.Tests;
 
 /// <summary>
-/// A change that would end Dynamic is refused before anything is written, and the status says so
-/// at every moment.
+/// A change that would end Dynamic, or Fixed, is refused before anything is written, and the status
+/// says so at every moment.
 /// </summary>
 /// <remarks>
 /// These run the production dispatcher, runtime and Razer client. Only the HID device and the
 /// sensors are simulated, and the simulated driver reports the limits of the mode and level the
 /// laptop is on, as measured on the reference machine.
 /// </remarks>
-[TestClass]
-public sealed class PerformanceChangeRefusalTests
+public abstract class PerformanceChangeRefusalCases
 {
-    private const string OnBalanced = "Balanced";
+    private protected const string OnBalanced = "Balanced";
     private const string OnSilent = "Silent";
     private const string OnLowLow = "Custom Low/Low";
     private const string OnLowHigh = "Custom Low/High";
@@ -34,6 +33,8 @@ public sealed class PerformanceChangeRefusalTests
 
     private static readonly HandoverLimits LowLimits = new(75, 77, 79);
     private static readonly HandoverLimits HighLimits = new(87, 89, 91);
+
+    private protected abstract SessionKind Kind { get; }
 
     // --- Too warm ------------------------------------------------------------------------------
 
@@ -53,7 +54,7 @@ public sealed class PerformanceChangeRefusalTests
         double cpu,
         double gpu)
     {
-        await using Rig rig = Rig.Running(on);
+        await using Rig rig = Rig.Running(Kind, on);
 
         // Until the limits of every mode are confirmed: the number is the same afterwards.
         await rig.RunFor(11);
@@ -64,7 +65,7 @@ public sealed class PerformanceChangeRefusalTests
         await rig.AssertRefuses("Custom", "Medium", "Medium");
 
         await rig.RunFor(30);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
     }
 
     [DataTestMethod]
@@ -78,7 +79,7 @@ public sealed class PerformanceChangeRefusalTests
     [DataRow(OnLowHigh, 89.9, 45)]
     public async Task JustBelowTheNumberAChangeWorks(string on, double cpu, double gpu)
     {
-        await using Rig rig = Rig.Running(on);
+        await using Rig rig = Rig.Running(Kind, on);
         await rig.RunFor(11);
         (rig.Cpu, rig.Gpu) = (cpu, gpu);
         await rig.RunFor(0.5);
@@ -87,7 +88,7 @@ public sealed class PerformanceChangeRefusalTests
 
         Assert.AreEqual("Applied", answer.Outcome, answer.Message);
         await rig.RunFor(30);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
     }
 
     [DataTestMethod]
@@ -99,7 +100,7 @@ public sealed class PerformanceChangeRefusalTests
         double gpu,
         string expected)
     {
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
         (rig.Cpu, rig.Gpu) = (cpu, gpu);
         await rig.RunFor(0.5);
 
@@ -113,7 +114,7 @@ public sealed class PerformanceChangeRefusalTests
     [TestMethod]
     public async Task TheStatusNamesTheWarmChips()
     {
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
         (rig.Cpu, rig.Gpu) = (91, 78);
         await rig.RunFor(0.5);
 
@@ -130,9 +131,9 @@ public sealed class PerformanceChangeRefusalTests
     [TestMethod]
     public async Task WithoutKnownLowestLimitsTheOnesInForceCount()
     {
-        await using Rig rig = Rig.Laptop(OnBalanced);
+        await using Rig rig = Rig.Laptop(Kind, OnBalanced);
         rig.Telemetry.GpuName = "Fake GPU";
-        rig.Runtime.StartThermalControl();
+        rig.Start();
         rig.Gpu = 86.9;
         await rig.RunFor(0.5);
         Assert.AreEqual("Allowed", (await rig.Verdict()).Verdict);
@@ -156,7 +157,7 @@ public sealed class PerformanceChangeRefusalTests
         string? cpu,
         string? gpu)
     {
-        await using Rig rig = Rig.Running(on);
+        await using Rig rig = Rig.Running(Kind, on);
         await rig.RunFor(11);
         rig.Gpu = 82;
         await rig.RunFor(0.5);
@@ -168,7 +169,7 @@ public sealed class PerformanceChangeRefusalTests
         Assert.AreEqual("NoChangesRequired", answer.Outcome);
         Assert.AreEqual(writes, rig.Transport.WriteCount);
         await rig.RunFor(10);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
     }
 
     /// <summary>
@@ -178,7 +179,7 @@ public sealed class PerformanceChangeRefusalTests
     [TestMethod]
     public async Task WhenWhatIsInUseCannotBeReadTheRequestFailsAndDynamicGoesOn()
     {
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
         await rig.RunFor(6);
         (rig.Cpu, rig.Gpu) = (92, 78);
         await rig.RunFor(0.5);
@@ -195,7 +196,7 @@ public sealed class PerformanceChangeRefusalTests
         Assert.AreEqual(writes, rig.Transport.WriteCount);
         Assert.AreEqual(count, (await rig.Status()).PerformanceApplyCount);
         await rig.RunFor(10);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         Assert.AreEqual(looks, rig.Telemetry.QualificationReads);
     }
 
@@ -206,7 +207,7 @@ public sealed class PerformanceChangeRefusalTests
     [TestMethod]
     public async Task ALevelDynamicDoesNotKnowYetIsJudgedLikeAChange()
     {
-        await using Rig rig = Rig.Running(OnLowHigh);
+        await using Rig rig = Rig.Running(Kind, OnLowHigh);
         await rig.RunFor(11);
         Assert.AreEqual(HighLimits, (await rig.Status()).GpuLimits);
         rig.Gpu = 82;
@@ -217,13 +218,13 @@ public sealed class PerformanceChangeRefusalTests
 
         // Until the driver has named the lower limits twice. Then they end Dynamic at 82 C.
         await rig.RunFor(8);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
     }
 
     [TestMethod]
     public async Task OnACoolLaptopALevelDynamicDoesNotKnowYetIsTakenIn()
     {
-        await using Rig rig = Rig.Running(OnLowHigh);
+        await using Rig rig = Rig.Running(Kind, OnLowHigh);
         await rig.RunFor(11);
         rig.Transport.GpuLevel = RazerGpuPerformanceLevel.Low;
 
@@ -242,7 +243,7 @@ public sealed class PerformanceChangeRefusalTests
     [DataRow(92.0, null, DisplayName = "no GPU temperature and a warm CPU")]
     public async Task WithoutAUsableTemperatureNothingIsChanged(double? cpu, double? gpu)
     {
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
         (rig.Cpu, rig.Gpu) = (cpu, gpu);
         await rig.RunFor(0.5);
 
@@ -257,7 +258,7 @@ public sealed class PerformanceChangeRefusalTests
     [TestMethod]
     public async Task OnceTheTemperatureIsBackAChangeWorksAtOnce()
     {
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
         rig.Gpu = null;
         await rig.RunFor(0.5);
         await rig.AssertRefuses("Silent");
@@ -271,7 +272,7 @@ public sealed class PerformanceChangeRefusalTests
     [TestMethod]
     public async Task AReadingThatIsThreeSecondsOldSaysNothing()
     {
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
         await rig.RunFor(1);
         rig.Clock.Advance(TimeSpan.FromSeconds(3));
 
@@ -285,7 +286,7 @@ public sealed class PerformanceChangeRefusalTests
     [TestMethod]
     public async Task AfterOneWarmReadingBothStayClosedForFiveSecondsAndOpenTogether()
     {
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
         rig.Gpu = 78;
         await rig.RunFor(0.5);
         await rig.AssertRefuses("Silent");
@@ -318,14 +319,14 @@ public sealed class PerformanceChangeRefusalTests
 
         // The reading that was too warm is five seconds old at 5, and out of the window after it.
         Assert.AreEqual(5.5, openedAfter);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
     }
 
     /// <summary>The look right after a change takes a reading of its own, and it counts.</summary>
     [TestMethod]
     public async Task TheReadingOfTheLookAfterAChangeCountsForTheNextOne()
     {
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
         rig.Cpu = 88;
         await rig.RunFor(0.5);
         rig.InNextLook(cpu: 96, gpu: 45);
@@ -340,9 +341,9 @@ public sealed class PerformanceChangeRefusalTests
     [TestMethod]
     public async Task TheFirstAnswerAfterAStartRestsOnItsOwnReading()
     {
-        await using Rig rig = Rig.Laptop(OnBalanced);
+        await using Rig rig = Rig.Laptop(Kind, OnBalanced);
         rig.Gpu = 79;
-        rig.Runtime.StartThermalControl();
+        rig.Start();
         Assert.AreEqual(
             new WarmChip("GPU", 79, 75),
             (await rig.Verdict()).TooWarm.Single());
@@ -351,7 +352,7 @@ public sealed class PerformanceChangeRefusalTests
         // A new session knows nothing of the readings of the one before.
         _ = await rig.Runtime.StopThermalControlAsync();
         rig.Gpu = 60;
-        rig.Runtime.StartThermalControl();
+        rig.Start();
         Assert.AreEqual("Allowed", (await rig.Verdict()).Verdict);
         Assert.AreEqual("Applied", (await rig.Ask("Silent")).Outcome);
     }
@@ -366,7 +367,7 @@ public sealed class PerformanceChangeRefusalTests
     {
         CustomLevels[] pairs = EveryPair().ToArray();
         Assert.AreEqual(12, pairs.Length);
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
 
         foreach (CustomLevels pair in pairs)
         {
@@ -382,16 +383,16 @@ public sealed class PerformanceChangeRefusalTests
         }
 
         await rig.RunFor(20);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
     }
 
     [TestMethod]
     public async Task TheStatusSaysNothingUnlessDynamicRuns()
     {
-        await using Rig rig = Rig.Laptop(OnBalanced);
+        await using Rig rig = Rig.Laptop(Kind, OnBalanced);
         Assert.IsNull((await rig.Status()).PerformanceChange, "Nothing has run.");
 
-        rig.Runtime.StartThermalControl();
+        rig.Start();
         for (int reading = 0; reading < 30; reading++)
         {
             Assert.IsNotNull((await rig.Status()).PerformanceChange);
@@ -401,46 +402,11 @@ public sealed class PerformanceChangeRefusalTests
         _ = await rig.Runtime.StopThermalControlAsync();
         Assert.IsNull((await rig.Status()).PerformanceChange, "Stopped.");
 
-        rig.Runtime.StartThermalControl();
+        rig.Start();
         rig.Cpu = 100;
         await rig.RunFor(0.5);
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
         Assert.IsNull((await rig.Status()).PerformanceChange, "After an emergency.");
-    }
-
-    [DataTestMethod]
-    [DataRow(false, DisplayName = "laptop controls the fans")]
-    [DataRow(true, DisplayName = "Fixed")]
-    public async Task WithDynamicOffAWarmLaptopTakesEveryChange(bool withFixed)
-    {
-        await using Rig rig = Rig.Laptop(OnBalanced);
-        (rig.Cpu, rig.Gpu) = (92, 82);
-        if (withFixed)
-        {
-            Assert.IsTrue(rig.Runtime.ApplyFanProfile(
-                FanControlProfile.Fixed(new FanRpm(3000), new FanRpm(3000))).Succeeded);
-        }
-
-        Assert.IsNull((await rig.Status()).PerformanceChange);
-        Assert.AreEqual("Applied", (await rig.Ask("Silent")).Outcome);
-        Assert.AreEqual("Applied", (await rig.Ask("Custom", "High", "Low")).Outcome);
-        Assert.IsNull((await rig.Status()).PerformanceChange);
-    }
-
-    [TestMethod]
-    public async Task AnAnswerThatLacksTheVerdictOrItsListsCanBeRead()
-    {
-        await using Rig rig = Rig.Running(OnBalanced);
-        JsonObject older = JsonSerializer.SerializeToNode(await rig.Status())!.AsObject();
-        Assert.IsTrue(older.Remove("PerformanceChange"));
-
-        Assert.IsNull(older.Deserialize<RuntimeStatusDto>()!.PerformanceChange);
-
-        PerformanceChangeVerdict bare = JsonSerializer.Deserialize<PerformanceChangeVerdict>(
-            """{"Verdict":"TooWarm"}""")!;
-        Assert.AreEqual("TooWarm", bare.Verdict);
-        Assert.AreEqual(0, bare.TooWarm.Count);
-        Assert.AreEqual(0, bare.CustomLevelsAllowed.Count);
     }
 
     // --- The look right after a change that was let through --------------------------------------
@@ -450,7 +416,7 @@ public sealed class PerformanceChangeRefusalTests
     [DataRow(true, DisplayName = "a processor reading that is missing")]
     public async Task ACpuThatFailsInTheLookAfterAChangeDoesNotEndDynamic(bool missing)
     {
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
         rig.Cpu = 89;
         await rig.RunFor(0.5);
         rig.InNextLook(cpu: missing ? null : 91, gpu: 45);
@@ -458,16 +424,16 @@ public sealed class PerformanceChangeRefusalTests
         Assert.AreEqual("Applied", (await rig.Ask("Silent")).Outcome);
 
         RuntimeStatusDto status = await rig.Status();
-        Assert.AreEqual("Running", status.State, status.EmergencyStatus);
+        Assert.AreEqual(RuntimeState.Running, rig.State, status.EmergencyStatus);
         Assert.AreEqual(LowLimits, status.GpuLimits, "The stricter limits count at once.");
         await rig.RunFor(10);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
     }
 
     [TestMethod]
     public async Task LastingHeatAfterAChangeStillEndsDynamic()
     {
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
         rig.Cpu = 89;
         await rig.RunFor(0.5);
         rig.InNextLook(cpu: 91, gpu: 45);
@@ -475,34 +441,34 @@ public sealed class PerformanceChangeRefusalTests
 
         rig.Cpu = 95;
         await rig.RunFor(1);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State, "Two readings.");
+        Assert.AreEqual(RuntimeState.Running, rig.State, "Two readings.");
         await rig.RunFor(0.5);
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State, "Three.");
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State, "Three.");
     }
 
     /// <summary>Only temperatures are let off once, not the way to give the fans back.</summary>
     [TestMethod]
     public async Task AnythingElseThatFailsInTheLookAfterAChangeStillEndsDynamic()
     {
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
         await rig.RunFor(1);
         rig.Telemetry.RazerHidAvailable = false;
 
         _ = await rig.Ask("Silent");
 
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
     }
 
     [TestMethod]
     public async Task AHotCpuInTheLookAfterAChangeFromOutsideStillEndsDynamic()
     {
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
         rig.Cpu = 91;
         await rig.RunFor(1);
         rig.ChangeOutside(RazerPerformanceMode.Silent);
         await rig.RunFor(5);
 
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
     }
 
     /// <summary>
@@ -512,7 +478,7 @@ public sealed class PerformanceChangeRefusalTests
     [TestMethod]
     public async Task AHotCpuInTheLookAfterAFailedChangeDoesNotEndDynamic()
     {
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
         await rig.RunFor(1);
         rig.Transport.FailWriteNumbers.Add(rig.Transport.WriteCount + 2);
         rig.Transport.FailWriteNumbers.Add(rig.Transport.WriteCount + 3);
@@ -524,7 +490,7 @@ public sealed class PerformanceChangeRefusalTests
 
         Assert.AreEqual(2, rig.Telemetry.QualificationReads);
         RuntimeStatusDto status = await rig.Status();
-        Assert.AreEqual("Running", status.State, status.EmergencyStatus);
+        Assert.AreEqual(RuntimeState.Running, rig.State, status.EmergencyStatus);
         Assert.AreEqual(LowLimits, status.GpuLimits);
     }
 
@@ -539,33 +505,33 @@ public sealed class PerformanceChangeRefusalTests
         string? gpu,
         bool endsWithHighLimits)
     {
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
         await rig.RunFor(1);
         rig.InNextLook(cpu: 50, gpu: null);
 
         Assert.AreEqual("Applied", (await rig.Ask(mode, cpu, gpu)).Outcome);
 
         RuntimeStatusDto status = await rig.Status();
-        Assert.AreEqual("Running", status.State, status.EmergencyStatus);
+        Assert.AreEqual(RuntimeState.Running, rig.State, status.EmergencyStatus);
         Assert.AreEqual(LowLimits, status.GpuLimits, "The lowest known limits count.");
         Assert.AreEqual("CannotTell", status.PerformanceChange!.Verdict);
 
         await rig.RunFor(20);
         status = await rig.Status();
-        Assert.AreEqual("Running", status.State, status.EmergencyStatus);
+        Assert.AreEqual(RuntimeState.Running, rig.State, status.EmergencyStatus);
         Assert.AreEqual(endsWithHighLimits ? HighLimits : LowLimits, status.GpuLimits);
     }
 
     [TestMethod]
     public async Task TheSecondLookAfterAStartMayMissTheGpuTemperatureOnce()
     {
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
         rig.InNextLook(cpu: 50, gpu: null);
         await rig.RunFor(5);
 
         Assert.AreEqual(2, rig.Telemetry.QualificationReads);
         RuntimeStatusDto status = await rig.Status();
-        Assert.AreEqual("Running", status.State, status.EmergencyStatus);
+        Assert.AreEqual(RuntimeState.Running, rig.State, status.EmergencyStatus);
         Assert.AreEqual(HighLimits, status.GpuLimits, "The limits in force stay.");
 
         // The next look agrees with the one of the start, and then nothing is left to confirm.
@@ -584,9 +550,9 @@ public sealed class PerformanceChangeRefusalTests
     [DataRow(true, DisplayName = "missing in the next look too")]
     public async Task InBalancedAWarmGpuGoesOnWhenTheSecondLookMissesItsTemperature(bool again)
     {
-        await using Rig rig = Rig.Laptop(OnBalanced);
+        await using Rig rig = Rig.Laptop(Kind, OnBalanced);
         rig.Gpu = 79;
-        rig.Runtime.StartThermalControl();
+        rig.Start();
         rig.Looks[2] = (50, null);
         if (again)
         {
@@ -597,7 +563,7 @@ public sealed class PerformanceChangeRefusalTests
 
         Assert.AreEqual(2, rig.Telemetry.QualificationReads);
         RuntimeStatusDto status = await rig.Status();
-        Assert.AreEqual("Running", status.State, status.EmergencyStatus);
+        Assert.AreEqual(RuntimeState.Running, rig.State, status.EmergencyStatus);
         Assert.AreEqual(HighLimits, status.GpuLimits);
 
         await rig.RunFor(10);
@@ -605,7 +571,7 @@ public sealed class PerformanceChangeRefusalTests
         Assert.AreEqual(3, rig.Telemetry.QualificationReads);
         Assert.AreEqual(
             again ? RuntimeState.EmergencyHandoff : RuntimeState.Running,
-            rig.Runtime.State);
+            rig.State);
     }
 
     /// <summary>
@@ -614,7 +580,7 @@ public sealed class PerformanceChangeRefusalTests
     [TestMethod]
     public async Task TheSecondLookAfterAChangeMayMissTheGpuTemperatureOnce()
     {
-        await using Rig rig = Rig.Running(OnSilent);
+        await using Rig rig = Rig.Running(Kind, OnSilent);
         await rig.RunFor(1);
         Assert.AreEqual("Applied", (await rig.Ask("Balanced")).Outcome);
         rig.InNextLook(cpu: 50, gpu: null);
@@ -623,7 +589,7 @@ public sealed class PerformanceChangeRefusalTests
 
         Assert.AreEqual(3, rig.Telemetry.QualificationReads);
         RuntimeStatusDto status = await rig.Status();
-        Assert.AreEqual("Running", status.State, status.EmergencyStatus);
+        Assert.AreEqual(RuntimeState.Running, rig.State, status.EmergencyStatus);
         Assert.AreEqual(HighLimits, status.GpuLimits, "The limits in force stay.");
 
         await rig.RunFor(5);
@@ -638,14 +604,14 @@ public sealed class PerformanceChangeRefusalTests
     [TestMethod]
     public async Task ASecondLookWithoutAGpuTemperatureDoesNotRaiseTheLimits()
     {
-        await using Rig rig = Rig.Running(OnLowHigh);
+        await using Rig rig = Rig.Running(Kind, OnLowHigh);
         rig.InNextLook(cpu: 50, gpu: null);
 
         await rig.RunFor(9);
 
         Assert.AreEqual(2, rig.Telemetry.QualificationReads);
         RuntimeStatusDto status = await rig.Status();
-        Assert.AreEqual("Running", status.State, status.EmergencyStatus);
+        Assert.AreEqual(RuntimeState.Running, rig.State, status.EmergencyStatus);
         Assert.AreEqual(LowLimits, status.GpuLimits, "The limits in force stay.");
 
         await rig.RunFor(5);
@@ -659,7 +625,7 @@ public sealed class PerformanceChangeRefusalTests
     [DataRow(false, DisplayName = "after a start")]
     public async Task TwoLooksInARowWithoutAGpuTemperatureEndDynamic(bool afterAChange)
     {
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
         rig.Looks[2] = (50, null);
         rig.Looks[3] = (50, null);
         await rig.RunFor(afterAChange ? 1 : 5);
@@ -669,11 +635,11 @@ public sealed class PerformanceChangeRefusalTests
         }
 
         Assert.AreEqual(2, rig.Telemetry.QualificationReads);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State, "The first.");
+        Assert.AreEqual(RuntimeState.Running, rig.State, "The first.");
 
         await rig.RunFor(10);
 
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State, "The second.");
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State, "The second.");
         Assert.ThrowsException<RuntimeOwnershipException>(rig.Runtime.StartThermalControl);
     }
 
@@ -684,7 +650,7 @@ public sealed class PerformanceChangeRefusalTests
     [TestMethod]
     public async Task ALookThatOnlyNamesNoLimitsStillCountsAsAReading()
     {
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
         await rig.RunFor(1);
         rig.DriverNamesNoLimits = true;
         rig.InNextLook(cpu: 91, gpu: 45);
@@ -692,7 +658,7 @@ public sealed class PerformanceChangeRefusalTests
         Assert.AreEqual("Applied", (await rig.Ask("Silent")).Outcome);
 
         RuntimeStatusDto status = await rig.Status();
-        Assert.AreEqual("Running", status.State, status.EmergencyStatus);
+        Assert.AreEqual(RuntimeState.Running, rig.State, status.EmergencyStatus);
         Assert.AreEqual(LowLimits, status.GpuLimits, "The lowest known limits count.");
         _ = await rig.AssertRefuses("Balanced");
     }
@@ -703,7 +669,7 @@ public sealed class PerformanceChangeRefusalTests
     [DataRow(false, DisplayName = "after a start")]
     public async Task UnknownLimitsEndDynamicAtOnce(bool afterAChange)
     {
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
         rig.DriverNamesNoLimits = true;
         rig.Telemetry.GpuName = "Fake GPU";
         if (afterAChange)
@@ -716,7 +682,7 @@ public sealed class PerformanceChangeRefusalTests
         }
 
         Assert.AreEqual(2, rig.Telemetry.QualificationReads);
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
     }
 
     /// <summary>Changes from outside are another piece, and stay as they are.</summary>
@@ -725,14 +691,14 @@ public sealed class PerformanceChangeRefusalTests
     [DataRow(3, DisplayName = "in the look that confirms it")]
     public async Task AfterAChangeFromOutsideAMissingGpuTemperatureEndsDynamic(int look)
     {
-        await using Rig rig = Rig.Running(OnBalanced);
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
         await rig.RunFor(1);
         rig.Looks[look] = (50, null);
         rig.ChangeOutside(RazerPerformanceMode.Silent);
         await rig.RunFor(10);
 
         Assert.AreEqual(look, rig.Telemetry.QualificationReads);
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
     }
 
     // --- The start -------------------------------------------------------------------------------
@@ -749,53 +715,57 @@ public sealed class PerformanceChangeRefusalTests
     [DataRow(OnLowHigh, 79)]
     public async Task OutsideBalancedAWarmGpuRefusesTheStart(string on, double gpu)
     {
-        await using Rig rig = Rig.Laptop(on);
+        await using Rig rig = Rig.Laptop(Kind, on);
         rig.Gpu = gpu;
 
         await rig.AssertStartRefused(gpu);
 
         rig.Gpu = 74.9;
-        rig.Runtime.StartThermalControl();
+        rig.Start();
         await rig.RunFor(10);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
     }
 
     [TestMethod]
     public async Task InBalancedDynamicStartsUpToTheOldNumber()
     {
-        await using Rig rig = Rig.Laptop(OnBalanced);
+        await using Rig rig = Rig.Laptop(Kind, OnBalanced);
         rig.Gpu = 79;
-        rig.Runtime.StartThermalControl();
+        rig.Start();
         await rig.RunFor(10);
 
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
     }
 
     /// <summary>Just changed from Silent, and the driver still names the limits from there.</summary>
     [TestMethod]
     public async Task InBalancedLowLimitsThatAreStillReportedCountForTheStart()
     {
-        await using Rig rig = Rig.Laptop(OnBalanced);
+        await using Rig rig = Rig.Laptop(Kind, OnBalanced);
         rig.DriverLimits = FakeRuntimeTelemetry.ReferenceGpuLimits;
         rig.Gpu = 75;
 
         await rig.AssertStartRefused(75);
 
         rig.Gpu = 74.9;
-        rig.Runtime.StartThermalControl();
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        rig.Start();
+        Assert.AreEqual(RuntimeState.Running, rig.State);
     }
 
     /// <summary>What a client is told about a change it asked for.</summary>
-    private sealed record Answer(bool Succeeded, string Outcome, string Message);
+    private protected sealed record Answer(bool Succeeded, string Outcome, string Message);
 
-    private sealed class Rig : IAsyncDisposable
+    private protected sealed class Rig : IAsyncDisposable
     {
         private readonly RuntimeIpcDispatcher _dispatcher;
         private int _looksSeen;
 
-        private Rig(RazerPerformanceMode mode, RazerGpuPerformanceLevel gpuLevel)
+        private Rig(
+            SessionKind kind,
+            RazerPerformanceMode mode,
+            RazerGpuPerformanceLevel gpuLevel)
         {
+            Kind = kind;
             Transport = new StatefulPerformanceTransport(
                 mode,
                 RazerCpuPerformanceLevel.Low,
@@ -823,6 +793,13 @@ public sealed class PerformanceChangeRefusalTests
 
         internal BladeRuntime Runtime { get; }
 
+        internal SessionKind Kind { get; }
+
+        /// <summary>See <see cref="SessionKind.StateOf"/>.</summary>
+        internal RuntimeState State => Kind.StateOf(Runtime);
+
+        internal void Start() => Kind.Start(Runtime);
+
         /// <summary>What the CPU sensor says from now on. Null when it says nothing.</summary>
         internal double? Cpu { get; set; } = 50;
 
@@ -840,19 +817,22 @@ public sealed class PerformanceChangeRefusalTests
 
         internal bool DriverNamesNoLimits { get; set; }
 
-        internal static Rig Laptop(string on) => on switch
+        internal static Rig Laptop(SessionKind kind, string on) => on switch
         {
-            OnBalanced => new Rig(RazerPerformanceMode.Balanced, RazerGpuPerformanceLevel.Low),
-            OnSilent => new Rig(RazerPerformanceMode.Silent, RazerGpuPerformanceLevel.Low),
-            OnLowLow => new Rig(RazerPerformanceMode.Custom, RazerGpuPerformanceLevel.Low),
-            OnLowHigh => new Rig(RazerPerformanceMode.Custom, RazerGpuPerformanceLevel.High),
+            OnBalanced => new Rig(
+                kind,
+                RazerPerformanceMode.Balanced,
+                RazerGpuPerformanceLevel.Low),
+            OnSilent => new Rig(kind, RazerPerformanceMode.Silent, RazerGpuPerformanceLevel.Low),
+            OnLowLow => new Rig(kind, RazerPerformanceMode.Custom, RazerGpuPerformanceLevel.Low),
+            OnLowHigh => new Rig(kind, RazerPerformanceMode.Custom, RazerGpuPerformanceLevel.High),
             _ => throw new ArgumentOutOfRangeException(nameof(on), on, "Not a state of the rig.")
         };
 
-        internal static Rig Running(string on)
+        internal static Rig Running(SessionKind kind, string on)
         {
-            Rig rig = Laptop(on);
-            rig.Runtime.StartThermalControl();
+            Rig rig = Laptop(kind, on);
+            rig.Start();
             return rig;
         }
 
@@ -870,7 +850,7 @@ public sealed class PerformanceChangeRefusalTests
         internal async Task RunFor(double seconds)
         {
             TimeSpan until = Clock.MonotonicNow + TimeSpan.FromSeconds(seconds);
-            while (Clock.MonotonicNow < until && Runtime.State == RuntimeState.Running)
+            while (Clock.MonotonicNow < until && State == RuntimeState.Running)
             {
                 Clock.Advance(BladeRuntime.DefaultControlPeriod);
                 await Runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 1);
@@ -930,7 +910,7 @@ public sealed class PerformanceChangeRefusalTests
             Assert.AreEqual(looks, Telemetry.QualificationReads, "Nothing is measured for it.");
             RuntimeStatusDto status = await Status();
             Assert.AreEqual(count, status.PerformanceApplyCount, "It is not an attempt.");
-            Assert.AreEqual("Running", status.State);
+            Assert.AreEqual(RuntimeState.Running, State);
             Assert.IsNull(status.EmergencyStatus);
             Assert.AreNotEqual("Allowed", status.PerformanceChange!.Verdict);
             return answer;
@@ -938,16 +918,31 @@ public sealed class PerformanceChangeRefusalTests
 
         internal async Task AssertStartRefused(double gpu)
         {
-            ThermalPreflightException refusal =
-                Assert.ThrowsException<ThermalPreflightException>(Runtime.StartThermalControl);
+            string? rejection = null;
+            if (Kind.IsFixed)
+            {
+                FanControlApplyResult result = Runtime.ApplyFanProfile(SessionKind.Fixed2000);
+                Assert.AreEqual(FanControlApplyOutcome.Refused, result.Outcome);
+                Assert.AreEqual(
+                    $"Too warm to start Fixed now: GPU {gpu:F0} \u00B0C, works below 75 \u00B0C. " +
+                    "Nothing was changed.",
+                    result.Verification.Message);
+            }
+            else
+            {
+                rejection = Assert.ThrowsException<ThermalPreflightException>(
+                    Runtime.StartThermalControl).Message;
+                StringAssert.Contains(rejection, $"GPU core temperature is {gpu:F0}");
+                StringAssert.Contains(rejection, "below 75 C");
+                StringAssert.Contains(rejection, "No SET was sent.");
+            }
 
-            StringAssert.Contains(refusal.Message, $"GPU core temperature is {gpu:F0}");
-            StringAssert.Contains(refusal.Message, "below 75 C");
-            StringAssert.Contains(refusal.Message, "No SET was sent.");
             Assert.AreEqual(0, Transport.WriteCount);
             RuntimeStatusDto status = await Status();
             Assert.AreEqual("Stopped", status.State);
-            StringAssert.Contains(status.LastStartRejectionReason, refusal.Message);
+            StringAssert.Contains(
+                status.LastStartRejectionReason ?? string.Empty,
+                rejection ?? string.Empty);
             Assert.IsNull(status.LastFailureReason);
             Assert.IsNull(status.EmergencyStatus);
         }
@@ -985,4 +980,46 @@ public sealed class PerformanceChangeRefusalTests
                     : FakeRuntimeTelemetry.ReferenceGpuLimits);
         }
     }
+}
+
+/// <summary>With Dynamic.</summary>
+[TestClass]
+public sealed class PerformanceChangeRefusalTests : PerformanceChangeRefusalCases
+{
+    private protected override SessionKind Kind => SessionKind.Dynamic;
+
+    [TestMethod]
+    public async Task WithDynamicOffAWarmLaptopTakesEveryChange()
+    {
+        await using Rig rig = Rig.Laptop(Kind, OnBalanced);
+        (rig.Cpu, rig.Gpu) = (92, 82);
+
+        Assert.IsNull((await rig.Status()).PerformanceChange);
+        Assert.AreEqual("Applied", (await rig.Ask("Silent")).Outcome);
+        Assert.AreEqual("Applied", (await rig.Ask("Custom", "High", "Low")).Outcome);
+        Assert.IsNull((await rig.Status()).PerformanceChange);
+    }
+
+    [TestMethod]
+    public async Task AnAnswerThatLacksTheVerdictOrItsListsCanBeRead()
+    {
+        await using Rig rig = Rig.Running(Kind, OnBalanced);
+        JsonObject older = JsonSerializer.SerializeToNode(await rig.Status())!.AsObject();
+        Assert.IsTrue(older.Remove("PerformanceChange"));
+
+        Assert.IsNull(older.Deserialize<RuntimeStatusDto>()!.PerformanceChange);
+
+        PerformanceChangeVerdict bare = JsonSerializer.Deserialize<PerformanceChangeVerdict>(
+            """{"Verdict":"TooWarm"}""")!;
+        Assert.AreEqual("TooWarm", bare.Verdict);
+        Assert.AreEqual(0, bare.TooWarm.Count);
+        Assert.AreEqual(0, bare.CustomLevelsAllowed.Count);
+    }
+}
+
+/// <summary>With a Fixed of 2000 RPM on both fans.</summary>
+[TestClass]
+public sealed class FixedPerformanceChangeRefusalTests : PerformanceChangeRefusalCases
+{
+    private protected override SessionKind Kind => SessionKind.Fixed;
 }

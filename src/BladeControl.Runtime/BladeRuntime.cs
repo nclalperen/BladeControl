@@ -87,6 +87,9 @@ public sealed record RuntimeStatus(
     /// only a restart helps.
     /// </remarks>
     public bool StopWouldHandOver { get; init; }
+
+    /// <summary>What is done about the temperatures while Fixed is on. Never null.</summary>
+    public FixedProtection FixedProtection { get; init; } = new(IsWatching: false);
 }
 
 public sealed class RuntimeOwnershipException : Exception
@@ -152,6 +155,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     private readonly IRuntimeHardwareController _hardware;
     private readonly IRuntimeOwnershipGate _ownershipGate;
     private readonly IEmergencyLock? _emergencyLock;
+
+    /// <summary>Whether Fixed is watched. Without it nobody looks at the temperatures.</summary>
+    private readonly bool _watchesFixed;
     private readonly IRuntimeClock _clock;
     private readonly ThermalProfile _profile;
     private readonly TimeSpan _watchdogInterval;
@@ -373,7 +379,8 @@ public sealed class BladeRuntime : IAsyncDisposable
         TimeSpan? controlPeriod = null,
         TimeSpan? watchdogInterval = null,
         int eventCapacity = 2048,
-        IEmergencyLock? emergencyLock = null)
+        IEmergencyLock? emergencyLock = null,
+        bool watchesFixed = true)
     {
         _controlTelemetry = controlTelemetry ??
             throw new ArgumentNullException(nameof(controlTelemetry));
@@ -382,6 +389,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         _hardware = hardware ?? throw new ArgumentNullException(nameof(hardware));
         _ownershipGate = ownershipGate ?? throw new ArgumentNullException(nameof(ownershipGate));
         _emergencyLock = emergencyLock;
+        _watchesFixed = watchesFixed;
         _clock = clock ?? new SystemRuntimeClock();
         _profile = profile ?? BuiltInThermalProfiles.Default;
         _watchdogInterval = watchdogInterval ?? DefaultWatchdogInterval;

@@ -268,7 +268,10 @@ public enum FanControlApplyOutcome
     NoChangesRequired,
     Failed,
     AutoRestored,
-    AutoRestorationFailed
+    AutoRestorationFailed,
+
+    /// <summary>Nothing was written, because the runtime does not start Fixed now.</summary>
+    Refused
 }
 
 public sealed class FanAutoRecoveryResult
@@ -316,6 +319,49 @@ public sealed class FanControlApplyResult
         Verification = verification;
         Outcome = outcome;
         AutoRecovery = autoRecovery;
+    }
+
+    /// <summary>The answer to a fan profile that was refused before anything was written.</summary>
+    /// <param name="state">What the laptop is on, and stays on.</param>
+    /// <param name="requestedProfile">What was asked for.</param>
+    /// <param name="reason">One sentence for the person who asked.</param>
+    public static FanControlApplyResult Refuse(
+        FanControlState state,
+        FanControlProfile requestedProfile,
+        string reason) =>
+        WithoutAWrite(state, requestedProfile, reason, FanControlApplyOutcome.Refused);
+
+    /// <summary>
+    /// The answer to speeds that were taken in and are written only later, when it is cooler.
+    /// </summary>
+    /// <param name="state">What the laptop is on for now.</param>
+    /// <param name="requestedProfile">What was asked for.</param>
+    /// <param name="message">One sentence for the person who asked.</param>
+    public static FanControlApplyResult TakeInForLater(
+        FanControlState state,
+        FanControlProfile requestedProfile,
+        string message) =>
+        WithoutAWrite(state, requestedProfile, message, FanControlApplyOutcome.Applied);
+
+    private static FanControlApplyResult WithoutAWrite(
+        FanControlState state,
+        FanControlProfile requestedProfile,
+        string message,
+        FanControlApplyOutcome outcome)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(requestedProfile);
+        ArgumentException.ThrowIfNullOrWhiteSpace(message);
+        return new FanControlApplyResult(
+            state,
+            requestedProfile,
+            new FanControlPlan([]),
+            [],
+            finalState: null,
+            [],
+            new FanControlVerification(outcome == FanControlApplyOutcome.Applied, message),
+            outcome,
+            autoRecovery: null);
     }
 
     public FanControlState InitialState { get; }

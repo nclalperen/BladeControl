@@ -18,15 +18,16 @@ namespace BladeControl.Runtime.Tests;
 /// <para>All synthetic: the rig's fake hardware and telemetry only. No HID, no fan write, no
 /// performance write, no service.</para>
 /// </remarks>
-[TestClass]
-public sealed class EmergencyHandoffStateTests
+public abstract class EmergencyHandoffStateCases
 {
+    private protected abstract SessionKind Kind { get; }
+
     [TestMethod]
     public async Task SuccessfulAutoHandoffEndsInEmergencyHandoffNotFaulted()
     {
         RuntimeLifecycleTests.RuntimeRig rig = new();
         await using BladeRuntime runtime = rig.CreateRuntime();
-        runtime.StartThermalControl();
+        Kind.Start(runtime);
         rig.Telemetry.FixedCpuTemperature =
             TelemetryHealthEvaluator.CpuImmediateEmergencyTemperatureCelsius;
 
@@ -35,7 +36,7 @@ public sealed class EmergencyHandoffStateTests
         Assert.AreEqual(1, rig.Hardware.AutoAttempts);
         Assert.AreEqual(
             RuntimeState.EmergencyHandoff,
-            runtime.State,
+            Kind.StateOf(runtime),
             "Firmware Auto was established and verified; that is the protection working.");
     }
 
@@ -44,7 +45,7 @@ public sealed class EmergencyHandoffStateTests
     {
         RuntimeLifecycleTests.RuntimeRig rig = new();
         await using BladeRuntime runtime = rig.CreateRuntime();
-        runtime.StartThermalControl();
+        Kind.Start(runtime);
 
         // The handoff itself cannot be established: this is the genuinely alarming case, and
         // the one Faulted is reserved for.
@@ -56,7 +57,7 @@ public sealed class EmergencyHandoffStateTests
 
         Assert.AreEqual(
             RuntimeState.Faulted,
-            runtime.State,
+            Kind.StateOf(runtime),
             "Firmware does not verifiably own cooling, so this is a fault.");
     }
 
@@ -65,12 +66,12 @@ public sealed class EmergencyHandoffStateTests
     {
         RuntimeLifecycleTests.RuntimeRig rig = new();
         await using BladeRuntime runtime = rig.CreateRuntime();
-        runtime.StartThermalControl();
+        Kind.Start(runtime);
         rig.Telemetry.FixedCpuTemperature =
             TelemetryHealthEvaluator.CpuImmediateEmergencyTemperatureCelsius;
 
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, runtime.State);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, Kind.StateOf(runtime));
 
         int autoAttempts = rig.Hardware.AutoAttempts;
         int fanWrites = rig.Hardware.FanWrites;
@@ -84,7 +85,7 @@ public sealed class EmergencyHandoffStateTests
 
         Assert.AreEqual(
             RuntimeState.EmergencyHandoff,
-            runtime.State,
+            Kind.StateOf(runtime),
             "The runtime must stay handed off until a person acts.");
         Assert.AreEqual(autoAttempts, rig.Hardware.AutoAttempts, "No second handoff attempt.");
         Assert.AreEqual(
@@ -102,7 +103,7 @@ public sealed class EmergencyHandoffStateTests
     {
         RuntimeLifecycleTests.RuntimeRig rig = new();
         await using BladeRuntime runtime = rig.CreateRuntime();
-        runtime.StartThermalControl();
+        Kind.Start(runtime);
 
         rig.Telemetry.FixedCpuTemperature =
             TelemetryHealthEvaluator.CpuCriticalCoolingTemperatureCelsius;
@@ -111,14 +112,14 @@ public sealed class EmergencyHandoffStateTests
         Assert.AreEqual(0, rig.Hardware.AutoAttempts, "A 90 C spike must not hand off.");
         Assert.AreEqual(
             RuntimeState.Running,
-            runtime.State,
+            Kind.StateOf(runtime),
             "The thermal session continues; only the fan target changes.");
 
         rig.Telemetry.FixedCpuTemperature = 60;
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 10);
 
         Assert.AreEqual(0, rig.Hardware.AutoAttempts);
-        Assert.AreEqual(RuntimeState.Running, runtime.State);
+        Assert.AreEqual(RuntimeState.Running, Kind.StateOf(runtime));
     }
 
     [TestMethod]
@@ -126,7 +127,7 @@ public sealed class EmergencyHandoffStateTests
     {
         RuntimeLifecycleTests.RuntimeRig rig = new();
         await using BladeRuntime runtime = rig.CreateRuntime();
-        runtime.StartThermalControl();
+        Kind.Start(runtime);
 
         // Held above the sustained threshold, not a spike: the ultimate fail-safe must fire.
         rig.Telemetry.FixedCpuTemperature =
@@ -134,7 +135,7 @@ public sealed class EmergencyHandoffStateTests
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 10);
 
         Assert.AreEqual(1, rig.Hardware.AutoAttempts);
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, runtime.State);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, Kind.StateOf(runtime));
     }
 
     // --- The GPU ladder, driven through the runtime -------------------------------------------
@@ -149,14 +150,14 @@ public sealed class EmergencyHandoffStateTests
     {
         RuntimeLifecycleTests.RuntimeRig rig = new();
         await using BladeRuntime runtime = rig.CreateRuntime();
-        runtime.StartThermalControl();
+        Kind.Start(runtime);
 
         rig.Telemetry.FixedGpuTemperature =
             FakeRuntimeTelemetry.ReferenceGpuLimits.CriticalCoolingCelsius;
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 3);
 
         Assert.AreEqual(0, rig.Hardware.AutoAttempts);
-        Assert.AreEqual(RuntimeState.Running, runtime.State);
+        Assert.AreEqual(RuntimeState.Running, Kind.StateOf(runtime));
         CollectionAssert.Contains(
             rig.Hardware.Operations,
             $"Set {FanRpm.MaximumValue}",
@@ -168,14 +169,14 @@ public sealed class EmergencyHandoffStateTests
     {
         RuntimeLifecycleTests.RuntimeRig rig = new();
         await using BladeRuntime runtime = rig.CreateRuntime();
-        runtime.StartThermalControl();
+        Kind.Start(runtime);
 
         rig.Telemetry.FixedGpuTemperature =
             FakeRuntimeTelemetry.ReferenceGpuLimits.SustainedEmergencyCelsius;
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 10);
 
         Assert.AreEqual(1, rig.Hardware.AutoAttempts);
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, runtime.State);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, Kind.StateOf(runtime));
     }
 
     /// <summary>
@@ -187,14 +188,14 @@ public sealed class EmergencyHandoffStateTests
     {
         RuntimeLifecycleTests.RuntimeRig rig = new();
         await using BladeRuntime runtime = rig.CreateRuntime();
-        runtime.StartThermalControl();
+        Kind.Start(runtime);
 
         rig.Telemetry.FixedGpuTemperature =
             FakeRuntimeTelemetry.ReferenceGpuLimits.ImmediateEmergencyCelsius;
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
 
         Assert.AreEqual(1, rig.Hardware.AutoAttempts);
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, runtime.State);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, Kind.StateOf(runtime));
         Assert.IsTrue(
             FakeRuntimeTelemetry.ReferenceGpuLimits.ImmediateEmergencyCelsius <
                 FakeRuntimeTelemetry.ReferenceGpuLimits.HardwareShutdownCelsius,
@@ -210,15 +211,46 @@ public sealed class EmergencyHandoffStateTests
     {
         RuntimeLifecycleTests.RuntimeRig rig = new();
         await using BladeRuntime runtime = rig.CreateRuntime();
-        runtime.StartThermalControl();
+        Kind.Start(runtime);
 
         rig.Telemetry.FixedGpuTemperature =
             FakeRuntimeTelemetry.ReferenceGpuLimits.CriticalCoolingCelsius - 1;
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 10);
 
         Assert.AreEqual(0, rig.Hardware.AutoAttempts);
-        Assert.AreEqual(RuntimeState.Running, runtime.State);
+        Assert.AreEqual(RuntimeState.Running, Kind.StateOf(runtime));
     }
+
+    [TestMethod]
+    public async Task CapturedPerformanceStateIsStillRestoredOnEmergencyHandoff()
+    {
+        RuntimeLifecycleTests.RuntimeRig rig = new();
+        await using BladeRuntime runtime = rig.CreateRuntime();
+        Kind.Start(runtime);
+        rig.Telemetry.FixedCpuTemperature =
+            TelemetryHealthEvaluator.CpuImmediateEmergencyTemperatureCelsius;
+
+        await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
+
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, Kind.StateOf(runtime));
+
+        // Same ordering the normal stop path guarantees: firmware Auto first, then the
+        // captured performance state. Restoring performance before Auto would leave a manual
+        // fan target briefly paired with restored levels.
+        int auto = rig.Hardware.Operations.LastIndexOf("Auto");
+        int restore = rig.Hardware.Operations.LastIndexOf("Restore");
+        Assert.IsTrue(auto >= 0, "Firmware Auto must be established.");
+        Assert.IsTrue(
+            restore > auto,
+            "The performance state captured at Start must still be restored after Auto.");
+    }
+}
+
+/// <summary>With Dynamic.</summary>
+[TestClass]
+public sealed class EmergencyHandoffStateTests : EmergencyHandoffStateCases
+{
+    private protected override SessionKind Kind => SessionKind.Dynamic;
 
     /// <summary>
     /// Without limits there is no safe threshold to act on, so thermal ownership is refused
@@ -258,28 +290,11 @@ public sealed class EmergencyHandoffStateTests
         StringAssert.Contains(started, "hardware shutdown 80 C");
         StringAssert.Contains(started, "NVML device thermal limits");
     }
+}
 
-    [TestMethod]
-    public async Task CapturedPerformanceStateIsStillRestoredOnEmergencyHandoff()
-    {
-        RuntimeLifecycleTests.RuntimeRig rig = new();
-        await using BladeRuntime runtime = rig.CreateRuntime();
-        runtime.StartThermalControl();
-        rig.Telemetry.FixedCpuTemperature =
-            TelemetryHealthEvaluator.CpuImmediateEmergencyTemperatureCelsius;
-
-        await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
-
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, runtime.State);
-
-        // Same ordering the normal stop path guarantees: firmware Auto first, then the
-        // captured performance state. Restoring performance before Auto would leave a manual
-        // fan target briefly paired with restored levels.
-        int auto = rig.Hardware.Operations.LastIndexOf("Auto");
-        int restore = rig.Hardware.Operations.LastIndexOf("Restore");
-        Assert.IsTrue(auto >= 0, "Firmware Auto must be established.");
-        Assert.IsTrue(
-            restore > auto,
-            "The performance state captured at Start must still be restored after Auto.");
-    }
+/// <summary>With a Fixed of 2000 RPM on both fans.</summary>
+[TestClass]
+public sealed class FixedEmergencyHandoffStateTests : EmergencyHandoffStateCases
+{
+    private protected override SessionKind Kind => SessionKind.Fixed;
 }
