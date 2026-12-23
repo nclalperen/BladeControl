@@ -224,7 +224,7 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
     /// <remarks>
     /// The limits are discovered last, after the slow CPU read, so they are the freshest thing
     /// in the answer. That costs a few NVML calls, a fraction of a millisecond against several
-    /// hundred for the sample.
+    /// hundred for the sample. Only a try that fails costs more, a short pause before the next.
     /// </remarks>
     public ThermalOwnershipQualification QualifyThermalOwnership()
     {
@@ -237,6 +237,30 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
             PawnIoProvenance.IsSafeForThermalOwnership,
             Capabilities,
             sample);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Asks the driver directly. A qualification would read the CPU as well, which takes most of a
+    /// control period, and would forget the known limits if the driver did not answer.
+    /// </remarks>
+    public GpuThermalLimits? ReadGpuThermalLimits()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        try
+        {
+            return _gpu is not null &&
+                _gpu.TryDiscoverThermalLimits(out GpuThermalLimits? limits, out _)
+                ? limits
+                : null;
+        }
+        catch (Exception exception) when (exception is
+            DllNotFoundException or
+            BadImageFormatException or
+            EntryPointNotFoundException)
+        {
+            return null;
+        }
     }
 
     public void Dispose()

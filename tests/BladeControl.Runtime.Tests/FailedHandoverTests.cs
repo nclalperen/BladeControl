@@ -47,7 +47,7 @@ public sealed class FailedHandoverTests
         string autoWrites)
     {
         await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
-        rig.Telemetry.GpuThermalLimits = null;
+        rig.LoseTheLimitsForGood();
         rig.JustBeforeTheHandover(() => rig.FailNextCalls(failingReads));
 
         PerformanceApplyResult result =
@@ -64,7 +64,7 @@ public sealed class FailedHandoverTests
     public async Task ALevelChangeWhoseHandoverFailsEndsFaultedAndLocked()
     {
         await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
-        rig.Telemetry.GpuThermalLimits = null;
+        rig.LoseTheLimitsForGood();
         rig.JustBeforeTheHandover(rig.FailEveryCall);
 
         _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Silent);
@@ -142,7 +142,7 @@ public sealed class FailedHandoverTests
     public async Task ARestoreThatCannotStartDoesNotUndoAConfirmedHandover()
     {
         await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
-        rig.Telemetry.GpuThermalLimits = null;
+        rig.LoseTheLimitsForGood();
         rig.FailOnceTheLaptopHasTheFans(afterCalls: CallsPerRead, forGood: false);
 
         _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Silent);
@@ -901,7 +901,7 @@ public sealed class FailedHandoverTests
         RuntimeState expected)
     {
         await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
-        rig.Telemetry.GpuThermalLimits = null;
+        rig.LoseTheLimitsForGood();
         Exception? refusal = null;
         var waiting = new Thread(() =>
         {
@@ -1148,6 +1148,13 @@ public sealed class FailedHandoverTests
         {
             await new RuntimeIpcDispatcher(Runtime).DisposeAsync();
             await Runtime.DisposeAsync();
+        }
+
+        /// <summary>A card without known limits is not asked again, so the next look ends it.</summary>
+        internal void LoseTheLimitsForGood()
+        {
+            Telemetry.GpuThermalLimits = null;
+            Telemetry.GpuName = "Fake GPU";
         }
 
         /// <summary>

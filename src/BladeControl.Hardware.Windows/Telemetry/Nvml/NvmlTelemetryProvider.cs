@@ -455,6 +455,12 @@ internal sealed class NvmlTelemetryProvider : IDisposable
 
     internal IReadOnlyList<TelemetryGpuIdentity> Devices { get; }
 
+    /// <summary>
+    /// How this provider waits. Tests can replace it. A test that does not replace it really waits
+    /// after a discovery that fails.
+    /// </summary>
+    internal Action<TimeSpan> Pause { get; set; } = Thread.Sleep;
+
     internal static bool TryOpen(
         string? preferredPciBusId,
         out NvmlTelemetryProvider? provider,
@@ -693,6 +699,12 @@ internal sealed class NvmlTelemetryProvider : IDisposable
     private const int ThermalLimitDiscoveryAttempts = 3;
 
     /// <summary>
+    /// How long to wait before reading again. Three tries without a pause have all met the same
+    /// slip on hardware. How long one lasts has not been measured.
+    /// </summary>
+    private static readonly TimeSpan ThermalLimitDiscoveryPause = TimeSpan.FromMilliseconds(150);
+
+    /// <summary>
     /// Discovers the device's absolute thermal limits as they stand now. Called at each
     /// qualification, because the anchor follows the performance mode.
     /// </summary>
@@ -704,11 +716,11 @@ internal sealed class NvmlTelemetryProvider : IDisposable
     /// <para>Returns false rather than guessing. A device that will not report its limits is
     /// refused thermal ownership, because the alternative is inventing a threshold for silicon
     /// whose real limits are unknown.</para>
-    /// <para>Asked up to <see cref="ThermalLimitDiscoveryAttempts"/> times. The margin and the
-    /// temperature are separate calls, so a core that changes by a degree between them gives an
-    /// anchor one degree out, and a running session would hand the fans back and latch over it.
-    /// Every attempt is judged by the same exact match, so repeating can only find limits that
-    /// are genuinely being reported.</para>
+    /// <para>Asked up to <see cref="ThermalLimitDiscoveryAttempts"/> times, with a short pause
+    /// before each repeat. The margin and the temperature are separate calls, so a core that
+    /// changes by a degree between them gives an anchor one degree out, and a start would be
+    /// refused over it. Every attempt is judged by the same exact match, so repeating can only
+    /// find limits that are genuinely being reported.</para>
     /// </remarks>
     internal bool TryDiscoverThermalLimits(
         out GpuThermalLimits? limits,
@@ -721,6 +733,8 @@ internal sealed class NvmlTelemetryProvider : IDisposable
             {
                 return false;
             }
+
+            Pause(ThermalLimitDiscoveryPause);
         }
 
         return true;

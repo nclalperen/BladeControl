@@ -8,7 +8,8 @@ HID requests. Full `TelemetrySnapshot` acquisition remains an explicit diagnosti
 The scheduler uses monotonic absolute deadlines at 500 ms. Work time is subtracted from
 the wait to the next deadline. An overrun never creates another concurrent cycle: the
 next cycle starts immediately and the lateness/overrun metrics are recorded. The Razer
-watchdog reads only `0x0D82` for zones 1 and 2 every five seconds.
+watchdog reads only `0x0D82` for zones 1 and 2 every five seconds. In Custom it also asks NVML for the
+GPU thermal limits, and reads the whole state from the laptop only when they have changed.
 
 The runtime publishes typed, bounded events and observes every exchange at the single
 `RazerClient` boundary. Its named pipe accepts strict, versioned JSON requests for the

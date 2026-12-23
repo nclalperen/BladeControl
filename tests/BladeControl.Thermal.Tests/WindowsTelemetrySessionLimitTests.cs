@@ -58,8 +58,9 @@ public sealed class WindowsTelemetrySessionLimitTests
 
     /// <summary>
     /// The margin and the temperature are separate calls. A core that warms by a degree between
-    /// them gives an anchor of 86 or 88, which describes no mode. During a session that one
-    /// unlucky read would hand the fans back and latch.
+    /// them gives an anchor of 86 or 88, which describes no mode. Reading again finds the limits
+    /// at once. A start would be refused without them, and a running session goes on without them
+    /// only twice in a row.
     /// </summary>
     [TestMethod]
     [DataRow(1)]
@@ -126,8 +127,8 @@ public sealed class WindowsTelemetrySessionLimitTests
     }
 
     /// <summary>
-    /// Limits are read at a qualification and nowhere else. The 500 ms path must not pay for
-    /// them, and must not change them either.
+    /// Limits are read at a qualification or when they are asked for. The 500 ms path must not pay
+    /// for them, and must not change them either.
     /// </summary>
     [TestMethod]
     public void ControlSamplesNeverReadLimits()
@@ -165,6 +166,65 @@ public sealed class WindowsTelemetrySessionLimitTests
         string line = session.Capabilities.Diagnostics
             .Single(entry => entry.Contains("GPU thermal limits", StringComparison.Ordinal));
         StringAssert.Contains(line, "max operating 75 C");
+    }
+
+    // --- Only the question for the limits ------------------------------------------------------
+
+    /// <summary>
+    /// A running session asks for them every five seconds. That must cost no sensor reading, and
+    /// must not change what the last qualification has established.
+    /// </summary>
+    [TestMethod]
+    public void AskingForTheLimitsReadsOnlyThemAndChangesNothing()
+    {
+        FakeNvmlApi api = Balanced();
+        using WindowsTelemetrySession session = Open(api);
+        _ = session.QualifyThermalOwnership();
+        TelemetryCapabilities known = session.Capabilities;
+        int power = api.PowerManagementLimitReads;
+        int limitReads = api.ThermalLimitReads;
+        TimeSpan cpu = session.LastCpuAcquisitionDuration;
+        TimeSpan gpu = session.LastGpuAcquisitionDuration;
+        api.MarginCelsius = SilentMargin;
+
+        AssertLimits(session.ReadGpuThermalLimits(), 75, 77, 80);
+
+        Assert.AreEqual(limitReads + 1, api.ThermalLimitReads);
+        Assert.AreEqual(power, api.PowerManagementLimitReads);
+        Assert.AreEqual(cpu, session.LastCpuAcquisitionDuration, "No CPU reading.");
+        Assert.AreEqual(gpu, session.LastGpuAcquisitionDuration, "No GPU reading.");
+        Assert.AreSame(known, session.Capabilities);
+    }
+
+    [DataTestMethod]
+    [DataRow("an error", DisplayName = "the driver answers with an error")]
+    [DataRow("no entry point", DisplayName = "the driver lacks the entry point")]
+    [DataRow("unknown limits", DisplayName = "the driver names limits nobody knows")]
+    public void AQuestionForTheLimitsThatFailsForgetsNothing(string failure)
+    {
+        FakeNvmlApi api = Balanced();
+        using WindowsTelemetrySession session = Open(api);
+        _ = session.QualifyThermalOwnership();
+        TelemetryCapabilities known = session.Capabilities;
+        switch (failure)
+        {
+            case "an error":
+                api.MarginResult = NvmlResult.Unknown;
+                break;
+            case "no entry point":
+                api.MarginException =
+                    new EntryPointNotFoundException("nvmlDeviceGetMarginTemperature");
+                break;
+            default:
+                api.MarginCelsius = BalancedMargin + 1;
+                break;
+        }
+
+        Assert.IsNull(session.ReadGpuThermalLimits());
+
+        Assert.AreSame(known, session.Capabilities);
+        _ = session.GetControlSample();
+        AssertLimits(session.Capabilities.GpuThermalLimits, 87, 89, 92);
     }
 
     private static FakeNvmlApi Balanced() => new()

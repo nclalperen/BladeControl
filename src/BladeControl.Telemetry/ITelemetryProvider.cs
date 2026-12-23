@@ -26,6 +26,15 @@ public interface IControlTelemetryProvider : IDisposable
     ThermalTelemetrySample GetControlSample();
 
     ThermalOwnershipQualification QualifyThermalOwnership();
+
+    /// <summary>
+    /// The GPU thermal limits the driver names now, or null when it names none that are known.
+    /// </summary>
+    /// <remarks>
+    /// Only a question. It takes no sample, judges nothing and leaves <see cref="Capabilities"/>
+    /// as they are, so it can be asked during a session without a consequence of its own.
+    /// </remarks>
+    GpuThermalLimits? ReadGpuThermalLimits();
 }
 
 public interface ITelemetryProvider : IDisposable
