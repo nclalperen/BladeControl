@@ -219,6 +219,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
 
     private readonly Action<string>? _copyToClipboard;
     private readonly AppVersion _appVersion;
+    private readonly PublicText _publicText;
     private readonly ObservableCollection<RuntimeEventViewModel> _events = [];
     private readonly ObservableCollection<string> _kinds = ["All"];
     private string _selectedKind = "All";
@@ -230,7 +231,8 @@ public sealed class DiagnosticsViewModel : PageViewModel
         RuntimeConnection connection,
         CancellationToken lifetime,
         Action<string>? copyToClipboard = null,
-        AppVersion? appVersion = null)
+        AppVersion? appVersion = null,
+        PublicText? publicText = null)
         : base(
             connection,
             lifetime,
@@ -239,6 +241,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
     {
         _copyToClipboard = copyToClipboard;
         _appVersion = appVersion ?? AppVersion.Own;
+        _publicText = publicText ?? PublicText.OfThisComputer;
         Readings = new DiagnosticGroup("Readings");
         CoolingAndPerformance = new DiagnosticGroup("Cooling and performance");
         Runtime = new DiagnosticGroup("Runtime");
@@ -442,7 +445,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
                 $"  {item.Timestamp} #{item.Sequence} {item.Kind}: {item.Message}");
         }
 
-        return PublicText.OfThisComputer.Clean(builder.ToString());
+        return _publicText.Clean(builder.ToString());
     }
 
     private string ServiceVersionInReport

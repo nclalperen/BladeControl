@@ -222,6 +222,8 @@ public sealed class AppVersionTests
     [DataRow(@"""C:\\Users\\ann\\a.txt""", @"""[user's folder]\\a.txt""")]
     [DataRow(@"C:\Users\anna\a.txt", @"C:\Users\anna\a.txt")]
     [DataRow(@"D:\Backup\ann\a.txt", @"D:\Backup\[user]\a.txt")]
+    [DataRow("D:/Backup/ann/a.txt", "D:/Backup/[user]/a.txt")]
+    [DataRow("D:/Backup/anna/ann", "D:/Backup/anna/[user]")]
     [DataRow(@"Denied to BLADE\ann.smith.", @"Denied to [computer]\[user].")]
     [DataRow(@"Denied to OFFICE\Ann.Smith", @"Denied to [computer]\[user]")]
     [DataRow(@"Denied to AzureAD\ann.smith", @"Denied to AzureAD\[user]")]

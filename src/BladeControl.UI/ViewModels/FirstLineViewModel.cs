@@ -59,6 +59,9 @@ public sealed class FirstLineViewModel : ObservableObject
 
     public bool ShowsFilledStop => Message.Button == FirstLineButton.Stop && IsFilled;
 
+    /// <summary>The name of the button that stops, also for a screen reader.</summary>
+    public string StopName => "Stop Dynamic";
+
     public bool ShowsReconnect => Message.Button == FirstLineButton.Reconnect;
 
     public bool HasButton => Message.Button != FirstLineButton.None;

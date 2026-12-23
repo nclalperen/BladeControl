@@ -55,6 +55,29 @@ public sealed partial class WpfViewSmokeTests
     [TestMethod]
     public void SettingsSaysWhichVersionTheAppAndTheServiceAre() => AssertPassed("About");
 
+    [TestMethod]
+    public void SettingsSaysWhatClosingDoesWithAndWithoutTheTick() => AssertPassed("Closing");
+
+    private static void AssertSettingsSaysWhatClosingDoes() => InTheFullWindow(
+        new FakeRuntimeUiClient(),
+        (full, _) =>
+        {
+            CheckBox box = AllDescendants(View<SettingsView>(full)).OfType<CheckBox>()
+                .Single(item => Equals(item.Content, "Close to notification area"));
+            string words = "Ticked: closing this window hides it and opens the small panel, and " +
+                "BladeControl stays in the notification area. Not ticked: closing it exits " +
+                "BladeControl. The BladeControl service runs on in either case.";
+            foreach (bool ticked in new[] { true, false })
+            {
+                box.IsChecked = ticked;
+                Settle(full);
+                Assert.IsTrue(AllDescendants(View<SettingsView>(full)).OfType<TextBlock>()
+                    .Any(text => text.IsVisible && text.Text == words));
+                Assert.IsNull(box.ToolTip, "It would say the same another way.");
+            }
+        },
+        Smallest);
+
     private static void AssertSettingsSaysWhichVersionItIs()
     {
         const string app = "BladeControl 0.1.8-test";
@@ -209,40 +232,49 @@ public sealed partial class WpfViewSmokeTests
 
     private static void AssertWhatToDoIsSaidInEveryTrouble()
     {
+        const string dynamicStop = "Stop Dynamic";
+        const string fixedStop = "Stop Fixed";
         string[] stop =
         [
             "Press Stop Dynamic.",
             "If the red stays: save your work and restart Windows.",
             "Choose Restart, not Shut down."
         ];
+        string[] stopFixed = ["Press Stop Fixed.", .. stop[1..]];
         string[] lost = ["Press Reconnect.", "If that does not help, restart Windows."];
         const string asksOnceMore =
             "Stop Dynamic asks the laptop once more to take the fans. It does not replace the restart.";
         const string reason = "Diagnostics has the technical reason.";
-        foreach ((string state, string? emergency, bool stops, bool online, string[]? steps, string? note) in
-            new (string, string?, bool, bool, string[]?, string?)[]
+        foreach ((string state, string? emergency, bool stops, bool online, string[]? steps, string? note, string? button) in
+            new (string, string?, bool, bool, string[]?, string?, string?)[]
             {
-                ("Stopped", null, false, true, null, null),
-                ("Running", null, true, true, null, null),
-                ("Starting", null, false, true, null, null),
-                ("Stopping", null, false, true, null, null),
-                ("EmergencyHandoff", Heat, false, true, Restart, null),
-                ("EmergencyHandoff", Heat, true, true, Restart, null),
-                ("Faulted", null, true, true, stop, null),
-                ("Faulted", Heat, true, true, Restart, asksOnceMore),
-                ("Faulted", null, false, true, Restart, null),
-                ("Faulted", Heat, false, true, Restart, null),
-                ("Stopped", null, false, false, lost, reason),
-                ("Running", null, true, false, lost, reason),
-                ("Faulted", null, true, false, lost, reason),
-                ("EmergencyHandoff", Heat, false, false, lost, reason)
+                ("Stopped", null, false, true, null, null, null),
+                ("Running", null, true, true, null, null, dynamicStop),
+                ("Starting", null, false, true, null, null, null),
+                ("Stopping", null, false, true, null, null, null),
+                ("EmergencyHandoff", Heat, false, true, Restart, null, dynamicStop),
+                ("EmergencyHandoff", Heat, true, true, Restart, null, dynamicStop),
+                ("Faulted", null, true, true, stop, null, dynamicStop),
+                ("Faulted", null, true, true, stopFixed, null, fixedStop),
+                ("Faulted", Heat, true, true, Restart, asksOnceMore, dynamicStop),
+                ("Faulted", null, false, true, Restart, null, dynamicStop),
+                ("Faulted", null, false, true, Restart, null, fixedStop),
+                ("Faulted", Heat, false, true, Restart, null, dynamicStop),
+                ("Stopped", null, false, false, lost, reason, null),
+                ("Running", null, true, false, lost, reason, null),
+                ("Faulted", null, true, false, lost, reason, null),
+                ("EmergencyHandoff", Heat, false, false, lost, reason, null)
             })
         {
             string what = $"{state}, {(emergency is null ? "no " : "")}emergency, " +
-                $"Stop {(stops ? "would" : "would not")} hand over, {(online ? "online" : "lost")}";
+                $"Stop {(stops ? "would" : "would not")} hand over, {(online ? "online" : "lost")}, {button}";
             var fake = new FakeRuntimeUiClient
             {
-                Status = RuntimeUiSampleData.Status(state: state, emergencyStatus: emergency) with
+                // Without a session since its start, the service can only have ended a Fixed.
+                Status = RuntimeUiSampleData.Status(
+                    state: state,
+                    sessionId: button == fixedStop ? null : Guid.NewGuid(),
+                    emergencyStatus: emergency) with
                 {
                     StopWouldHandOver = stops
                 }
@@ -259,6 +291,15 @@ public sealed partial class WpfViewSmokeTests
                     steps is not null,
                     TopIn(full, charts) < TopIn(full, curve),
                     $"{what}: which one comes first");
+
+                // What a screen reader calls the button, which is also what stands on it in a fault.
+                string[] stopButtons = [.. AllDescendants(full).OfType<Button>()
+                    .Where(item => item.IsVisible && item.Command == shell.FirstLine.StopCommand)
+                    .Select(item => UIElementAutomationPeer.CreatePeerForElement(item)!.GetName())];
+                CollectionAssert.AreEqual(
+                    button is null ? Array.Empty<string>() : [button],
+                    stopButtons,
+                    $"{what}: {string.Join(" | ", stopButtons)}");
 
                 TextBlock? title = AllDescendants(full).OfType<TextBlock>()
                     .SingleOrDefault(text => text is { IsVisible: true, Text: "What to do" });

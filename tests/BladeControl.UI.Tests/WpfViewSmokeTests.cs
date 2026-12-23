@@ -560,6 +560,7 @@ public sealed partial class WpfViewSmokeTests
                 Try("Wheel", AssertTheWheelGoesOnBelowTheEvents);
                 Try("Drop-downs", AssertTheWheelNeverChangesAClosedDropDown);
                 Try("About", AssertSettingsSaysWhichVersionItIs);
+                Try("Closing", AssertSettingsSaysWhatClosingDoes);
                 Try("Dot", AssertTheDotFollowsTheState);
                 Try("Too warm", AssertNothingIsSentWhileItIsTooWarm);
             }

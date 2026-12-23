@@ -296,6 +296,43 @@ public sealed class EmergencyNotifierTests
         void Poll() => connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
     });
 
+    /// <summary>The menu names the button as the windows do, in the words of its own entries.</summary>
+    [TestMethod]
+    public void TheMenuNamesWhatAStopEnds() => WithTheIcon(() =>
+    {
+        foreach (bool afterFixed in new[] { true, false })
+        {
+            using var desk = new Desk();
+            using var area = new NotificationAreaService(desk.Connection);
+            Poll();
+            Assert.AreEqual("Start Dynamic Cooling", Entry());
+
+            desk.Client.Status = afterFixed
+                ? RuntimeUiSampleData.Status(currentProfile: "Fan/Fixed", effectiveFanTargetRpm: 3500)
+                : RuntimeUiSampleData.Status(state: "Running", sessionId: Guid.NewGuid());
+            Poll();
+            Assert.AreEqual(
+                afterFixed ? "Start Dynamic Cooling" : "Stop Dynamic Cooling",
+                Entry());
+
+            _ = afterFixed
+                ? desk.Client.EndFixedWithoutLock(laptopHasTheFans: false, "No answer.")
+                : desk.Client.EndWithoutLock(laptopHasTheFans: false, "No answer.");
+            Poll();
+            Assert.AreEqual(afterFixed ? "Stop Fixed" : "Stop Dynamic Cooling", Entry());
+
+            desk.Client.StopThermalControlAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Poll();
+            Assert.AreEqual("Start Dynamic Cooling", Entry());
+
+            void Poll() => desk.PollAsync().GetAwaiter().GetResult();
+
+            string? Entry() => ((System.Windows.Forms.ToolStripMenuItem)typeof(NotificationAreaService)
+                .GetField("_dynamicItem", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(area)!).Text;
+        }
+    });
+
     /// <summary>Looks at the real icon, on a thread that can have one.</summary>
     private static void WithTheIcon(Action look)
     {

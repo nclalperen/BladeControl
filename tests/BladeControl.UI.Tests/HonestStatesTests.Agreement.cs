@@ -161,7 +161,9 @@ public sealed partial class HonestStatesTests
             "The report stays while the service is silent, and goes once it is lost.");
         Assert.AreEqual(0, Good().Length, string.Join(Environment.NewLine, Good()));
         Assert.AreEqual(
-            "Last reported thermal ownership qualification",
+            isLost
+                ? "Thermal ownership qualification"
+                : "Last reported thermal ownership qualification",
             diagnostics.Qualification.Title);
 
         string[] Good() =>
