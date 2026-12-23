@@ -131,7 +131,7 @@ public sealed class StandstillReportTests
         rig.Telemetry.BeforeRead = _ =>
         {
             inside.Set();
-            _ = goOn.Wait(Seconds(60));
+            goOn.Wait(Seconds(60));
         };
         Task command = Task.Run(() => rig.Runtime.QualifyThermalOwnership());
         try

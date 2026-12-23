@@ -179,11 +179,12 @@ public sealed class PowerNoticeTests
     }
 
     [DataTestMethod]
-    [DataRow(false, DisplayName = "Windows refuses to stop calling")]
-    [DataRow(true, DisplayName = "Windows fails when it is told to stop calling")]
-    public async Task ACallAfterTheEndIsDropped(bool throws)
+    [DataRow(0u, false, DisplayName = "a last call was still under way")]
+    [DataRow(AccessDenied, false, DisplayName = "Windows refuses to stop calling")]
+    [DataRow(0u, true, DisplayName = "Windows fails when it is told to stop calling")]
+    public async Task ACallAfterTheEndIsDropped(uint answer, bool throws)
     {
-        var windows = new StandInWindows { UnregisterAnswer = AccessDenied };
+        var windows = new StandInWindows { UnregisterAnswer = answer };
         await using RunningService service = RunningService.Start(windows);
         service.HoldFans();
         windows.OnUnregister = () =>
