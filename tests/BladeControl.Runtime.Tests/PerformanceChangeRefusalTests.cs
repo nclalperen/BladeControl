@@ -215,7 +215,8 @@ public sealed class PerformanceChangeRefusalTests
 
         await rig.AssertRefuses("Custom", "Low", "Low");
 
-        await rig.RunFor(10);
+        // Until the driver has named the lower limits twice. Then they end Dynamic at 82 C.
+        await rig.RunFor(8);
         Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
     }
 
@@ -676,6 +677,26 @@ public sealed class PerformanceChangeRefusalTests
         Assert.ThrowsException<RuntimeOwnershipException>(rig.Runtime.StartThermalControl);
     }
 
+    /// <summary>
+    /// The driver names no limits, but both temperatures are good readings. They count for the
+    /// next change like any other.
+    /// </summary>
+    [TestMethod]
+    public async Task ALookThatOnlyNamesNoLimitsStillCountsAsAReading()
+    {
+        await using Rig rig = Rig.Running(OnBalanced);
+        await rig.RunFor(1);
+        rig.DriverNamesNoLimits = true;
+        rig.InNextLook(cpu: 91, gpu: 45);
+
+        Assert.AreEqual("Applied", (await rig.Ask("Silent")).Outcome);
+
+        RuntimeStatusDto status = await rig.Status();
+        Assert.AreEqual("Running", status.State, status.EmergencyStatus);
+        Assert.AreEqual(LowLimits, status.GpuLimits, "The lowest known limits count.");
+        _ = await rig.AssertRefuses("Balanced");
+    }
+
     /// <summary>Limits nobody knows are something else than a reading that is missing once.</summary>
     [DataTestMethod]
     [DataRow(true, DisplayName = "after a change")]
@@ -684,6 +705,7 @@ public sealed class PerformanceChangeRefusalTests
     {
         await using Rig rig = Rig.Running(OnBalanced);
         rig.DriverNamesNoLimits = true;
+        rig.Telemetry.GpuName = "Fake GPU";
         if (afterAChange)
         {
             _ = await rig.Ask("Silent");

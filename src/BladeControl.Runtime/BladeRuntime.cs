@@ -236,6 +236,38 @@ public sealed class BladeRuntime : IAsyncDisposable
     private TimeSpan _unconfirmedGpuLimitsAt;
 
     /// <summary>
+    /// What the driver named last inside Custom without a change of the mode, while it does not
+    /// fully count yet. Null when what it named last is what the ladder uses.
+    /// </summary>
+    private GpuThermalLimits? _namedGpuLimits;
+
+    /// <summary>When the driver named them for the first time in a row.</summary>
+    private TimeSpan _namedGpuLimitsAt;
+
+    /// <summary>
+    /// True when other limits have shown that the levels have changed, until the laptop has said
+    /// which ones are on.
+    /// </summary>
+    private bool _levelsToBeRead;
+
+    /// <summary>
+    /// True from the moment other limits have shown a change of the levels, or a performance state
+    /// could not be taken in, until the session has taken one in again. Until then the limits in
+    /// force and what a stop puts back can belong to different levels.
+    /// </summary>
+    /// <remarks>
+    /// Not the same as <see cref="_levelsToBeRead"/>: levels that cannot be written back are read
+    /// once, but never taken in.
+    /// </remarks>
+    private bool _levelsNotTakenIn;
+
+    /// <summary>
+    /// True when the driver did not answer the last question for its limits, which the event list
+    /// says once.
+    /// </summary>
+    private bool _driverNamedNoLimits;
+
+    /// <summary>
     /// True when a performance change may have taken effect without being read back, so the
     /// next watchdog must examine the machine even if the mode looks the same.
     /// </summary>
@@ -252,11 +284,16 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </summary>
     private bool _lastChangeCameFromOutside;
 
+    /// <summary>How many looks in a row without GPU limits a session puts up with.</summary>
+    private const int LooksWithoutLimitsAllowed = 2;
+
     /// <summary>
-    /// True when the last look at the GPU limits found none because the GPU temperature was
-    /// missing.
+    /// How many looks in a row have found no GPU limits. See <see cref="JudgeLook"/>.
     /// </summary>
-    private bool _lastLookMissedTheGpuTemperature;
+    private int _looksWithoutLimits;
+
+    /// <summary>True when one of them found none because the GPU temperature was missing.</summary>
+    private bool _aLookMissedTheGpuTemperature;
 
     /// <summary>
     /// When the cycle, the command or the start began that is being worked on. Trouble that is
@@ -270,7 +307,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </summary>
     private TimeSpan? _readingsFailSince;
 
-    /// <summary>The same for looks at the GPU limits that miss the GPU temperature.</summary>
+    /// <summary>The same for looks at the GPU limits that find none.</summary>
     private TimeSpan _looksFailSince;
 
     /// <summary>What the controller has found in this cycle or start, already judged.</summary>
@@ -306,6 +343,12 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// True when the last stop of a Fixed profile did not confirm that the laptop has the fans.
     /// </summary>
     private bool _standaloneHandoverUnconfirmed;
+
+    /// <summary>
+    /// True after a pause cut the end of a Fixed profile and the laptop did not say that it has
+    /// the fans. Every stop then tries again, and only the last answer counts.
+    /// </summary>
+    private bool _standaloneTriesUntilTheLaptopHasTheFans;
 
     /// <summary>The end of the service has already asked for its stop.</summary>
     private bool _serviceEndStopRequested;
@@ -626,10 +669,13 @@ public sealed class BladeRuntime : IAsyncDisposable
                 // keeps discovery off the telemetry path.
                 _sessionGpuLimits = qualification.GpuThermalLimits;
                 _unconfirmedGpuLimits = null;
+                _driverNamedNoLimits = false;
+                _levelsNotTakenIn = false;
                 _performanceStateUncertain = false;
                 _uncertainAfterOwnChange = false;
                 _lastChangeCameFromOutside = false;
-                _lastLookMissedTheGpuTemperature = false;
+                _looksWithoutLimits = 0;
+                _aLookMissedTheGpuTemperature = false;
 
                 // Before the start takes its own reading, which is the first of this session.
                 _changeJudge.Forget();
@@ -1218,8 +1264,13 @@ public sealed class BladeRuntime : IAsyncDisposable
     {
         EnsureStaticOperationAllowed();
         _operationGate.Wait();
+        _workBegan = _clock.MonotonicNow;
         try
         {
+            // Again, now that it is this profile's turn: what it waited for may have been a start
+            // of Dynamic, or a handover that ended in an emergency or a fault.
+            EnsureStaticOperationAllowed();
+
             FanControlApplyResult result = _hardware.ApplyFanProfile(profile);
 
             // A Fixed that failed and could not be taken back may still hold the fans. It is
@@ -1253,8 +1304,11 @@ public sealed class BladeRuntime : IAsyncDisposable
             {
                 // Both fans were read in Auto, also when the write for the last one reported an
                 // error. From here a fault is only a write that goes wrong, or a fan that the
-                // restore found in Manual again: then the laptop does not have the fans.
+                // restore found in Manual again: then the laptop does not have the fans. After a
+                // pause the last answer of the laptop decides instead.
+                ThermalMachineState? handedOver = HandedOverState(result);
                 ThermalControlOperationResult? restore = null;
+                Exception? failure = null;
                 string? notRestored = null;
                 try
                 {
@@ -1271,6 +1325,28 @@ public sealed class BladeRuntime : IAsyncDisposable
                     // A PerformanceStateException is not caught: a reading worked and no longer
                     // shows what was confirmed, perhaps a fan in Manual, so Fixed stays noted.
                     notRestored = exception.Message;
+                }
+                catch (PerformanceStateException exception) when (
+                    ExcuseFor(ThermalTroubleKind.LaptopAnswer) is not null)
+                {
+                    // After a pause that is an answer like any other.
+                    failure = exception;
+                }
+
+                bool laptopHasTheFans = LastAnswerIsAuto(handedOver, restore, failure);
+                if ((!laptopHasTheFans ||
+                     restore is { Succeeded: false, AnyWriteAttempted: true }) &&
+                    ExcuseFor(ThermalTroubleKind.LaptopAnswer) is { } excuse)
+                {
+                    string message = EndFixedWithoutLock(
+                        excuse,
+                        _standaloneManualOriginal,
+                        restore?.FinalState ?? handedOver,
+                        laptopHasTheFans,
+                        DescribeFixedHandover(handedOver, laptopHasTheFans));
+                    return laptopHasTheFans
+                        ? result
+                        : throw new InvalidOperationException(message);
                 }
 
                 bool fanInManualAgain = restore?.FinalState is { } final &&
@@ -1297,7 +1373,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                 {
                     ReportStateNotPutBack(
                         _standaloneManualOriginal,
-                        restore?.FinalState ?? HandedOverState(result),
+                        restore?.FinalState ?? handedOver,
                         notRestored);
                 }
 
@@ -1593,9 +1669,22 @@ public sealed class BladeRuntime : IAsyncDisposable
                 return OnPerformanceChangeObserved(mode);
             }
 
-            return _unconfirmedGpuLimits is null ||
-                _clock.MonotonicNow - _unconfirmedGpuLimitsAt < GpuLimitConfirmationInterval ||
-                ConfirmGpuLimits();
+            if (_unconfirmedGpuLimits is not null)
+            {
+                return _clock.MonotonicNow - _unconfirmedGpuLimitsAt <
+                    GpuLimitConfirmationInterval ||
+                    ConfirmGpuLimits();
+            }
+
+            // Inside Custom the limits follow the GPU level, which this check does not read. The
+            // driver names other limits soon after a change, and asking it costs no exchange with
+            // the laptop.
+            if (mode.Zone1PerformanceMode == RazerPerformanceMode.Custom)
+            {
+                AskForGpuLimits();
+            }
+
+            return true;
         }
 
         return mode.IsKnownAuto
@@ -1670,8 +1759,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </param>
     /// <remarks>
     /// Acted on here rather than left to the watchdog for two reasons. The watchdog may be five
-    /// seconds away, and it compares only the mode, so it can never see the levels change inside
-    /// Custom.
+    /// seconds away, and it compares only the mode. Inside Custom it sees a change of the levels
+    /// only by other GPU limits, and most changes of the levels do not move those.
     /// </remarks>
     private void OnPerformanceApplied(ThermalMachineState applied, bool writtenHere)
     {
@@ -1706,9 +1795,22 @@ public sealed class BladeRuntime : IAsyncDisposable
            state.GpuLevel == RazerGpuPerformanceLevel.High)));
 
     /// <summary>Whether the running session has taken in exactly this performance state.</summary>
+    /// <remarks>
+    /// Not while levels are on that it could not take in: its limits may then be those of another
+    /// level than the one it remembers.
+    /// </remarks>
     private bool SessionKnows(ThermalMachineState state) =>
+        !_levelsNotTakenIn &&
         state.Zone1PerformanceMode == _sessionPerformanceMode &&
         state.RestorationFingerprint == _controller!.OriginalState?.RestorationFingerprint;
+
+    /// <summary>Has a stop put back this state from now on, unless it cannot be written.</summary>
+    private bool TryTakeInState(ThermalMachineState state, out string? rejection)
+    {
+        bool taken = _controller!.TryAdoptRestorationState(state, out rejection);
+        _levelsNotTakenIn = !taken;
+        return taken;
+    }
 
     /// <summary>
     /// Takes in a performance change that something else made, or one of ours whose outcome is
@@ -1777,6 +1879,13 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// too strict there but never too high, as at a start in Balanced. Such a change gives the GPU
     /// more power. Holding the low limits would end the session at 77 C, which is ordinary in the
     /// new state. The second look still comes, and can still tighten.</para>
+    /// <para>A look that finds no limits is repeated, see <see cref="JudgeLook"/>. Nothing has been
+    /// reported for the new state yet, so the limits in force may be too high for it, and the lowest
+    /// known ones count. They act early, never late. That includes a level with the highest limits
+    /// that was written here: its limits count at once when they are named, and not before. Only a
+    /// slip in Balanced leaves the limits in force as they are, if the full state agrees that it is
+    /// Balanced. None are higher than its own, so whatever is in force is right or too strict, and
+    /// the lowest would end the session of a GPU at 78 C.</para>
     /// <para>It still fails closed. If the new mode does not qualify — an anchor nobody has
     /// validated, telemetry gone — there are no thresholds to run against and the fans go back to
     /// firmware, which is the one case that genuinely warrants a handoff.</para>
@@ -1801,7 +1910,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             "new one is established.";
         if (state is not null)
         {
-            restoration = _controller!.TryAdoptRestorationState(state, out string? rejection)
+            restoration = TryTakeInState(state, out string? rejection)
                 ? $"Stopping will keep {current}."
                 : $"Stopping will restore the state from before the change: {rejection}.";
         }
@@ -1812,14 +1921,24 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
 
         _lastChangeCameFromOutside = fromOutside;
-        if (MissesTheGpuTemperatureOnce(look) && LowestKnownGpuLimits is { } lowest)
+        LimitsLook found = JudgeLook(look, heatCounts: fromOutside);
+        if (LowestKnownGpuLimits is { } lowest)
         {
-            // Nothing has been reported for the new state yet, so the limits in force may be too
-            // high for it. The lowest known ones act early, never late. A part without any ends
-            // the session below.
-            TightenGpuLimits(lowest);
-            AddMissedGpuTemperatureEvent($"{change}. {restoration}");
-            return true;
+            // A part without known limits ends the session below.
+            if (found == LimitsLook.MissedTheGpuTemperature)
+            {
+                TightenGpuLimits(lowest);
+                AddMissedGpuTemperatureEvent($"{change}. {restoration}");
+                return true;
+            }
+
+            if (found == LimitsLook.Slipped)
+            {
+                bool isBalanced = current == RazerPerformanceMode.Balanced && state is not null;
+                TightenGpuLimits(isBalanced ? _sessionGpuLimits! : lowest);
+                AddGpuLimitSlipEvent(look, $"{change}. ", $" {restoration}");
+                return true;
+            }
         }
 
         if (look.GpuThermalLimits is not { } discovered ||
@@ -1854,14 +1973,17 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// Asks for the limits a second time, and only then lets the ladder relax to them.
     /// </summary>
     /// <remarks>
-    /// A discovery that finds no limits hands off like any other. One that finds limits while the
+    /// A discovery that does not qualify hands off like any other. One that finds limits while the
     /// machine is too hot to <i>start</i> a session does not: the running ladder is already
     /// answering that heat, under the stricter limits, and confirmation simply waits. If the
     /// ladder already uses the limits that were found, there is nothing to wait for. One that
-    /// finds none because the GPU temperature is missing changes nothing, once: the limits in
+    /// finds none, but is forgiven by <see cref="JudgeLook"/>, changes nothing: the limits in
     /// force stay, which are no higher than those reported, and the report still waits for one
     /// that agrees. The lowest known limits would be wrong here. In Balanced they would end the
-    /// session at an ordinary 77 C, over one missing reading.
+    /// session at an ordinary 77 C, over one failed look. Only in Silent they are the only right
+    /// ones, so a slip puts them in force there. One that finds other limits than the
+    /// first look in Custom is over, and <see cref="TakeInGpuLimits"/> goes on from there: the
+    /// level may have been changed since, and the mode does not show that.
     /// </remarks>
     private bool ConfirmGpuLimits()
     {
@@ -1871,10 +1993,26 @@ public sealed class BladeRuntime : IAsyncDisposable
             return false;
         }
 
-        if (MissesTheGpuTemperatureOnce(look))
+        LimitsLook found = JudgeLook(look, heatCounts: false);
+        if (found == LimitsLook.MissedTheGpuTemperature)
         {
             _unconfirmedGpuLimitsAt = _clock.MonotonicNow;
             AddMissedGpuTemperatureEvent($"{Confirmation}.");
+            return true;
+        }
+
+        if (found == LimitsLook.Slipped)
+        {
+            // Nothing was reported, so the wait since the last report goes on. It is already long
+            // enough, which makes the very next check ask again.
+            if (_sessionPerformanceMode == RazerPerformanceMode.Silent)
+            {
+                TimeSpan reportedAt = _unconfirmedGpuLimitsAt;
+                TightenGpuLimits(LowestKnownGpuLimits!);
+                _unconfirmedGpuLimitsAt = reportedAt;
+            }
+
+            AddGpuLimitSlipEvent(look);
             return true;
         }
 
@@ -1883,6 +2021,17 @@ public sealed class BladeRuntime : IAsyncDisposable
             return EmergencyHandoff(
                 ThermalTroubleKind.Reading,
                 $"{Confirmation} and are no longer available: {string.Join(" ", look.Reasons)}");
+        }
+
+        if (discovered != _unconfirmedGpuLimits &&
+            _sessionPerformanceMode == RazerPerformanceMode.Custom)
+        {
+            // Another level since the first look, or a driver that was late. Either way it is what
+            // the regular check would find from now on, so it goes the same way.
+            _namedGpuLimits = _unconfirmedGpuLimits;
+            _unconfirmedGpuLimits = null;
+            TakeInGpuLimits(discovered, askedAt: _clock.MonotonicNow);
+            return true;
         }
 
         bool mayAdopt = look.ThermalOwnershipReady || discovered == _sessionGpuLimits;
@@ -1904,24 +2053,222 @@ public sealed class BladeRuntime : IAsyncDisposable
     }
 
     /// <summary>
-    /// Whether a look found no limits only because the GPU temperature was missing, for the first
-    /// time in a row. The session then goes on, and the driver is asked again later.
+    /// Asks the driver for its limits, to notice a level that something else has set in Custom.
     /// </summary>
     /// <remarks>
-    /// <para>The driver is asked for that temperature twice: once for the reading of the look, and
-    /// again, up to three times, to find the limits, which are derived from it. Only a failure of
-    /// both counts here. When only the second one fails, a good reading comes without limits. That
-    /// counts as limits nobody knows, and ends the session.</para>
-    /// <para>The control loop puts up with a single missing reading as well.</para>
-    /// <para>Once. A second such look in a row leaves nothing to go by, and the session ends. So
-    /// does the first one after a change that something else made.</para>
+    /// Never ends the session. An error that got out of here would, and would lock the fans, so
+    /// it counts as no answer.
     /// </remarks>
-    private bool MissesTheGpuTemperatureOnce(ThermalOwnershipQualification look)
+    private void AskForGpuLimits()
+    {
+        TimeSpan askedAt = _clock.MonotonicNow;
+        GpuThermalLimits? named;
+        try
+        {
+            named = _controlTelemetry.ReadGpuThermalLimits();
+        }
+        catch (Exception)
+        {
+            named = null;
+        }
+
+        TakeInGpuLimits(named, askedAt);
+    }
+
+    /// <summary>
+    /// Follows the limits the driver names in Custom, in two steps, and finds out which levels
+    /// are on.
+    /// </summary>
+    /// <param name="named">What the driver names now, or null when it did not answer.</param>
+    /// <param name="askedAt">When it was asked.</param>
+    /// <remarks>
+    /// <para>The answer is compared with what the driver named last, and not with the limits in
+    /// force. So a level that is changed there and back is noticed both times.</para>
+    /// <para>The first time, only the point for full fans moves, and only down. A GPU at 80 C is
+    /// within its limits on High. If the two points that end the session moved as well, the next
+    /// reading would lock the fans, although the GPU was just told to use less power, or although
+    /// the driver was wrong once. The second time in a row all three move. Higher ones wait for
+    /// <see cref="GpuLimitConfirmationInterval"/>, as after any other change.</para>
+    /// <para>The levels are read because a stop or an emergency would otherwise put the old ones
+    /// back, and with them the higher power of the GPU.</para>
+    /// </remarks>
+    private void TakeInGpuLimits(GpuThermalLimits? named, TimeSpan askedAt)
+    {
+        GpuThermalLimits inForce = _sessionGpuLimits!;
+        string? step = null;
+        if (named is null)
+        {
+            if (!_driverNamedNoLimits)
+            {
+                step = "The driver named no GPU thermal limits. It is asked again every few " +
+                    "seconds.";
+            }
+        }
+        else if (named != (_namedGpuLimits ?? inForce))
+        {
+            _namedGpuLimitsAt = _clock.MonotonicNow;
+            _levelsToBeRead = true;
+            _levelsNotTakenIn = true;
+            UseNamedGpuLimits(named, WithFullFansNoLaterThan(inForce, named));
+            step = $"The driver names other GPU thermal limits in Custom: {named.Describe()}.";
+            if (_namedGpuLimits is not null)
+            {
+                step += " The temperatures at which Dynamic ends stay until it names them again.";
+            }
+        }
+        else if (_namedGpuLimits is not null)
+        {
+            bool mayLoosen = askedAt - _namedGpuLimitsAt >= GpuLimitConfirmationInterval;
+            UseNamedGpuLimits(
+                named,
+                mayLoosen ? named : GpuThermalLimits.Stricter(inForce, named));
+            if (_sessionGpuLimits != inForce)
+            {
+                step = "The driver named the same GPU thermal limits again.";
+            }
+        }
+
+        _driverNamedNoLimits = named is null;
+        bool levelsRead = false;
+        string? levels = null;
+        if (_levelsToBeRead)
+        {
+            levels = ReadLevelsAfterAChange();
+            levelsRead = !_levelsToBeRead;
+        }
+
+        // Without a step there is something to tell only when the levels are known at last.
+        if (step is not null || levelsRead)
+        {
+            string message = string.Join(
+                " ",
+                new[]
+                {
+                    step,
+                    $"In force: {_sessionGpuLimits!.Describe()}.",
+                    "The session continues.",
+                    levels
+                }.Where(part => part is not null));
+            AddEvent((sequence, timestamp) => new RecoveryResultEvent(
+                sequence,
+                timestamp,
+                message,
+                true));
+        }
+    }
+
+    /// <summary>
+    /// Has the ladder use one set, and remembers what the driver named unless that is the same.
+    /// </summary>
+    private void UseNamedGpuLimits(GpuThermalLimits named, GpuThermalLimits inForce)
+    {
+        _namedGpuLimits = named == inForce ? null : named;
+        _sessionGpuLimits = inForce;
+        _controller!.AdoptGpuThermalLimits(inForce);
+    }
+
+    /// <summary>
+    /// The limits in force, with full fans from where the named ones want them if that is lower.
+    /// </summary>
+    private static GpuThermalLimits WithFullFansNoLaterThan(
+        GpuThermalLimits inForce,
+        GpuThermalLimits named) =>
+        named.MaxOperatingCelsius < inForce.MaxOperatingCelsius &&
+        GpuThermalLimits.TryCreate(
+            named.MaxOperatingCelsius,
+            inForce.HardwareSlowdownCelsius,
+            inForce.HardwareShutdownCelsius,
+            named.Source,
+            out GpuThermalLimits? between,
+            out _)
+            ? between!
+            : inForce;
+
+    /// <summary>
+    /// Reads which levels are on after other limits have shown a change, so that a stop leaves
+    /// them.
+    /// </summary>
+    /// <returns>What a stop will do now, for the event list.</returns>
+    /// <remarks>
+    /// Never ends the session, for the reason given at <see cref="AskForGpuLimits"/>. Until a read
+    /// works <see cref="_levelsToBeRead"/> stays set, and each regular check tries again. Levels
+    /// that were read but cannot be written back are not asked for again.
+    /// </remarks>
+    private string ReadLevelsAfterAChange()
+    {
+        const string NotKnown = "Which levels are on is not known yet. Until it is, stopping will " +
+            "restore the ones from before the change.";
+        TimeSpan began = _clock.MonotonicNow;
+        try
+        {
+            ThermalMachineState state = _hardware.CaptureState();
+            TimeSpan now = _clock.MonotonicNow;
+
+            // A pause of the laptop inside the read: its first answers may be from before it.
+            bool isCut = now - began > StandstillWatch.LongestGap &&
+                _standstills.Find(began, now) is not null;
+            if (isCut ||
+                !state.ZonesAgree ||
+                state.Zone1PerformanceMode != RazerPerformanceMode.Custom)
+            {
+                return NotKnown;
+            }
+
+            string levels = TryTakeInState(state, out string? rejection)
+                ? $"Stopping will keep the CPU level {state.CpuLevel} and the GPU level " +
+                    $"{state.GpuLevel}."
+                : $"Stopping will restore the levels from before the change: {rejection}.";
+            _levelsToBeRead = false;
+            return levels;
+        }
+        catch (Exception exception)
+        {
+            return $"{NotKnown} {exception.Message}";
+        }
+    }
+
+    /// <summary>What a look at the GPU limits means for the running session.</summary>
+    private enum LimitsLook
+    {
+        /// <summary>It found limits.</summary>
+        Found,
+
+        /// <summary>No limits, because the GPU temperature was missing. The session goes on.</summary>
+        MissedTheGpuTemperature,
+
+        /// <summary>Good temperatures, but no limits. The session goes on.</summary>
+        Slipped,
+
+        /// <summary>No limits, and the session cannot go on without them.</summary>
+        Ends
+    }
+
+    /// <summary>
+    /// The one place that says what a look without limits means. Counts such looks in a row.
+    /// </summary>
+    /// <param name="heatCounts">
+    /// Whether a temperature that is too high to start with ends the session, as it does after a
+    /// change that something else made.
+    /// </param>
+    /// <remarks>
+    /// <para>A slip: the limits are worked out from two driver readings that can be a degree apart.
+    /// Such an answer is never used, but it says nothing against the laptop either, so the session
+    /// goes on under limits it already trusts and asks again.</para>
+    /// <para>A missing GPU temperature: the driver is asked for it twice, once for the reading of
+    /// the look, and again, up to three times, to find the limits. Here both failed. The control
+    /// loop puts up with a single missing reading as well. This is forgiven once in a row, and not
+    /// after a change that something else made: a second one leaves nothing to go by.</para>
+    /// <para>The third look in a row without limits ends the session, whichever of the two each of
+    /// them was. Only limits that are found start the count anew. A part without known limits, a
+    /// CPU temperature that is missing with a slip and an unsafe driver end it at once.</para>
+    /// </remarks>
+    private LimitsLook JudgeLook(ThermalOwnershipQualification look, bool heatCounts)
     {
         if (look.GpuThermalLimits is not null)
         {
-            _lastLookMissedTheGpuTemperature = false;
-            return false;
+            _looksWithoutLimits = 0;
+            _aLookMissedTheGpuTemperature = false;
+            return LimitsLook.Found;
         }
 
         // Judged at the time of the reading, so that a slow driver does not make it look missing.
@@ -1929,15 +2276,65 @@ public sealed class BladeRuntime : IAsyncDisposable
             !TelemetryHealthEvaluator.EvaluateGpuTemperatureIntegrity(
                 sample.GpuTemperatureCelsius,
                 sample.Timestamp).IsHealthy;
-        if (!missing || _lastLookMissedTheGpuTemperature || _lastChangeCameFromOutside ||
-            !OnlyReadingsFail(look))
+        bool forgiven = missing
+            ? !_aLookMissedTheGpuTemperature && !_lastChangeCameFromOutside
+            : LowestKnownGpuLimits is not null &&
+                HasSoundTemperatures(look) &&
+                (!heatCounts ||
+                 (look.CpuPackageTemperatureHealthy && look.GpuTemperatureHealthy));
+        if (!forgiven || !OnlyReadingsFail(look) || _looksWithoutLimits == LooksWithoutLimitsAllowed)
         {
-            return false;
+            return LimitsLook.Ends;
         }
 
-        _lastLookMissedTheGpuTemperature = true;
-        _looksFailSince = _workBegan;
-        return true;
+        if (_looksWithoutLimits == 0)
+        {
+            _looksFailSince = _workBegan;
+        }
+
+        _looksWithoutLimits++;
+        _aLookMissedTheGpuTemperature |= missing;
+        return missing ? LimitsLook.MissedTheGpuTemperature : LimitsLook.Slipped;
+    }
+
+    /// <summary>
+    /// True when both temperatures are present, plausible, fresh and from the right source,
+    /// however hot.
+    /// </summary>
+    /// <remarks>
+    /// The control loop judges its own readings the same way. It answers heat by itself.
+    /// </remarks>
+    private bool HasSoundTemperatures(ThermalOwnershipQualification look) =>
+        look.Sample is { } sample &&
+        sample.CpuPackageTemperatureCelsius.Source == TelemetrySources.CpuPackageTemperature &&
+        sample.GpuTemperatureCelsius.Source == TelemetrySources.GpuTemperature &&
+        TelemetryHealthEvaluator.EvaluateCpuTemperatureIntegrity(
+            sample.CpuPackageTemperatureCelsius,
+            _clock.UtcNow).IsHealthy &&
+        TelemetryHealthEvaluator.EvaluateGpuTemperatureIntegrity(
+            sample.GpuTemperatureCelsius,
+            _clock.UtcNow).IsHealthy;
+
+    /// <param name="before">What the look was for, or empty at a confirmation.</param>
+    /// <param name="after">What a stop will do now, or empty at a confirmation.</param>
+    private void AddGpuLimitSlipEvent(
+        ThermalOwnershipQualification look,
+        string before = "",
+        string after = "")
+    {
+        // The reason is worded for a refused start. Here the session has written to the laptop.
+        string reason = look.GpuThermalLimitDiagnostic.Replace(
+            " No SET was sent.",
+            string.Empty,
+            StringComparison.Ordinal);
+        AddEvent((sequence, timestamp) => new RecoveryResultEvent(
+            sequence,
+            timestamp,
+            $"{before}GPU thermal limits could not be established (attempt {_looksWithoutLimits} of " +
+            $"{LooksWithoutLimitsAllowed + 1}). In force until they are: " +
+            $"{_sessionGpuLimits!.Describe()}. The session continues and asks again.{after} " +
+            $"Reason: {reason}",
+            true));
     }
 
     private void AddMissedGpuTemperatureEvent(string context) =>
@@ -2059,6 +2456,10 @@ public sealed class BladeRuntime : IAsyncDisposable
         _controller!.AdoptGpuThermalLimits(inForce);
         _unconfirmedGpuLimits = discovered;
         _unconfirmedGpuLimitsAt = _clock.MonotonicNow;
+
+        // What the driver named before belongs to the state that was left, and so do its levels.
+        _namedGpuLimits = null;
+        _levelsToBeRead = false;
     }
 
     /// <summary>
@@ -2112,16 +2513,16 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </remarks>
     /// <param name="foundByALook">
     /// Whether a bad reading comes from a look at the GPU limits and not from the control loop.
-    /// Only then can an earlier look be the first of two that failed.
+    /// Only then can an earlier look be the first of those that failed.
     /// </param>
     private LockExcuse? ExcuseFor(ThermalTroubleKind kind, bool foundByALook = false)
     {
-        // When a reading fails twice, the trouble began with the first of the two.
+        // When a reading fails several times in a row, the trouble began with the first one.
         TimeSpan began = _workBegan;
         if (kind == ThermalTroubleKind.Reading)
         {
             began = Earlier(began, _readingsFailSince);
-            if (foundByALook && _lastLookMissedTheGpuTemperature)
+            if (foundByALook && _looksWithoutLimits > 0)
             {
                 began = Earlier(began, _looksFailSince);
             }
@@ -2219,6 +2620,64 @@ public sealed class BladeRuntime : IAsyncDisposable
         RejectStart($"Thermal session start rejected: {message}");
         return message;
     }
+
+    /// <summary>Ends a Fixed profile whose handover a pause has cut, without a lock.</summary>
+    /// <param name="original">What was to be put back.</param>
+    /// <param name="last">The last answer of the laptop, or null when there was none.</param>
+    /// <param name="laptopHasTheFans">What <see cref="LastAnswerIsAuto"/> says about it.</param>
+    /// <param name="reason">From <see cref="DescribeFixedHandover"/>.</param>
+    /// <returns>What the event list says about it.</returns>
+    private string EndFixedWithoutLock(
+        LockExcuse excuse,
+        ThermalMachineState original,
+        ThermalMachineState? last,
+        bool laptopHasTheFans,
+        string reason)
+    {
+        string? notPutBack = laptopHasTheFans ? DescribeStateNotPutBack(original, last!) : null;
+        _standaloneTriesUntilTheLaptopHasTheFans = !laptopHasTheFans;
+        _standaloneHandoverUnconfirmed = !laptopHasTheFans;
+        if (laptopHasTheFans)
+        {
+            ForgetStandaloneManual();
+        }
+
+        return EndWithoutLock(
+            excuse,
+            "Fixed ended",
+            laptopHasTheFans,
+            notPutBack is null ? reason : $"{notPutBack} {reason}");
+    }
+
+    /// <summary>
+    /// Whether the last answer of the laptop was both fans in Auto and both zones in one mode.
+    /// The same question as <see cref="ThermalRuntimeController.LaptopHasTheFans"/>.
+    /// </summary>
+    /// <param name="handedOver">What was read after the fans were handed over.</param>
+    /// <param name="restore">What came of putting the performance state back, if it was tried.</param>
+    /// <param name="failure">What it threw instead.</param>
+    /// <remarks>
+    /// A restore that wrote nothing and could not read says nothing new, so the answer from before
+    /// it stands. A <see cref="PerformanceStateException"/> is an answer: a reading that worked and
+    /// shows something else.
+    /// </remarks>
+    private static bool LastAnswerIsAuto(
+        ThermalMachineState? handedOver,
+        ThermalControlOperationResult? restore,
+        Exception? failure) =>
+        failure is not PerformanceStateException &&
+        restore is not { AnyWriteAttempted: true, FinalState: null } &&
+        (restore?.FinalState ?? handedOver)?.IsAuto == true;
+
+    /// <summary>What went wrong at the end of a Fixed profile where the last answer decides.</summary>
+    private static string DescribeFixedHandover(
+        ThermalMachineState? handedOver,
+        bool laptopHasTheFans) =>
+        laptopHasTheFans
+            ? "Standalone Manual fan profile reached Auto, but performance restoration failed."
+            : handedOver?.IsAuto == true
+                ? "Both fans were read in Auto, but a later read did not confirm it."
+                : "FAN AUTO RESTORATION FAILED";
 
     private void LetEveryStopTryAgainUnless(bool laptopHasTheFans)
     {
@@ -2495,6 +2954,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     private void ForgetStandaloneManual()
     {
         _standaloneManualOriginal = null;
+        _standaloneTriesUntilTheLaptopHasTheFans = false;
         _currentProfile = null;
         _sessionPerformanceMode = null;
         _currentTarget = null;
@@ -2553,6 +3013,8 @@ public sealed class BladeRuntime : IAsyncDisposable
             return null;
         }
 
+        // Set by a pause that cut an earlier try.
+        bool onlyTheLastAnswerCounts = _standaloneTriesUntilTheLaptopHasTheFans;
         _standaloneShutdownAttempted = true;
         _standaloneHandoverUnconfirmed = true;
 
@@ -2563,25 +3025,61 @@ public sealed class BladeRuntime : IAsyncDisposable
 
         ThermalControlOperationResult auto = _hardware.ReturnToFirmwareAuto();
         ThermalControlOperationResult? restore = null;
-        if (auto.Succeeded && auto.FinalState?.IsKnownAuto == true)
+        Exception? failure = null;
+
+        // The first read after the writes may have failed and a second one shown Auto. After a
+        // pause that is an answer like any other.
+        if (auto.FinalState?.IsKnownAuto == true &&
+            (auto.Succeeded ||
+             onlyTheLastAnswerCounts ||
+             ExcuseFor(ThermalTroubleKind.LaptopAnswer) is not null))
         {
             _standaloneHandoverUnconfirmed = false;
             try
             {
                 restore = _hardware.RestorePerformance(original);
             }
-            catch (Exception)
+            catch (Exception exception)
             {
                 // A failed restore, which is what no result means below.
+                failure = exception;
             }
         }
 
-        bool succeeded = restore?.Succeeded == true;
-        string message = succeeded
-            ? "Standalone Manual fan profile stopped; Auto was verified before performance restoration."
-            : auto.Succeeded
-                ? "Standalone Manual fan profile reached Auto, but performance restoration failed."
-                : "FAN AUTO RESTORATION FAILED";
+        bool restored = restore?.Succeeded == true;
+        ThermalMachineState? last = restore?.FinalState ?? auto.FinalState;
+        bool laptopHasTheFans = LastAnswerIsAuto(auto.FinalState, restore, failure);
+        if (!onlyTheLastAnswerCounts &&
+            (!restored || !laptopHasTheFans) &&
+            ExcuseFor(ThermalTroubleKind.LaptopAnswer) is { } excuse)
+        {
+            // Here the trouble is the handover itself, so a pause anywhere in this stop counts.
+            string reason = DescribeFixedHandover(auto.FinalState, laptopHasTheFans);
+            _ = EndFixedWithoutLock(excuse, original, last, laptopHasTheFans, reason);
+            return _standaloneStopResult = FixedStopResult(
+                laptopHasTheFans,
+                reason,
+                original,
+                last);
+        }
+
+        bool succeeded = onlyTheLastAnswerCounts ? laptopHasTheFans : restored;
+        string message = onlyTheLastAnswerCounts && !(restored && laptopHasTheFans)
+            ? DescribeFixedHandover(auto.FinalState, laptopHasTheFans)
+            : restored
+                ? "Standalone Manual fan profile stopped; Auto was verified before performance restoration."
+                : auto.Succeeded
+                    ? "Standalone Manual fan profile reached Auto, but performance restoration failed."
+                    : "FAN AUTO RESTORATION FAILED";
+        if (onlyTheLastAnswerCounts)
+        {
+            _standaloneHandoverUnconfirmed = !succeeded;
+            if (succeeded && DescribeStateNotPutBack(original, last!) is { } notPutBack)
+            {
+                message = $"{message} {notPutBack}";
+            }
+        }
+
         lock (_sync)
         {
             _state = succeeded ? RuntimeState.Stopped : RuntimeState.Faulted;
@@ -2598,16 +3096,21 @@ public sealed class BladeRuntime : IAsyncDisposable
             timestamp,
             message,
             _sessionId));
-        _standaloneStopResult = new ThermalSessionResult(
+        return _standaloneStopResult = FixedStopResult(succeeded, message, original, last);
+    }
+
+    private static ThermalSessionResult FixedStopResult(
+        bool succeeded,
+        string message,
+        ThermalMachineState original,
+        ThermalMachineState? last) => new(
             succeeded ? ThermalControllerStateKind.Stopped : ThermalControllerStateKind.EmergencyStopped,
             succeeded,
             message,
             original,
-            restore?.FinalState ?? auto.FinalState,
+            last,
             [],
             []);
-        return _standaloneStopResult;
-    }
 
     private static RuntimeRazerModeState Convert(RazerOwnershipObservation observed) => new(
         observed.Zone1PerformanceMode,

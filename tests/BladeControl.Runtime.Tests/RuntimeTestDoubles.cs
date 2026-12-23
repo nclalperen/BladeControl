@@ -191,6 +191,9 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
 
     internal bool MissingGpu { get; set; }
 
+    /// <summary>How old the CPU temperature is when it is read.</summary>
+    internal TimeSpan CpuAge { get; set; }
+
     internal bool CpuProviderProvenanceSafe { get; set; } = true;
 
     internal bool GpuSelectionDeterministic { get; set; } = true;
@@ -198,6 +201,12 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
     internal bool RazerHidAvailable { get; set; } = true;
 
     internal int QualificationReads { get; private set; }
+
+    /// <summary>How often only the limits were asked for, without a qualification.</summary>
+    internal int LimitQuestions { get; private set; }
+
+    /// <summary>Takes the place of the driver's answer to that question.</summary>
+    internal Func<GpuThermalLimits?>? AnswerLimitQuestion { get; set; }
 
     internal double? FixedCpuTemperature { get; set; }
 
@@ -278,7 +287,7 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
                 "injected CPU loss")
             : TelemetryMetric<double>.Available(
                 cpuValue,
-                stamp,
+                stamp - CpuAge,
                 TelemetrySources.CpuPackageTemperature);
         TelemetryMetric<double> gpu = MissingGpu
             ? TelemetryMetric<double>.Missing(
@@ -315,6 +324,14 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
             CpuProviderProvenanceSafe,
             CreateCapabilities(),
             sample);
+    }
+
+    public GpuThermalLimits? ReadGpuThermalLimits()
+    {
+        LimitQuestions++;
+        return AnswerLimitQuestion is { } answer
+            ? answer()
+            : MissingGpu ? null : GpuThermalLimits;
     }
 
     public void Dispose()
@@ -602,10 +619,11 @@ internal sealed class FakeRuntimeHardware : IRuntimeHardwareController
                 null);
         }
 
+        // Neither changes the performance mode, as on the real laptop.
         if (profile.IsFixed)
         {
             _state = Machine(
-                RazerPerformanceMode.Balanced,
+                _state.Zone1PerformanceMode,
                 RazerFanMode.Manual,
                 _state.CpuLevel,
                 _state.GpuLevel,
@@ -617,7 +635,7 @@ internal sealed class FakeRuntimeHardware : IRuntimeHardwareController
         else
         {
             _state = Machine(
-                RazerPerformanceMode.Balanced,
+                _state.Zone1PerformanceMode,
                 RazerFanMode.Auto,
                 _state.CpuLevel,
                 _state.GpuLevel,
