@@ -276,8 +276,13 @@ public sealed class FixedLoopTests
         // Cool again by the time the press gets its turn, so heat is not what refuses it.
         RuntimeIpcResponse response = await rig.PressDuringACycle(press, then: () => rig.Cpu = 50);
 
+        const string FansAreTaken = "External ownership change detected: ";
         Assert.AreEqual(press == "Stop", response.Succeeded, response.Error);
-        if (press != "Stop")
+        if (state == "Faulted" && press is ("Fixed" or "Firmware"))
+        {
+            StringAssert.StartsWith(response.Error, FansAreTaken);
+        }
+        else if (press != "Stop")
         {
             StringAssert.EndsWith(response.Error, $"while runtime state is {state}.");
         }
@@ -292,10 +297,12 @@ public sealed class FixedLoopTests
         Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone2FanMode);
         if (state == "Faulted")
         {
-            StringAssert.StartsWith(
-                status.LastFailureReason,
-                "External ownership change detected: ");
             Assert.AreEqual(writes, rig.Transport.WriteCount, "The fans are not ours any more.");
+            if (press != "Stop")
+            {
+                // A Stop puts its own answer there.
+                StringAssert.StartsWith(status.LastFailureReason, FansAreTaken);
+            }
         }
     }
 
