@@ -595,6 +595,58 @@ internal static class LayoutCheck
                 Found.Add($"{place}: {cut:0.##} of a {part.GetType().Name} with {inside} is cut off");
             }
         }
+
+        InspectRowsKeepToTheirList(window, place);
+        InspectLabelsKeepClear(window, place);
+    }
+
+    /// <summary>
+    /// What scrolls up and down only is no wider than what is seen of it. A list can lay its rows out
+    /// wider than itself: each row is whole then, and still loses its right edge.
+    /// </summary>
+    private static void InspectRowsKeepToTheirList(Window window, string place)
+    {
+        foreach (ScrollViewer scroller in window.Descendants().OfType<ScrollViewer>().Where(item =>
+            item.IsVisible &&
+            item.HorizontalScrollBarVisibility == ScrollBarVisibility.Disabled &&
+            !Rests(item)))
+        {
+            if (scroller.Descendants().OfType<ScrollContentPresenter>().FirstOrDefault() is not { } seen)
+            {
+                continue;
+            }
+
+            (FrameworkElement Part, double Over)[] over = [.. seen.Descendants().OfType<FrameworkElement>()
+                .Where(part => part is Panel or Border or Control && part.IsVisible && !IsInScrollBar(part))
+                .Select(part => (part, part.TransformToAncestor(seen)
+                    .TransformBounds(new Rect(part.RenderSize)).Right - seen.ActualWidth))
+                .Where(item => item.Item2 >= SmallestCut)];
+            if (over.Length > 0)
+            {
+                (FrameworkElement part, double by) = over.MaxBy(item => item.Over);
+                Found.Add($"{place}: {over.Length} parts of a list reach beyond its right edge, a " +
+                    $"{part.GetType().Name} of {part.ActualWidth:0.#} by {by:0.#}. The list shows " +
+                    $"{seen.ActualWidth:0.#} and says it is {scroller.ExtentWidth:0.#} wide");
+            }
+        }
+    }
+
+    /// <summary>Between a label of Diagnostics and its value there is a gap.</summary>
+    private static void InspectLabelsKeepClear(Window window, string place)
+    {
+        const double smallestGap = 7.5;
+        foreach (Grid row in window.Descendants().OfType<Grid>().Where(item =>
+            item is { IsVisible: true, DataContext: DiagnosticItem, ColumnDefinitions.Count: 2 } &&
+            !Rests(item)))
+        {
+            TextBlock label = row.Children.OfType<TextBlock>().First();
+            double gap = row.ColumnDefinitions[0].ActualWidth -
+                (label.DesiredSize.Width - label.Margin.Right);
+            if (gap < smallestGap)
+            {
+                Found.Add($"{place}: only {gap:0.#} between \"{label.Text}\" and its value");
+            }
+        }
     }
 
     private static bool IsInScrollBar(DependencyObject? element)
