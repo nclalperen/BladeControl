@@ -1,0 +1,92 @@
+name: Test installs
+
+# A tool for one computer, tried on throwaway machines. It is not part of BladeControl or a release.
+on:
+  push:
+    branches: ['platform/test-installs']
+
+concurrency:
+  group: test-installs
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  folder:
+    name: The finished folder
+    runs-on: windows-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Make the folder
+        shell: powershell
+        run: |
+          $folder = 'out\BladeControl test installs'
+          New-Item -ItemType Directory $folder | Out-Null
+          Copy-Item tools\test-installs\Allow-TestInstalls.ps1, tools\test-installs\Start.cmd $folder
+          .\tools\test-installs\New-Shortcut.ps1 -Folder (Resolve-Path $folder).Path
+          Get-ChildItem $folder -Force | Get-FileHash | ForEach-Object { "$($_.Hash)  $(Split-Path -Leaf $_.Path)" }
+
+      - name: Keep it
+        uses: actions/upload-artifact@v7
+        with:
+          name: BladeControl test installs
+          path: out
+          retention-days: 90
+          if-no-files-found: error
+
+  trial:
+    name: Trial
+    runs-on: windows-latest
+    needs: folder
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Get the finished folder
+        uses: actions/download-artifact@v8
+        with:
+          name: BladeControl test installs
+          path: in/folder
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Install WiX
+        run: dotnet tool install --global wix --version 5.0.2
+
+      # The files as GitHub gives them, and its answers about the runs.
+      - name: Get the files and the answers
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p in/zips in/saved
+          repo=repositories/1344689220
+          for run in 51409537822 51406879573 51364091659 51437566117; do
+            gh api "$repo/actions/runs/$run" > "in/saved/run-$run.json"
+          done
+          for run in 51409537822 51406879573 51364091659; do
+            gh api "$repo/actions/runs/$run/artifacts?per_page=100" > "in/saved/artifacts-$run.json"
+            commit=$(gh api "$repo/actions/runs/$run" --jq .head_sha)
+            branch=$(gh api "$repo/actions/runs/$run" --jq .head_branch)
+            gh api "$repo/compare/$commit...refs/heads/$branch?per_page=1&page=2" > "in/saved/compare-$run.json"
+            id=$(gh api "$repo/actions/runs/$run/artifacts?per_page=100" --jq '.artifacts[] | select(.name == "installer-ci") | .id')
+            gh api "$repo/actions/artifacts/$id/zip" > "in/zips/$run.zip"
+          done
+          gcc -shared -o in/trap.dll tools/test-installs/trial/trap.c
+          ls -l in in/zips in/saved
+
+      - name: Trial
+        shell: cmd
+        run: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\test-installs\trial\Trial.ps1 -In "%CD%\in"
