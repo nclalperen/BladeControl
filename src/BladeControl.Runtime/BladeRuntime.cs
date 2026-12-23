@@ -1544,8 +1544,10 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <returns>The refusal, or null when Fixed may start.</returns>
     private FanControlApplyResult? RefuseFixed(FanControlProfile profile, out StartLook? look)
     {
-        FanControlState state = _hardware.GetFanState();
         look = LookBeforeFixed();
+
+        // After the look, which takes a moment: the mode can change during it.
+        FanControlState state = _hardware.GetFanState();
         string? reason = WhyFixedCannotStart(look?.Found, Convert(state));
         if (reason is null)
         {
