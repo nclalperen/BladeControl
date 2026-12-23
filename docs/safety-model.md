@@ -47,6 +47,12 @@ may end `Faulted` if the laptop cannot be read during the start.
 | Exactly one NVIDIA GPU selected deterministically | An ambiguous selection means the limits might belong to a different device |
 | Razer HID management interface available | Without it there is no way to hand control back |
 | **GPU thermal limits established** | See *GPU limits* below — there is no default threshold |
+| CPU below 90 °C and GPU below 80 °C | A laptop this hot is no place to begin |
+| GPU below the first limit the session would begin with | A session begins with both fans at 3000 RPM, so a GPU that already needs full fans could end it within seconds |
+
+On the reference part the last line means below 75 °C in Silent and in every Custom level, because
+the lowest known limits count there at first. In Balanced it means below 80 °C, or below 75 °C
+while the driver still reports the lower limits.
 
 ### Restoration state must be stable before ownership
 
@@ -124,12 +130,13 @@ force decides the numbers:
 
 | Mode | keep control ≥ | release ≤ × 3 | firmware Auto ≥ × 3 | immediate handoff ≥ × 1 |
 |---|---|---|---|---|
-| Balanced | 87 °C | 84 °C | 89 °C | 91 °C |
-| Silent / Custom | 75 °C | 72 °C | 77 °C | 79 °C |
+| Balanced, or Custom with the GPU on Medium or High | 87 °C | 84 °C | 89 °C | 91 °C |
+| Silent, or Custom with the GPU on Low | 75 °C | 72 °C | 77 °C | 79 °C |
 
-Reading only the second row would understate every Balanced threshold by twelve degrees. A
-session runs in whichever mode the machine was already in — since v0.1.1 taking fan ownership
-does not move it to Balanced — and changing mode during a session changes the row:
+In Custom only the GPU level decides, not the CPU level. Reading only the second row would
+understate every Balanced threshold by twelve degrees. A session runs in whichever mode the machine
+was already in — since v0.1.1 taking fan ownership does not move it to Balanced — and changing mode
+during a session changes the row:
 
 - The limits are discovered again. Once that has succeeded, the **stricter** of the old and new
   limits applies at each rung. After a change from outside, the discovery may come up to about five
@@ -138,7 +145,12 @@ does not move it to Balanced — and changing mode during a session changes the 
   limits. How quickly the driver follows a mode change has not been measured, so one reading is
   not trusted to raise a threshold.
 - If the new mode does not qualify, BladeControl tries to give the fans back to firmware Auto and
-  sets the emergency latch.
+  sets the emergency latch. After a change made through BladeControl, a single temperature that is
+  too high or missing in that first discovery is not enough for that: the ladder answers heat that
+  lasts.
+- Without a GPU temperature a discovery finds no limits. The first time, the lowest known limits
+  count and it is repeated at least five seconds later. A second one in a row ends the session. So
+  does the first one after a change from outside.
 
 A session that has just started treats its first reading the same way, since the mode may have been
 changed a moment earlier. Outside Balanced it uses the lower row until a second reading confirms
@@ -162,6 +174,27 @@ The critical override bypasses the curve, the hysteresis, the downward-ramp qual
 the write-coalescing interval. Those exist to keep ordinary fan behaviour calm; none of them may
 delay an upward response to a hot part.
 
+### A change that could end the session is refused
+
+While Dynamic runs, a change of mode or Custom levels through BladeControl is refused before the
+first write if it could end the session. Nothing on the laptop changes, Dynamic goes on, nothing is
+locked, and the answer gives the reason. That covers the app, the command line and everything else
+that asks the service.
+
+| Refused when | Until |
+|---|---|
+| the CPU is at 90 °C or more | all its readings of the last five seconds were below 90 °C |
+| the GPU is at the *keep control* temperature of the lowest limits known for the part or more: 75 °C on the reference part, in every mode | all its readings of the last five seconds were below that |
+| a temperature is missing, implausible or older than two seconds | the next good reading |
+
+The GPU number is the same for every target, because after most changes the lower row counts at
+first. What Dynamic already knows as in use may be asked for again at any temperature. A level that
+other software has set and Dynamic does not know yet is judged like a change. The runtime status
+carries the same verdict at every moment. With Dynamic off nothing is refused for heat.
+
+This does not cover everything: see *Changing performance mode during a session* in
+[known limitations](known-limitations.md).
+
 ### The watchdog
 
 Every five seconds BladeControl re-reads both zones and confirms two things: that it still holds
@@ -169,10 +202,10 @@ Manual in both, and that the performance mode is still the one the limits were d
 firmware or another application has taken the fans back, the session ends.
 
 The mode check is there because the GPU thermal limits are derived from the mode's thermal
-target — 87/89/92 in Balanced, 75/77/80 in Silent and Custom. A mode change from outside leaves
-the fan mode untouched, so ownership would look intact while the ladder used limits that no
-longer describe the machine. The limits are therefore derived again, as described above, and the
-session normally continues. It ends if the new mode does not qualify, and it may also end if the
+target — 87/89/92 in Balanced, 75/77/80 in Silent, one or the other in Custom. A mode change from
+outside leaves the fan mode untouched, so ownership would look intact while the ladder used limits
+that no longer describe the machine. The limits are therefore derived again, as described above, and
+the session normally continues. It ends if the new mode does not qualify, and it may also end if the
 laptop or its limits cannot be read after the change. A change made through
 BladeControl, including one to the CPU or GPU level inside Custom, does not wait for the
 watchdog: the limits are derived again before the change is reported as applied.

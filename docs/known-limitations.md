@@ -214,7 +214,8 @@ the performance mode:
 |---|---|---|
 | Balanced | 87 | 87 / 89 / 92 |
 | Silent | 75 | 75 / 77 / 80 |
-| Custom (CPU low, GPU low) | 75 | 75 / 77 / 80 |
+| Custom with the GPU on Low, any CPU level | 75 | 75 / 77 / 80 |
+| Custom with the GPU on Medium or High, any CPU level | 87 | 87 / 89 / 92 |
 
 Each mode therefore qualifies against the limits that are actually correct for it. Fan mode does
 not affect the anchor (verified at 87 with the fan mode read back as `Manual`), nor does
@@ -235,11 +236,20 @@ rule. What it does not cover:
   than the five seconds between the two discoveries, both would report the old limits and the
   session would settle on them. The same applies to a session started immediately after a mode
   change.
-- **The new mode has to qualify like a new session**, which includes the CPU being below 90 °C and
-  the GPU below 80 °C. Changing mode while hotter than that hands the fans back to firmware and
-  latches.
-- **Moving to a lower limit can end the session by itself.** A GPU at 79 °C is ordinary in
-  Balanced and is the immediate-handoff point in Silent.
+- **On a warm laptop a change through BladeControl is refused while Dynamic runs:** from CPU 90 °C or
+  GPU 75 °C, in every mode and for every target, so also for changes that would probably be safe. In
+  a game that can be most of the time. Pause the game, or stop Dynamic, change, and start it again
+  once the laptop is cool enough for a start.
+- **A GPU that warms up after a change to higher limits can still end the session, also from 70 °C or
+  less.** After a change from Silent, or from Custom with the GPU on Low, to Balanced or to Custom with
+  the GPU on Medium or High, the GPU gets more power at once. The higher limits count only once they
+  are confirmed, which takes about 5 to 15 seconds and sometimes longer. Until then the session still
+  ends at 77 °C for three readings or 79 °C for one, and fan control is locked. No temperature checked
+  before the change can rule that out.
+- **A change made outside BladeControl cannot be refused.** The new mode then has to qualify at once,
+  which includes the CPU being below 90 °C and the GPU below 80 °C; otherwise the fans go back to
+  firmware and fan control is locked. A change to lower limits can end the session by itself: a GPU at
+  79 °C is ordinary in Balanced and is the immediate-handoff point in Silent.
 
 ### An unrecognised anchor fails closed
 
