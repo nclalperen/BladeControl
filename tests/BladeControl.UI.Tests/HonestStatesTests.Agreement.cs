@@ -155,7 +155,10 @@ public sealed partial class HonestStatesTests
 
         diagnostics.Refresh();
         Assert.IsFalse(bench.Shell.Connection.ServiceAnswers);
-        Assert.AreEqual("Yes", diagnostics.Row("GPU thermal limits").Value, "The last word stays.");
+        Assert.AreEqual(
+            isLost ? Display.Unavailable : "Yes",
+            diagnostics.Row("GPU thermal limits").Value,
+            "The report stays while the service is silent, and goes once it is lost.");
         Assert.AreEqual(0, Good().Length, string.Join(Environment.NewLine, Good()));
         Assert.AreEqual(
             "Last reported thermal ownership qualification",
