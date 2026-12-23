@@ -16,12 +16,14 @@ Everything in this project is validated on exactly **one** machine:
 | GPU driver | 610.88 |
 | Motherboard ID | SO690 |
 
-**No claim is made about any other Razer model, any other GPU, or any other firmware revision.**
+**BladeControl works only on the Razer Blade 16 (2023), RZ09-0483; the service accepts no other
+model.** It looks for that model's controller (USB 1532:029F) when it starts, and ends if it does not
+find it. No claim is made about any other GPU or any other firmware revision.
 
 The GPU thermal thresholds are gated on a validated signature — an exact GPU identity paired
 with the exact limits it was observed to produce. A GPU that is not on that list gets no
 thresholds, and Dynamic Cooling refuses to start rather than guessing. That refusal is the
-designed behaviour on unvalidated hardware, not a defect.
+designed behaviour with an unvalidated GPU, not a defect.
 
 The Razer write families used are the ones already validated on this machine. Nothing probes or
 fuzzes undocumented commands.
@@ -75,6 +77,11 @@ Consequences, measured rather than assumed:
   loop used to replay every missed cycle on waking. Slow cycles that add up to more than two
   seconds are treated the same way. Tested against a simulated clock only; not yet observed
   across a real sleep.
+- **Dynamic may be off after a sleep.** If the sleep cut a reading or a command in two, Dynamic ends
+  and nothing is locked, unless the laptop is too hot. If the laptop does not answer at that moment,
+  the fans may stay at their last speed, and BladeControl does not react to heat until a Stop has
+  worked or the service has started anew. A driver that hangs across the sleep while BladeControl
+  itself runs on still locks. Tested with a simulated laptop only.
 - **Worst-case detection delay for a newly critical temperature is roughly one control period
   plus one cycle execution — about 1.1–1.25 s** depending on session. For the three-sample
   emergency ladders (1.5 s minimum by construction) this is comfortable. For the single-sample
@@ -426,11 +433,13 @@ release cycle for a layering improvement with no safety consequence.
 
 ## Not yet done
 
-- **CPU High and Boost, and GPU Medium and High, have not been validated on hardware.** They can be
-  chosen and are written and read back like the others, but tested only against a simulated
-  controller. The thermal target the driver uses at these levels is unknown. If it is not one of
-  the two validated for this GPU, Dynamic refuses to start, and a running session hands the fans
-  back to firmware.
+- **CPU High and Boost, and GPU Medium and High, are validated only in part.** Measured on the
+  reference machine, with Dynamic off and the GPU below 50 °C: all twelve pairs of Custom levels were
+  written and read back, and ten seconds later the GPU reported 75 / 77 / 80 with the GPU on Low and
+  87 / 89 / 92 on Medium and High, at any CPU level. Both sets are validated for this GPU. Not tried:
+  Dynamic at one of these levels, any of them under load, and what a hot GPU reports there. If the GPU
+  reports other limits, Dynamic refuses to start, and a running session tries to hand the fans back to
+  firmware and locks fan control.
 - The GPU thermal ladders have never been exercised live. The GPU stayed at or below 48 °C
   throughout every session run here, and manufacturing a thermal emergency to reach them is
   deliberately out of scope. The CPU ladders have been exercised; the GPU ones are tested only

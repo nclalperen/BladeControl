@@ -157,7 +157,8 @@ visible rather than being hidden.
   the full window, in the same color and height, with the steps to take. It names Stop Dynamic only
   after a fault in which the service would try the handover again. It does not scroll away.
 - **After an emergency, the only advice is to restart Windows.** The runtime refuses fan and
-  performance changes until its service restarts. The message says "Too hot" only when the runtime
+  performance changes until Windows restarts, and shows the message again when its service starts anew
+  before that. The message says "Too hot" only when the runtime
   reported heat; lost readings and other safety stops are named as such. When the runtime could not
   verify the return to firmware Auto, the message says BladeControl cannot confirm who controls the
   fans.
@@ -237,7 +238,9 @@ chooses a listed mode and levels. Apply is available while Runtime Core is `Stop
 While Dynamic runs, a change leaves it running, and is locked while the service would refuse it (see
 Safety gating). From the request until the app has read the laptop
 again, no mode has a tick and the GPU's limit is "not known". After it the mark is the limit Runtime
-Core uses, which is the stricter of old and new until it has confirmed higher ones.
+Core uses. After a change made through BladeControl to Balanced, or to Custom with the GPU on Medium or
+High, that is normally what the driver reports, at once. After any other change it is the stricter of
+old and new until higher ones are confirmed.
 
 ### Cooling
 
