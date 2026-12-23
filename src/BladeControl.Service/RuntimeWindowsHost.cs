@@ -64,7 +64,9 @@ public static class RuntimeWindowsHost
         CancellationToken cancellationToken,
         bool verbose = false,
         ILogger? logger = null,
-        string? pipeName = null)
+        string? pipeName = null,
+        PowerNotices? notices = null,
+        IPowerRegistration? power = null)
     {
         try
         {

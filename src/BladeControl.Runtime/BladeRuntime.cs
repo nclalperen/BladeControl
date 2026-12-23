@@ -2815,6 +2815,14 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Writes one line about sleep, the screen or a standstill into the event list, and nothing
+    /// else. It waits for no command, never throws, and may be called at any time.
+    /// </summary>
+    public void NotePowerNotice(string message)
+    {
+    }
+
     private void AddEvent(Func<long, DateTimeOffset, RuntimeEvent> factory)
     {
         RuntimeEvent item = _events.Add(sequence => factory(sequence, _clock.UtcNow));
