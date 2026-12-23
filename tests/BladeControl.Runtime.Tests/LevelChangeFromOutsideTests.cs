@@ -258,6 +258,10 @@ public sealed class LevelChangeFromOutsideTests
         await using Rig rig = await Rig.Settled(High);
         rig.Telemetry.FixedCpuTemperature = 91;
         rig.Telemetry.FixedGpuTemperature = 76;
+
+        // To full fans first. A fan write reads the speeds as well, and is not to be disturbed.
+        await rig.Cycles(4);
+        rig.AssertFansAreAt(5000);
         rig.SetOutside(Low, RazerCpuPerformanceLevel.Medium);
         rig.TroubleWithLevels = trouble;
 
