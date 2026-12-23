@@ -93,6 +93,9 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
         _doctorReport = doctorReport ?? (() => null);
     }
 
+    /// <summary>How the control loop is started. Another one is for tests.</summary>
+    internal Func<Func<Task>, Task> StartLoopTask { get; init; } = work => Task.Run(work);
+
     public static RuntimeIpcRequest ParseRequest(string json)
     {
         // A blank message is malformed input from a client, not a programming error in a
@@ -253,10 +256,9 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
             // session in a process designed to run for months.
             _thermalCancellation?.Dispose();
             _thermalCancellation = CancellationTokenSource.CreateLinkedTokenSource(hostCancellation);
-            _thermalTask = Task.Run(
+            _thermalTask = StartLoopTask(
                 async () => await _runtime.RunScheduledAsync(_thermalCancellation.Token)
-                    .ConfigureAwait(false),
-                CancellationToken.None);
+                    .ConfigureAwait(false));
         }
 
         return RuntimeIpcDtoMapper.ToSummaryDto(_runtime.GetStatus());

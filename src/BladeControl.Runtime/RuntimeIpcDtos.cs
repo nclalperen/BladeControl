@@ -189,6 +189,10 @@ public sealed record RuntimeStatusDto(
 
     /// <inheritdoc cref="RuntimeStatus.StopWouldHandOver"/>
     public bool StopWouldHandOver { get; init; }
+
+    /// <inheritdoc cref="RuntimeStatus.FixedProtection"/>
+    /// <remarks>Null from a service that is too old to watch Fixed.</remarks>
+    public FixedProtection? FixedProtection { get; init; }
 }
 
 internal static class RuntimeIpcDtoMapper

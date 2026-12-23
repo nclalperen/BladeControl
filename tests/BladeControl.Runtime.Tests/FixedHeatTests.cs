@@ -987,7 +987,12 @@ public sealed class FixedHeatTests
                 emergencyLock: Lock,
                 watchesFixed: watchesFixed);
             Runtime.EventPublished += Events.Add;
-            _dispatcher = new RuntimeIpcDispatcher(Runtime);
+
+            // The tests run the cycles themselves.
+            _dispatcher = new RuntimeIpcDispatcher(Runtime)
+            {
+                StartLoopTask = _ => Task.CompletedTask
+            };
             Assert.IsTrue(Runtime.InitializeHost());
         }
 

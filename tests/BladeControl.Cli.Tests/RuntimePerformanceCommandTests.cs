@@ -202,6 +202,59 @@ public sealed class RuntimePerformanceCommandTests
         StringAssert.Contains(outcome.Output, "Read back: Silent");
     }
 
+    /// <summary>The same for a Fixed that is watched, whose state is Stopped all along.</summary>
+    [DataTestMethod]
+    [DataRow(true, "The service applied the change, but Fixed ended. ")]
+    [DataRow(false, "Fixed ended. ")]
+    public async Task AChangeThatEndsFixedWithoutALockSaysSo(bool applied, string beginning)
+    {
+        var service = new FakeService
+        {
+            Verified = applied,
+            StatusBefore = WithFixed(new FixedProtection(true, 2000, 2600)),
+            Status = ThermalIpcCommandTests.Status("Stopped") with
+            {
+                FixedProtection = new FixedProtection(
+                    false,
+                    EndedAt: DateTimeOffset.UtcNow,
+                    EndedBecause: FixedProtection.Pause)
+            }
+        };
+
+        Outcome outcome = await Run(service, "silent");
+
+        Assert.AreEqual(1, outcome.ExitCode);
+        StringAssert.Contains(
+            outcome.Error,
+            beginning + "The laptop has the fans. Nothing is locked.");
+        Assert.IsFalse(outcome.Error.Contains("Dynamic", StringComparison.Ordinal));
+        StringAssert.Contains(outcome.Output, "Read back: Silent");
+    }
+
+    [DataTestMethod]
+    [DataRow(true, DisplayName = "watched")]
+    [DataRow(false, DisplayName = "not watched")]
+    public async Task AChangeThatLeavesFixedAsItWasSaysNothingAboutIt(bool watched)
+    {
+        var service = new FakeService
+        {
+            Status = WithFixed(new FixedProtection(watched))
+        };
+
+        Outcome outcome = await Run(service, "silent");
+
+        Assert.AreEqual(0, outcome.ExitCode);
+        Assert.AreEqual(string.Empty, outcome.Error);
+    }
+
+    private static RuntimeStatusDto WithFixed(FixedProtection protection) =>
+        ThermalIpcCommandTests.Status("Stopped") with
+        {
+            CurrentProfile = "Fan/Fixed",
+            StopWouldHandOver = true,
+            FixedProtection = protection
+        };
+
     [DataTestMethod]
     [DataRow("Running")]
     [DataRow("Stopped")]

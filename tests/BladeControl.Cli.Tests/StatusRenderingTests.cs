@@ -56,6 +56,113 @@ public sealed class StatusRenderingTests
             "An empty scheduler must not be rendered as a table of zeroes.");
     }
 
+    /// <summary>
+    /// While Fixed is watched its loop reads and checks twice a second, although the runtime is
+    /// Stopped. The session number is one of an earlier Dynamic.
+    /// </summary>
+    [TestMethod]
+    public void AWatchedFixedIsShownAsCurrent()
+    {
+        string report = Render(Status("Stopped") with
+        {
+            SessionId = Guid.NewGuid(),
+            CurrentProfile = "Fan/Fixed",
+            FixedProtection = new FixedProtection(true, 2000, 2600)
+        });
+
+        AssertHas(report, "Session ID             <none>");
+        AssertHas(report, "Heat protection        on");
+        AssertHas(report, "Chosen speeds          fan 1 2000 RPM, fan 2 2600 RPM");
+        AssertHas(report, "Raised by heat         no");
+        AssertHas(report, "Current session telemetry");
+        AssertHas(report, "Current watchdog observation");
+        AssertHas(report, "Current session diagnostics");
+        Assert.IsFalse(report.Contains("historical", StringComparison.Ordinal), report);
+    }
+
+    [DataTestMethod]
+    [DataRow("CPU", "the CPU")]
+    [DataRow("GPU", "the GPU")]
+    [DataRow("Both", "the CPU and the GPU")]
+    public void RaisedFansAreShownWithTheReason(string because, string shown)
+    {
+        string report = Render(Status("Stopped") with
+        {
+            CurrentProfile = "Fan/Fixed",
+            FixedProtection = new FixedProtection(true, 2000, 2600, 5000, because)
+        });
+
+        AssertHas(report, "Chosen speeds          fan 1 2000 RPM, fan 2 2600 RPM");
+        AssertHas(report, $"Raised by heat         both fans to 5000 RPM, because of {shown}");
+    }
+
+    [DataTestMethod]
+    [DataRow("Heat", "it got too hot three times within 10 minutes")]
+    [DataRow("Pause", "BladeControl was interrupted")]
+    public void WhyFixedEndedIsShown(string because, string shown)
+    {
+        string report = Render(Status("Stopped") with
+        {
+            FixedProtection = new FixedProtection(
+                false,
+                EndedAt: DateTimeOffset.UtcNow.AddMinutes(-12),
+                EndedBecause: because)
+        });
+
+        AssertHas(report, "Heat protection        off (Fixed is not on)");
+        AssertHas(report, $"(12 min ago), because {shown}");
+        AssertHas(report, "Last session telemetry (historical; not a current hardware read)");
+    }
+
+    /// <summary>Nobody looks then, and that is what has to be read here.</summary>
+    [DataTestMethod]
+    [DataRow("Stopped", "Fan/Fixed", null, DisplayName = "a speed that could not be taken back")]
+    [DataRow("Faulted", "Fan/Fixed", null, DisplayName = "a Stop that failed")]
+    [DataRow("Faulted", null, "Heat", DisplayName = "an end by heat that was not confirmed")]
+    public void AFixedThatMayBeOnIsShownAsNotWatched(
+        string state,
+        string? profile,
+        string? endedBecause)
+    {
+        string report = Render(Status(state) with
+        {
+            CurrentProfile = profile,
+            FixedProtection = new FixedProtection(
+                false,
+                EndedAt: endedBecause is null ? null : DateTimeOffset.UtcNow,
+                EndedBecause: endedBecause)
+        });
+
+        AssertHas(
+            report,
+            "Heat protection        off. Fixed may still be on, and nobody watches the " +
+            "temperatures. Give the fans back: runtime stop-thermal");
+    }
+
+    [DataTestMethod]
+    [DataRow("Stopped", "off (Fixed is not on)")]
+    [DataRow("Running", "off (Fixed is not on)")]
+    [DataRow("Faulted", "off")]
+    [DataRow("EmergencyHandoff", "off")]
+    public void WithoutFixedItIsOff(string state, string shown)
+    {
+        string report = Render(Status(state) with { FixedProtection = new FixedProtection(false) });
+
+        AssertHas(report, $"Heat protection        {shown}{Environment.NewLine}");
+        Assert.IsFalse(report.Contains("Chosen speeds", StringComparison.Ordinal), report);
+    }
+
+    [TestMethod]
+    public void AServiceThatDoesNotSaySoIsNotGuessedAbout()
+    {
+        string report = Render(Status("Stopped") with { CurrentProfile = "Fan/Fixed" });
+
+        AssertHas(report, "Heat protection        not reported by this runtime");
+    }
+
+    private static void AssertHas(string report, string text) =>
+        StringAssert.Contains(report, text, report);
+
     private static string Render(RuntimeStatusDto status)
     {
         var writer = new StringWriter(new StringBuilder());
