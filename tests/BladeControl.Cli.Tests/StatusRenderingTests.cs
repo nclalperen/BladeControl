@@ -114,17 +114,43 @@ public sealed class StatusRenderingTests
         AssertHas(report, "Last session telemetry (historical; not a current hardware read)");
     }
 
-    /// <summary>Nobody looks then, and that is what has to be read here.</summary>
-    [DataTestMethod]
-    [DataRow("Stopped", "Fan/Fixed", null, DisplayName = "a speed that could not be taken back")]
-    [DataRow("Faulted", "Fan/Fixed", null, DisplayName = "a Stop that failed")]
-    [DataRow("Faulted", null, "Heat", DisplayName = "an end by heat that was not confirmed")]
-    public void AFixedThatMayBeOnIsShownAsNotWatched(
-        string state,
-        string? profile,
-        string? endedBecause)
+    /// <summary>
+    /// A speed that could not be taken back. Nobody looks then, and that is what has to be read
+    /// here.
+    /// </summary>
+    [TestMethod]
+    public void AFixedThatMayBeOnIsShownAsNotWatched()
     {
-        string report = Render(Status(state) with
+        string report = Render(Status("Stopped") with
+        {
+            CurrentProfile = "Fan/Fixed",
+            StopWouldHandOver = true,
+            FixedProtection = new FixedProtection(false)
+        });
+
+        AssertHas(
+            report,
+            "Heat protection        off. Fixed may still be on, and nobody watches the " +
+            "temperatures. Give the fans back: runtime stop-thermal");
+    }
+
+    /// <summary>
+    /// A fault in which a Stop would still hand something over. It is said for Fixed and for
+    /// Dynamic alike, because the status does not always show whose fans they were.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("Fan/Fixed", null, null, DisplayName = "a Stop of Fixed that failed")]
+    [DataRow(null, null, null, DisplayName = "a Stop that a pause cut")]
+    [DataRow(null, null, "Emergency handoff to firmware Auto failed: CPU 100 C",
+        DisplayName = "an emergency whose handover failed")]
+    [DataRow(null, "Heat", null, DisplayName = "an end by heat, or a failed Dynamic after one")]
+    [DataRow(null, "Pause", null, DisplayName = "an end by a pause")]
+    public void AHandoverThatWasNotConfirmedIsShownAsNotWatched(
+        string? profile,
+        string? endedBecause,
+        string? emergencyStatus)
+    {
+        string report = Render(Status("Faulted", emergencyStatus: emergencyStatus) with
         {
             CurrentProfile = profile,
             StopWouldHandOver = true,
@@ -136,8 +162,23 @@ public sealed class StatusRenderingTests
 
         AssertHas(
             report,
-            "Heat protection        off. Fixed may still be on, and nobody watches the " +
-            "temperatures. Give the fans back: runtime stop-thermal");
+            "Heat protection        off. The laptop did not confirm that it has the fans, and " +
+            $"nobody watches the temperatures. Try again: runtime stop-thermal{Environment.NewLine}");
+        Assert.IsFalse(report.Contains("Fixed may still be on", StringComparison.Ordinal), report);
+    }
+
+    /// <summary>A Stop would hand the fans over then too, but Dynamic watches them.</summary>
+    [TestMethod]
+    public void ARunningDynamicIsNoReasonToWarn()
+    {
+        string report = Render(Status("Running") with
+        {
+            CurrentProfile = "Thermal/default",
+            StopWouldHandOver = true,
+            FixedProtection = new FixedProtection(false)
+        });
+
+        AssertHas(report, $"Heat protection        off (Fixed is not on){Environment.NewLine}");
     }
 
     /// <summary>

@@ -246,6 +246,60 @@ public sealed class FixedLoopTests
     }
 
     /// <summary>
+    /// The cycle ends Fixed by an emergency, or because it finds that other software has the fans.
+    /// Whatever is pressed meanwhile gets its turn after that, starts nothing and opens nothing.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("EmergencyHandoff", "Fixed")]
+    [DataRow("EmergencyHandoff", "Firmware")]
+    [DataRow("EmergencyHandoff", "Dynamic")]
+    [DataRow("EmergencyHandoff", "Stop")]
+    [DataRow("Faulted", "Fixed")]
+    [DataRow("Faulted", "Firmware")]
+    [DataRow("Faulted", "Dynamic")]
+    [DataRow("Faulted", "Stop")]
+    public async Task APressDuringTheCycleThatEndsFixedInTroubleStartsNothing(
+        string state,
+        string press)
+    {
+        await using Rig rig = await Rig.WithFixed();
+        if (state == "Faulted")
+        {
+            // The reads before the fans are raised find it.
+            rig.Transport.Zone1FanMode = RazerFanMode.Auto;
+            rig.Transport.Zone2FanMode = RazerFanMode.Auto;
+        }
+
+        rig.Cpu = state == "Faulted" ? 91 : 100;
+        int writes = rig.Transport.WriteCount;
+
+        // Cool again by the time the press gets its turn, so heat is not what refuses it.
+        RuntimeIpcResponse response = await rig.PressDuringACycle(press, then: () => rig.Cpu = 50);
+
+        Assert.AreEqual(press == "Stop", response.Succeeded, response.Error);
+        if (press != "Stop")
+        {
+            StringAssert.EndsWith(response.Error, $"while runtime state is {state}.");
+        }
+
+        await rig.AssertNoLoopIsLeft();
+        Assert.AreEqual(1, rig.LoopsStarted);
+        RuntimeStatusDto status = await rig.Status();
+        Assert.AreEqual(state, status.State);
+        Assert.AreEqual(new FixedProtection(false), status.FixedProtection);
+        Assert.IsFalse(status.StopWouldHandOver);
+        Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone1FanMode);
+        Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone2FanMode);
+        if (state == "Faulted")
+        {
+            StringAssert.StartsWith(
+                status.LastFailureReason,
+                "External ownership change detected: ");
+            Assert.AreEqual(writes, rig.Transport.WriteCount, "The fans are not ours any more.");
+        }
+    }
+
+    /// <summary>
     /// A mode change can end Fixed between two cycles. Its loop only notices with the next one, and
     /// must not stand in the way until then.
     /// </summary>
@@ -627,9 +681,11 @@ public sealed class FixedLoopTests
             Assert.AreEqual(5000, (await Protection()).RaisedToRpm);
         }
 
+        internal Task AssertNoLoopIsLeft() => Until(() => Loops == 0);
+
         internal async Task AssertNothingIsOn()
         {
-            await Until(() => Loops == 0);
+            await AssertNoLoopIsLeft();
             Assert.AreEqual(RazerFanMode.Auto, Transport.Zone1FanMode);
             Assert.AreEqual(RazerFanMode.Auto, Transport.Zone2FanMode);
             RuntimeStatusDto status = await Status();

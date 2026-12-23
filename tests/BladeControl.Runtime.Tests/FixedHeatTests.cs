@@ -84,6 +84,31 @@ public sealed class FixedHeatTests
         Assert.AreEqual(new FixedProtection(true, 2000, 2600, 5000, "GPU"), rig.Protection);
     }
 
+    /// <summary>
+    /// The higher limits count with the second equal answer of the driver, also while the processor
+    /// is hot in every look after the start. An ordinary 78 C on the graphics card is no emergency
+    /// from then on.
+    /// </summary>
+    [TestMethod]
+    public async Task AHotProcessorDoesNotHoldBackTheHigherLimits()
+    {
+        await using Rig rig = Rig.Fixed(OnLowHigh, 2000, 2000);
+        rig.Cpu = 92;
+        await rig.RunFor(4.5);
+        Assert.AreEqual(1, rig.Telemetry.QualificationReads);
+        Assert.AreEqual(new HandoverLimits(75, 77, 79), rig.GpuLimits);
+
+        await rig.RunFor(1);
+
+        Assert.AreEqual(2, rig.Telemetry.QualificationReads);
+        Assert.AreEqual(new HandoverLimits(87, 89, 91), rig.GpuLimits);
+        rig.Gpu = 78;
+        await rig.RunFor(30);
+        Assert.AreEqual(new HandoverLimits(87, 89, 91), rig.GpuLimits);
+        Assert.AreEqual(new FixedProtection(true, 2000, 2000, 5000, "CPU"), rig.Protection);
+        rig.AssertFansAre(5000, 5000);
+    }
+
     [DataTestMethod]
     [DataRow(OnBalanced, 89, 86)]
     [DataRow(OnSilent, 89, 74)]
@@ -644,6 +669,29 @@ public sealed class FixedHeatTests
         rig.AssertFansAre(2500, 3100);
     }
 
+    /// <summary>
+    /// The loop leaves such fans alone and ends Fixed. A new speed that comes before it has noticed
+    /// asks for the fans anew, so it takes them, and they are watched as before.
+    /// </summary>
+    [TestMethod]
+    public async Task ANewSpeedTakesFansBackThatOtherSoftwareHasTaken()
+    {
+        await using Rig rig = Rig.Fixed(OnBalanced, 2000, 2600);
+        await rig.RunFor(6);
+        rig.Transport.Zone1FanMode = RazerFanMode.Auto;
+        rig.Transport.Zone2FanMode = RazerFanMode.Auto;
+
+        rig.Choose(2500, 3100);
+
+        rig.AssertFansAre(2500, 3100);
+        Assert.AreEqual(WatchingAt(2500, 3100), rig.Protection);
+        await rig.RunFor(10);
+        Assert.AreEqual(WatchingAt(2500, 3100), rig.Protection);
+        rig.Cpu = 91;
+        await rig.RunFor(0.5);
+        rig.AssertFansAre(5000, 5000);
+    }
+
     [TestMethod]
     public async Task ANewSpeedStartsTheCountAnew()
     {
@@ -986,6 +1034,9 @@ public sealed class FixedHeatTests
         internal bool DriverNamesNoLimits { get; set; }
 
         internal FixedProtection Protection => Runtime.GetStatus().FixedProtection;
+
+        internal HandoverLimits? GpuLimits =>
+            RuntimeIpcDtoMapper.ToSummaryDto(Runtime.GetStatus()).GpuLimits;
 
         internal static Rig Laptop(string on) => new(on);
 

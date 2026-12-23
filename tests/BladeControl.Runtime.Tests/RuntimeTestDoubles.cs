@@ -191,6 +191,11 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
 
     internal bool MissingGpu { get; set; }
 
+    /// <summary>
+    /// The reading of its own fails, and the driver names the limits all the same.
+    /// </summary>
+    internal bool MissingGpuInSample { get; set; }
+
     /// <summary>How old the CPU temperature is when it is read.</summary>
     internal TimeSpan CpuAge { get; set; }
 
@@ -289,7 +294,7 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
                 cpuValue,
                 stamp - CpuAge,
                 TelemetrySources.CpuPackageTemperature);
-        TelemetryMetric<double> gpu = MissingGpu
+        TelemetryMetric<double> gpu = MissingGpu || MissingGpuInSample
             ? TelemetryMetric<double>.Missing(
                 stamp,
                 TelemetrySources.GpuTemperature,
