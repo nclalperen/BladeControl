@@ -4,18 +4,24 @@ What BladeControl will and will not do to your machine's cooling, and why each r
 
 The rules with a test beside them are the promise. If the code and one of them disagree, that is a
 bug in one of the two. The rest explains the reasons and the usual course. The names in brackets are
-tests in the folder `tests`.
+tests in the folder `tests`. Many of them run twice, once for Dynamic and once for Fixed, in a class
+whose name begins with `Fixed`.
 
 ---
 
 ## The short version
 
-BladeControl borrows fan control from firmware. While **Dynamic** runs, it regularly checks that it
-still has the fans. It normally tries to give them back when that is in doubt, when the temperatures
-it needs stay missing, or when the laptop gets too hot.
+BladeControl borrows fan control from firmware. While **Dynamic** or **Fixed** is on, it reads the
+temperatures twice a second and regularly checks that it still has the fans. It normally tries to give
+them back when that is in doubt, when the temperatures it needs stay missing, or when the laptop gets
+too hot.
 
-A **Fixed** speed has no such check. While it is on, the laptop may get hot, or other software may
-take the fans, without BladeControl noticing.
+Before that, heat brings both fans to 5000 RPM. A **Fixed** speed is therefore the speed the fans have
+while the laptop is cool enough. If heat raises them too often, Fixed ends and the laptop gets its fans
+back.
+
+One case has no such check: a Fixed that only *may* be on, because the laptop did not confirm the last
+command. The status says so. See *Fixed* below.
 
 ---
 
@@ -23,8 +29,8 @@ take the fans, without BladeControl noticing.
 
 BladeControl asks the Razer firmware to switch both thermal zones from **Auto** (firmware
 decides fan speed) to **Manual** (BladeControl sets a target). Fixed then sets the speeds that were
-chosen. Dynamic decides on a target every 500 ms from a temperature curve and writes it if it has
-changed, normally not more than once a second.
+chosen, and 5000 RPM for both fans while it is too hot. Dynamic decides on a target every 500 ms from
+a temperature curve and writes it if it has changed, normally not more than once a second.
 
 It does **not** modify firmware, disable any thermal protection, or reach below the documented
 Razer HID command set. The CPU's own throttling and the GPU's hardware slowdown and shutdown
@@ -35,9 +41,10 @@ that makes everything below merely the *first* line of defence rather than the o
 
 ## Taking ownership
 
-This part is about Dynamic. A session may only begin if every one of these holds. If one does not,
-the start is refused with **zero** writes to the hardware. The runtime normally stays `Stopped`. It
-may end `Faulted` if the laptop cannot be read during the start.
+This part is about Dynamic; *Starting Fixed* at its end is about Fixed. A session may only begin if
+every one of these holds. If one does not, the start is refused with **zero** writes to the hardware.
+The runtime normally stays `Stopped`. It may end `Faulted` if the laptop cannot be read during the
+start.
 
 | Prerequisite | Why |
 |---|---|
@@ -82,6 +89,28 @@ window between adopting a restoration state and taking ownership without costing
 
 The step that takes the fans reads the laptop itself before it writes, and may still refuse the start.
 
+### Starting Fixed
+
+A new Fixed is refused before the first write if nobody could watch it or if the laptop is too warm
+for it. Nothing changes then, the runtime stays `Stopped`, and the answer gives the reason:
+
+| Refused when | Test |
+|---|---|
+| the temperatures cannot be read reliably, for example without PawnIO, or are older than two seconds | `WithoutTrustworthyTemperaturesFixedIsRefused` |
+| the graphics card does not name validated limits | `WithoutKnownLimitsFixedIsRefused` |
+| the CPU is at 90 °C or more, or the GPU at the number from *Taking ownership* above: on the reference part 80 °C in Balanced and 75 °C in Silent and every Custom level | `ATooWarmLaptopRefusesFixed` |
+
+The mode that counts for this is the one the laptop is in after the temperatures were read
+(`AModeThatChangesDuringTheLookIsTheOneThatCounts`). That reading is also the first one of the new
+Fixed. The step that writes the speeds reads the laptop itself first, and may still refuse.
+
+A new speed for a Fixed that is watched is not checked like this. It is always taken
+(`ANewSpeedIsWrittenAtOnceWhileTheFansAreNotRaised`, `ANewSpeedWhileTheFansAreRaisedCountsLater`).
+
+Neither takes the fans from the other. While Fixed is on, a start of Dynamic is refused, and while
+Dynamic runs, Fixed and Firmware are; what was on goes on
+(`DynamicOverAFixedIsRefusedAndFixedGoesOn`, `APressOverDynamicIsRefusedAndDynamicGoesOn`).
+
 ---
 
 ## GPU limits: no threshold is ever assumed
@@ -92,7 +121,7 @@ thermal signature**: an exact GPU identity paired with the exact limits that ide
 observed to produce on real hardware.
 
 A GPU with no validated signature, or one whose derived limits no longer reproduce it, yields
-**no limits at all**. Dynamic refuses to start and sends zero writes.
+**no limits at all**. Dynamic and Fixed then refuse to start and send zero writes.
 
 Limits are discovered afresh at **every** qualification, because the anchor follows the
 performance mode. A discovery that fails finds no limits and cannot start a session: earlier numbers
@@ -114,7 +143,8 @@ looks like protection.
 
 ## Holding ownership
 
-This part is about Dynamic.
+This part holds for Dynamic and for a Fixed that is watched. "The session" is whichever of the two is
+on. What Fixed does differently stands in *Fixed* below.
 
 ### The graded response
 
@@ -213,12 +243,54 @@ The critical override bypasses the curve, the hysteresis, the downward-ramp qual
 the write-coalescing interval. Those exist to keep ordinary fan behaviour calm; none of them may
 delay an upward response to a hot part.
 
+### Fixed
+
+Readings, limits, both tables, the regular check and the handover are those of Dynamic. What is
+different:
+
+- **Up.** At the *keep control* temperature of either chip both fans go to 5000 RPM with that reading,
+  and stay there for at least 30 seconds (`HeatBringsBothFansToFullSpeedWithThatReading`). After a
+  start in Custom with the GPU on Medium or High that is 75 °C at first, until a check finds the CPU
+  below 90 °C and the GPU below 80 °C and confirms the higher limits. The first one comes after five
+  seconds (`RightAfterTheStartTheLowestLimitRaisesTheFans`).
+- **Back.** After three cool readings in a row they return to the chosen speeds in one step
+  (`CoolerFansGoBackToTheChosenSpeedsInOneStep`, `ItTakesThreeCoolReadingsInARow`).
+- **Too often.** The third time within 10 minutes ends Fixed: its speed is too low for the work. That
+  is a stop like one from the user and no emergency. The laptop gets its fans, nothing is locked, and
+  Fixed can be chosen again (`TheThirdTimeEndsFixedWithoutALock`). A time counts if the fans really had
+  to be raised, and if a reading five seconds or more after its first hot one is hot again; a pause
+  starts the five seconds anew. So a single jump or a sleep never counts, and a load that jumps again
+  and again does (`SingleJumpsNeverEndFixed`, `HeatOnBothSidesOfAPauseDoesNotCount`,
+  `ALoadThatJumpsEveryTenSecondsEndsFixed`). A Fixed of 5000 RPM on both fans cannot be raised and never
+  ends this way (`HeatNeverEndsAFixedOfFullSpeed`). The emergency temperatures end it like any other.
+- **A new speed** starts that count anew. While heat holds the fans up nothing is written for it; it
+  counts as soon as the laptop is cooler (`ANewSpeedStartsTheCountAnew`,
+  `ANewSpeedWhileTheFansAreRaisedCountsLater`).
+- **The status** says `Stopped` while Fixed is on, because `Running` means Dynamic. Its field
+  `FixedProtection` says whether Fixed is watched, which speeds were chosen, whether heat holds the fans
+  up and because of which chip, and when and why BladeControl ended Fixed without an emergency: heat or
+  a pause (`EveryStatusSaysWhatIsDoneForFixed`). `runtime status` shows the same.
+
+There is one control loop at a time, for Dynamic or for Fixed. Each press of Fixed or Firmware waits
+for the cycle that is running, ends the loop, does its work, and starts the loop again if Fixed is on
+then, also when the press failed (`EveryPressWorksInTurnWithoutWaiting`,
+`APressDuringTheCycleThatEndsFixedAfterAPauseWorks`, `AFirmwareThatFailsLeavesFixedWithALoop`). No
+temperature is judged during such a press, which can take a few seconds.
+
+**A Fixed that only may be on is not watched.** That is how it ends when the laptop confirmed neither a
+new speed nor the way back to Auto, and when a handover was not confirmed. BladeControl does not know
+then who has the fans, and writes nothing until somebody asks: a Stop tries again, and so does Firmware
+unless the service is `Faulted`. The status says that nobody watches
+(`AFixedThatCouldNotBeTakenBackIsNotWatched`, `AFirmwareThatGivesBackOnlyOneFanEndsTheWatch`,
+`AnEndByHeatThatIsNotConfirmedLetsEveryStopTryAgain`). A Fixed that is chosen there is a new one, with
+the checks of a start (`FixedChosenAgainThereIsANewFixed`).
+
 ### A change that could end the session is refused
 
-While Dynamic runs, a change of mode or Custom levels through BladeControl is refused before the
-first write if it could end the session. Nothing on the laptop changes, Dynamic goes on, nothing is
-locked, and the answer gives the reason. That covers the app, the command line and everything else
-that asks the service.
+While Dynamic runs or Fixed is watched, a change of mode or Custom levels through BladeControl is
+refused before the first write if it could end the session. Nothing on the laptop changes, the session
+goes on, nothing is locked, and the answer gives the reason. That covers the app, the command line and
+everything else that asks the service.
 
 | Refused when | Until |
 |---|---|
@@ -227,10 +299,11 @@ that asks the service.
 | a temperature is missing, implausible or older than two seconds | the next good reading |
 
 The GPU number is the same for every target. After a change to the lower row it leaves 2 °C before
-Dynamic hands back, and after any change the lower row can count for as long as the driver still
-reports it. What Dynamic already knows as in use may be asked for again at any temperature. A level
-that other software has set and Dynamic does not know yet is judged like a change. The runtime
-status carries the same verdict at every moment. With Dynamic off nothing is refused for heat.
+the session hands back, and after any change the lower row can count for as long as the driver still
+reports it. What the session already knows as in use may be asked for again at any temperature. A level
+that other software has set and the session does not know yet is judged like a change. The runtime
+status carries the same verdict at every moment. Without a session no mode and no level is refused for
+heat (`WithDynamicOffAWarmLaptopTakesEveryChange`).
 
 This does not cover everything: see *Changing performance mode during a session* in
 [known limitations](known-limitations.md).
@@ -269,7 +342,7 @@ not count, and the observation is discarded every cycle.
 
 ### A new fan target is verified
 
-A change of the fan target by Dynamic that succeeds issues exactly eight HID exchanges:
+A change of the fan target during a session that succeeds issues exactly eight HID exchanges:
 
 ```
 0x0D82 ×2   ownership still Manual, zones agree, mode known
@@ -280,7 +353,7 @@ A change of the fan target by Dynamic that succeeds issues exactly eight HID exc
 
 If one of these checks fails, BladeControl tries in the same cycle to give the fans back to firmware
 Auto. One case is different: if the first two reads find both fans in Auto, in one known performance
-mode, something else has them already. Nothing is written then, and Dynamic ends as it does when the
+mode, something else has them already. Nothing is written then, and the session ends as it does when the
 regular check finds that (`FansFoundInAutoBeforeTheWriteAreLeftAlone`).
 
 ---
@@ -304,13 +377,15 @@ offers no Stop in `Stopped`.)
 1. **BladeControl tries to give the fans back.** While Dynamic or Fixed holds the fans, a Stop and an
    orderly end of the service each try to give them back. That also holds for a Fixed that follows a
    finished Dynamic. With Fixed on, the app normally offers **Firmware** and no Stop: Firmware tries it
-   too, and so does `stop-thermal`. An emergency of a running Dynamic tries it too.
+   too, and so does `stop-thermal`. An emergency of Dynamic or Fixed tries it too, and so does the end
+   of a Fixed that was raised too often.
    (Stop: `NormalStopReturnsAutoBeforeRestoringPerformance`,
    `StandaloneFixedFanProfileIsRecoveredOnRuntimeShutdown`,
    `FixedAfterAFinishedSessionIsReturnedToAutoOnStop`. End of the service:
    `TheEndOfTheServiceTriesOnceInAll`, `FixedAfterAFinishedSessionIsReturnedToAutoOnDispose`.
    Firmware: `DynamicCannotBeStartedWhileFixedIsInForce` for the app,
-   `FirmwareGivesBackASingleFanAndOpensTheRestAgain` for the service. Emergency:
+   `FirmwareGivesBackASingleFanAndOpensTheRestAgain` for the service. Raised too often:
+   `TheThirdTimeEndsFixedWithoutALock`. Emergency:
    `TwoMissingSensorSamplesCauseOneEmergencyHandoff`,
    `TjunctionTemperatureCausesImmediateEmergencyHandoff`, `AFailedWatchdogReadStillWritesAuto`.)
 2. **The fans come first.** The step that puts the performance state back runs only after both fans
@@ -345,9 +420,9 @@ offers no Stop in `Stopped`.)
    `TheEndOfTheServiceTriesOnceInAll`, `AFailedRestoreAfterAConfirmedHandoverIsNotTriedAgain`,
    `WithoutAnAnswerAfterAPauseEveryStopTriesAgain`, `AModeThatWasPutBackHalfwayIsRepairedByStop`,
    `EveryStopTriesAgainUntilTheLaptopHasTheFans`)
-6. **Dynamic does not fight for the fans.** If its regular check, or the read before a fan write,
-   finds both fans in Auto, in one known performance mode, Dynamic ends without a handover, and a later
-   Stop writes nothing.
+6. **Neither Dynamic nor Fixed fights for the fans.** If the regular check, or the read before a fan
+   write, finds both fans in Auto, in one known performance mode, the session ends without a handover,
+   and a later Stop writes nothing.
    (`ExternalManualToAutoChangeStopsWithoutFightingController`,
    `AStopWritesNothingOnceOtherSoftwareHasTakenTheFans`,
    `FansThatOtherSoftwareTookAreAFaultUntilTheServiceStartsAnew`)
@@ -379,18 +454,19 @@ offers no Stop in `Stopped`.)
 ### The usual course
 
 Normally the performance state from the start returns, or the one chosen in BladeControl since: the
-mode and, for Custom, the CPU and GPU levels. Dynamic normally also keeps a mode chosen elsewhere,
+mode and, for Custom, the CPU and GPU levels. A session normally also keeps a mode chosen elsewhere,
 once its regular check has seen it, and levels set elsewhere inside Custom, once other GPU limits have
-shown them and they were read (`TheEndKeepsWhatIsReallyOn`). Levels that BladeControl cannot write are
-not kept; the event list says so. Restoring can fail or be left out, and the laptop may then stay in
-another mode, for example Balanced. After a handover that was not confirmed the fans may stay at their
-last speed, and BladeControl may not notice what other software does with them. A new try may then
-write over what that software has set, both the fan mode and the performance mode. After a crash the
-fans may stay in Manual until the service starts again and tries.
+shown them and they were read (`TheEndKeepsWhatIsReallyOn`, `AModeFromOutsideThatWasTakenInIsKept`).
+Levels that BladeControl cannot write are not kept; the event list says so. Restoring can fail or be
+left out, and the laptop may then stay in another mode, for example Balanced. After a handover that
+was not confirmed the fans may stay at their last speed, and BladeControl may not notice what other
+software does with them. A new try may then write over what that software has set, both the fan mode
+and the performance mode. After a crash the fans may stay in Manual until the service starts again and
+tries.
 
 ### Emergency handoff is success, not failure
 
-An emergency handoff of a running Dynamic that reached verified firmware Auto is reported as
+An emergency handoff of Dynamic or Fixed that reached verified firmware Auto is reported as
 `EmergencyHandoff`, distinct from `Faulted`
 (`SuccessfulAutoHandoffEndsInEmergencyHandoffNotFaulted`). The protection working is not the same
 event as the protection being unable to run, and conflating them made a correct safety action look
@@ -428,10 +504,10 @@ fan in Auto, or if the fans are taken in the middle of a fan write, so that the 
 ### A pause of the laptop does not lock
 
 A sleep can cut a reading or a command in two, and a laptop that has just woken may not answer yet.
-What comes back then looks like a failure and is none. Dynamic still ends, and the fans are handed
-over at the same moment and in the same way as without a pause
-(`TheHandoverIsTheSameWithAndWithoutAPause`). But nothing is locked, nothing is saved, and Dynamic can
-be started again (`AReadingThatIsCutInTwoDoesNotLock`,
+What comes back then looks like a failure and is none. Dynamic or Fixed still ends, and the fans are
+handed over at the same moment and in the same way as without a pause
+(`TheHandoverIsTheSameWithAndWithoutAPause`). But nothing is locked, nothing is saved, and it can be
+started again (`AReadingThatIsCutInTwoDoesNotLock`,
 `ASensorThatFailsRightAfterWakingDoesNotLock`, `ARegularCheckThatIsCutDoesNotLock`,
 `AFanWriteThatIsCutDoesNotLock`, `ALookAfterAChangeFromOutsideDoesNotLockAfterAPause`,
 `ASecondLookAtTheLimitsDoesNotLockAfterAPause`). A start that is cut is refused, and can be tried again
@@ -455,18 +531,19 @@ These lock whatever pause there was:
 - **BladeControl's own errors** (`ABrokenRuleRightAfterAPauseLocks`,
   `AnUnexpectedErrorRightAfterAPauseLocks`).
 
-How it ends depends on the last answer of the laptop. If that is both fans in Auto and both zones in one
-mode, the state is `Stopped`, also when the performance state could not be put back; the event list then
-names it (`AModeThatCouldNotBePutBackIsNamedAndIsNoFault`). If not, the state is `Faulted`, without a
-lock, and each new Stop tries again (rule 5). The event list says how long BladeControl was interrupted.
-The same holds for a Stop of Dynamic that a pause cuts
-(`AStopThatIsCutLeavesNoFaultThatStopCannotClear`), for a Stop of Fixed, and for Firmware once both fans
-were read in Auto. A Firmware that a pause cuts before that leaves Fixed on, and Firmware or a Stop can
-be sent again (`APauseInAnyExchangeLeavesTheFansBackOrAStopThatTriesAgain`,
+How it ends depends on the last answer of the laptop. If that is both fans in Auto and both zones in
+one mode, the state is `Stopped`, also when the performance state could not be put back; the event
+list then names it (`AModeThatCouldNotBePutBackIsNamedAndIsNoFault`). If not, the state is `Faulted`,
+without a lock, and each new Stop tries again (rule 5). The event list says how long BladeControl was
+interrupted. The same holds for a Stop of Dynamic that a pause cuts
+(`AStopThatIsCutLeavesNoFaultThatStopCannotClear`), for a Stop of Fixed, and for Firmware once both
+fans were read in Auto. A Firmware that a pause cuts before that leaves Fixed on, watched if the last
+answer was both fans in Manual, and Firmware or a Stop can be sent again
+(`APauseInAnyExchangeLeavesTheFansBackOrAStopThatTriesAgain`,
 `HoweverLongTheLaptopIsSilentAStopEndsFixed`). If a pause cuts only the read before Firmware puts the
 performance state back, the event list names a state that was not put back, but not the interruption.
-Without a pause, a Stop of Fixed or a Firmware that cannot put the performance state back can still end
-in a fault that lasts until the service starts anew (`AFailureLongerAfterAPauseEndsAsEver`).
+Without a pause, a Stop of Fixed or a Firmware that cannot put the performance state back can still
+end in a fault that lasts until the service starts anew (`AFailureLongerAfterAPauseEndsAsEver`).
 
 If both fans are found in Auto after a pause, the laptop may have taken them while it slept. Nothing is
 written, and the state is `Stopped` (`FansThatTheLaptopHasAfterWakingAreNoFault`).
@@ -488,8 +565,9 @@ sleep.
   the product reports it as unavailable rather than presenting a number that would agree with
   itself whatever the fans were doing.
 - **The status report labels history as history**
-  (`StoppedRuntimeStatusLabelsDiagnosticValuesAsHistorical`). While no session runs, it normally
-  presents the last thing observed. The app's windows may show fresh temperatures then.
+  (`StoppedRuntimeStatusLabelsDiagnosticValuesAsHistorical`). While neither Dynamic runs nor Fixed is
+  watched, it normally presents the last thing observed. The app's windows may show fresh temperatures
+  then. A Fixed that is watched has current readings (`AWatchedFixedIsShownAsCurrent`).
 - **Absence is not zero.** A metric a runtime did not report is shown as not reported.
 
 ---
