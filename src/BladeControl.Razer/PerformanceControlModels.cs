@@ -155,7 +155,10 @@ public enum PerformanceApplyOutcome
     NoChangesRequired,
     Failed,
     Restored,
-    RestorationFailed
+    RestorationFailed,
+
+    /// <summary>Not tried, because of the state the laptop is in. Nothing was written.</summary>
+    Refused
 }
 
 public sealed class PerformanceRestorationResult

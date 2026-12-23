@@ -109,6 +109,30 @@ public sealed class RuntimePerformanceCommandTests
     }
 
     /// <summary>
+    /// The service said no before it wrote anything. That is not a laptop that did not take it.
+    /// </summary>
+    [TestMethod]
+    public async Task ARefusalOfTheServiceIsCalledOneAndGivesTheReason()
+    {
+        const string Reason =
+            "Too warm to change this now: GPU 78 \u00B0C, works below 75 \u00B0C. " +
+            "Nothing was changed.";
+        var service = new FakeService
+        {
+            Verified = false,
+            FailedOutcome = "Refused",
+            FailedMessage = Reason,
+            Status = ThermalIpcCommandTests.Status("Running")
+        };
+
+        Outcome outcome = await Run(service, "silent");
+
+        Assert.AreEqual(1, outcome.ExitCode);
+        StringAssert.Contains(outcome.Error, $"Performance change refused: {Reason}");
+        Assert.IsFalse(outcome.Error.Contains("apply failed", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// A level with unknown limits ends Dynamic and stays in force. Reads are refused by then,
     /// so the command used to say only that it could not read back.
     /// </summary>
@@ -183,6 +207,8 @@ public sealed class RuntimePerformanceCommandTests
 
         internal string FailedOutcome { get; init; } = "Failed";
 
+        internal string FailedMessage { get; init; } = "verification mismatch";
+
         internal string? ReportedCpu { get; init; }
 
         internal RuntimeStatusDto Status { get; init; } = ThermalIpcCommandTests.Status("Stopped");
@@ -199,7 +225,7 @@ public sealed class RuntimePerformanceCommandTests
                 {
                     Succeeded = Verified,
                     Outcome = Verified ? "Applied" : FailedOutcome,
-                    Message = Verified ? "Target state verified." : "verification mismatch"
+                    Message = Verified ? "Target state verified." : FailedMessage
                 });
             }
 

@@ -182,6 +182,10 @@ public sealed record RuntimeStatusDto(
     /// <inheritdoc cref="RuntimeStatus.GpuLimits"/>
     public HandoverLimits? GpuLimits { get; init; }
 
+    /// <inheritdoc cref="RuntimeStatus.PerformanceChange"/>
+    /// <remarks>Null from a service that is too old to say.</remarks>
+    public PerformanceChangeVerdict? PerformanceChange { get; init; }
+
     /// <inheritdoc cref="RuntimeStatus.StopWouldHandOver"/>
     public bool StopWouldHandOver { get; init; }
 }

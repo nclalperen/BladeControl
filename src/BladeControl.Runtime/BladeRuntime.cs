@@ -73,6 +73,12 @@ public sealed record RuntimeStatus(
     public HandoverLimits? GpuLimits { get; init; }
 
     /// <summary>
+    /// Whether a change of the performance mode or of the Custom levels would be taken now. Null
+    /// when no session holds the fans.
+    /// </summary>
+    public PerformanceChangeVerdict? PerformanceChange { get; init; }
+
+    /// <summary>
     /// Whether a new stop would hand the fans to the laptop, or try again to.
     /// </summary>
     /// <remarks>
