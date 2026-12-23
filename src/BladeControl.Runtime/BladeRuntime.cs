@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using BladeControl.Razer;
 using BladeControl.Telemetry;
 using BladeControl.Thermal;
@@ -230,6 +231,27 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// next watchdog must examine the machine even if the mode looks the same.
     /// </summary>
     private bool _performanceStateUncertain;
+
+    /// <summary>
+    /// True when that change was asked for through this runtime, and not made by something else.
+    /// </summary>
+    private bool _uncertainAfterOwnChange;
+
+    /// <summary>
+    /// True after the running session has taken in a change that something else made, until one
+    /// that was asked for through this runtime.
+    /// </summary>
+    private bool _lastChangeCameFromOutside;
+
+    /// <summary>
+    /// True when the last look at the GPU limits found none because the GPU temperature was
+    /// missing.
+    /// </summary>
+    private bool _lastLookMissedTheGpuTemperature;
+
+    /// <summary>Whether a performance change may be made now, from the session's readings.</summary>
+    private readonly PerformanceChangeJudge _changeJudge = new();
+
     private long _performanceApplyCount;
     private Guid? _sessionId;
     private DateTimeOffset? _startTimestamp;
@@ -568,6 +590,12 @@ public sealed class BladeRuntime : IAsyncDisposable
                 _sessionGpuLimits = qualification.GpuThermalLimits;
                 _unconfirmedGpuLimits = null;
                 _performanceStateUncertain = false;
+                _uncertainAfterOwnChange = false;
+                _lastChangeCameFromOutside = false;
+                _lastLookMissedTheGpuTemperature = false;
+
+                // Before the start takes its own reading, which is the first of this session.
+                _changeJudge.Forget();
                 _controller = new ThermalRuntimeController(
                     _telemetryAdapter,
                     _hardware,
@@ -576,7 +604,9 @@ public sealed class BladeRuntime : IAsyncDisposable
                     {
                         GpuLimits = _sessionGpuLimits
                     },
-                    clock: new ThermalClockAdapter(_clock));
+                    clock: new ThermalClockAdapter(_clock),
+                    startingGpuLimits: mode =>
+                        StartingGpuLimits(mode, qualification.GpuThermalLimits!));
                 _controller.Start();
 
                 // The performance mode the session qualified and took ownership in. The GPU
@@ -836,6 +866,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                     GpuLimits = _state == RuntimeState.Running
                         ? HandoverLimits.From(_sessionGpuLimits)
                         : null,
+                    PerformanceChange = JudgePerformanceChange(),
                     StopWouldHandOver = StopWouldHandOver()
                 };
             }
@@ -953,10 +984,13 @@ public sealed class BladeRuntime : IAsyncDisposable
 
     /// <summary>Applies a performance profile, with or without a session running.</summary>
     /// <remarks>
-    /// A running session re-derives its GPU limits before this returns, so no control cycle runs
-    /// against limits for the state that was just left. The result reports the profile alone: if
-    /// the new state does not qualify, the profile is still in force and the session has handed
-    /// the fans back, which the runtime status says.
+    /// <para>While a session holds the fans, a change that could end it is refused before the
+    /// first write, because the end of a session through heat locks fan control. The result then
+    /// says <see cref="PerformanceApplyOutcome.Refused"/> and why.</para>
+    /// <para>A running session re-derives its GPU limits before this returns, so no control cycle
+    /// runs against limits for the state that was just left. The result reports the profile alone:
+    /// if the new state does not qualify, the profile is still in force and the session has handed
+    /// the fans back, which the runtime status says.</para>
     /// </remarks>
     public PerformanceApplyResult ApplyPerformanceProfile(PerformanceProfile profile)
     {
@@ -967,6 +1001,11 @@ public sealed class BladeRuntime : IAsyncDisposable
             // Again, now that it is this change's turn: what it waited for may have been a
             // handover that ended in an emergency or a fault.
             EnsurePerformanceOperationAllowed();
+
+            if (RefusePerformanceChange(profile) is { } refused)
+            {
+                return refused;
+            }
 
             _performanceApplyCount++;
             PerformanceApplyResult result;
@@ -995,6 +1034,58 @@ public sealed class BladeRuntime : IAsyncDisposable
         {
             _operationGate.Release();
         }
+    }
+
+    /// <summary>
+    /// What <see cref="ApplyPerformanceProfile"/> would say to a change now, or null when no
+    /// session holds the fans and every change is taken.
+    /// </summary>
+    /// <remarks>
+    /// The GPU number is where full fans begin with the lowest limits known for the part. They
+    /// are what a change can lead to, and what counts for some seconds after most of them.
+    /// </remarks>
+    private PerformanceChangeVerdict? JudgePerformanceChange() =>
+        SessionHoldsFans && _sessionGpuLimits is { } inForce
+            ? _changeJudge.Judge(
+                StricterWithLowestKnown(inForce).CriticalCoolingCelsius,
+                _clock.UtcNow,
+                _clock.MonotonicNow)
+            : null;
+
+    /// <summary>
+    /// The refusal of a change that could end the running session, or null when it may go ahead.
+    /// </summary>
+    /// <remarks>
+    /// <para>No temperature is read for it: that could differ from what the status has just said.
+    /// The performance state is read, but only once the answer would be no, because what is in
+    /// use may always be asked for again.</para>
+    /// <para>A failure of that read is the failure of the request. Nothing was written, so it
+    /// brings about no look at the laptop either; that look could itself end the session.</para>
+    /// </remarks>
+    private PerformanceApplyResult? RefusePerformanceChange(PerformanceProfile profile)
+    {
+        if (JudgePerformanceChange() is not { } verdict ||
+            verdict.Verdict == PerformanceChangeVerdict.AllowedVerdict)
+        {
+            return null;
+        }
+
+        PerformanceState current = _hardware.GetPerformanceState();
+        bool inUse =
+            current.Zone1Mode.PerformanceMode == profile.PerformanceMode &&
+            current.Zone2Mode.PerformanceMode == profile.PerformanceMode &&
+            (!profile.IsCustom ||
+             (current.CpuPerformanceLevel == profile.CpuLevel &&
+              current.GpuPerformanceLevel == profile.GpuLevel));
+
+        // What something else has set, and this session has not taken in yet, is judged like a
+        // change: taking it in is what could end the session.
+        return inUse && SessionKnows(Convert(current))
+            ? null
+            : PerformanceApplyResult.Refuse(
+                current,
+                profile,
+                PerformanceChangeJudge.DescribeRefusal(verdict));
     }
 
     public FanControlState GetFanState()
@@ -1350,9 +1441,9 @@ public sealed class BladeRuntime : IAsyncDisposable
         if (mode.IsOwnedManual)
         {
             // Owned, but possibly no longer in the mode the limits were derived for: 87/89/92
-            // in Balanced, 75/77/80 in Silent and Custom. A mode change from outside leaves the
-            // fan mode untouched, so ownership looks intact while the ladder carries on with
-            // limits that no longer describe the machine.
+            // in Balanced, 75/77/80 in Silent and in Custom with the GPU on Low. A mode change
+            // from outside leaves the fan mode untouched, so ownership looks intact while the
+            // ladder carries on with limits that no longer describe the machine.
             //
             // One direction of that is dangerous rather than merely wrong. Balanced to Silent
             // drops the real target from 87 to 75 while the ladder still holds 87-based
@@ -1411,6 +1502,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
 
         _performanceStateUncertain = true;
+        _uncertainAfterOwnChange = true;
         _nextWatchdog = _clock.MonotonicNow;
     }
 
@@ -1431,17 +1523,23 @@ public sealed class BladeRuntime : IAsyncDisposable
             _standaloneManualOriginal = applied;
         }
 
-        if (!SessionHoldsFans ||
-            (applied.Zone1PerformanceMode == _sessionPerformanceMode &&
-             applied.RestorationFingerprint == _controller!.OriginalState?.RestorationFingerprint))
+        if (!SessionHoldsFans || SessionKnows(applied))
         {
             return;
         }
 
-        _ = AdoptPerformanceState(applied.Zone1PerformanceMode, applied);
+        _ = AdoptPerformanceState(applied.Zone1PerformanceMode, applied, fromOutside: false);
     }
 
-    /// <summary>Takes in a performance change that something else made.</summary>
+    /// <summary>Whether the running session has taken in exactly this performance state.</summary>
+    private bool SessionKnows(ThermalMachineState state) =>
+        state.Zone1PerformanceMode == _sessionPerformanceMode &&
+        state.RestorationFingerprint == _controller!.OriginalState?.RestorationFingerprint;
+
+    /// <summary>
+    /// Takes in a performance change that something else made, or one of ours whose outcome is
+    /// not known.
+    /// </summary>
     /// <remarks>
     /// The watchdog's own read carries the mode but not the CPU and GPU levels, which a stop
     /// must also put back, so the full state is read once. If the two reads disagree about the
@@ -1463,8 +1561,13 @@ public sealed class BladeRuntime : IAsyncDisposable
 
         bool settled = state.ZonesAgree &&
             state.Zone1PerformanceMode == observed.Zone1PerformanceMode;
+        bool fromOutside = !_uncertainAfterOwnChange;
         _performanceStateUncertain = !settled;
-        return AdoptPerformanceState(observed.Zone1PerformanceMode, settled ? state : null);
+        _uncertainAfterOwnChange &= !settled;
+        return AdoptPerformanceState(
+            observed.Zone1PerformanceMode,
+            settled ? state : null,
+            fromOutside);
     }
 
     /// <summary>
@@ -1473,6 +1576,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <param name="current">The performance mode now in force.</param>
     /// <param name="state">
     /// The full state to restore on stop from now on, or null when it is not established.
+    /// </param>
+    /// <param name="fromOutside">
+    /// Whether something else made the change, and not a request to this runtime.
     /// </param>
     /// <remarks>
     /// <para>This used to hand off to firmware and latch an emergency. That was wrong twice
@@ -1489,8 +1595,16 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <para>It still fails closed. If the new mode does not qualify — an anchor nobody has
     /// validated, telemetry gone — there are no thresholds to run against and the fans go back to
     /// firmware, which is the one case that genuinely warrants a handoff.</para>
+    /// <para>After a change that was asked for here, one temperature that is too high to start
+    /// with, or missing, is not such a case. The change was let through on good readings, a
+    /// processor can jump to 90 C for a moment on an idle desktop, and the ladder answers heat
+    /// that lasts. Ending the session over a single reading would lock fan control right after a
+    /// press that was allowed.</para>
     /// </remarks>
-    private bool AdoptPerformanceState(RazerPerformanceMode current, ThermalMachineState? state)
+    private bool AdoptPerformanceState(
+        RazerPerformanceMode current,
+        ThermalMachineState? state,
+        bool fromOutside)
     {
         string change = _sessionPerformanceMode is { } previous && previous != current
             ? $"Performance mode changed from {previous} to {current}"
@@ -1506,15 +1620,23 @@ public sealed class BladeRuntime : IAsyncDisposable
                 : $"Stopping will restore the state from before the change: {rejection}.";
         }
 
-        if (!TryDiscoverGpuLimits(change, out GpuThermalLimits? discovered, out string reasons))
+        if (!TryDiscoverGpuLimits(change, out ThermalOwnershipQualification? look))
         {
             return false;
         }
 
-        if (discovered is null || reasons.Length > 0)
+        _lastChangeCameFromOutside = fromOutside;
+        if (CarriesOnWithoutGpuTemperature(look, $"{change}. {restoration}"))
+        {
+            return true;
+        }
+
+        if (look.GpuThermalLimits is not { } discovered ||
+            !(look.ThermalOwnershipReady || (!fromOutside && OnlyReadingsFail(look))))
         {
             return EmergencyHandoff(
-                $"{change}, and the new state does not qualify for thermal ownership: {reasons}");
+                $"{change}, and the new state does not qualify for thermal ownership: " +
+                string.Join(" ", look.Reasons));
         }
 
         TightenGpuLimits(discovered);
@@ -1535,25 +1657,29 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// A discovery that finds no limits hands off like any other. One that finds limits while the
     /// machine is too hot to <i>start</i> a session does not: the running ladder is already
     /// answering that heat, under the stricter limits, and confirmation simply waits. If the
-    /// ladder already uses the limits that were found, there is nothing to wait for.
+    /// ladder already uses the limits that were found, there is nothing to wait for. One that
+    /// finds none because the GPU temperature is missing is asked once more.
     /// </remarks>
     private bool ConfirmGpuLimits()
     {
         const string Confirmation = "GPU thermal limits were being confirmed";
-        if (!TryDiscoverGpuLimits(
-                Confirmation,
-                out GpuThermalLimits? discovered,
-                out string reasons))
+        if (!TryDiscoverGpuLimits(Confirmation, out ThermalOwnershipQualification? look))
         {
             return false;
         }
 
-        if (discovered is null)
+        if (CarriesOnWithoutGpuTemperature(look, $"{Confirmation}."))
         {
-            return EmergencyHandoff($"{Confirmation} and are no longer available: {reasons}");
+            return true;
         }
 
-        bool mayAdopt = reasons.Length == 0 || discovered == _sessionGpuLimits;
+        if (look.GpuThermalLimits is not { } discovered)
+        {
+            return EmergencyHandoff(
+                $"{Confirmation} and are no longer available: {string.Join(" ", look.Reasons)}");
+        }
+
+        bool mayAdopt = look.ThermalOwnershipReady || discovered == _sessionGpuLimits;
         if (!mayAdopt || discovered != _unconfirmedGpuLimits)
         {
             TightenGpuLimits(discovered);
@@ -1571,31 +1697,103 @@ public sealed class BladeRuntime : IAsyncDisposable
         return true;
     }
 
-    /// <summary>Runs a full qualification and reports the limits it found.</summary>
-    /// <param name="reasons">Why the machine does not qualify, or empty when it does.</param>
+    /// <summary>
+    /// Goes on under the lowest limits known for the part when a look found none only because the
+    /// GPU temperature was missing, and has the driver asked again later.
+    /// </summary>
+    /// <remarks>
+    /// <para>The limits are derived from that temperature, so a single reading that fails takes
+    /// them along. That is not a mode with limits nobody knows. The control loop puts up with a
+    /// single missing reading as well, and with the lowest limits it acts early, never late.</para>
+    /// <para>Once. A second such look in a row leaves nothing to go by, and the session ends. So
+    /// does the first one after a change that something else made, and one on a part whose
+    /// lowest limits are not known.</para>
+    /// </remarks>
+    private bool CarriesOnWithoutGpuTemperature(
+        ThermalOwnershipQualification look,
+        string context)
+    {
+        if (look.GpuThermalLimits is not null)
+        {
+            _lastLookMissedTheGpuTemperature = false;
+            return false;
+        }
+
+        // Judged at the time of the reading, so that a slow driver does not make it look missing.
+        bool missing = look.Sample is { } sample &&
+            !TelemetryHealthEvaluator.EvaluateGpuTemperatureIntegrity(
+                sample.GpuTemperatureCelsius,
+                sample.Timestamp).IsHealthy;
+        if (!missing || _lastLookMissedTheGpuTemperature || _lastChangeCameFromOutside ||
+            !OnlyReadingsFail(look) || LowestKnownGpuLimits is not { } lowest)
+        {
+            return false;
+        }
+
+        _lastLookMissedTheGpuTemperature = true;
+        TightenGpuLimits(lowest);
+        AddEvent((sequence, timestamp) => new RecoveryResultEvent(
+            sequence,
+            timestamp,
+            $"{context} The GPU temperature could not be read, so its thermal limits are not " +
+            $"known. In force until they are: {_sessionGpuLimits!.Describe()}. " +
+            "The session continues.",
+            true));
+        return true;
+    }
+
+    /// <summary>
+    /// Whether nothing but temperatures, and the limits that rest on one, can keep this look from
+    /// qualifying.
+    /// </summary>
+    private static bool OnlyReadingsFail(ThermalOwnershipQualification look) =>
+        look.CpuProviderProvenanceSafe &&
+        look.GpuSelectionDeterministic &&
+        look.RazerHidAvailable;
+
+    /// <summary>Runs a full qualification, whose reading counts like one of the loop.</summary>
     /// <returns>False when the attempt threw and the fans have been handed back.</returns>
     private bool TryDiscoverGpuLimits(
         string context,
-        out GpuThermalLimits? limits,
-        out string reasons)
+        [NotNullWhen(true)] out ThermalOwnershipQualification? look)
     {
         try
         {
-            ThermalOwnershipQualification qualification =
-                _controlTelemetry.QualifyThermalOwnership();
-            limits = qualification.GpuThermalLimits;
-            reasons = qualification.ThermalOwnershipReady
-                ? string.Empty
-                : string.Join(" ", qualification.Reasons);
+            look = _controlTelemetry.QualifyThermalOwnership();
+            if (look.Sample is { } sample)
+            {
+                _changeJudge.Add(sample, _clock.UtcNow, _clock.MonotonicNow);
+            }
+
             return true;
         }
         catch (Exception exception)
         {
-            limits = null;
-            reasons = exception.Message;
-            return EmergencyHandoff($"{context}, and discovery failed: {exception.Message}");
+            look = null;
+            _ = EmergencyHandoff($"{context}, and discovery failed: {exception.Message}");
+            return false;
         }
     }
+
+    /// <summary>
+    /// The lowest limits this part is known to run under in any mode, or null when nobody has
+    /// looked.
+    /// </summary>
+    private GpuThermalLimits? LowestKnownGpuLimits => ValidatedGpuThermalSignatures.StrictestFor(
+        _controlTelemetry.Capabilities.SelectedGpu?.Name);
+
+    /// <summary>These limits, or the lowest known ones at every rung where those are lower.</summary>
+    private GpuThermalLimits StricterWithLowestKnown(GpuThermalLimits limits) =>
+        LowestKnownGpuLimits is { } lowest
+            ? GpuThermalLimits.Stricter(limits, lowest)
+            : limits;
+
+    /// <summary>The limits a session begins with, given what the driver reports.</summary>
+    /// <remarks>See <see cref="HoldStartingLimitsUntilConfirmed"/> for the reasons.</remarks>
+    private GpuThermalLimits StartingGpuLimits(
+        RazerPerformanceMode? mode,
+        GpuThermalLimits discovered) =>
+        mode == RazerPerformanceMode.Balanced ? discovered : StricterWithLowestKnown(discovered);
 
     /// <summary>
     /// Treats the discovery a session started from as unconfirmed, like one after a change.
@@ -1613,13 +1811,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     private void HoldStartingLimitsUntilConfirmed(GpuThermalLimits discovered)
     {
         TightenGpuLimits(discovered);
-        if (_sessionPerformanceMode != RazerPerformanceMode.Balanced &&
-            ValidatedGpuThermalSignatures.StrictestFor(
-                _controlTelemetry.Capabilities.SelectedGpu?.Name) is { } strictest)
-        {
-            _sessionGpuLimits = GpuThermalLimits.Stricter(discovered, strictest);
-            _controller!.AdoptGpuThermalLimits(_sessionGpuLimits);
-        }
+        _sessionGpuLimits = StartingGpuLimits(_sessionPerformanceMode, discovered);
+        _controller!.AdoptGpuThermalLimits(_sessionGpuLimits);
     }
 
     /// <summary>
@@ -1699,6 +1892,7 @@ public sealed class BladeRuntime : IAsyncDisposable
 
     private void OnTelemetrySample(ThermalTelemetrySample sample, TimeSpan duration)
     {
+        _changeJudge.Add(sample, _clock.UtcNow, _clock.MonotonicNow);
         string message =
             $"CPU {FormatMetric(sample.CpuPackageTemperatureCelsius)}; " +
             $"GPU {FormatMetric(sample.GpuTemperatureCelsius)}; " +

@@ -53,6 +53,7 @@ public sealed class ThermalRuntimeController
     private readonly IThermalControlDevice _control;
     private readonly IThermalClock _clock;
     private readonly ThermalDecisionEngine _engine;
+    private readonly Func<RazerPerformanceMode, GpuThermalLimits>? _startingGpuLimits;
 
     private readonly List<ThermalMachineState> _restorationCaptures = [];
     private readonly Queue<ThermalDecision> _decisions = [];
@@ -63,14 +64,20 @@ public sealed class ThermalRuntimeController
     private bool _autoAttempted;
     private bool _restoreAttempted;
 
+    /// <param name="startingGpuLimits">
+    /// The GPU limits a session begins with in a performance mode. A start is refused at or above
+    /// the first of them. Null leaves that check out.
+    /// </param>
     public ThermalRuntimeController(
         ITelemetryProvider telemetry,
         IThermalControlDevice control,
         ThermalProfile profile,
         ThermalPolicy? policy = null,
         IThermalClock? clock = null,
-        int historyCapacity = DefaultHistoryCapacity)
+        int historyCapacity = DefaultHistoryCapacity,
+        Func<RazerPerformanceMode, GpuThermalLimits>? startingGpuLimits = null)
     {
+        _startingGpuLimits = startingGpuLimits;
         _telemetry = telemetry ?? throw new ArgumentNullException(nameof(telemetry));
         _control = control ?? throw new ArgumentNullException(nameof(control));
         _clock = clock ?? new SystemThermalClock();
@@ -261,6 +268,21 @@ public sealed class ThermalRuntimeController
             throw new ThermalPreflightException(
                 $"Original performance state cannot be restored safely: " +
                 $"{restorationRejection}. No SET was sent.");
+        }
+
+        // A session begins with both fans at 3000 RPM and gives them full speed only with its
+        // first cycle. A GPU that already needs full speed under the limits that count at first
+        // could end the session within seconds, and that locks fan control. Those limits depend
+        // on the mode, which is known only now.
+        double gpuTemperature = qualification.GpuTemperatureCelsius.Value!.Value;
+        RazerPerformanceMode startingMode = OriginalState.Zone1PerformanceMode;
+        if (_startingGpuLimits?.Invoke(startingMode) is { } startingLimits &&
+            gpuTemperature >= startingLimits.CriticalCoolingCelsius)
+        {
+            throw new ThermalPreflightException(
+                $"GPU core temperature is {gpuTemperature:F1} C. With the limits that count now, " +
+                $"a start in {startingMode} works below " +
+                $"{startingLimits.CriticalCoolingCelsius:F0} C. No SET was sent.");
         }
 
         // Step 6: the single authoritative fan-ownership gate, and the last meaningful

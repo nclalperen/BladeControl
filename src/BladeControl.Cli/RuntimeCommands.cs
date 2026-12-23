@@ -172,12 +172,17 @@ internal static partial class Program
 
             // The request succeeding only means the service answered. Whether the firmware took
             // the change is in the answer.
-            string? failure = applied.Succeeded
-                ? DescribeFailure(ReadRuntimeData<RuntimePerformanceResult>(applied))
+            RuntimePerformanceResult? result = applied.Succeeded
+                ? ReadRuntimeData<RuntimePerformanceResult>(applied)
+                : null;
+            string? failure = result is not null
+                ? DescribeFailure(result)
                 : applied.Error ?? "The service gave no reason.";
             if (failure is not null)
             {
-                error.WriteLine($"Performance apply failed: {failure}");
+                error.WriteLine(result?.Outcome is "Refused"
+                    ? $"Performance change refused: {failure}"
+                    : $"Performance apply failed: {failure}");
             }
 
             // A change made while Dynamic runs can be taken and still end it, when the GPU's

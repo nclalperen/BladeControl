@@ -479,6 +479,19 @@ public sealed class PerformanceChangeRefusalTests
         Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State, "Three.");
     }
 
+    /// <summary>Only temperatures are let off once, not the way to give the fans back.</summary>
+    [TestMethod]
+    public async Task AnythingElseThatFailsInTheLookAfterAChangeStillEndsDynamic()
+    {
+        await using Rig rig = Rig.Running(OnBalanced);
+        await rig.RunFor(1);
+        rig.Telemetry.RazerHidAvailable = false;
+
+        _ = await rig.Ask("Silent");
+
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+    }
+
     [TestMethod]
     public async Task AHotCpuInTheLookAfterAChangeFromOutsideStillEndsDynamic()
     {
