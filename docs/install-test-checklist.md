@@ -226,10 +226,23 @@ What people download is the file that was tested here, not a new build of it. Th
 5. Put the tag `v<version>` on exactly that commit and push the tag. A merge makes another commit,
    which has no release build. The tag's run builds nothing: it makes a draft from the files of step 2.
 6. Read the draft, compare the checksum once more, finish the text, and publish by hand.
+7. Give the work branch the next number in `Directory.Build.props`: the release's number, last place
+   one up, with the suffix `test`. If its number is already higher, leave it.
 
 If anything has to change, begin again at step 1. Start **build** only once per commit: a tag takes the
-newest green one. The files are kept for 90 days. "Start the release build on this commit first."
-means that step 2 is missing for this commit, was not green, or is older than that.
+newest green one. The files are kept for 90 days.
+
+**Do not re-run a green build** ("Re-run all jobs"). That makes a new installer under the same run,
+and nothing warns about it: what is published would then not be what you tested.
+
+**"Start the release build on this commit first."** means that step 2 is missing for this commit, is
+still running, was not green, or is older than 90 days. If it is still running, wait for it and do not
+start another.
+
+**If the tag's run is red**, nothing is public, and unless its last step, "Create draft release",
+failed, there is no draft either. Do not move the tag. If the run shows the sentence above, get the
+build of that commit green, starting it as in step 2 if there is none (if the branch has moved on,
+choose the tag instead of the branch). Test its file as in step 3, then re-run the tag's run.
 
 ## Recording results
 

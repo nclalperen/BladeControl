@@ -88,7 +88,7 @@ BladeControl $version
 
 What is new: see the $changes.
 
-**Validated hardware:** Razer Blade 16 (RZ09-0483). Other models are unvalidated.
+BladeControl works only on the Razer Blade 16 (2023), RZ09-0483. The service accepts no other model.
 BladeControl is not a Razer product.
 
 ### Install
