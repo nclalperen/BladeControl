@@ -260,7 +260,10 @@ public sealed class ViewModelPolicyTests
                 "Stopping" => "Session telemetry · session stopping",
                 _ => "Last session telemetry"
             });
-            Assert.AreEqual("Healthy", telemetry.Value, state);
+            Assert.AreEqual(
+                state is "Starting" or "Stopping" ? "Healthy" : "Session over",
+                telemetry.Value,
+                state);
             Assert.AreEqual(StatusTone.Muted, telemetry.Tone, state);
             Assert.AreEqual(StatusTone.Muted, diagnostics.Row("Last watchdog fan mode").Tone, state);
         }
@@ -550,7 +553,7 @@ public sealed class ViewModelPolicyTests
         Assert.AreEqual(Display.Unavailable, shell.FansThermal.EffectiveFanTarget);
         StringAssert.Contains(shell.Row("Reported fan state").Value, Display.FirmwareFanValue(4_200));
         Assert.AreEqual("not known", compact.FanCaption);
-        Assert.AreEqual("Stopped · no Dynamic session", compact.FooterText);
+        Assert.AreEqual("Not known who controls the fans", compact.FooterText);
 
         DiagnosticItem runtime = shell.Diagnostics.Runtime.Items.Single(item =>
             item.Label == "Runtime state");

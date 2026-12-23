@@ -492,7 +492,13 @@ internal static class Program
                 };
             }
 
-            fake.Status = fake.Status with { LatestAuthoritativeTelemetry = fake.TelemetrySample };
+            fake.Status = fake.Status with
+            {
+                LatestAuthoritativeTelemetry = fake.TelemetrySample,
+                TelemetryHealth = scenario.HasOldReadings
+                    ? RuntimeUiSampleData.StaleTelemetry
+                    : fake.Status.TelemetryHealth
+            };
             if (fake.Status.State == "Running" && fake.IsOnline)
             {
                 fake.AppendDecision(
