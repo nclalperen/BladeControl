@@ -492,6 +492,25 @@ public sealed class PerformanceChangeDuringSessionTests
         await rig.AssertLimitsInForceAre(Balanced);
     }
 
+    /// <summary>
+    /// A look takes time, so less than five seconds lie between its end and the next check. That
+    /// must not leave the check after a slip out.
+    /// </summary>
+    [TestMethod]
+    public async Task ASlipAtAConfirmationIsAskedAgainAtTheVeryNextCheck()
+    {
+        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        List<string> lines = rig.CollectSlipLines();
+        rig.Telemetry.WorkDuration = TimeSpan.FromMilliseconds(400);
+        rig.Telemetry.GpuThermalLimits = null;
+
+        // A little over twelve seconds: the checks at five and at ten, not the one at fifteen.
+        await rig.Runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 24);
+
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(2, lines.Count);
+    }
+
     [TestMethod]
     public async Task TheThirdLookInARowWithoutLimitsEndsTheSession()
     {
