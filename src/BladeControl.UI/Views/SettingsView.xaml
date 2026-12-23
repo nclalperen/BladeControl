@@ -1,6 +1,7 @@
 <UserControl x:Class="BladeControl.UI.Views.SettingsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:BladeControl.UI.Controls"
              AutomationProperties.Name="{Binding Title}"
              Background="Transparent">
     <StackPanel>
@@ -16,6 +17,7 @@
                            Margin="{StaticResource ValueCaptionMargin}"
                            Style="{StaticResource CaptionTextStyle}" />
                 <ComboBox AutomationProperties.Name="Launch mode"
+                          controls:WheelThrough.IsOn="True"
                           Width="220"
                           HorizontalAlignment="Left"
                           Margin="{StaticResource LabelValueMargin}"
@@ -39,6 +41,7 @@
                            Margin="{StaticResource ValueCaptionMargin}"
                            Style="{StaticResource CaptionTextStyle}" />
                 <ComboBox AutomationProperties.Name="Compact close"
+                          controls:WheelThrough.IsOn="True"
                           Width="220"
                           HorizontalAlignment="Left"
                           Margin="{StaticResource LabelValueMargin}"

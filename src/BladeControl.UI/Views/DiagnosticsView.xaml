@@ -90,6 +90,7 @@
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                         <ComboBox ItemsSource="{Binding EventKinds}"
                                   AutomationProperties.Name="Show events of kind"
+                                  controls:WheelThrough.IsOn="True"
                                   SelectedItem="{Binding SelectedKind, Mode=TwoWay}"
                                   MinWidth="150"
                                   Margin="0,0,8,0" />

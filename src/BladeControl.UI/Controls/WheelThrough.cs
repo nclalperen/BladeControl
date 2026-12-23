@@ -6,8 +6,9 @@ using System.Windows.Media;
 namespace BladeControl.UI.Controls;
 
 /// <summary>
-/// A list that scrolls by itself inside something that scrolls too. Once it is at its end the mouse
-/// wheel moves what is around it; without this it would stop there.
+/// A list or a drop-down inside something that scrolls. Once the list is at its end the mouse wheel
+/// moves what is around it; without this it would stop there. A closed drop-down never takes the
+/// wheel, because WPF would change the choice with it. An open one keeps it for its own list.
 /// </summary>
 public static class WheelThrough
 {
@@ -47,6 +48,11 @@ public static class WheelThrough
 
     private static void OnWheel(object sender, MouseWheelEventArgs args)
     {
+        if (sender is ComboBox { IsDropDownOpen: true })
+        {
+            return;
+        }
+
         var list = (UIElement)sender;
         ScrollViewer? inner = ScrollerIn(list);
         bool moves = inner is not null &&

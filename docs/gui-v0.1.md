@@ -34,13 +34,14 @@ curves, performance/fan applies, and thermal-session start/stop. Diagnostics is 
 and there is no raw, force, unsafe, or debug-console surface.
 
 The GUI presents two surfaces over one shell. The compact daily-use control panel is the
-default; the application with the pages described below is the full window. Both
+default; the application with the sheet described below is the full window. Both
 share a single `ShellViewModel`, a single `RuntimeConnection`, and therefore a single
 polling loop — see [Compact control panel](#compact-control-panel).
 
-The full window has four pages, with their names at the top: Curve, Charts, Diagnostics, and
-Settings. On its right side, beside every page, is the same control panel as in the small window.
-Every control for the fans, the modes and the levels is there and nowhere else. Its
+The full window is one long sheet that scrolls, with four places under each other: Curve, Charts,
+Diagnostics, and Settings. Their names are at the top; each brings its place into view. On the right
+side is the same control panel as in the small window. The names, the first line and the panel never
+scroll away. Every control for the fans, the modes and the levels is there and nowhere else. Its
 near-black/charcoal theme uses restrained green accents, rounded cards, and distinct good, warning, danger, selected, pending, and disabled
 states. The window opens at 1400 x 940 the first time, or as large as the
 free part of its screen, and after that at the size and place it had last. It resizes down to
@@ -55,7 +56,7 @@ The UI is usable when Runtime Core is absent:
 - While online, one cancellable polling loop starts a cycle at approximately 500-ms
   cadence. Status and provider-only telemetry are refreshed each cycle and events
   approximately every second. Performance/fan state and doctor qualification are read
-  after connection or reconnection, after relevant commands, or by an explicit page
+  after connection or reconnection, after relevant commands, or by an explicit
   refresh; performance/fan state also when the runtime reports a performance change or a
   session ends.
 - While the small panel or the full window is open on the screen and the runtime is
@@ -114,14 +115,17 @@ visible rather than being hidden.
 - **Fixed ignores temperature.** While Fixed is chosen, the panel says
   that it does not watch temperature and that the laptop's own slowdown and shutdown protection
   still works. While it is in force, or may be, the first line says so.
+- **In an emergency, a fault or with the service lost, "What to do" stands beside the first line** of
+  the full window, in the same color and height, with the steps to take. It names Stop Dynamic only
+  after a fault in which the service would try the handover again. It does not scroll away.
 - **After an emergency, the only advice is to restart Windows.** The runtime refuses fan and
   performance changes until its service restarts. The message says "Too hot" only when the runtime
   reported heat; lost readings and other safety stops are named as such. When the runtime could not
   verify the return to firmware Auto, the message says BladeControl cannot confirm who controls the
   fans.
 - **A failed command says what did not happen, what the laptop is on, and the runtime's reason word
-  for word.** It is red on every page. The cooling choice returns to what the runtime reports. The
-  small panel leaves the reason out; its "Why?" opens the page that has it.
+  for word.** It is red, and stays above the sheet. The cooling choice returns to what the runtime reports. The
+  small panel leaves the reason out; its "Why?" opens the full window, which has it.
 - **A change that ends Dynamic is an error too, although it was applied.** The new mode has to
   qualify like a new session, so on a laptop that is too warm the service takes the change, hands the
   fans back and locks. That can also come a second later, when the laptop is above the new mode's
@@ -136,11 +140,22 @@ visible rather than being hidden.
   and has no frame.
 - **Without a connection, BladeControl says it cannot tell who controls the fans.**
 
-## Pages
+## The sheet and the panel
 
-The pages show; the panel beside them changes. The whole text of a result that the panel shows in a
-few words is above every page. An older settings file can name a page that is gone, such as
-Dashboard; the window then opens on Curve.
+The sheet shows; the panel beside it changes. The whole text of a result that the panel shows in a
+few words is above the sheet.
+
+A name at the top, or Diagnostics or Settings in the panel, brings its place into view, with the
+mouse and the keyboard. The marked name follows the scrolling. At 1400 x 940 the curve and all four
+charts are in view without scrolling. In an emergency, a fault or with the service lost, the charts
+come first and the curve after them.
+
+A chart out of view does not draw, and shows the newest readings once it is back. Diagnostics is read
+again when it comes into view. The mouse wheel scrolls the sheet also over a closed drop-down, which
+it never changes, and over a list that is at its end.
+
+An older settings file can name a page that is gone, such as Dashboard; the window then opens on
+Curve.
 
 ### Performance
 
@@ -187,7 +202,7 @@ The panel separates three cooling concepts:
 
 ### Curve
 
-The page draws the CPU and GPU curves as the service gave them, never the local edits, and says
+It draws the CPU and GPU curves as the service gave them, never the local edits, and says
 whether they are in use. While Dynamic runs the lines are thick, two rows say from where on the fans
 run at full speed and where the laptop takes over, and a dot marks what is asked for now. The speed,
 the dot and the sentence come from the service's latest `ThermalDecision` event; without one that is
@@ -195,8 +210,8 @@ less than three seconds old there is no dot. In every other state the lines are 
 gone. With Fixed in use a flat line shows the speed that ignores the temperature.
 
 **Curve points** opens the table, also after an emergency and without the service. The editor in it
-loads Runtime Core's immutable `default` CPU/GPU document as soon as the service answers, whichever
-page is open, and supports local point editing, add/remove, validation, reload, and JSON copy. Each
+loads Runtime Core's immutable `default` CPU/GPU document as soon as the service answers, whatever
+is in view, and supports local point editing, add/remove, validation, reload, and JSON copy. Each
 CPU and GPU curve requires at least two points, temperatures strictly increase and remain above
 0 C and below 120 C, RPM never decreases, and dynamic targets are 3000-5000 RPM in
 100-RPM increments.
@@ -211,7 +226,7 @@ Physical fan RPM, or Tachometer. Runtime Core's commanded value is labelled Fan 
 
 ### Charts
 
-The Charts page renders lightweight real-time charts from IPC samples only:
+Charts renders lightweight real-time charts from IPC samples only:
 
 - CPU package and GPU temperature;
 - effective fan target;
@@ -222,8 +237,9 @@ History is an in-memory fixed-capacity ring sized for approximately two samples 
 second and at most 120 seconds. The user can select a 60- or 120-second window and clear
 the history. The compact panel keeps 120 seconds of its own whatever is selected here, and Clear
 empties both. Duplicate or out-of-order timestamps are ignored, unavailable metrics become
-gaps, and the page identifies authoritative thermal-session, provider-only, and explicit
-diagnostic-snapshot sources. Nothing is written to disk, no history grows without bound,
+gaps, and a line above the charts identifies authoritative thermal-session, provider-only, and explicit
+diagnostic-snapshot sources. A line marks the moment of an emergency while it is still on the
+charts. Nothing is written to disk, no history grows without bound,
 and offline/stale data pauses with an explicit label.
 
 ### Diagnostics
@@ -321,7 +337,7 @@ panel, not the tray:
 - Start/Stop Dynamic Cooling (one entry reflecting the current session);
 - Exit.
 
-The state-changing tray entries use the same gates and commands as the pages. With
+The state-changing tray entries use the same gates and commands as the panel. With
 **Close to notification area** enabled (the default), closing the full window hides it
 and returns to the compact panel while the runtime continues independently. When disabled,
 closing the window exits the UI. Closing the compact panel follows `CompactCloseBehavior`.
@@ -343,9 +359,9 @@ UI-only preferences are stored as version-2 JSON at:
 %LocalAppData%\BladeControl\ui-settings.json
 ```
 
-The file contains the full window's width, height, place and maximized state, selected page, close-to-tray
+The file contains the full window's width, height, place and maximized state, selected place, close-to-tray
 preference, the 60/120-second monitoring range, `LaunchMode` (Compact or Full), and
-`CompactCloseBehavior` (Hide or Exit). The Settings page of the full window changes the last two,
+`CompactCloseBehavior` (Hide or Exit). Settings in the full window changes the last two,
 the close-to-tray preference and the start with Windows. Defaults are 1400 x 940, Curve, close to tray
 enabled, a 120-second graph window, `LaunchMode = Compact`, and
 `CompactCloseBehavior = Hide`. A size saved before file version 4 is dropped once, so that it does
