@@ -11,6 +11,17 @@ next cycle starts immediately and the lateness/overrun metrics are recorded. The
 watchdog reads only `0x0D82` for zones 1 and 2 every five seconds. In Custom it also asks NVML for the
 GPU thermal limits, and reads the whole state from the laptop only when they have changed.
 
+When a pause of the laptop ended Dynamic or Fixed and the laptop did not confirm that it has the fans,
+the task of the control loop goes on after its last cycle and repeats the stop, 2 seconds after the try
+before, for about 15 seconds. It also starts only for that, after a Stop, a start of Dynamic or a
+Firmware that the pause cut. There is still never more than one such task. Every press that may write
+ends it first or is refused, and the end of the service ends it. The rules are in
+[safety-model.md](safety-model.md).
+
+`RuntimeStatus` and its IPC form carry `DynamicEnding`, with `EndedAt` and `EndedBecause`, once
+BladeControl has ended Dynamic by itself without an emergency. The only word so far is `Pause`. It is
+null when the user ended Dynamic, and again after the next Dynamic, Fixed or Firmware that worked.
+
 The runtime publishes typed, bounded events and observes every exchange at the single
 `RazerClient` boundary. Its named pipe accepts strict, versioned JSON requests for the
 documented typed operations only. The pipe has an explicit access list (described in

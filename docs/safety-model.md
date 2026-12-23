@@ -23,7 +23,8 @@ back.
 Nobody watches in these cases:
 
 - fans that Fixed or Dynamic only *may* still hold, because the laptop did not confirm the last command.
-  The status says so. See *Fixed* below.
+  The status says so. See *Fixed* below. After a pause BladeControl tries for a short time to give
+  them back by itself.
 - a Fixed that was set with the command line tool (`fan apply fixed`) while the service is stopped.
 - fans that a crash of the service left in Manual, from Fixed or from Dynamic, until the service starts
   again and tries to give them back.
@@ -418,7 +419,8 @@ offers no Stop in `Stopped`.)
    `AStartThatCannotGiveASingleFanBackEndsFaulted`.)
 4. **One request is one try.** A failed write that was to give a fan back is not repeated in it. If
    that was the write for the first fan, the second fan is not tried. Another try comes only with a
-   new request such as Stop or Firmware, at the end of the service, or at its next start. After a Stop
+   new request such as Stop or Firmware, at the end of the service, or at its next start. The one
+   exception is a pause of the laptop, see rule 5. After a Stop
    whose handover failed the service is `Faulted`. The new try there is another Stop, which the app
    offers in that state.
    (`EachNewStopTriesAFailedHandoverOnceMore`, `AHandoverThatFailsInTheLoopEndsFaultedAndLocked`,
@@ -433,6 +435,10 @@ offers no Stop in `Stopped`.)
    pause ended Dynamic or Fixed, a new Stop goes on trying until the last answer of the laptop is both
    fans in Auto and both zones in one mode. That also covers a performance state that was put back in
    one zone only.
+   After a pause BladeControl also repeats that Stop by itself, every 2 seconds, until the laptop has
+   the fans or until 15 seconds after the ending or the last pause, whichever is later. It never does
+   so after an emergency, after an end by heat or after a change of the clock, and it never starts
+   Dynamic or Fixed again. See *A pause of the laptop does not lock*.
    (`EachNewStopTriesAFailedHandoverOnceMore`, `AStopTriesAgainAfterADynamicThatFailedToStart`,
    `TheEndOfTheServiceTriesOnceInAll`, `AFailedRestoreAfterAConfirmedHandoverIsNotTriedAgain`,
    `WithoutAnAnswerAfterAPauseEveryStopTriesAgain`, `AModeThatWasPutBackHalfwayIsRepairedByStop`,
@@ -552,8 +558,21 @@ These lock whatever pause there was:
 How it ends depends on the last answer of the laptop. If that is both fans in Auto and both zones in
 one mode, the state is `Stopped`, also when the performance state could not be put back; the event
 list then names it (`AModeThatCouldNotBePutBackIsNamedAndIsNoFault`). If not, the state is `Faulted`,
-without a lock, and each new Stop tries again (rule 5). The event list says how long BladeControl was
-interrupted. The same holds for a Stop of Dynamic that a pause cuts
+without a lock, and each new Stop tries again (rule 5). BladeControl tries by itself too: every 2
+seconds, and no longer than 15 seconds after the ending or the end of the last pause. A laptop that
+wakes for a second now and then gets a try each time
+(`ALaptopThatAnswersLateGetsItsFansBackWithoutAPress`,
+`ALaptopThatNeverAnswersEndsTheTriesAndALaterStopTriesAgain`,
+`AwakeForOneSecondInThirtyTheTriesGoOnInEachSlice`). Meanwhile the state stays `Faulted`, and a try
+of its own that fails does not change the reason. A Stop is one more try, and Dynamic, Fixed and
+Firmware are refused as in every fault
+(`APressBetweenTwoTriesIsRefusedAndTheTriesGoOn`,
+`AStopBetweenTwoTriesTriesAtOnceAndTheOthersGoOn`). The end of the service ends the tries with one more
+(`TheEndOfTheServiceIsOneMoreTryAndStartsNoLoop`). After real trouble nobody tries by itself
+(`AfterAnEmergencyNobodyTriesByItself`, `AfterAnEndByHeatNobodyTriesByItself`,
+`AfterAChangeOfTheClockNobodyTriesByItself`). The event list says how long BladeControl was
+interrupted, and the status says in `DynamicEnding` when and why BladeControl ended Dynamic by itself
+(`EveryStatusSaysWhenAndWhyAPauseEndedDynamic`). The same holds for a Stop of Dynamic that a pause cuts
 (`AStopThatIsCutLeavesNoFaultThatStopCannotClear`), for a Stop of Fixed, and for Firmware once both
 fans were read in Auto. A Firmware that a pause cuts before that leaves Fixed on, watched if the last
 answer was both fans in Manual, and Firmware or a Stop can be sent again
