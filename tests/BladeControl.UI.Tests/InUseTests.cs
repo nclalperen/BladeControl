@@ -789,7 +789,7 @@ public sealed class InUseTests
         FakeRuntimeUiClient client,
         bool emergency,
         bool stopWouldHandOver,
-        Guid? sessionId)
+        Guid? sessionId = null)
     {
         client.Status = RuntimeUiSampleData.Status(
             state: "Faulted",
