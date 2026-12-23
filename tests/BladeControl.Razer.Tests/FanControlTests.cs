@@ -206,6 +206,93 @@ public sealed class FanControlTests
         Assert.AreEqual(0, transport.Requests.Count);
     }
 
+    // --- Two speeds, while Fixed holds the fans --------------------------------------------------
+
+    [TestMethod]
+    public void FixedTargetsWriteEachFanItsOwnSpeedWithTheSameExchanges()
+    {
+        using var transport = CreateManualTransport(5000, 5000);
+        var client = new RazerClient(transport);
+
+        ThermalFanTargetResult result =
+            client.ApplyFixedFanTargets(new FanRpm(2000), new FanRpm(2600));
+
+        Assert.IsTrue(result.Succeeded, result.Message);
+        Assert.IsTrue(result.OwnershipAfterWrite!.IsOwnedManual);
+        AssertWriteSequence(
+            transport,
+            (0x01, 0x01, 0x14, 0x00),
+            (0x01, 0x02, 0x1A, 0x00));
+        CollectionAssert.AreEqual(
+            new ushort[]
+            {
+                0x0D82, 0x0D82, 0x0D01, 0x0D01, 0x0D81, 0x0D81, 0x0D82, 0x0D82
+            },
+            transport.Requests.Select(Combined).ToArray());
+    }
+
+    /// <summary>Choosing Fixed would take them again. Going back after heat may not.</summary>
+    [TestMethod]
+    public void FixedTargetsLeaveFansFoundInAutoAlone()
+    {
+        using var transport = CreateManualTransport(5000, 5000);
+        transport.Zone1FanMode = RazerFanMode.Auto;
+        transport.Zone2FanMode = RazerFanMode.Auto;
+        var client = new RazerClient(transport);
+
+        ThermalFanTargetResult result =
+            client.ApplyFixedFanTargets(new FanRpm(2000), new FanRpm(2600));
+
+        Assert.IsTrue(result.FansWereInAuto);
+        Assert.IsFalse(result.Succeeded);
+        Assert.IsFalse(result.AutoRecoveryAttempted);
+        Assert.IsTrue(result.OwnershipAfterWrite!.IsKnownAuto);
+        Assert.AreEqual(0, transport.WriteCount);
+    }
+
+    [TestMethod]
+    public void AMixedFanModeBeforeFixedTargetsIsAnError()
+    {
+        using var transport = CreateManualTransport(5000, 5000);
+        transport.Zone2FanMode = RazerFanMode.Auto;
+        var client = new RazerClient(transport);
+
+        Assert.ThrowsException<FanControlStateException>(
+            () => client.ApplyFixedFanTargets(new FanRpm(2000), new FanRpm(2600)));
+        Assert.AreEqual(0, transport.WriteCount);
+    }
+
+    /// <summary>
+    /// CPU Overclock cannot be written back, so handing the fans over after a failed write may not
+    /// leave it.
+    /// </summary>
+    [TestMethod]
+    public void AFailedFixedWriteHandsOverInTheSamePerformanceMode()
+    {
+        using var transport = new StatefulPerformanceTransport(
+            RazerPerformanceMode.Custom,
+            RazerCpuPerformanceLevel.Overclock,
+            RazerGpuPerformanceLevel.Low,
+            2000,
+            2600)
+        {
+            Zone1FanMode = RazerFanMode.Manual,
+            Zone2FanMode = RazerFanMode.Manual
+        };
+        transport.FailWriteNumbers.Add(1);
+        var client = new RazerClient(transport);
+
+        ThermalFanTargetResult result =
+            client.ApplyFixedFanTargets(FanRpm.Maximum, FanRpm.Maximum);
+
+        Assert.IsFalse(result.Succeeded);
+        Assert.IsTrue(result.AutoRecoveryAttempted);
+        Assert.IsTrue(result.AutoActive);
+        Assert.AreEqual(1, transport.WriteRequests.Count(IsFanRpmSet), "No retry.");
+        Assert.AreEqual(RazerPerformanceMode.Custom, transport.Zone1Mode);
+        Assert.AreEqual(RazerPerformanceMode.Custom, transport.Zone2Mode);
+    }
+
     [TestMethod]
     public void AutoToFixedOrdersModeThenFanWrites()
     {

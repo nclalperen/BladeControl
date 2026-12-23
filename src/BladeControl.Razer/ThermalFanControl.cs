@@ -261,6 +261,17 @@ public sealed partial class RazerClient
             exchanges);
     }
 
+    /// <summary>Not there yet: writes nothing.</summary>
+    internal ThermalFanTargetResult ApplyFixedFanTargets(FanRpm fan1, FanRpm fan2) => new(
+        false,
+        false,
+        false,
+        false,
+        $"Two speeds cannot be written yet: {fan1.Value}/{fan2.Value} RPM.",
+        null,
+        null,
+        []);
+
     /// <summary>
     /// Hands the fans back to firmware after a failed target write.
     /// </summary>
