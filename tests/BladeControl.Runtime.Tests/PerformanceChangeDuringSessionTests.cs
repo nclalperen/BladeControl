@@ -703,6 +703,7 @@ public sealed class PerformanceChangeDuringSessionTests
         rig.Telemetry.GpuThermalLimits = limits;
         await rig.RunFor(20);
         Assert.AreEqual(2 + slips, rig.Telemetry.QualificationReads, "The next good one confirms.");
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
         await rig.AssertLimitsInForceAre(silent ? Silent : Balanced);
     }
 
@@ -766,6 +767,7 @@ public sealed class PerformanceChangeDuringSessionTests
         rig.Telemetry.GpuThermalLimits = Known(toSilent).Limits;
         await rig.RunFor(20);
         Assert.AreEqual(4 + slips, rig.Telemetry.QualificationReads, "The next good one confirms.");
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
         await rig.AssertLimitsInForceAre(toSilent ? Silent : Balanced);
     }
 
@@ -807,6 +809,44 @@ public sealed class PerformanceChangeDuringSessionTests
         Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
 
         await rig.AssertLimitsInForceAre(Silent);
+    }
+
+    /// <summary>
+    /// The driver was late and still named the higher limits after the change. In Silent only the
+    /// strictest are right, so a slip puts them in force. In Custom the high ones may be right.
+    /// </summary>
+    [TestMethod]
+    [DataRow(true, true, DisplayName = "Silent, chosen in BladeControl")]
+    [DataRow(true, false, DisplayName = "Silent, chosen outside")]
+    [DataRow(false, true, DisplayName = "Custom with GPU High")]
+    public async Task ASlipWhileAChangeIsConfirmedPutsTheStrictestInForceOnlyInSilent(
+        bool toSilent,
+        bool throughRuntime)
+    {
+        await using Rig rig = await ConfirmedInCustom(gpuHigh: true);
+        if (toSilent)
+        {
+            rig.Change(toSilent: true, throughRuntime, Known(silent: false).Limits);
+        }
+        else
+        {
+            Assert.IsTrue(rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Custom(
+                RazerCpuPerformanceLevel.Medium,
+                RazerGpuPerformanceLevel.High)).Succeeded);
+        }
+
+        await rig.RunUntilLooks(3);
+        rig.AssertStatusNames(Balanced);
+        rig.Telemetry.GpuThermalLimits = null;
+        await rig.RunUntilLooks(4);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        rig.AssertStatusNames(toSilent ? Silent : Balanced);
+
+        rig.Telemetry.GpuThermalLimits = Known(toSilent).Limits;
+        await rig.RunFor(5);
+        Assert.AreEqual(5, rig.Telemetry.QualificationReads);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        rig.AssertStatusNames(toSilent ? Silent : Balanced);
     }
 
     /// <summary>
@@ -946,7 +986,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [DataRow(false, 2, DisplayName = "GPU at 82 C, twice")]
     public async Task ASlipWhileAChangeIsConfirmedOnAHotLaptopOnlyAsksAgain(bool cpu, int slips)
     {
-        await using Rig rig = await ConfirmedInCustomWithGpuHigh();
+        await using Rig rig = await ConfirmedInCustom(gpuHigh: true);
         GpuThermalLimits limits = Known(silent: false).Limits;
         rig.Change(toSilent: false, throughRuntime: true, limits);
         rig.Heat(cpu);
@@ -993,7 +1033,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [DataRow(false, false, DisplayName = "outside, GPU at 82 C")]
     public async Task ASlipRightAfterAChangeTreatsHeatAsGoodLimitsDo(bool throughRuntime, bool cpu)
     {
-        await using Rig rig = await ConfirmedInCustomWithGpuHigh();
+        await using Rig rig = await ConfirmedInCustom(gpuHigh: true);
         rig.OnlyDuringLooks(looking =>
         {
             rig.Telemetry.FixedCpuTemperature = looking && cpu ? 92 : 50;
@@ -1019,7 +1059,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [DataRow(false, 2, DisplayName = "outside, twice")]
     public async Task ASlipOnAChangeToBalancedKeepsTheLimitsInForce(bool throughRuntime, int slips)
     {
-        await using Rig rig = await ConfirmedInCustomWithGpuHigh();
+        await using Rig rig = await ConfirmedInCustom(gpuHigh: true);
         // From 75 C on a change made here is refused. The card gets warmer right after it.
         rig.Telemetry.FixedGpuTemperature = throughRuntime ? 74 : 78;
         rig.Change(toSilent: false, throughRuntime, limits: null);
@@ -1034,6 +1074,79 @@ public sealed class PerformanceChangeDuringSessionTests
         await rig.RunFor(20);
         Assert.AreEqual(3 + slips, rig.Telemetry.QualificationReads, "The next good one confirms.");
         await rig.AssertLimitsInForceAre(Balanced);
+    }
+
+    /// <summary>
+    /// The regular check saw Balanced, and the read of the whole state right after it something
+    /// else. Then it is not known to be Balanced, and the limits in force may be too high.
+    /// </summary>
+    [TestMethod]
+    public async Task ASlipWhileTheModeIsStillMovingCountsTheStrictest()
+    {
+        await using Rig rig = await ConfirmedInCustom(gpuHigh: true);
+        rig.SetMode(RazerPerformanceMode.Balanced);
+        int third = rig.Transport.Requests.Count + 3;
+        rig.Transport.AfterRequest = _ =>
+        {
+            // The check reads two halves, and then the full state is read.
+            if (rig.Transport.Requests.Count == third)
+            {
+                rig.SetMode(RazerPerformanceMode.Silent);
+            }
+        };
+        rig.Telemetry.GpuThermalLimits = null;
+        await rig.RunUntilLooks(3);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        rig.AssertStatusNames(Silent);
+
+        rig.Telemetry.GpuThermalLimits = Known(silent: true).Limits;
+        await rig.RunFor(16);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        await rig.AssertLimitsInForceAre(Silent);
+    }
+
+    /// <summary>
+    /// The mode stays Custom. A level chosen here is looked at like a mode. One from outside shows
+    /// only when the driver names other limits, and until then nothing changes.
+    /// </summary>
+    [TestMethod]
+    [DataRow(true, true, 1, DisplayName = "to GPU High in BladeControl, once")]
+    [DataRow(true, true, 2, DisplayName = "to GPU High in BladeControl, twice")]
+    [DataRow(true, false, 1, DisplayName = "to GPU High outside, once")]
+    [DataRow(true, false, 2, DisplayName = "to GPU High outside, twice")]
+    [DataRow(false, true, 1, DisplayName = "to GPU Low in BladeControl, once")]
+    [DataRow(false, true, 2, DisplayName = "to GPU Low in BladeControl, twice")]
+    [DataRow(false, false, 1, DisplayName = "to GPU Low outside, once")]
+    [DataRow(false, false, 2, DisplayName = "to GPU Low outside, twice")]
+    public async Task ASlipOnAChangeOfLevelInsideCustomOnlyAsksAgain(
+        bool toHigh,
+        bool throughRuntime,
+        int slips)
+    {
+        await using Rig rig = await ConfirmedInCustom(gpuHigh: !toHigh);
+        RazerGpuPerformanceLevel level =
+            toHigh ? RazerGpuPerformanceLevel.High : RazerGpuPerformanceLevel.Low;
+        rig.Telemetry.GpuThermalLimits = null;
+        if (throughRuntime)
+        {
+            Assert.IsTrue(rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Custom(
+                RazerCpuPerformanceLevel.Medium,
+                level)).Succeeded);
+            await rig.RunUntilLooks(2 + slips);
+        }
+        else
+        {
+            rig.Transport.GpuLevel = level;
+            await rig.RunFor(5 * slips);
+        }
+
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        rig.AssertStatusNames(throughRuntime || toHigh ? Silent : Balanced);
+
+        rig.Telemetry.GpuThermalLimits = Known(silent: !toHigh).Limits;
+        await rig.RunFor(16);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        await rig.AssertLimitsInForceAre(toHigh ? Balanced : Silent);
     }
 
     /// <summary>Coming from lower limits, one good look is not enough to relax.</summary>
@@ -1304,15 +1417,15 @@ public sealed class PerformanceChangeDuringSessionTests
         return rig;
     }
 
-    /// <summary>Custom with GPU High and its limits confirmed: two looks so far.</summary>
-    private static async Task<Rig> ConfirmedInCustomWithGpuHigh()
+    /// <summary>Custom with the limits of its GPU level confirmed: two looks so far.</summary>
+    private static async Task<Rig> ConfirmedInCustom(bool gpuHigh)
     {
-        Rig rig = new(RazerPerformanceMode.Custom, Known(silent: false).Limits);
-        rig.Transport.GpuLevel = RazerGpuPerformanceLevel.High;
+        Rig rig = new(RazerPerformanceMode.Custom, Known(silent: !gpuHigh).Limits);
+        rig.Transport.GpuLevel = gpuHigh ? RazerGpuPerformanceLevel.High : RazerGpuPerformanceLevel.Low;
         rig.Runtime.StartThermalControl();
         await rig.RunFor(6);
         Assert.AreEqual(2, rig.Telemetry.QualificationReads);
-        rig.AssertStatusNames(Balanced);
+        rig.AssertStatusNames(gpuHigh ? Balanced : Silent);
         return rig;
     }
 
