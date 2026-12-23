@@ -1037,6 +1037,9 @@ public sealed class FailedHandoverTests : FailedHandoverCases
         Assert.IsNotNull(refusal, "Firmware must not be reported as done.");
         RuntimeStatus status = rig.Runtime.GetStatus();
         Assert.AreEqual("Fan/Fixed", status.CurrentProfile);
+        Assert.IsFalse(
+            status.FixedProtection.IsWatching,
+            "The laptop had both fans, so the watch is over.");
         Assert.IsFalse(status.RecentEvents.OfType<RecoveryResultEvent>().Any());
         if (reading == 2)
         {

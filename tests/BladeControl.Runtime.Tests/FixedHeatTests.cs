@@ -68,6 +68,22 @@ public sealed class FixedHeatTests
         Assert.IsNull(status.EmergencyStatus);
     }
 
+    /// <summary>
+    /// Right after the start the lowest limits known for the graphics card count, until the driver
+    /// has confirmed the higher ones.
+    /// </summary>
+    [TestMethod]
+    public async Task RightAfterTheStartTheLowestLimitRaisesTheFans()
+    {
+        await using Rig rig = Rig.Fixed(OnLowHigh, 2000, 2600);
+        rig.Gpu = 75;
+
+        await rig.RunFor(0.5);
+
+        rig.AssertFansAre(5000, 5000);
+        Assert.AreEqual(new FixedProtection(true, 2000, 2600, 5000, "GPU"), rig.Protection);
+    }
+
     [DataTestMethod]
     [DataRow(OnBalanced, 89, 86)]
     [DataRow(OnSilent, 89, 74)]
@@ -237,6 +253,57 @@ public sealed class FixedHeatTests
         Assert.AreEqual(WatchingAt(2000, 2000), rig.Protection);
     }
 
+    /// <summary>
+    /// Hot before a pause and hot after it says nothing about the time between, so it does not
+    /// count.
+    /// </summary>
+    [TestMethod]
+    public async Task HeatOnBothSidesOfAPauseDoesNotCount()
+    {
+        await using Rig rig = Rig.Fixed(OnBalanced, 2000, 2000);
+        await rig.RunFor(20);
+
+        for (int pause = 0; pause < 4; pause++)
+        {
+            rig.Cpu = 91;
+            await rig.RunFor(0.5);
+            rig.AssertFansAre(5000, 5000);
+            rig.Clock.Pause(TimeSpan.FromMinutes(1));
+            await rig.RunFor(0.5);
+            Assert.AreEqual(5000, rig.Protection.RaisedToRpm);
+            rig.Cpu = 50;
+            await rig.RunFor(40);
+            rig.AssertFansAre(2000, 2000);
+        }
+
+        Assert.AreEqual(WatchingAt(2000, 2000), rig.Protection);
+    }
+
+    /// <summary>
+    /// A pause shortly before is an excuse for trouble, and the third time is none: Fixed ends
+    /// because its speed is too low.
+    /// </summary>
+    [TestMethod]
+    public async Task TheThirdTimeRightAfterAPauseIsStillHeat()
+    {
+        await using Rig rig = Rig.Fixed(OnSilent, 2000, 2600);
+        await rig.RunFor(20);
+        await rig.GetHotAndCoolAgain();
+        await rig.GetHotAndCoolAgain();
+        rig.Clock.Pause(TimeSpan.FromMinutes(1));
+        await rig.RunFor(2);
+
+        rig.Cpu = 91;
+        await rig.RunFor(6);
+
+        Assert.AreEqual("Heat", rig.Protection.EndedBecause);
+        rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Auto);
+        StringAssert.StartsWith(
+            rig.Events.OfType<SessionStoppedEvent>().Single().Message,
+            EndedByHeat + "The laptop has the fans. Nothing is locked. ");
+        rig.AssertNothingIsLocked();
+    }
+
     /// <summary>There is nothing to raise, so the end by heat could not help either.</summary>
     [TestMethod]
     public async Task HeatNeverEndsAFixedOfFullSpeed()
@@ -276,6 +343,7 @@ public sealed class FixedHeatTests
         RuntimeStatus status = rig.Runtime.GetStatus();
         Assert.AreEqual(RuntimeState.Faulted, status.State);
         Assert.IsFalse(status.FixedProtection.IsWatching);
+        Assert.AreEqual("Heat", status.FixedProtection.EndedBecause);
         Assert.IsTrue(status.StopWouldHandOver);
         StringAssert.StartsWith(
             status.LastFailureReason,
@@ -351,6 +419,22 @@ public sealed class FixedHeatTests
         (rig.Cpu, rig.Gpu) = (50, 45);
         rig.Choose(2000, 2600);
         Assert.IsTrue(rig.Protection.IsWatching);
+    }
+
+    /// <summary>
+    /// A look takes a moment, and a keyboard shortcut can fall into it. The mode that is on
+    /// afterwards decides.
+    /// </summary>
+    [TestMethod]
+    public async Task AModeThatChangesDuringTheLookIsTheOneThatCounts()
+    {
+        await using Rig rig = Rig.Laptop(OnBalanced);
+        rig.Gpu = 79;
+        rig.Telemetry.DuringRead = _ => rig.ChangeOutside(RazerPerformanceMode.Silent);
+
+        await rig.AssertRefused(
+            "Too warm to start Fixed now: GPU 79 \u00B0C, works below 75 \u00B0C. " +
+            "Nothing was changed.");
     }
 
     [DataTestMethod]
