@@ -1,0 +1,96 @@
+name: Try the draft step
+
+# Never merged. It tries the last step of release.yml with a job that may only read, so nothing on
+# GitHub can be made or changed by it.
+on:
+  push:
+    branches: ['test/draft-command']
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    name: Try the draft step, may only read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Make four small files and a text
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path release/assets | Out-Null
+          foreach ($name in 'BladeControl-0.0.0-win-x64.msi', 'BladeControl-0.0.0-win-x64-portable.zip', 'BladeControl-0.0.0-win-x64-symbols.zip', 'SHA256SUMS.txt') {
+              Set-Content -LiteralPath "release/assets/$name" -Value 'trial'
+          }
+          Set-Content -LiteralPath release/text.md -Value 'trial'
+          gh --version
+
+      - name: A tag without a page
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v0.0.0
+          VERSION: 0.0.0
+        run: |
+          $answer = gh release list --limit 100 --json tagName,isDraft
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub did not list the releases.' }
+          $pages = @($answer | ConvertFrom-Json | Where-Object tagName -ceq $env:TAG)
+          if (-not $pages.Count) {
+              Write-Host "::error::There is no draft for $env:TAG. Make an empty one, then re-run this run."
+              exit 1
+          }
+          if ($pages.Count -gt 1 -or -not $pages[0].isDraft) {
+              Write-Host "::error::$env:TAG is already public, or it has two pages. Nothing was changed."
+              exit 1
+          }
+          $files = (Get-ChildItem -LiteralPath release/assets -File).FullName
+          gh release upload $env:TAG $files --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub did not take the files.' }
+          gh release edit $env:TAG --title "BladeControl $env:VERSION" --notes-file release/text.md
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub did not take the title and the text.' }
+
+      - name: A tag whose page is public
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v0.1.6
+          VERSION: 0.0.0
+        run: |
+          $answer = gh release list --limit 100 --json tagName,isDraft
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub did not list the releases.' }
+          $pages = @($answer | ConvertFrom-Json | Where-Object tagName -ceq $env:TAG)
+          if (-not $pages.Count) {
+              Write-Host "::error::There is no draft for $env:TAG. Make an empty one, then re-run this run."
+              exit 1
+          }
+          if ($pages.Count -gt 1 -or -not $pages[0].isDraft) {
+              Write-Host "::error::$env:TAG is already public, or it has two pages. Nothing was changed."
+              exit 1
+          }
+          $files = (Get-ChildItem -LiteralPath release/assets -File).FullName
+          gh release upload $env:TAG $files --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub did not take the files.' }
+          gh release edit $env:TAG --title "BladeControl $env:VERSION" --notes-file release/text.md
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub did not take the title and the text.' }
+
+      - name: Only the two commands, without a page
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v0.0.0
+          VERSION: 0.0.0
+        run: |
+          $files = (Get-ChildItem -LiteralPath release/assets -File).FullName
+          gh release upload $env:TAG $files --clobber
+          Write-Host "upload ended with $LASTEXITCODE"
+          gh release edit $env:TAG --title "BladeControl $env:VERSION" --notes-file release/text.md
+          Write-Host "edit ended with $LASTEXITCODE"
