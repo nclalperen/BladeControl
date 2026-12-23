@@ -50,6 +50,23 @@ its Windows builds of .NET and says that all other files are MIT. Every file in 
 output of the three programs was compared with that list; the six named in the table are the ones that
 BladeControl ships.
 
+| File | Licence | Its terms |
+|---|---|---|
+| `coreclr.dll` | .NET Library License | <https://dotnet.microsoft.com/dotnet_library_license.htm> |
+| `Microsoft.DiaSymReader.Native.amd64.dll` | .NET Library License | <https://dotnet.microsoft.com/dotnet_library_license.htm> |
+| `vcruntime140_cor3.dll` | .NET Library License | <https://dotnet.microsoft.com/dotnet_library_license.htm> |
+| `wpfgfx_cor3.dll` | .NET Library License | <https://dotnet.microsoft.com/dotnet_library_license.htm> |
+| `PresentationNative_cor3.dll` | .NET Library License | <https://dotnet.microsoft.com/dotnet_library_license.htm> |
+| `D3DCompiler_47_cor3.dll` | Windows SDK License | <https://learn.microsoft.com/legal/windows-sdk/license> |
+
+These six files are Microsoft's, are shipped unmodified, and are not under the GPL. Both licences
+allow a program to ship them, and both ask that the people who pass them on and the people who use
+them agree to terms that protect the files at least as much as Microsoft's own. BladeControl
+therefore passes them on under Microsoft's terms, linked above: by installing or using a packaged
+build of BladeControl, or by passing one on, you agree to those terms for these six files. They
+apply to these six files only. BladeControl's own code stays under the GPL, with the
+[additional permission](#additional-permission-under-gnu-gpl-version-3-section-7) in section 5.
+
 **MPL-2.0 components.** The Mozilla Public License 2.0 is file-level weak copyleft.
 BladeControl uses these as unmodified binary libraries and does not alter their source, so
 the obligation is to make the covered source available and to preserve these notices —
@@ -195,5 +212,26 @@ of Microsoft Corporation. "NVIDIA" is a trademark of NVIDIA Corporation.
 [docs/license-recommendation.md](docs/license-recommendation.md) for the analysis this audit fed
 and why the copyright holder chose copyleft over the Apache-2.0 that was recommended there.
 
+### Additional permission under GNU GPL version 3 section 7
+
+Copyright (c) BladeControl Project
+
+If you modify this Program, or any covered work, by linking or combining it with `coreclr.dll`,
+`Microsoft.DiaSymReader.Native.amd64.dll`, `vcruntime140_cor3.dll`, `wpfgfx_cor3.dll`,
+`PresentationNative_cor3.dll` or `D3DCompiler_47_cor3.dll` from Microsoft's .NET (or a modified
+version of those files), containing parts covered by the terms of the .NET Library License or the
+Windows SDK License, the licensors of this Program grant you additional permission to convey the
+resulting work.
+
+"This Program" is BladeControl. The permission covers all of BladeControl's own code, and is given
+because a self-contained build carries those files. The wording follows the
+[Free Software Foundation's example](https://www.gnu.org/licenses/gpl-faq.en.html#GPLIncompatibleLibs).
+It changes nothing in Microsoft's licences and gives no rights to Microsoft's files. As section 7
+of the GPL says, you may remove the permission from a copy that you convey.
+
+### What ships with the binaries
+
 The licence is conveyed with the binaries as GPL-3.0 requires: the MSI installs `LICENSE.txt`,
-the portable zip carries it, and the installer's licence dialog presents the GPL text.
+the portable zip carries it, and the installer's licence dialog presents the GPL text. This file,
+with the additional permission and the notice on Microsoft's six files, is in both packages too, and
+the installer's licence dialog shows both ahead of the GPL text.

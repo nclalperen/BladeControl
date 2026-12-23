@@ -270,7 +270,10 @@ Stop the installed service first — only one host may own the hardware.
 
 ## Licence
 
-**GNU General Public License v3.0 or later** (`GPL-3.0-or-later`). See [LICENSE](LICENSE).
+**GNU General Public License v3.0 or later** (`GPL-3.0-or-later`), with an
+[additional permission](THIRD-PARTY-NOTICES.md#additional-permission-under-gnu-gpl-version-3-section-7)
+under section 7 to ship it together with six of Microsoft's .NET runtime files. See
+[LICENSE](LICENSE).
 
 Per-file headers are deliberately not used. The project has a single copyright holder and ships
 `LICENSE` with every artifact — the MSI installs it, the portable zip carries it, and the
@@ -285,7 +288,9 @@ see the [warning](#warning) below and sections 15 and 16 of the licence.
 
 The shipped dependencies are under MPL-2.0 (LibreHardwareMonitorLib and friends), Apache-2.0
 (HidSharp, one-way compatible with GPL-3.0) and MIT (.NET, `Microsoft.Extensions.*`), except for
-six native Windows files inside .NET that carry Microsoft's own licences.
+six native Windows files inside .NET that carry Microsoft's own licences: the .NET Library License
+and the Windows SDK License. By installing or using a packaged build you agree to those terms for
+those six files.
 See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the audit
 and [docs/license-recommendation.md](docs/license-recommendation.md) for why GPL-3.0 was chosen
 over the alternatives.
