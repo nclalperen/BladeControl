@@ -431,6 +431,7 @@ internal static partial class Program
 
         output.WriteLine();
         PrintFixedProtection(status, output);
+        PrintDynamicEnding(status, output);
 
         output.WriteLine();
         output.WriteLine(stopped
@@ -551,14 +552,27 @@ internal static partial class Program
         });
         if (protection.EndedAt is { } endedAt)
         {
-            output.WriteLine(
-                $"  Last ended             {endedAt.ToLocalTime():HH:mm:ss} " +
-                $"({FormatAge(DateTimeOffset.UtcNow - endedAt)} ago), because " +
-                (protection.EndedBecause is FixedProtection.Heat
-                    ? "it got too hot three times within 10 minutes"
-                    : "BladeControl was interrupted"));
+            PrintEnding(endedAt, protection.EndedBecause, output);
         }
     }
+
+    /// <summary>Only when BladeControl ended Dynamic by itself and without an emergency.</summary>
+    private static void PrintDynamicEnding(RuntimeStatusDto status, TextWriter output)
+    {
+        if (status.DynamicEnding is { } ending)
+        {
+            output.WriteLine("Dynamic");
+            PrintEnding(ending.EndedAt, ending.EndedBecause, output);
+        }
+    }
+
+    private static void PrintEnding(DateTimeOffset endedAt, string? because, TextWriter output) =>
+        output.WriteLine(
+            $"  Last ended             {endedAt.ToLocalTime():HH:mm:ss} " +
+            $"({FormatAge(DateTimeOffset.UtcNow - endedAt)} ago), because " +
+            (because is FixedProtection.Heat
+                ? "it got too hot three times within 10 minutes"
+                : "BladeControl was interrupted"));
 
     /// <summary>
     /// Renders the scheduler block, which is present only once a session has produced cycles.

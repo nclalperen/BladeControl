@@ -91,6 +91,9 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
     private CancellationTokenSource? _thermalCancellation;
     private Task? _thermalTask;
 
+    /// <summary>From here on nothing goes on by itself any more.</summary>
+    private bool _serviceEnds;
+
     public RuntimeIpcDispatcher(BladeRuntime runtime, Func<object?>? doctorReport = null)
     {
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
@@ -163,7 +166,8 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
                     await ApplyFanAsync(request, cancellationToken).ConfigureAwait(false),
                 RuntimeIpcOperation.StartThermalControl =>
                     await StartThermalAsync(request, cancellationToken).ConfigureAwait(false),
-                RuntimeIpcOperation.StopThermalControl => await StopThermalAsync().ConfigureAwait(false),
+                RuntimeIpcOperation.StopThermalControl =>
+                    await StopThermalAsync(cancellationToken).ConfigureAwait(false),
                 RuntimeIpcOperation.GetRuntimeEvents => GetRuntimeEvents(request),
                 RuntimeIpcOperation.GetThermalCurve => GetThermalCurve(request),
                 RuntimeIpcOperation.ListBuiltInCurves => new[] { "default" },
@@ -190,7 +194,7 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
     }
 
     public async ValueTask DisposeAsync() =>
-        _ = await StopThermalAsync(serviceEnds: true).ConfigureAwait(false);
+        _ = await StopThermalAsync(CancellationToken.None, serviceEnds: true).ConfigureAwait(false);
 
     private object ApplyPerformance(RuntimeIpcRequest request)
     {
@@ -280,7 +284,19 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
             }
 
             // Over a Fixed that is on this throws, and the loop of Fixed goes on.
-            _runtime.StartThermalControl();
+            TimeSpan? endedBefore = _runtime.EndedByAPauseAt;
+            try
+            {
+                _runtime.StartThermalControl();
+            }
+            catch when (_runtime.EndedByAPauseAt is { } ended && ended != endedBefore)
+            {
+                // A pause cut this start, and the laptop did not confirm that it has the fans.
+                // After a fault from before, the tries that may be going on are left alone.
+                await EndLoopAsync().ConfigureAwait(false);
+                StartLoopIfNeeded(hostCancellation);
+                throw;
+            }
 
             // There can still be a loop of a Fixed that has just ended and has not noticed yet.
             await EndLoopAsync().ConfigureAwait(false);
@@ -295,8 +311,8 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
     }
 
     /// <summary>
-    /// Ends the control loop, if there is one, and waits for the cycle that is running. Nothing in
-    /// that cycle is cut.
+    /// Ends the control loop, if there is one, and waits for the cycle or the try that is running.
+    /// Nothing in it is cut.
     /// </summary>
     private async ValueTask EndLoopAsync()
     {
@@ -315,10 +331,13 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
         _thermalCancellation = null;
     }
 
-    /// <summary>Starts the loop for Dynamic or a watched Fixed. The one before has ended.</summary>
+    /// <summary>
+    /// Starts the loop for Dynamic or a watched Fixed, or only to hand the fans over again after a
+    /// pause. The one before has ended.
+    /// </summary>
     private void StartLoopIfNeeded(CancellationToken hostCancellation)
     {
-        if (!_runtime.HasALoop)
+        if (!_runtime.HasALoop && (_serviceEnds || !_runtime.TriesByItself))
         {
             return;
         }
@@ -336,20 +355,37 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
         }
         catch (InvalidOperationException) when (!_runtime.HasALoop)
         {
-            // What it was started for ended before it got going, for example by a mode change.
+            // What it was started for ended before it got going, for example by a mode change. Or
+            // it was started only for what comes next.
         }
+
+        await _runtime.HandOverByItselfAsync(cancellation).ConfigureAwait(false);
     }
 
-    private async ValueTask<object?> StopThermalAsync(bool serviceEnds = false)
+    private async ValueTask<object?> StopThermalAsync(
+        CancellationToken hostCancellation,
+        bool serviceEnds = false)
     {
         ThermalSessionResult? result;
         await _loopCommand.WaitAsync().ConfigureAwait(false);
         try
         {
+            _serviceEnds |= serviceEnds;
             await EndLoopAsync().ConfigureAwait(false);
-            result = serviceEnds
-                ? await _runtime.StopForServiceEndAsync().ConfigureAwait(false)
-                : await _runtime.StopThermalControlAsync().ConfigureAwait(false);
+            try
+            {
+                result = serviceEnds
+                    ? await _runtime.StopForServiceEndAsync().ConfigureAwait(false)
+                    : await _runtime.StopThermalControlAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                // A stop starts no control, only the tries after a pause.
+                if (_runtime.TriesByItself)
+                {
+                    StartLoopIfNeeded(hostCancellation);
+                }
+            }
         }
         finally
         {
