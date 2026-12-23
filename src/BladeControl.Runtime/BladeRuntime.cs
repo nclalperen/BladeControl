@@ -182,6 +182,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// just before a start of Dynamic is known as well.
     /// </summary>
     private readonly StandstillWatch _standstills = new();
+    private readonly StandstillReport _standstillReport = new();
     private readonly LockJudge _lockJudge;
     private IDisposable? _beat;
     private IRuntimeOwnershipLease? _hostLease;
@@ -437,7 +438,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             _initialized = true;
             _beat = _clock.StartBeat(
                 StandstillWatch.BeatInterval,
-                () => _standstills.Beat(_clock.MonotonicNow));
+                OnBeat);
         }
 
         // The fans first: what an earlier emergency left behind must not delay them.
@@ -2821,6 +2822,25 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </summary>
     public void NotePowerNotice(string message)
     {
+        try
+        {
+            AddEvent((sequence, timestamp) => new PowerNoticeEvent(sequence, timestamp, message));
+        }
+        catch
+        {
+            // The callers are Windows and the beat. An error that reaches either ends the service.
+        }
+    }
+
+    /// <summary>Runs on the thread of the beat, and so may not wait for anything.</summary>
+    private void OnBeat()
+    {
+        TimeSpan now = _clock.MonotonicNow;
+        _standstills.Beat(now);
+        if (_standstillReport.Beat(now, _clock.UtcNow) is { } line)
+        {
+            NotePowerNotice(line);
+        }
     }
 
     private void AddEvent(Func<long, DateTimeOffset, RuntimeEvent> factory)
