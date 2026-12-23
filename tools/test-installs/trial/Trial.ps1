@@ -202,7 +202,11 @@ function Use-Console {
     $look = New-Object Diagnostics.ProcessStartInfo $ps, "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\Console.ps1`" -Id $Id -Out `"$In\console.txt`" -Text `"$Text`""
     $look.UseShellExecute = $false
     foreach ($name in $planted.Keys) { $look.EnvironmentVariables.Remove($name) }
-    $process = [Diagnostics.Process]::Start($look); $process.WaitForExit()
+    $look.EnvironmentVariables['PSModulePath'] = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
+    $look.RedirectStandardError = $true
+    Remove-Item "$In\console.txt" -ErrorAction SilentlyContinue
+    $process = [Diagnostics.Process]::Start($look); $problem = $process.StandardError.ReadToEnd(); $process.WaitForExit()
+    if (-not (Test-Path "$In\console.txt")) { return "no look at the window: $problem" }
     Get-Content "$In\console.txt"
 }
 function Wait-For { param([scriptblock]$What, [int]$Seconds) $end = (Get-Date).AddSeconds($Seconds); while ((Get-Date) -lt $end) { if (& $What) { return $true }; Start-Sleep -Milliseconds 500 }; $false }
