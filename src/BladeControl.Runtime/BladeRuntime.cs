@@ -218,7 +218,6 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// Why the runtime is locked, so that a later handover can still name the cause.
     /// </summary>
     private string? _emergencyReason;
-    private long _eventSequence;
     private int? _currentTarget;
     private string? _currentProfile;
     private ThermalMachineState? _standaloneManualOriginal;
@@ -686,6 +685,10 @@ public sealed class BladeRuntime : IAsyncDisposable
         {
             lock (_sync)
             {
+                // Some events are added without waiting for the operation gate, so the count and
+                // the list have to come from one moment.
+                (long totalEventCount, IReadOnlyList<RuntimeEvent> recentEvents) =
+                    _events.Snapshot();
                 return new RuntimeStatus(
                     _state,
                     _sessionId,
@@ -713,10 +716,10 @@ public sealed class BladeRuntime : IAsyncDisposable
                     DurationStatistics.From(_cpuAcquisitionWindow),
                     DurationStatistics.From(_gpuAcquisitionWindow),
                     _watchdogCoalescedCount,
-                    _events.TotalCount,
+                    totalEventCount,
                     _controller?.Decisions.Count ?? 0,
                     _controller?.Trace.Count ?? 0,
-                    _events.Snapshot())
+                    recentEvents)
                 {
                     PerformanceApplyCount = _performanceApplyCount,
                     StateAfterEmergency = _state == RuntimeState.EmergencyHandoff
@@ -1664,9 +1667,7 @@ public sealed class BladeRuntime : IAsyncDisposable
 
     private void AddEvent(Func<long, DateTimeOffset, RuntimeEvent> factory)
     {
-        long sequence = Interlocked.Increment(ref _eventSequence);
-        RuntimeEvent item = factory(sequence, _clock.UtcNow);
-        _events.Add(item);
+        RuntimeEvent item = _events.Add(sequence => factory(sequence, _clock.UtcNow));
         Action<RuntimeEvent>? handlers = EventPublished;
         if (handlers is null)
         {

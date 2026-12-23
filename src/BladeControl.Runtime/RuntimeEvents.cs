@@ -159,6 +159,14 @@ public sealed record RestorationStateCapturedEvent(
     bool Accepted)
     : RuntimeEvent(RuntimeEventKind.RestorationStateCaptured, Sequence, Timestamp, Message);
 
+/// <summary>
+/// The latest events, and how many there have been.
+/// </summary>
+/// <remarks>
+/// An event's number is its place in this log: the first is 1, and the highest number in the log
+/// is always the count. Clients rely on that to notice a service that has restarted, so a number
+/// is only ever given together with the place, and the count only ever read together with the list.
+/// </remarks>
 public sealed class BoundedRuntimeEventLog
 {
     private readonly object _sync = new();
@@ -177,24 +185,20 @@ public sealed class BoundedRuntimeEventLog
         _events = new Queue<RuntimeEvent>(Math.Min(capacity, 2048));
     }
 
-    public long TotalCount
-    {
-        get
-        {
-            lock (_sync)
-            {
-                return _totalCount;
-            }
-        }
-    }
-
     public int Capacity => _capacity;
 
-    public void Add(RuntimeEvent item)
+    /// <summary>Gives the next event its number and enters it, in one step.</summary>
+    /// <param name="factory">
+    /// Makes the event from its number. It runs inside the log's lock, so it must only build the
+    /// event and never wait for anything.
+    /// </param>
+    /// <returns>The event as entered.</returns>
+    public RuntimeEvent Add(Func<long, RuntimeEvent> factory)
     {
-        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(factory);
         lock (_sync)
         {
+            RuntimeEvent item = factory(_totalCount + 1);
             if (_events.Count == _capacity)
             {
                 _events.Dequeue();
@@ -202,14 +206,16 @@ public sealed class BoundedRuntimeEventLog
 
             _events.Enqueue(item);
             _totalCount++;
+            return item;
         }
     }
 
-    public IReadOnlyList<RuntimeEvent> Snapshot()
+    /// <summary>The count and the list as they were at one and the same moment.</summary>
+    public (long TotalCount, IReadOnlyList<RuntimeEvent> Events) Snapshot()
     {
         lock (_sync)
         {
-            return _events.ToArray();
+            return (_totalCount, _events.ToArray());
         }
     }
 }
