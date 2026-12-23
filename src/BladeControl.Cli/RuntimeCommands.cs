@@ -536,15 +536,19 @@ internal static partial class Program
         }
 
         // After a write or a handover that the laptop did not confirm, nobody looks any more. If a
-        // stop has nothing to hand over, the laptop has the fans.
-        bool mayBeOn = status.StopWouldHandOver &&
-            (status.CurrentProfile is "Fan/Fixed" || protection.EndedBecause is not null);
-        output.WriteLine("  Heat protection        " + (mayBeOn
-            ? "off. Fixed may still be on, and nobody watches the temperatures. " +
-                "Give the fans back: runtime stop-thermal"
-            : status.State is "Stopped" or "Running"
-                ? "off (Fixed is not on)"
-                : "off"));
+        // stop has nothing to hand over, there is nothing to warn about. A fault does not always
+        // show whether the fans were Fixed's or Dynamic's, so its words fit both.
+        output.WriteLine("  Heat protection        " + status switch
+        {
+            { State: "Faulted", StopWouldHandOver: true } =>
+                "off. The laptop did not confirm that it has the fans, and nobody watches the " +
+                "temperatures. Try again: runtime stop-thermal",
+            { State: "Stopped", StopWouldHandOver: true, CurrentProfile: "Fan/Fixed" } =>
+                "off. Fixed may still be on, and nobody watches the temperatures. " +
+                "Give the fans back: runtime stop-thermal",
+            { State: "Stopped" or "Running" } => "off (Fixed is not on)",
+            _ => "off"
+        });
         if (protection.EndedAt is { } endedAt)
         {
             output.WriteLine(
