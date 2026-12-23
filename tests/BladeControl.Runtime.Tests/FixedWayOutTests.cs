@@ -31,7 +31,7 @@ public sealed class FixedWayOutTests
         /// <summary>The last answer is not both fans in Auto. A fault, and Stop tries again.</summary>
         TriesAgain,
 
-        /// <summary>Firmware failed before Auto was confirmed, so Fixed is still on.</summary>
+        /// <summary>Firmware failed and both fans stayed in Manual, so Fixed is still on.</summary>
         StillOn
     }
 
@@ -90,14 +90,18 @@ public sealed class FixedWayOutTests
     [DataRow(false, true, true, 1, 14, End.TriesAgain, DisplayName = "Stop, other mode, silent: until Auto is confirmed")]
     [DataRow(false, true, true, 15, 20, End.Over, DisplayName = "Stop, other mode, silent: before the mode is written")]
     [DataRow(false, true, true, 21, 28, End.TriesAgain, DisplayName = "Stop, other mode, silent: from that write on")]
-    [DataRow(true, false, false, 1, 8, End.StillOn, DisplayName = "Firmware: up to the two writes")]
+    [DataRow(true, false, false, 1, 7, End.StillOn, DisplayName = "Firmware: up to the first write")]
+    [DataRow(true, false, false, 8, 8, End.TriesAgain, DisplayName = "Firmware: the second write")]
     [DataRow(true, false, false, 9, 26, End.Usual, DisplayName = "Firmware: after them")]
-    [DataRow(true, false, true, 1, 14, End.StillOn, DisplayName = "Firmware, silent: until Auto is confirmed")]
+    [DataRow(true, false, true, 1, 6, End.StillOn, DisplayName = "Firmware, silent: the read before it")]
+    [DataRow(true, false, true, 7, 14, End.TriesAgain, DisplayName = "Firmware, silent: until Auto is confirmed")]
     [DataRow(true, false, true, 15, 26, End.Usual, DisplayName = "Firmware, silent: after that")]
-    [DataRow(true, true, false, 1, 8, End.StillOn, DisplayName = "Firmware, other mode: up to the two writes")]
+    [DataRow(true, true, false, 1, 7, End.StillOn, DisplayName = "Firmware, other mode: up to the first write")]
+    [DataRow(true, true, false, 8, 8, End.TriesAgain, DisplayName = "Firmware, other mode: the second write")]
     [DataRow(true, true, false, 9, 20, End.Usual, DisplayName = "Firmware, other mode: before the mode is written")]
     [DataRow(true, true, false, 21, 28, End.Over, DisplayName = "Firmware, other mode: from that write on")]
-    [DataRow(true, true, true, 1, 14, End.StillOn, DisplayName = "Firmware, other mode, silent: until Auto is confirmed")]
+    [DataRow(true, true, true, 1, 6, End.StillOn, DisplayName = "Firmware, other mode, silent: the read before it")]
+    [DataRow(true, true, true, 7, 14, End.TriesAgain, DisplayName = "Firmware, other mode, silent: until Auto is confirmed")]
     [DataRow(true, true, true, 15, 20, End.Usual, DisplayName = "Firmware, other mode, silent: before the mode is written")]
     [DataRow(true, true, true, 21, 28, End.TriesAgain, DisplayName = "Firmware, other mode, silent: from that write on")]
     public async Task APauseInAnyExchangeLeavesTheFansBackOrAStopThatTriesAgain(

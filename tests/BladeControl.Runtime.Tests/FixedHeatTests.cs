@@ -758,9 +758,22 @@ public sealed class FixedHeatTests
         FanControlApplyResult result = rig.Runtime.ApplyFanProfile(Speeds(2500, 3100));
         Assert.AreEqual(FanControlApplyOutcome.AutoRestorationFailed, result.Outcome);
 
+        // After a pause that is an ending like any other. Without one Fixed stays noted.
         RuntimeStatus status = rig.Runtime.GetStatus();
+        bool afterAPause = failing == "the first speed after a pause ended Dynamic";
+        Assert.AreEqual(
+            afterAPause ? RuntimeState.Faulted : RuntimeState.Stopped,
+            status.State);
+        Assert.AreEqual(afterAPause ? null : "Fan/Fixed", status.CurrentProfile);
+        if (afterAPause)
+        {
+            StringAssert.StartsWith(
+                status.LastFailureReason,
+                "BladeControl was interrupted for 2 min. Fixed ended, but it is not confirmed " +
+                "that the laptop has the fans. Stop tries again. Nothing is locked. ");
+        }
+
         Assert.AreEqual(NotWatching, status.FixedProtection);
-        Assert.AreEqual("Fan/Fixed", status.CurrentProfile);
         Assert.IsNull(status.CurrentEffectiveFanTargetRpm);
         Assert.IsNull(status.GpuLimits);
         Assert.IsNull(status.PerformanceChange);

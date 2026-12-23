@@ -128,6 +128,32 @@ public abstract class AfterWakingCases
     }
 
     /// <summary>
+    /// Tries that have run out are over. Hours later another program may have the fans, and
+    /// nobody asked BladeControl to write.
+    /// </summary>
+    [TestMethod]
+    public async Task TriesThatHaveRunOutDoNotBeginAgainAfterALaterPause()
+    {
+        await using Rig rig = await Running();
+        await EndWithoutAnAnswer(rig);
+        await RunOut(rig);
+        int calls = rig.Transport.Requests.Count;
+        rig.Time.Pause(TimeSpan.FromHours(1));
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        Answer(rig);
+
+        _ = await AssertNotConfirmed(rig);
+        rig.Time.Advance(TimeSpan.FromSeconds(10));
+        _ = await AssertNotConfirmed(rig);
+
+        Assert.AreEqual(0, rig.Loops);
+        Assert.AreEqual(1, rig.LoopsStarted);
+        Assert.AreEqual(calls, rig.Transport.Requests.Count, "The laptop was not asked.");
+        Assert.IsTrue((await Stop(rig)).Succeeded);
+        await AssertOverAndFree(rig);
+    }
+
+    /// <summary>
     /// A mode change ends it between two cycles. Its loop notices with the next one and goes over
     /// to trying. The mode that was just chosen is the one that stays.
     /// </summary>
@@ -416,6 +442,24 @@ public abstract class AfterWakingCases
         await AssertOverAndFree(rig);
     }
 
+    /// <summary>The try gives the fans back first, and then Dynamic gets its turn.</summary>
+    [TestMethod]
+    public async Task DynamicPressedDuringATryThatTheLaptopAnswersStarts()
+    {
+        await using Rig rig = await Running();
+        await EndWithoutAnAnswer(rig);
+
+        _ = Answered(await rig.PressDuringATry("Dynamic", then: () => Answer(rig)));
+
+        await rig.Cycle(20);
+        Assert.AreEqual("Running", (await rig.Status()).State);
+        Assert.AreEqual(1, rig.Loops);
+        Assert.AreEqual(1, rig.MostLoops);
+        Assert.AreEqual(1, LinesOfTries(rig).Length);
+        Assert.AreEqual(RazerFanMode.Manual, rig.Transport.Zone1FanMode);
+        Assert.AreEqual(RazerFanMode.Manual, rig.Transport.Zone2FanMode);
+    }
+
     // --- The end of the service ----------------------------------------------------------------
 
     [DataTestMethod]
@@ -519,18 +563,41 @@ public abstract class AfterWakingCases
         int writes = 0;
         rig.Transport.AfterRequest = packet =>
         {
-            bool isWrite = packet.CommandId is
-                RazerCommands.SetFanRpmCommandId or
-                RazerCommands.WriteBackPerformanceAndFanModeCommandId or
-                RazerCommands.WriteBackPerformanceLevelCommandId;
-            if (isWrite && ++writes == number)
+            if (IsWrite(packet) && ++writes == number)
             {
-                rig.Time.Pause(TwoMinutes);
-                StaySilent(rig);
-                FailThisCall(rig);
+                FallAsleepForGood(rig);
             }
         };
     }
+
+    /// <summary>The same in the first read after so many writes.</summary>
+    private protected static void SleepInTheReadAfter(Rig rig, int writes)
+    {
+        int written = 0;
+        rig.Transport.AfterRequest = packet =>
+        {
+            if (IsWrite(packet))
+            {
+                written++;
+            }
+            else if (written == writes)
+            {
+                FallAsleepForGood(rig);
+            }
+        };
+    }
+
+    private static void FallAsleepForGood(Rig rig)
+    {
+        rig.Time.Pause(TwoMinutes);
+        StaySilent(rig);
+        FailThisCall(rig);
+    }
+
+    private protected static bool IsWrite(RazerPacket packet) => packet.CommandId is
+        RazerCommands.SetFanRpmCommandId or
+        RazerCommands.WriteBackPerformanceAndFanModeCommandId or
+        RazerCommands.WriteBackPerformanceLevelCommandId;
 
     private protected static Task<T> InTime<T>(Task<T> task) =>
         task.WaitAsync(TimeSpan.FromSeconds(30));
@@ -735,10 +802,179 @@ public sealed class FixedAfterWakingTests : AfterWakingCases
 {
     private protected override SessionKind Kind => SessionKind.Fixed;
 
+    private const string TheFirstSpeed = "the first speed";
+
+    private const string ANewSpeed = "a new speed";
+
+    private const string Firmware = "Firmware";
+
     /// <summary>
-    /// Both fans were read in Auto, and the pause cuts the write that puts the mode back. Before
-    /// that it is no ending: Fixed stays on, and its loop goes on.
+    /// A pause cuts a press at or after its first write, and the laptop stays silent. The fans may
+    /// be held then and nobody watches them, so it ends like a Stop that was cut.
     /// </summary>
+    /// <param name="write">
+    /// The write in which the laptop falls asleep, or 0 for the read after all of them.
+    /// </param>
+    [DataTestMethod]
+    [DataRow(TheFirstSpeed, 1)]
+    [DataRow(TheFirstSpeed, 2)]
+    [DataRow(TheFirstSpeed, 3)]
+    [DataRow(TheFirstSpeed, 0)]
+    [DataRow(ANewSpeed, 1)]
+    [DataRow(ANewSpeed, 2)]
+    [DataRow(ANewSpeed, 0)]
+    [DataRow(Firmware, 1)]
+    [DataRow(Firmware, 2)]
+    [DataRow(Firmware, 0)]
+    public async Task APressThatAPauseCutsIsTriedAgain(string press, int write)
+    {
+        foreach (bool answersLater in new[] { true, false })
+        {
+            await using Rig rig = await Before(press);
+            if (write > 0)
+            {
+                SleepAtWrite(rig, write);
+            }
+            else
+            {
+                // The first speed also takes both fans.
+                SleepInTheReadAfter(rig, press == TheFirstSpeed ? 4 : 2);
+            }
+
+            await PressAndFail(rig, press);
+
+            string failure = await AssertNotConfirmed(rig);
+            StringAssert.StartsWith(failure, $"{Interrupted2Min}Fixed ended, but ");
+            FixedProtection ended = await AssertOnlyANewSpeedNamesThePause(rig, press);
+            Assert.AreEqual(1, rig.Loops, "BladeControl tries by itself.");
+            int writes = rig.Transport.WriteCount;
+            if (answersLater)
+            {
+                await rig.Cycle(2);
+                Assert.AreEqual(writes + 2, rig.Transport.WriteCount);
+                Assert.AreEqual(failure, await AssertNotConfirmed(rig));
+                Answer(rig);
+                await rig.Cycle();
+            }
+            else
+            {
+                await RunOut(rig);
+                Assert.AreEqual(writes + AllTries, rig.Transport.WriteCount);
+                Assert.AreEqual(failure, await AssertNotConfirmed(rig));
+                Assert.IsFalse((await Stop(rig)).Succeeded);
+                Assert.AreEqual(0, rig.Loops);
+                Answer(rig);
+                Assert.IsTrue((await Stop(rig)).Succeeded);
+            }
+
+            await AssertOverAndFree(rig);
+            Assert.AreEqual(ended, await rig.Protection());
+            Assert.AreEqual(1, rig.MostLoops);
+        }
+    }
+
+    /// <summary>
+    /// The new speed and the first write of the way back fail, and then the laptop answers: both
+    /// fans are held. A Fixed without a confirmed speed is not watched, so it ends all the same.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(TheFirstSpeed, 3)]
+    [DataRow(ANewSpeed, 1)]
+    public async Task ACutSpeedThatLeavesBothFansInManualIsTriedAgain(string press, int speedWrite)
+    {
+        await using Rig rig = await Before(press);
+        int writes = 0;
+        rig.Transport.AfterRequest = packet =>
+        {
+            if (!IsWrite(packet))
+            {
+                return;
+            }
+
+            writes++;
+            if (writes == speedWrite)
+            {
+                rig.Time.Pause(TwoMinutes);
+            }
+
+            if (writes == speedWrite || writes == speedWrite + 1)
+            {
+                FailThisCall(rig);
+            }
+        };
+
+        await PressAndFail(rig, press);
+
+        Assert.AreEqual(RazerFanMode.Manual, rig.Transport.Zone1FanMode);
+        Assert.AreEqual(RazerFanMode.Manual, rig.Transport.Zone2FanMode);
+        StringAssert.StartsWith(
+            await AssertNotConfirmed(rig),
+            $"{Interrupted2Min}Fixed ended, but ");
+        _ = await AssertOnlyANewSpeedNamesThePause(rig, press);
+        Assert.AreEqual(1, rig.Loops, "BladeControl tries by itself.");
+        await rig.Cycle();
+        await AssertOverAndFree(rig);
+    }
+
+    /// <summary>Only a Firmware that left both fans in Manual leaves a Fixed that is watched.</summary>
+    [TestMethod]
+    public async Task AFirmwareThatAPauseCutsAndThatLeavesBothFansLeavesFixedWatched()
+    {
+        await using Rig rig = await Before(Firmware);
+        rig.Transport.AfterRequest = packet =>
+        {
+            if (IsWrite(packet))
+            {
+                rig.Transport.AfterRequest = null;
+                rig.Time.Pause(TwoMinutes);
+                FailThisCall(rig);
+            }
+        };
+
+        await PressAndFail(rig, Firmware);
+
+        await rig.Ready();
+        await rig.AssertFixedIsWatched(2000, 2600);
+        await rig.AssertTheLoopProtects();
+        Assert.AreEqual(0, LinesOfTries(rig).Length);
+    }
+
+    /// <summary>Without a pause Fixed stays noted, as ever, and one request is one try.</summary>
+    [DataTestMethod]
+    [DataRow(TheFirstSpeed)]
+    [DataRow(ANewSpeed)]
+    [DataRow(Firmware)]
+    public async Task WithoutAPauseNobodyTriesAPressAgain(string press)
+    {
+        await using Rig rig = await Before(press);
+        rig.Transport.AfterRequest = packet =>
+        {
+            if (IsWrite(packet))
+            {
+                StaySilent(rig);
+                FailThisCall(rig);
+            }
+        };
+
+        await PressAndFail(rig, press);
+
+        RuntimeStatusDto status = await rig.Status();
+        Assert.AreEqual("Stopped", status.State);
+        Assert.AreEqual("Fan/Fixed", status.CurrentProfile);
+        Assert.IsTrue(status.StopWouldHandOver);
+        Assert.AreEqual(0, rig.Loops);
+        Answer(rig);
+        Assert.IsTrue((await Stop(rig)).Succeeded);
+        await AssertOverAndFree(rig);
+    }
+
+    /// <summary>
+    /// Both fans were read in Auto, and the pause cuts the write that puts the mode back.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="APressThatAPauseCutsIsTriedAgain"/> has the writes before that. A Firmware that
+    /// is cut before its first write is no ending: Fixed stays on, and its loop goes on.
+    /// </remarks>
     [TestMethod]
     public async Task AFirmwareThatAPauseCutsIsTriedAgain()
     {
@@ -790,6 +1026,41 @@ public sealed class FixedAfterWakingTests : AfterWakingCases
         Assert.AreEqual(writes + 1, rig.Transport.WriteCount);
         Assert.AreEqual(0, rig.Loops);
         Assert.AreEqual(0, LinesOfTries(rig).Length);
+    }
+
+    private async Task<Rig> Before(string press) => press == TheFirstSpeed
+        ? new Rig()
+        : await Running();
+
+    /// <summary>The answer is that of any press that failed.</summary>
+    private static async Task PressAndFail(Rig rig, string press)
+    {
+        JsonElement answer = JsonOf(Answered(await InTime(press switch
+        {
+            TheFirstSpeed => rig.PressFixed(2000, 2600),
+            ANewSpeed => rig.PressFixed(2500, 3100),
+            _ => rig.PressFirmware()
+        })));
+        Assert.IsFalse(answer.GetProperty("Succeeded").GetBoolean());
+        Assert.AreEqual("AutoRestorationFailed", answer.GetProperty("Outcome").GetString());
+    }
+
+    /// <summary>The user did not ask for the end only when he asked for another speed.</summary>
+    private static async Task<FixedProtection> AssertOnlyANewSpeedNamesThePause(
+        Rig rig,
+        string press)
+    {
+        FixedProtection protection = await rig.Protection();
+        Assert.AreEqual(
+            press == ANewSpeed
+                ? new FixedProtection(
+                    false,
+                    EndedAt: rig.Time.UtcNow,
+                    EndedBecause: FixedProtection.Pause)
+                : new FixedProtection(false),
+            protection);
+        Assert.IsNull((await rig.Status()).DynamicEnding);
+        return protection;
     }
 
     /// <summary>The end of Fixed is told in its own field.</summary>
