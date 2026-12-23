@@ -43,7 +43,7 @@ function Ask {
     $from = Get-LastRecord
     Send-Request $Text.Replace('#', [string]$number) $Zip
     Invoke-Poll $opening; Invoke-Poll $opening; Invoke-Poll $opening
-    $script:now = Get-Starts $from (Get-LastRecord)
+    $script:now = @(Get-Starts $from (Get-LastRecord))
     $new = @(Get-Lines | Select-Object -Skip $count)
     if ($new.Count -eq 1) { $new[0] } elseif ($new.Count) { "$($new.Count) NEW LINES" } else { "no line; note: $($opening.Note)" }
 }
@@ -194,7 +194,7 @@ function Put {
     $number = Step-Number
     try { $result = Invoke-CheckedBuild $opening $build $number } catch { $result = "Refused: $($_.Exception.Message)" }
     Write-Answer $number "run $Run" $build $result
-    $script:now = Get-Starts $from (Get-LastRecord)
+    $script:now = @(Get-Starts $from (Get-LastRecord))
     $script:lines = @(Get-Lines).Count - $count
     $script:put = $build.product
     @(Get-Lines)[-1]
