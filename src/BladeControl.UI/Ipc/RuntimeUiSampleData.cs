@@ -1,3 +1,4 @@
+using BladeControl.Razer;
 using BladeControl.Runtime;
 
 namespace BladeControl.UI.Ipc;
@@ -13,6 +14,30 @@ public static class RuntimeUiSampleData
 
     /// <summary>Where Dynamic acts on the GPU in Balanced, which the samples are on.</summary>
     public static HandoverLimits GpuLimits { get; } = new(87, 89, 91);
+
+    /// <summary>
+    /// What the service says of a change of the mode on a cool laptop while Dynamic runs. Every pair
+    /// of levels is measured.
+    /// </summary>
+    public static PerformanceChangeVerdict ChangeAllowed { get; } = new(
+        PerformanceChangeVerdict.AllowedVerdict,
+        [],
+        [.. PerformanceLevelPolicy.CpuLevels.SelectMany(cpu =>
+            PerformanceLevelPolicy.GpuLevels.Select(gpu =>
+                new CustomLevels(cpu.ToString(), gpu.ToString())))],
+        CustomLevelsReason: null);
+
+    /// <summary>What it says without a temperature to go by.</summary>
+    public static PerformanceChangeVerdict ChangeCannotTell { get; } =
+        ChangeAllowed with { Verdict = PerformanceChangeVerdict.CannotTellVerdict };
+
+    /// <summary>What it says when these chips are too warm, or were a moment ago.</summary>
+    public static PerformanceChangeVerdict ChangeTooWarm(params WarmChip[] chips) =>
+        ChangeAllowed with
+        {
+            Verdict = PerformanceChangeVerdict.TooWarmVerdict,
+            TooWarm = chips
+        };
 
     /// <summary>What the service says of readings it can go by.</summary>
     public static TelemetryHealthDto HealthyTelemetry { get; } =
@@ -194,6 +219,7 @@ public static class RuntimeUiSampleData
         {
             CpuLimits = CpuLimits,
             GpuLimits = state == "Running" ? GpuLimits : null,
+            PerformanceChange = state == "Running" ? ChangeAllowed : null,
             StopWouldHandOver = state == "Running" || currentProfile == "Fan/Fixed"
         };
     }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation.Peers;
@@ -6,6 +7,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using BladeControl.Runtime;
 using BladeControl.UI.Controls;
 using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
@@ -825,7 +827,8 @@ internal static partial class LayoutCheck
 
     /// <summary>
     /// After an emergency or a fault, and without the service, no choice can be made. Each looks and
-    /// is locked: written thin, unless it is the one in use. A single level can be locked as well.
+    /// is locked: written thin, unless it is the one in use. A single level can be locked as well. The
+    /// modes are also locked while the service would refuse a change of them, and it says why.
     /// </summary>
     public static void InspectLocked(Window window, string place, RuntimeConnection connection)
     {
@@ -838,6 +841,15 @@ internal static partial class LayoutCheck
             IsCommandInFlight: false,
             RuntimeStateName: "Stopped" or "Running"
         };
+        PerformanceChangeVerdict? change = connection.Status?.PerformanceChange;
+        bool isRefused = modesAreOpen &&
+            (change is not null || connection.RuntimeStateName == "Running") &&
+            change?.Verdict != PerformanceChangeVerdict.AllowedVerdict;
+        if (isRefused)
+        {
+            InspectWhyRefused(window, place, change);
+        }
+
         foreach (Control choice in window.Descendants().OfType<Control>().Where(item => item.IsVisible))
         {
             (string Name, ChoiceMark Mark)? shown = choice switch
@@ -857,9 +869,14 @@ internal static partial class LayoutCheck
                 Found.Add($"{place}: \"{item.Name}\" can be used, but nothing can be applied");
             }
 
-            if (modesAreOpen && !choice.IsEnabled && item.Name is "Balanced" or "Silent" or "Custom")
+            if (modesAreOpen &&
+                choice.IsEnabled == isRefused &&
+                item.Name is "Balanced" or "Silent" or "Custom")
             {
-                Found.Add($"{place}: \"{item.Name}\" is locked, but the service would take it");
+                Found.Add($"{place}: \"{item.Name}\" is " +
+                    (isRefused
+                        ? "open, but the service would refuse it"
+                        : "locked, but the service would take it"));
             }
 
             FontWeight weight = choice.Descendants().OfType<TextBlock>().First().FontWeight;
@@ -868,6 +885,38 @@ internal static partial class LayoutCheck
             {
                 Found.Add($"{place}: locked \"{item.Name}\" is as heavy as one that can be chosen");
             }
+        }
+    }
+
+    /// <summary>
+    /// The whole reason is in view without scrolling, with what the service said of each chip, and
+    /// what would apply the levels is locked too.
+    /// </summary>
+    private static void InspectWhyRefused(
+        Window window,
+        string place,
+        PerformanceChangeVerdict? change)
+    {
+        string[] words = change?.Verdict == PerformanceChangeVerdict.TooWarmVerdict
+            ? ["Too warm to change this now", "stop Dynamic", .. change.TooWarm.Select(chip =>
+                string.Create(
+                    CultureInfo.CurrentCulture,
+                    $"{chip.Chip} {chip.TemperatureCelsius:0.#} °C, " +
+                        $"works below {chip.WorksBelowCelsius:0.#} °C"))]
+            : ["BladeControl can't tell right now if a change is safe. Stop Dynamic first."];
+        if (!window.Descendants().OfType<TextBlock>().Any(text =>
+            text.IsVisible &&
+            words.All(part => text.Text.Contains(part, StringComparison.Ordinal)) &&
+            IsWhole(text) &&
+            CutOff(text) < SmallestCut))
+        {
+            Found.Add($"{place}: does not show \"{string.Join(" … ", words)}\"");
+        }
+
+        if (window.Descendants().OfType<Button>().Any(button =>
+            button is { IsVisible: true, IsEnabled: true, Content: "Apply" }))
+        {
+            Found.Add($"{place}: \"Apply\" is open, but the service would refuse it");
         }
     }
 

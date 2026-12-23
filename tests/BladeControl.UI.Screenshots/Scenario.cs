@@ -74,6 +74,12 @@ internal sealed record Scenario(
     /// <summary>The temperatures the service reads. Null for one it cannot read.</summary>
     public (double? Cpu, double? Gpu) Temperatures { get; init; } = (61.5, 52.0);
 
+    /// <summary>What it reads after <see cref="Panel"/>. Null for the same as before.</summary>
+    public (double? Cpu, double? Gpu)? HeatsUpTo { get; init; }
+
+    /// <summary>A service from before it said whether it would take a change of the mode.</summary>
+    public bool IsOldService { get; init; }
+
     /// <summary>Whether the last two minutes must be in the small panel, or must not. Null for either.</summary>
     public bool? HasGraph { get; init; }
 
@@ -210,6 +216,7 @@ internal sealed record Scenario(
             null,
             [])
         {
+            IsOldService = true,
             HasGraph = true
         },
         new(
@@ -280,7 +287,8 @@ internal sealed record Scenario(
         },
         new("dynamic-ended-by-change", SetDynamic, null, ["Fans"])
         {
-            Temperatures = (91.0, 74.0),
+            Temperatures = (84.0, 74.0),
+            HeatsUpTo = (91.0, 74.0),
             Panel = (fake, panel) => ChangeToSilent(fake, panel, () =>
             {
                 SetEmergency(fake, "EmergencyHandoff", TooWarm);
@@ -295,6 +303,63 @@ internal sealed record Scenario(
                 fake.RejectReadsWith = "Runtime read rejected during the EmergencyHandoff transition.";
             }),
             HasMessage = true
+        },
+
+        // The service would not take a change of the mode now: too warm, no reading to go by, too
+        // warm with a level already chosen, and too warm only by the time it was asked.
+        new("change-too-warm", fake => SetDynamic(fake, 5000), null, ["Fans"])
+        {
+            Temperatures = (70.0, 78.0),
+            Decision = RuntimeUiSampleData.Decision(3800, 5000, 5000, 5000, "Gpu"),
+            AlsoSmallest = true
+        },
+        new("change-too-warm-both", fake => SetDynamic(fake, 5000), null, ["Fans"])
+        {
+            Temperatures = (92.3, 88.4),
+            Decision = RuntimeUiSampleData.Decision(5000, 5000, 5000, 5000, "Equal"),
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+        new("change-cannot-tell", SetDynamic, null, ["Fans"])
+        {
+            Temperatures = (null, 52.0),
+            Decision = NoDemand with
+            {
+                Reason = "Required telemetry failure 1/2: CPU Package temperature is unavailable: " +
+                    "no sample."
+            },
+            AlsoSmallest = true
+        },
+        new(
+            "change-too-warm-custom-open",
+            fake =>
+            {
+                SetDynamicInCustom(fake);
+                fake.Status = fake.Status with { CurrentEffectiveFanTargetRpm = 5000 };
+            },
+            null,
+            ["Fans"])
+        {
+            Temperatures = (92.0, 76.0),
+            Decision = RuntimeUiSampleData.Decision(5000, 5000, 5000, 5000, "Equal"),
+            Panel = (_, panel) => panel.Performance.SelectedCpuLevel = "High",
+            Applies = "Apply",
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+        new("change-refused-too-warm", fake => SetDynamic(fake, 4400), null, ["Fans"])
+        {
+            Temperatures = (66.0, 74.0),
+            HeatsUpTo = (66.0, 75.4),
+            Decision = RuntimeUiSampleData.Decision(3800, 4400, 4400, 4400, "Gpu"),
+            Panel = (fake, panel) => ChangeToSilent(fake, panel, () =>
+                fake.Status = fake.Status with
+                {
+                    PerformanceChange =
+                        RuntimeUiSampleData.ChangeTooWarm(new WarmChip("GPU", 75.4, 75))
+                }),
+            HasMessage = true,
+            AlsoSmallest = true
         },
         new(
             "emergency-no-readings",
@@ -869,6 +934,7 @@ internal sealed record Scenario(
             CurrentProfile = null,
             CurrentEffectiveFanTargetRpm = null,
             LastFailureReason = "The watchdog could not confirm that the laptop has the fans.",
+            PerformanceChange = null,
             TelemetryHealth = RuntimeUiSampleData.StaleTelemetry,
             StopWouldHandOver = stopWouldHandOver
         };
@@ -891,6 +957,7 @@ internal sealed record Scenario(
             Scheduler = cycles,
             SchedulerHealth = RuntimeUiSampleData.SchedulerHealth(cycles),
             GpuLimits = RuntimeUiSampleData.GpuLimits,
+            PerformanceChange = RuntimeUiSampleData.ChangeAllowed,
             StopWouldHandOver = true
         };
     }
@@ -904,6 +971,7 @@ internal sealed record Scenario(
             CurrentEffectiveFanTargetRpm = null,
             EmergencyStatus = reason,
             LastFailureReason = reason,
+            PerformanceChange = null,
             TelemetryHealth = RuntimeUiSampleData.StaleTelemetry,
             StopWouldHandOver = false
         };

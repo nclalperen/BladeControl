@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Input;
 using System.Windows.Threading;
+using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
@@ -33,7 +34,11 @@ internal static class FocusCheck
 
         // Stop in the first line goes away with what it stopped.
         Try("\"Stop\" at the top of the small panel", "Dynamic", () => StopInTheLine(small: true)),
-        Try("\"Stop\" at the top of the full window", "Dynamic", () => StopInTheLine(small: false))
+        Try("\"Stop\" at the top of the full window", "Dynamic", () => StopInTheLine(small: false)),
+
+        // Locked for as long as the laptop is too warm, and then open again.
+        Try("the laptop was too warm, small panel", "Silent", () => TooWarmForAWhile(small: true)),
+        Try("the laptop was too warm, full window", "Silent", () => TooWarmForAWhile(small: false))
     }.OfType<string>();
 
     private static string? Try(string used, string expected, bool refuse, CoolingMode mode) => Try(
@@ -123,6 +128,56 @@ internal static class FocusCheck
         {
             compact.CloseExplicitly();
             full.CloseExplicitly();
+        }
+    }
+
+    private static string TooWarmForAWhile(bool small)
+    {
+        // The clock stands still: a slow machine must not make the readings old.
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var fake = new FakeRuntimeUiClient();
+        Pump.Wait(fake.StartThermalControlAsync("default", CancellationToken.None));
+        fake.Status = fake.Status with
+        {
+            LatestAuthoritativeTelemetry = RuntimeUiSampleData.Telemetry(timestamp: now)
+        };
+        var connection = new RuntimeConnection(
+            fake,
+            new WpfUiDispatcher(Dispatcher.CurrentDispatcher),
+            now: () => now);
+        Pump.Wait(connection.PollOnceAsync(CancellationToken.None));
+        var settings = new UiSettings { MinimizeToTray = false };
+        using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { });
+        using var model = new CompactControlViewModel(shell);
+        var compact = new CompactControlWindow(model);
+        var full = new MainWindow(shell, settings) { WindowStartupLocation = WindowStartupLocation.Manual };
+        Window window = small ? compact : full;
+        window.Show();
+        try
+        {
+            Pump.UntilIdle();
+            Program.Focus(window, "Silent");
+            var used = (UIElement)Keyboard.FocusedElement;
+            Answer(RuntimeUiSampleData.ChangeTooWarm(new WarmChip("GPU", 78, 75)));
+            if (used.IsEnabled)
+            {
+                throw new InvalidOperationException("It was not locked, so this proves nothing.");
+            }
+
+            Answer(RuntimeUiSampleData.ChangeAllowed);
+            return FocusedOnce(() => used.IsEnabled);
+        }
+        finally
+        {
+            compact.CloseExplicitly();
+            full.CloseExplicitly();
+        }
+
+        void Answer(PerformanceChangeVerdict change)
+        {
+            fake.Status = fake.Status with { PerformanceChange = change };
+            Pump.Wait(connection.PollOnceAsync(CancellationToken.None));
+            Pump.UntilIdle();
         }
     }
 

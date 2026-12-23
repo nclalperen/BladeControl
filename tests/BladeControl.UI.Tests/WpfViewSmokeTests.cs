@@ -60,6 +60,13 @@ public sealed partial class WpfViewSmokeTests
     [TestMethod]
     public void TheDotAtTheTopRightHasTheColourOfTheState() => AssertPassed("Dot");
 
+    /// <summary>
+    /// By Enter, by Space and by a screen reader, in both windows. The reason can be read beside what
+    /// is locked and is its help text.
+    /// </summary>
+    [TestMethod]
+    public void NoChangeOfTheModeLeavesAWindowWhileTheServiceWouldRefuseIt() => AssertPassed("Too warm");
+
     private static void AssertPassed(string part)
     {
         Exception? failure = Run.Value["Start"] ?? Run.Value.GetValueOrDefault(part);
@@ -551,6 +558,7 @@ public sealed partial class WpfViewSmokeTests
                 Try("Wheel", AssertTheWheelGoesOnBelowTheEvents);
                 Try("Drop-downs", AssertTheWheelNeverChangesAClosedDropDown);
                 Try("Dot", AssertTheDotFollowsTheState);
+                Try("Too warm", AssertNothingIsSentWhileItIsTooWarm);
             }
             catch (Exception exception)
             {

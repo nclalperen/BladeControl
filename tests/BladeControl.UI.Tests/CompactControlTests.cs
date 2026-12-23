@@ -589,7 +589,11 @@ public sealed class CompactControlTests
         Func<DateTimeOffset>? now = null)
     {
         var client = new FakeRuntimeUiClient();
-        client.Status = client.Status with { State = state };
+        client.Status = client.Status with
+        {
+            State = state,
+            PerformanceChange = state == "Running" ? RuntimeUiSampleData.ChangeAllowed : null
+        };
         configure?.Invoke(client);
         var connection = new RuntimeConnection(client, new ImmediateUiDispatcher(), now: now);
         await connection.PollOnceAsync(CancellationToken.None);

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using BladeControl.Runtime;
 
 namespace BladeControl.UI.Ipc;
@@ -131,6 +132,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                     CurrentProfile = null,
                     EmergencyStatus = "Emergency handoff to Balanced + Auto completed: CPU " +
                         "Package temperature reached 100.0 C, at or above the 100 C immediate limit.",
+                    PerformanceChange = null,
                     TelemetryHealth = RuntimeUiSampleData.StaleTelemetry
                 };
                 Append("EmergencyHandoff", Status.EmergencyStatus);
@@ -291,6 +293,11 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 before.Mode.Zone2PerformanceMode != request.Mode ||
                 (request.Mode == "Custom" &&
                     (before.CpuLevel != request.CpuLevel || before.GpuLevel != request.GpuLevel));
+            if (changes && Refuse(request) is { } refusal)
+            {
+                return new RuntimeCommandResultDto(false, "Refused", refusal);
+            }
+
             PerformanceState = new PerformanceStateDto(
                 PerformanceState.Mode with
                 {
@@ -405,6 +412,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 CurrentProfile = curve,
                 CurrentEffectiveFanTargetRpm = 3300,
                 GpuLimits = Doctor.GpuLimits,
+                PerformanceChange = RuntimeUiSampleData.ChangeAllowed,
                 StopWouldHandOver = true,
                 LatestAuthoritativeTelemetry =
                     Status.LatestAuthoritativeTelemetry ?? RuntimeUiSampleData.Telemetry(),
@@ -460,6 +468,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 CurrentProfile = null,
                 CurrentEffectiveFanTargetRpm = null,
                 GpuLimits = null,
+                PerformanceChange = null,
                 LastFailureReason = before.State == "Faulted" ? null : before.LastFailureReason,
                 StopWouldHandOver = false
             };
@@ -495,6 +504,37 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 message,
                 Status);
         }
+    }
+
+    /// <summary>
+    /// Why the service would not take this change now, by the verdict in its status, or null.
+    /// </summary>
+    private string? Refuse(ApplyPerformanceProfileRequest request)
+    {
+        if (Status.PerformanceChange is not { } change)
+        {
+            return null;
+        }
+
+        if (change.Verdict == PerformanceChangeVerdict.TooWarmVerdict)
+        {
+            string warm = string.Join("; ", change.TooWarm.Select(chip => string.Create(
+                CultureInfo.InvariantCulture,
+                $"{chip.Chip} {chip.TemperatureCelsius:0.#} \u00B0C, " +
+                    $"works below {chip.WorksBelowCelsius:0.#} \u00B0C")));
+            return $"Too warm to change this now: {warm}. Nothing was changed.";
+        }
+
+        if (change.Verdict != PerformanceChangeVerdict.AllowedVerdict)
+        {
+            return "The temperatures cannot be read right now, so it is not known whether this " +
+                "change is safe. Nothing was changed.";
+        }
+
+        return request is { Mode: "Custom", CpuLevel: { } cpu, GpuLevel: { } gpu } &&
+            !change.CustomLevelsAllowed.Contains(new CustomLevels(cpu, gpu))
+                ? "These levels have not been measured. Nothing was changed."
+                : null;
     }
 
     private void HandOver()

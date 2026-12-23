@@ -5,6 +5,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
@@ -161,6 +162,7 @@ internal static class Program
         // Stands still between two steps: a slow machine must not end a message or make a reading old.
         DateTimeOffset now = DateTimeOffset.UtcNow;
         bool isSilent = false;
+        (double? Cpu, double? Gpu) temperatures = scenario.Temperatures;
         var connection = new RuntimeConnection(
             fake,
             new WpfUiDispatcher(Dispatcher.CurrentDispatcher),
@@ -198,6 +200,7 @@ internal static class Program
         }
 
         scenario.Panel?.Invoke(fake, compactModel);
+        temperatures = scenario.HeatsUpTo ?? temperatures;
         Pump.UntilIdle();
         PollFor(scenario.PanelLater);
         if (scenario.FallsSilent)
@@ -346,6 +349,7 @@ internal static class Program
                 string place = $"{page.Key} in the smallest window, {scenario.Name}";
                 Settle();
                 InspectFull(place);
+                LayoutCheck.InspectLocked(full, place, connection);
                 LayoutCheck.InspectFirstLine(full, place, shell);
                 LayoutCheck.InspectStop(full, place, connection);
                 if (page == shell.Diagnostics)
@@ -473,10 +477,10 @@ internal static class Program
             }
 
             fake.TelemetrySample = RuntimeUiSampleData.Telemetry(
-                cpuTemperature: scenario.Temperatures.Cpu ?? 0,
-                gpuTemperature: scenario.Temperatures.Gpu ?? 0,
+                cpuTemperature: temperatures.Cpu ?? 0,
+                gpuTemperature: temperatures.Gpu ?? 0,
                 timestamp: now + AgeOf(scenario));
-            if (scenario.Temperatures.Cpu is null)
+            if (temperatures.Cpu is null)
             {
                 fake.TelemetrySample = fake.TelemetrySample with
                 {
@@ -484,7 +488,7 @@ internal static class Program
                 };
             }
 
-            if (scenario.Temperatures.Gpu is null)
+            if (temperatures.Gpu is null)
             {
                 fake.TelemetrySample = fake.TelemetrySample with
                 {
@@ -497,7 +501,10 @@ internal static class Program
                 LatestAuthoritativeTelemetry = fake.TelemetrySample,
                 TelemetryHealth = scenario.HasOldReadings
                     ? RuntimeUiSampleData.StaleTelemetry
-                    : fake.Status.TelemetryHealth
+                    : fake.Status.TelemetryHealth,
+                PerformanceChange = fake.Status.State == "Running" && !scenario.IsOldService
+                    ? ChangeAt(scenario.HasOldReadings ? (null, null) : temperatures)
+                    : null
             };
             if (fake.Status.State == "Running" && fake.IsOnline)
             {
@@ -508,6 +515,26 @@ internal static class Program
 
             Pump.Wait(connection.PollOnceAsync(CancellationToken.None));
         }
+    }
+
+    /// <summary>
+    /// What the service says of a change of the mode at these temperatures (PerformanceChangeJudge).
+    /// </summary>
+    private static PerformanceChangeVerdict ChangeAt((double? Cpu, double? Gpu) temperatures)
+    {
+        if (temperatures is not ({ } cpu, { } gpu))
+        {
+            return RuntimeUiSampleData.ChangeCannotTell;
+        }
+
+        WarmChip[] warm =
+        [
+            .. new[] { new WarmChip("CPU", cpu, 90), new WarmChip("GPU", gpu, 75) }
+                .Where(chip => chip.TemperatureCelsius >= chip.WorksBelowCelsius)
+        ];
+        return warm.Length == 0
+            ? RuntimeUiSampleData.ChangeAllowed
+            : RuntimeUiSampleData.ChangeTooWarm(warm);
     }
 
     /// <summary>Puts the keyboard focus on the control a screen reader calls this.</summary>

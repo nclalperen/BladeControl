@@ -436,8 +436,7 @@ public sealed class ModeChangeDuringDynamicTests
                 state: "Running",
                 sessionId: Guid.NewGuid(),
                 currentProfile: "Thermal/default",
-                effectiveFanTargetRpm: 3400,
-                telemetry: RuntimeUiSampleData.Telemetry());
+                effectiveFanTargetRpm: 3400);
             if (limits is not null)
             {
                 Client.Status = Client.Status with { GpuLimits = limits };
@@ -484,6 +483,12 @@ public sealed class ModeChangeDuringDynamicTests
             for (double passed = 0; passed < seconds; passed += 0.5)
             {
                 Advance(0.5);
+                Client.TelemetrySample = RuntimeUiSampleData.Telemetry(
+                    timestamp: new DateTimeOffset(Interlocked.Read(ref _ticks), TimeSpan.Zero));
+                Client.Status = Client.Status with
+                {
+                    LatestAuthoritativeTelemetry = Client.TelemetrySample
+                };
                 await Shell.Connection.PollOnceAsync(CancellationToken.None);
             }
         }
