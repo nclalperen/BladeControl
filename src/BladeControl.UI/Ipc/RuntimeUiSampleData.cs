@@ -68,9 +68,9 @@ public static class RuntimeUiSampleData
         value.HasValue,
         diagnostic);
 
-    public static TelemetryMetricDto<ulong> Bytes(ulong? value) => new(
+    public static TelemetryMetricDto<ulong> Bytes(ulong? value, DateTimeOffset? timestamp = null) => new(
         value,
-        value.HasValue ? DateTimeOffset.UtcNow : null,
+        value.HasValue ? timestamp ?? DateTimeOffset.UtcNow : null,
         "nvml",
         "vram",
         "Authoritative",
@@ -103,8 +103,8 @@ public static class RuntimeUiSampleData
             Metric(2.0, now, "nvml", "gpu-memory-utilization"),
             Metric(1_710, now, "nvml", "gpu-graphics-clock"),
             Metric(8_001, now, "nvml", "gpu-memory-clock"),
-            Bytes(1_932_735_283),
-            Bytes(17_179_869_184),
+            Bytes(1_932_735_283, now),
+            Bytes(17_179_869_184, now),
             warnings ?? []);
     }
 
@@ -148,13 +148,20 @@ public static class RuntimeUiSampleData
                 $"{metrics.RecentWindowSize} ({history}).";
     }
 
-    public static RuntimeRazerModeStateDto Watchdog(bool isAuto = true) => new(
-        isAuto ? "Balanced" : "Balanced",
+    /// <summary>
+    /// What the service's watchdog reports. It looks when the service starts
+    /// (BladeRuntime.GiveBackFansLeftInManual), where the laptop has the fans, and while Dynamic runs
+    /// (RunWatchdog), where anything but Manual in both zones ends the session. Nothing changes it after
+    /// that, and Fixed is not looked at. The flags are those of RuntimeRazerModeState: Manual counts as
+    /// Balanced Manual only in Balanced.
+    /// </summary>
+    public static RuntimeRazerModeStateDto Watchdog(bool isAuto = true, string mode = "Balanced") => new(
+        mode,
         isAuto ? "Auto" : "Manual",
-        isAuto ? "Balanced" : "Balanced",
+        mode,
         isAuto ? "Auto" : "Manual",
         true,
-        !isAuto,
+        !isAuto && mode == "Balanced",
         isAuto,
         isAuto);
 

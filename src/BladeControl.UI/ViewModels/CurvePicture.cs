@@ -142,9 +142,11 @@ public sealed record CurvePicture(
                 "Running" => "The fans follow whichever asks for more, the CPU or the GPU.",
                 "Starting" => "Dynamic's curve. Dynamic is starting.",
                 "Stopping" => "Dynamic's curve. Dynamic is stopping.",
-                "Stopped" => InUse.NamesFixed(connection)
-                    ? "Dynamic's curve is not in use. The fans stay on the flat line."
-                    : "Dynamic's curve. Not in use now.",
+                "Stopped" when !InUse.NamesFixed(connection) => "Dynamic's curve. Not in use now.",
+                "Stopped" => connection.FixedTargetsInForce is { } speeds && speeds.Fan1 != speeds.Fan2
+                    ? "Dynamic's curve is not in use. The fans stay on the flat lines: " +
+                        $"{Display.Rpm(speeds.Fan1, speeds.Fan2)}."
+                    : "Dynamic's curve is not in use. The fans stay on the flat line.",
                 "EmergencyHandoff" => "Dynamic's curve. Locked until you restart Windows.",
                 _ => NotKnown
             };

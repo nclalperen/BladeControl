@@ -311,7 +311,7 @@ public sealed class InUseTests
     [DataRow("emergency", false, "Locked, restart Windows", "Not known until you restart Windows")]
     [DataRow("emergency", true, "Locked, restart Windows", "Not known until you restart Windows")]
     [DataRow("fault", false, "Locked, restart Windows", "Not known until you restart Windows")]
-    [DataRow("fault", true, "Locked by a fault", "Not known while this lasts")]
+    [DataRow("fault", true, "Press Stop Dynamic first", "Not known while this lasts")]
     [DataRow("offline", false, "Not known", null)]
     public async Task AfterAFaultOrWithoutTheServiceNothingHasATick(
         string trouble,
@@ -533,7 +533,7 @@ public sealed class InUseTests
     [DataRow(
         "Faulted", null, false, false,
         "Locked, restart Windows. Not known until you restart Windows.")]
-    [DataRow("Faulted", null, true, false, "Locked by a fault. Not known while this lasts.")]
+    [DataRow("Faulted", null, true, false, "Press Stop Dynamic first. Not known while this lasts.")]
     public async Task RefreshIsOffWhereTheServiceRefusesIt(
         string state,
         string? emergency,

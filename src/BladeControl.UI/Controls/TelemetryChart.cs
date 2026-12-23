@@ -144,10 +144,17 @@ public sealed class TelemetryChart : FrameworkElement
         var latest = new List<(ChartLine Line, Point At)>();
         foreach (ChartSeriesViewModel series in chart.Series)
         {
-            if (series.IsVisible &&
-                DrawSeries(drawingContext, series, plot, axis, bounds) is { } endpoint)
+            if (!series.IsVisible)
             {
-                latest.Add((series.Line, endpoint));
+                continue;
+            }
+
+            foreach (MetricSeries values in series.Drawn)
+            {
+                if (DrawSeries(drawingContext, values, series.Line, plot, axis, bounds) is { } endpoint)
+                {
+                    latest.Add((series.Line, endpoint));
+                }
             }
         }
 
@@ -408,12 +415,12 @@ public sealed class TelemetryChart : FrameworkElement
     /// <returns>Where the latest reading is, or nothing if it is missing.</returns>
     private Point? DrawSeries(
         DrawingContext drawingContext,
-        ChartSeriesViewModel seriesViewModel,
+        MetricSeries series,
+        ChartLine line,
         Rect plot,
         AxisRange axis,
         ChartBounds bounds)
     {
-        MetricSeries series = seriesViewModel.Series;
         int count = series.Count;
         if (count == 0)
         {
@@ -422,7 +429,7 @@ public sealed class TelemetryChart : FrameworkElement
 
         int start = Math.Max(0, count - MaximumRenderedPoints);
         long gapThresholdTicks = GetGapThresholdTicks(series, start, count);
-        SeriesVisual visual = GetSeriesVisual(seriesViewModel.Line);
+        SeriesVisual visual = GetSeriesVisual(line);
         StreamGeometry geometry = new();
         Point? currentPoint = null;
         bool hasPoint = false;
@@ -493,14 +500,10 @@ public sealed class TelemetryChart : FrameworkElement
         double minimum = double.PositiveInfinity;
         double maximum = double.NegativeInfinity;
 
-        foreach (ChartSeriesViewModel seriesViewModel in chart.Series)
+        foreach (MetricSeries series in chart.Series
+            .Where(item => item.IsVisible)
+            .SelectMany(item => item.Drawn))
         {
-            if (!seriesViewModel.IsVisible)
-            {
-                continue;
-            }
-
-            MetricSeries series = seriesViewModel.Series;
             int count = series.Count;
             int start = Math.Max(0, count - MaximumRenderedPoints);
             for (int index = start; index < count; index++)

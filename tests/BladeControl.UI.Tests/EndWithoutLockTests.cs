@@ -1,0 +1,493 @@
+using BladeControl.Runtime;
+using BladeControl.UI.Ipc;
+using BladeControl.UI.Services;
+using BladeControl.UI.ViewModels;
+
+namespace BladeControl.UI.Tests;
+
+/// <summary>
+/// After a pause of the laptop the service can end Dynamic without locking anything. Then either the
+/// laptop has the fans, or that is not confirmed and a Stop tries again.
+/// </summary>
+[TestClass]
+public sealed class EndWithoutLockTests
+{
+    private const string Refusal = "The firmware did not confirm the change.";
+
+    private const string NoLimits =
+        "Performance mode changed from Balanced to Silent, and the new state does not qualify for " +
+        "thermal ownership: GPU thermal limits could not be established.";
+
+    private const string Ended = "Silent was applied, but Dynamic ended.";
+
+    private const string Free =
+        "Nothing is locked. Start Dynamic again when you want it. " + SeeEvents;
+
+    private const string SeeEvents = "Diagnostics has the reason in its event list.";
+
+    // --- A change that was taken ---------------------------------------------------------
+
+    [DataTestMethod]
+    [DataRow("Silent", true, "Silent was applied, but Dynamic ended.")]
+    [DataRow("Custom", true, "Custom was applied, but Dynamic ended.")]
+    [DataRow("Silent", false, "Dynamic ended after the change.")]
+    public async Task AChangeThatEndsDynamicWithoutALockIsAnError(
+        string mode,
+        bool isModeKnown,
+        string brief)
+    {
+        using Bench bench = await Bench.OpenAsync();
+        await bench.ChangeAsync(mode, () =>
+        {
+            bench.Client.EndWithoutLock(laptopHasTheFans: true, NoLimits);
+            bench.Client.RejectReadsWith = isModeKnown ? null : "The laptop did not answer.";
+        });
+
+        bench.AssertError(brief, $"{brief} {Free}");
+        await bench.PollFor(60);
+        bench.AssertError(brief, $"{brief} {Free}");
+        StringAssert.Contains(
+            bench.Shell.Diagnostics.Events.First(item => item.Kind == "SessionStopped").Message,
+            NoLimits);
+    }
+
+    /// <summary>The new limits can end Dynamic some seconds later, while the success still stands.</summary>
+    [DataTestMethod]
+    [DataRow(0.5)]
+    [DataRow(4)]
+    [DataRow(7)]
+    public async Task AnEndWhileTheSuccessStandsTurnsItIntoTheError(double secondsLater)
+    {
+        using Bench bench = await Bench.OpenAsync();
+        await bench.ChangeAsync("Silent");
+        await bench.PollFor(secondsLater);
+        bench.AssertSuccess("Silent was applied.");
+
+        bench.Client.EndWithoutLock(laptopHasTheFans: true, NoLimits);
+        await bench.PollFor(0.5);
+        bench.AssertError(Ended, $"{Ended} {Free}");
+        await bench.PollFor(60);
+        bench.AssertError(Ended, $"{Ended} {Free}");
+    }
+
+    [TestMethod]
+    public async Task AnEndLongAfterTheChangeIsNotPutDownToIt()
+    {
+        using Bench bench = await Bench.OpenAsync();
+        await bench.ChangeAsync("Silent");
+        await bench.PollFor(9);
+        bench.Client.EndWithoutLock(laptopHasTheFans: true, NoLimits);
+        await bench.PollFor(2);
+
+        bench.AssertNoMessage();
+    }
+
+    [TestMethod]
+    public async Task AChangeThatChangedNothingIsLeftOut()
+    {
+        using Bench bench = await Bench.OpenAsync();
+        await bench.ChangeAsync("Balanced");
+        bench.Client.EndWithoutLock(laptopHasTheFans: true, NoLimits);
+        await bench.PollFor(1);
+
+        Assert.AreEqual("Balanced was already on. Nothing was changed.", bench.Small.OperationBrief);
+        Assert.IsFalse(bench.Small.OperationIsError);
+    }
+
+    [TestMethod]
+    public async Task AChangeWithoutDynamicIsAPlainSuccess()
+    {
+        using Bench bench = await Bench.OpenAsync();
+        await bench.StopAsync(bench.Small);
+        await bench.PollFor(1);
+        await bench.ChangeAsync("Silent");
+        await bench.PollFor(1);
+
+        bench.AssertSuccess("Silent was applied.");
+    }
+
+    [TestMethod]
+    public async Task AChangeThatLeavesDynamicRunningStaysAPlainSuccess()
+    {
+        using Bench bench = await Bench.OpenAsync();
+        await bench.ChangeAsync("Silent");
+        await bench.PollFor(7.5);
+        bench.AssertSuccess("Silent was applied.");
+        Assert.AreEqual("Dynamic controls the fans.", bench.Shell.FirstLine.Title);
+
+        await bench.PollFor(0.5);
+        bench.AssertNoMessage();
+    }
+
+    /// <summary>What happened stays. The advice is over, and does not come back with the next stop.</summary>
+    [DataTestMethod]
+    [DataRow("Starting")]
+    [DataRow("Running")]
+    public async Task TheAdviceToStartAgainGoesOnceDynamicStarts(string state)
+    {
+        using Bench bench = await Bench.OpenAsync();
+        await bench.ChangeAsync("Silent", () =>
+            bench.Client.EndWithoutLock(laptopHasTheFans: true, NoLimits));
+        bench.AssertError(Ended, $"{Ended} {Free}");
+
+        // By the command line: the app's own Start has a message that takes the place of this one.
+        await bench.Client.StartThermalControlAsync("default", CancellationToken.None);
+        bench.Client.Status = bench.Client.Status with { State = state };
+        await bench.PollFor(1);
+        AssertWithoutAdvice();
+
+        bench.Client.Status = bench.Client.Status with { State = "Running" };
+        await bench.Client.StopThermalControlAsync(CancellationToken.None);
+        await bench.PollFor(1);
+        AssertWithoutAdvice();
+
+        void AssertWithoutAdvice()
+        {
+            Assert.AreEqual(Ended, bench.Small.OperationBrief);
+            Assert.AreEqual($"{Ended} {SeeEvents}", bench.Small.OperationMessage);
+            Assert.IsTrue(bench.Small.OperationIsError);
+        }
+    }
+
+    // --- A change that failed ------------------------------------------------------------
+
+    [DataTestMethod]
+    [DataRow(0.0)]
+    [DataRow(3.0)]
+    public async Task AFailedChangeSaysThatDynamicEnded(double secondsLater)
+    {
+        using Bench bench = await Bench.OpenAsync();
+        bench.Client.RejectCommandsWith = Refusal;
+        await bench.ChangeAsync("Silent", () =>
+        {
+            if (secondsLater == 0)
+            {
+                bench.Client.EndWithoutLock(laptopHasTheFans: true, NoLimits);
+            }
+        });
+        if (secondsLater > 0)
+        {
+            bench.AssertError(
+                "Silent was not applied. Still on Balanced.",
+                $"Silent was not applied. The laptop is still on Balanced. {Refusal}");
+            await bench.PollFor(secondsLater);
+            bench.Client.EndWithoutLock(laptopHasTheFans: true, NoLimits);
+            await bench.PollFor(0.5);
+        }
+
+        const string Brief = "Silent was not applied. Still on Balanced. Dynamic ended.";
+        const string Whole = "Silent was not applied. The laptop is still on Balanced. Dynamic ended. " +
+            Refusal;
+        bench.AssertError(Brief, Whole);
+        await bench.PollFor(60);
+        bench.AssertError(Brief, Whole);
+    }
+
+    [TestMethod]
+    public async Task AnEndLongAfterAFailedChangeIsNotAddedToIt()
+    {
+        using Bench bench = await Bench.OpenAsync();
+        bench.Client.RejectCommandsWith = Refusal;
+        await bench.ChangeAsync("Silent");
+        await bench.PollFor(9);
+        bench.Client.EndWithoutLock(laptopHasTheFans: true, NoLimits);
+        await bench.PollFor(1);
+
+        Assert.AreEqual("Silent was not applied. Still on Balanced.", bench.Small.OperationBrief);
+    }
+
+    // --- A Stop pressed in the app -------------------------------------------------------
+
+    [DataTestMethod]
+    [DataRow(false, 0.0, "Silent")]
+    [DataRow(true, 0.0, "Silent")]
+    [DataRow(false, 4.0, "Silent")]
+    [DataRow(true, 4.0, "Silent")]
+    [DataRow(false, 0.0, "refused")]
+    public async Task AStopAfterAChangeIsAnOrdinaryStop(bool fullWindow, double later, string change)
+    {
+        using Bench bench = await Bench.OpenAsync();
+        bench.Client.RejectCommandsWith = change == "refused" ? Refusal : null;
+        await bench.ChangeAsync("Silent");
+        bench.Client.RejectCommandsWith = null;
+        await bench.PollFor(later);
+        await bench.StopAsync(fullWindow ? bench.Full : bench.Small);
+        await bench.PollFor(1);
+
+        bench.AssertSuccess("Dynamic was stopped.");
+        AssertChangeSaysNoEnd(bench);
+        await bench.PollFor(10);
+        bench.AssertNoMessage();
+        AssertChangeSaysNoEnd(bench);
+    }
+
+    /// <summary>The app sees "Stopped" before the service has answered the Stop.</summary>
+    [TestMethod]
+    public async Task AStopThatIsStillUnderWayIsNotPutDownToTheChange()
+    {
+        using Bench bench = await Bench.OpenAsync();
+        await bench.ChangeAsync("Silent");
+        TaskCompletionSource gate = bench.Hold();
+        bench.Small.StopDynamicCommand.Execute(null);
+        await UiTestWait.UntilAsync(() => bench.Client.StopThermalRequestCount == 1);
+        RuntimeStatusDto running = bench.Client.Status;
+        bench.Client.Status = running with { State = "Stopped", CurrentProfile = null };
+        await bench.PollFor(1);
+        AssertChangeSaysNoEnd(bench);
+
+        bench.Client.Status = running;
+        bench.Release(gate);
+        await UiTestWait.UntilAsync(() => !bench.Small.StopDynamicCommand.IsRunning);
+        await bench.PollFor(1);
+        bench.AssertSuccess("Dynamic was stopped.");
+        AssertChangeSaysNoEnd(bench);
+    }
+
+    // --- A fault that Stop can end -------------------------------------------------------
+
+    [DataTestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task InAFaultThatStopCanEndNothingSaysLocked(bool byAChange)
+    {
+        using Bench bench = await Bench.OpenAsync();
+        if (byAChange)
+        {
+            await bench.ChangeAsync("Silent", () =>
+                bench.Client.EndWithoutLock(laptopHasTheFans: false, NoLimits));
+        }
+        else
+        {
+            bench.Client.EndWithoutLock(laptopHasTheFans: false, NoLimits);
+        }
+
+        await bench.PollFor(1);
+
+        Assert.AreEqual("Fault", bench.Shell.FirstLine.Sign);
+        Assert.AreEqual("Press Stop Dynamic first", bench.Shell.Performance.Note);
+        Assert.AreEqual("Press Stop Dynamic first", bench.Shell.FansThermal.Note);
+        Assert.AreEqual(
+            "Press Stop Dynamic first. Diagnostics has the reason.",
+            bench.Shell.Connection.StaticProfileBlockedReason);
+        string[] wrong = [.. bench.Texts().Where(text => text
+            .Replace("Nothing is locked", string.Empty, StringComparison.Ordinal)
+            .Contains("locked", StringComparison.OrdinalIgnoreCase))];
+        Assert.AreEqual(0, wrong.Length, string.Join(Environment.NewLine, wrong));
+        DiagnosticItem ready = bench.Shell.Row("Thermal ownership ready");
+        Assert.AreEqual("Not now", ready.Value);
+        Assert.AreEqual(StatusTone.Danger, ready.Tone);
+
+        await bench.StopAsync(bench.Small);
+        await bench.PollFor(1);
+        Assert.AreEqual("The laptop has taken the fans.", bench.Small.OperationBrief);
+        Assert.IsTrue(bench.Small.StartDynamicCommand.CanExecute(null));
+        Assert.IsNull(bench.Shell.Performance.Note);
+    }
+
+    /// <summary>The other locks really are locks, so they keep the word.</summary>
+    [DataTestMethod]
+    [DataRow("EmergencyHandoff", true, false)]
+    [DataRow("Faulted", true, true)]
+    [DataRow("Faulted", true, false)]
+    [DataRow("Faulted", false, false)]
+    public async Task EveryOtherFaultKeepsTheWord(string state, bool isEmergency, bool stopTriesAgain)
+    {
+        using Bench bench = await Bench.OpenAsync();
+        bench.Client.Status = RuntimeUiSampleData.Status(
+            state: state,
+            emergencyStatus: isEmergency ? "CPU Package temperature reached 100.0 C" : null,
+            lastFailureReason: "The fans could not be read back.") with
+        {
+            StopWouldHandOver = stopTriesAgain
+        };
+        bench.Client.RejectReadsWith = "Runtime read rejected.";
+        await bench.PollFor(1);
+
+        Assert.AreEqual("Locked, restart Windows", bench.Shell.Performance.Note);
+        StringAssert.StartsWith(
+            bench.Shell.Connection.StaticProfileBlockedReason,
+            isEmergency ? "Locked after an emergency." : "Locked by a fault.");
+        Assert.AreEqual("Locked", bench.Shell.Row("Thermal ownership ready").Value);
+    }
+
+    /// <summary>"Stop tries again" is over once a Stop by the command line has worked.</summary>
+    [TestMethod]
+    public async Task TheReasonOfAFaultThatIsOverGoesOutOfTheError()
+    {
+        using Bench bench = await Bench.OpenAsync();
+        await bench.ChangeAsync("Silent");
+        string reason = bench.Client.EndWithoutLock(laptopHasTheFans: false, NoLimits);
+        await bench.PollFor(1);
+        const string Brief = "Dynamic ended after the change.";
+        bench.AssertError(Brief, $"{Brief} {reason}");
+
+        await bench.Client.StopThermalControlAsync(CancellationToken.None);
+        await bench.PollFor(1);
+        Assert.AreEqual(Brief, bench.Small.OperationBrief);
+        Assert.AreEqual(Brief, bench.Small.OperationMessage);
+        Assert.IsTrue(bench.Small.OperationIsError);
+    }
+
+    private static void AssertChangeSaysNoEnd(Bench bench) => Assert.IsFalse(
+        bench.Shell.Performance.StatusMessage?.Contains("ended", StringComparison.Ordinal) == true,
+        bench.Shell.Performance.StatusMessage);
+
+    /// <summary>Both windows on a service that runs Dynamic in Balanced, with a clock of their own.</summary>
+    private sealed class Bench : IDisposable
+    {
+        private long _ticks = new DateTimeOffset(2026, 12, 23, 12, 0, 0, TimeSpan.Zero).UtcTicks;
+
+        private Bench()
+        {
+            var fans = new RuntimeModeDto("Balanced", "Manual", "Balanced", "Manual");
+            Client.PerformanceState = new PerformanceStateDto(fans, "Medium", "Low", 3400, 3400);
+            Client.FanState = new FanStateDto(fans, 3400, 3400);
+            Shell = new ShellViewModel(
+                new RuntimeConnection(Client, new ImmediateUiDispatcher(), now: Now),
+                new UiSettings { MinimizeToTray = false },
+                isDesignPreview: false,
+                _ => { });
+            Small = new CompactControlViewModel(Shell);
+            Full = new CompactControlViewModel(Shell, isInFullWindow: true);
+        }
+
+        internal FakeRuntimeUiClient Client { get; } = new();
+
+        internal ShellViewModel Shell { get; }
+
+        internal CompactControlViewModel Small { get; }
+
+        internal CompactControlViewModel Full { get; }
+
+        internal static async Task<Bench> OpenAsync()
+        {
+            var bench = new Bench();
+            bench.Shell.Connection.SetWindowOnScreen(true);
+
+            // Stopped first, so that the report on the sensors is there.
+            await bench.PollFor(1);
+            bench.Client.Status = RuntimeUiSampleData.Status(
+                state: "Running",
+                sessionId: Guid.NewGuid(),
+                currentProfile: "Thermal/default",
+                effectiveFanTargetRpm: 3400);
+            await bench.PollFor(1);
+            Assert.AreEqual("Dynamic controls the fans.", bench.Shell.FirstLine.Title);
+            return bench;
+        }
+
+        internal async Task PollFor(double seconds)
+        {
+            for (double passed = 0; passed < seconds; passed += 0.5)
+            {
+                Interlocked.Add(ref _ticks, TimeSpan.FromSeconds(0.5).Ticks);
+                Client.TelemetrySample = RuntimeUiSampleData.Telemetry(timestamp: Now());
+                Client.Status = Client.Status with
+                {
+                    LatestAuthoritativeTelemetry = Client.TelemetrySample
+                };
+                await Shell.Connection.PollOnceAsync(CancellationToken.None);
+            }
+        }
+
+        /// <param name="mode">The mode to change to.</param>
+        /// <param name="meanwhile">What the service does before it answers.</param>
+        internal async Task ChangeAsync(string mode, Action? meanwhile = null)
+        {
+            TaskCompletionSource gate = Hold();
+            Assert.IsTrue(Shell.Performance.TrySelectMode(mode));
+            Shell.Performance.ApplyCommand.Execute(null);
+            await UiTestWait.UntilAsync(() => Client.PerformanceRequests.Count > 0);
+            meanwhile?.Invoke();
+            Release(gate);
+            await UiTestWait.UntilAsync(() => !Shell.Performance.ApplyCommand.IsRunning);
+        }
+
+        internal async Task StopAsync(CompactControlViewModel window)
+        {
+            Assert.IsTrue(window.StopDynamicCommand.CanExecute(null));
+            window.StopDynamicCommand.Execute(null);
+            await UiTestWait.UntilAsync(() => !window.StopDynamicCommand.IsRunning);
+        }
+
+        /// <summary>The next command waits until it is released.</summary>
+        internal TaskCompletionSource Hold() => Client.CommandGate =
+            new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal void Release(TaskCompletionSource gate)
+        {
+            Client.CommandGate = null;
+            gate.SetResult();
+        }
+
+        internal void AssertError(string brief, string whole)
+        {
+            foreach (CompactControlViewModel window in new[] { Small, Full })
+            {
+                Assert.AreEqual(brief, window.OperationBrief);
+                Assert.AreEqual(whole, window.OperationMessage);
+                Assert.IsTrue(window.OperationIsError);
+                Assert.AreEqual(StatusTone.Danger, window.OperationTone);
+            }
+
+            Assert.AreEqual(whole, Shell.ResultAnnouncement, "What a screen reader says.");
+        }
+
+        internal void AssertSuccess(string words)
+        {
+            foreach (CompactControlViewModel window in new[] { Small, Full })
+            {
+                Assert.AreEqual(words, window.OperationBrief);
+                Assert.AreEqual(StatusTone.Good, window.OperationTone);
+            }
+
+            Assert.AreEqual(words, Shell.ResultAnnouncement);
+        }
+
+        internal void AssertNoMessage()
+        {
+            Assert.IsFalse(Small.HasOperationMessage, Small.OperationMessage);
+            Assert.IsFalse(Full.HasOperationMessage);
+        }
+
+        /// <summary>What both windows, a screen reader and the message of Windows say.</summary>
+        internal IEnumerable<string> Texts()
+        {
+            Shell.Diagnostics.Refresh();
+            Shell.Monitoring.Refresh();
+            string?[] texts =
+            [
+                Shell.FirstLine.Message.FullText, Shell.WhatToDo?.ToString(), Shell.StateText,
+                Shell.RuntimeStateLabel, Shell.EmergencyAnnouncement, Shell.ResultAnnouncement,
+                Shell.ConnectionNoticeDetail, Shell.Monitoring.StaleLabel, Shell.Monitoring.SourceLabel,
+                Shell.Performance.Note, Shell.Performance.Unknown, Shell.Performance.ApplyBlockedReason,
+                Shell.Performance.ModeBlockedReason, Shell.Performance.RefreshBlockedReason,
+                Shell.FansThermal.Note, Shell.FansThermal.Unknown, Shell.FansThermal.CurveNote,
+                Shell.FansThermal.ProfileBlockedReason, Shell.FansThermal.StartBlockedReason,
+                Shell.Diagnostics.BuildDiagnosticsText(), TroubleNotice.For(Shell.Connection)?.Text,
+                .. new[] { Small, Full }.SelectMany(window => new[]
+                {
+                    window.ApplyNote, window.ModeBlockedReason, window.ModeLockedHelp,
+                    window.DynamicBlockedReason, window.RefreshNote, window.FanCaption,
+                    window.FooterText, window.OperationBrief, window.OperationMessage
+                })
+            ];
+            return texts.OfType<string>();
+        }
+
+        public void Dispose()
+        {
+            // A test that fails while a command is held must not end the whole run with it.
+            _ = Client.CommandGate?.TrySetResult();
+            _ = SpinWait.SpinUntil(
+                () => !Shell.Performance.ApplyCommand.IsRunning &&
+                    !Shell.FansThermal.StopDynamicCommand.IsRunning,
+                TimeSpan.FromSeconds(3));
+            Full.Dispose();
+            Small.Dispose();
+            Shell.Dispose();
+        }
+
+        private DateTimeOffset Now() => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
+    }
+}

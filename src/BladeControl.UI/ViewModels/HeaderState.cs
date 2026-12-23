@@ -1,4 +1,3 @@
-using System.Globalization;
 using BladeControl.UI.Services;
 
 namespace BladeControl.UI.ViewModels;
@@ -29,7 +28,7 @@ public sealed record HeaderState(string Text, StatusTone Tone)
         if (connection.IsFixedInForce)
         {
             return InUse.NamesFixed(connection) && connection.FixedTargetsInForce is { } targets
-                ? new HeaderState(Fixed(targets.Fan1, targets.Fan2), StatusTone.Neutral)
+                ? new HeaderState($"Fixed · {Display.Rpm(targets.Fan1, targets.Fan2)}", StatusTone.Neutral)
                 : isSettling && connection.FixedTargetsInForce is not null ? reading
                 : new HeaderState("Fixed may still be on", StatusTone.Warning);
         }
@@ -47,8 +46,4 @@ public sealed record HeaderState(string Text, StatusTone Tone)
             : connection.IsReadingFans || isSettling ? reading
             : notKnown;
     }
-
-    private static string Fixed(int fan1, int fan2) => fan1 == fan2
-        ? $"Fixed · {Display.Rpm(fan1)}"
-        : $"Fixed · {fan1.ToString("N0", CultureInfo.CurrentCulture)} and {Display.Rpm(fan2)}";
 }

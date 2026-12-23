@@ -16,7 +16,7 @@ namespace BladeControl.UI.Tests;
 public sealed partial class WpfViewSmokeTests
 {
     private const string TooWarmNow =
-        "Too warm to change this now: GPU 78 °C, works below 75 °C. Or stop Dynamic, and start it " +
+        "Too warm to change this now: GPU 78\u00A0°C, works below 75\u00A0°C. Or stop Dynamic, and start it " +
         "again once the laptop is cooler.";
 
     private static void AssertNothingIsSentWhileItIsTooWarm()

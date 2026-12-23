@@ -75,6 +75,8 @@ The UI is usable when Runtime Core is absent:
 - A transport failure changes the UI to Offline, disables state-changing actions, and
   retains last-known values only with stale/offline presentation. Telemetry more than
   three seconds old is marked stale.
+- Until the service has answered for the first time, and for at most 90 seconds, it counts as starting: every
+  text says so, and none says offline.
 - Offline mode performs one conservative read-only reconnect probe every five seconds.
   Reconnect also permits an immediate manual probe. The single poll gate prevents
   duplicate loops and overlapping status requests.
@@ -157,10 +159,14 @@ visible rather than being hidden.
   the full window, in the same color and height, with the steps to take. It names Stop Dynamic only
   after a fault in which the service would try the handover again. It does not scroll away.
 - **After an emergency, the only advice is to restart Windows.** The runtime refuses fan and
-  performance changes until its service restarts. The message says "Too hot" only when the runtime
+  performance changes until then, also after a new start of its service. The message says "Too hot" only when the runtime
   reported heat; lost readings and other safety stops are named as such. When the runtime could not
   verify the return to firmware Auto, the message says BladeControl cannot confirm who controls the
   fans.
+- **A fault that Stop can end is not called a lock.** A fault without an emergency lasts until a Stop
+  that works or a new start of the service. While the service would try the handover again, both
+  windows say "Press Stop Dynamic first", and "Thermal ownership ready" on Diagnostics says "Not now",
+  in red. Every other fault, and every emergency, is called "Locked".
 - **While the service does not answer, or nobody knows who controls the fans, nothing looks calm.** The
   first line and the header are yellow then, and nothing on Diagnostics is called healthy. After a
   fault the header keeps the fault's words and its red dot, also while the service does not answer.
@@ -180,6 +186,13 @@ visible rather than being hidden.
   limits. The message then says that Dynamic ended, with the service's reason, and the mode shown is
   the one the service says it left. This holds for as long as the message of the change stands.
   After a change that changed nothing, a later end of Dynamic is not put down to it.
+- **Dynamic can also end without a lock.** If the laptop has just been paused, by a sleep for example,
+  the service ends Dynamic and locks nothing. If the laptop has the fans, the message of the change
+  says "Silent was applied, but Dynamic ended.", that nothing is locked, that Dynamic can be started
+  again, and that Diagnostics has the reason in its event list. The advice to start it goes once it
+  starts. If it is not confirmed that the laptop has the fans, that is a fault that Stop can end. When
+  a change failed and Dynamic ended without a lock, its message says "Dynamic ended." too. A Stop
+  pressed in either window is never put down to a change.
 - **An emergency or a fault leaves no older success on the panel.** Any other message that something
   worked goes with it.
 - **A message that only says something worked goes away by itself** after about eight seconds, in
@@ -237,7 +250,9 @@ chooses a listed mode and levels. Apply is available while Runtime Core is `Stop
 While Dynamic runs, a change leaves it running, and is locked while the service would refuse it (see
 Safety gating). From the request until the app has read the laptop
 again, no mode has a tick and the GPU's limit is "not known". After it the mark is the limit Runtime
-Core uses, which is the stricter of old and new until it has confirmed higher ones.
+Core uses. After a change made here to Balanced, or to Custom with the GPU on Medium or High, the limits
+the driver reports count at once. After any other change, and one from outside, it is the stricter of
+old and new until higher ones are confirmed (see [safety-model.md](safety-model.md)).
 
 ### Cooling
 
@@ -257,7 +272,9 @@ whether they are in use. While Dynamic runs the lines are thick, two rows say fr
 run at full speed and where the laptop takes over, and a dot marks what is asked for now. The speed,
 the dot and the sentence come from the service's latest `ThermalDecision` event; without one that is
 less than three seconds old there is no dot. In every other state the lines are thin and the rows are
-gone. With Fixed in use a flat line shows the speed that ignores the temperature.
+gone. With Fixed in use a flat line shows the speed that ignores the temperature, or two lines when the
+fans have two speeds. The sentence above it, the fan target in the panel, the chart of the fan target and
+Diagnostics then name both.
 
 **Curve points** opens the table, also after an emergency and without the service. The editor in it
 loads Runtime Core's immutable `default` CPU/GPU document as soon as the service answers, whatever
@@ -322,6 +339,11 @@ expanded. **Refresh diagnostics** explicitly runs fresh provider qualification a
 full firmware diagnostic snapshot; ordinary monitoring never runs that heavyweight read.
 **Copy diagnostics** creates a text snapshot. There is no hardware-write console.
 
+The service's watchdog looks when the service starts and every five seconds while Dynamic runs, and at no
+other time. While Dynamic runs it has to see both fans in Manual, so "Known Auto: No" is no bad news then.
+What it saw before the session, or before the service fell silent, is called "Last watchdog fan mode" and
+says when that was.
+
 While Runtime State is Stopped, the watchdog, telemetry, and scheduler rows describe the finished
 session rather than a current fault: they are called "Last watchdog fan mode", "Last session
 telemetry", and "Last session scheduler" and shown muted, so a Balanced+Manual watchdog reading,
@@ -331,7 +353,8 @@ stops, the service answers and the readings are at most three seconds old. Other
 readings", "Not known" (the service does not answer) or "Session over". Scheduler health says
 "Healthy" only while Dynamic runs, under the same conditions, and otherwise keeps what was counted
 without the word. Any other word of the service, such as "Stale", stays. In an emergency or a fault
-"Thermal ownership ready" says "Locked", whatever the sensors allow. Provider-only GUI monitoring telemetry is a separate, genuinely live
+"Thermal ownership ready" says "Locked", whatever the sensors allow, "Not now" in a fault that Stop can
+end, and "Not known" while the service does not answer. Provider-only GUI monitoring telemetry is a separate, genuinely live
 reading and is called "Monitoring".
 
 ## Compact control panel

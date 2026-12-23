@@ -80,6 +80,19 @@ internal sealed record Scenario(
     /// <summary>What it reads after <see cref="Panel"/>. Null for the same as before.</summary>
     public (double? Cpu, double? Gpu)? HeatsUpTo { get; init; }
 
+    /// <summary>The CPU temperature that the small panel must show, or null for any.</summary>
+    public double? ShowsCpu { get; init; }
+
+    /// <summary>
+    /// What the service says of a change of the mode, or null for what follows from the temperatures.
+    /// </summary>
+    public PerformanceChangeVerdict? Verdict { get; init; }
+
+    /// <summary>
+    /// Pictures one opened row of the event list, and Diagnostics at 150 and at 200 % as well.
+    /// </summary>
+    public bool OpensAnEvent { get; init; }
+
     /// <summary>A service from before it said whether it would take a change of the mode.</summary>
     public bool IsOldService { get; init; }
 
@@ -147,7 +160,8 @@ internal sealed record Scenario(
             AlsoSmallest = true,
             AlsoBetween = true,
             AlsoScaled = true,
-            AlsoKeyboard = true
+            AlsoKeyboard = true,
+            OpensAnEvent = true
         },
         new(
             "dynamic-silent",
@@ -292,9 +306,15 @@ internal sealed record Scenario(
         {
             Temperatures = (84.0, 74.0),
             HeatsUpTo = (91.0, 74.0),
+            ShowsCpu = 91.0,
             Panel = (fake, panel) => ChangeToSilent(fake, panel, () =>
             {
-                SetEmergency(fake, "EmergencyHandoff", TooWarm);
+                // The app sees the reading that ends Dynamic before it hears of the end.
+                ToolClock.Advance(TimeSpan.FromSeconds(0.5));
+                fake.TelemetrySample = RuntimeUiSampleData.Telemetry(91.0, 74.0, timestamp: fake.Now);
+                fake.Status = fake.Status with { LatestAuthoritativeTelemetry = fake.TelemetrySample };
+                Pump.Wait(panel.Connection.PollOnceAsync(CancellationToken.None));
+                SetEmergency(fake, "EmergencyHandoff", TooWarm, secondsAgo: 0);
                 fake.Status = fake.Status with
                 {
                     GpuLimits = null,
@@ -306,6 +326,42 @@ internal sealed record Scenario(
                 fake.RejectReadsWith = "Runtime read rejected during the EmergencyHandoff transition.";
             }),
             HasMessage = true
+        },
+
+        // After a pause of the laptop Dynamic can end without a lock: with a change that was taken,
+        // with one that was refused, and in a fault that Stop can end, with a change and without.
+        new("dynamic-ended-without-lock", SetDynamic, null, ["Fans", "Diagnostics"])
+        {
+            Panel = (fake, panel) => ChangeToSilent(fake, panel, () =>
+                fake.EndWithoutLock(laptopHasTheFans: true, NoLimits)),
+            HasMessage = true,
+            AlsoSmallest = true
+        },
+        new("dynamic-ended-by-refused-change", SetDynamic, null, ["Fans"])
+        {
+            Panel = (fake, panel) =>
+            {
+                fake.RejectCommandsWith = "The firmware did not confirm the change.";
+                ChangeToSilent(fake, panel, () =>
+                    fake.EndWithoutLock(laptopHasTheFans: true, NoLimits));
+                fake.RejectCommandsWith = null;
+            },
+            HasMessage = true
+        },
+        new("fault-nothing-locked-by-change", SetDynamic, null, ["Monitoring"])
+        {
+            Panel = (fake, panel) => ChangeToSilent(fake, panel, () =>
+                fake.EndWithoutLock(laptopHasTheFans: false, NoLimits)),
+            HasMessage = true
+        },
+        new(
+            "fault-nothing-locked",
+            SetDynamic,
+            (fake, _) => fake.EndWithoutLock(laptopHasTheFans: false, NoLimits),
+            ["Fans", "Diagnostics"])
+        {
+            HasMessage = false,
+            AlsoSmallest = true
         },
 
         // The service would not take a change of the mode now: too warm, no reading to go by, too
@@ -320,6 +376,16 @@ internal sealed record Scenario(
         {
             Temperatures = (92.3, 88.4),
             Decision = RuntimeUiSampleData.Decision(5000, 5000, 5000, 5000, "Equal"),
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+
+        // It cooled down a moment ago, and the service waits some seconds before it says yes.
+        new("change-too-warm-a-moment-ago", fake => SetDynamic(fake, 4400), null, ["Fans"])
+        {
+            Temperatures = (66.0, 74.2),
+            Decision = RuntimeUiSampleData.Decision(3800, 4400, 4400, 4400, "Gpu"),
+            Verdict = RuntimeUiSampleData.ChangeTooWarm(new WarmChip("GPU", 74.2, 75)),
             AlsoSmallest = true,
             AlsoScaled = true
         },
@@ -522,9 +588,10 @@ internal sealed record Scenario(
             AlsoSmallest = true
         },
         new("never-connected", fake => fake.IsOnline = false, null, ["Fans", "Diagnostics"]),
-        new("service-starting", fake => fake.IsOnline = false, null, ["Fans", "Diagnostics"])
+        new("service-starting", fake => fake.IsOnline = false, null, AllPages)
         {
-            JustStarted = true
+            JustStarted = true,
+            AlsoSmallest = true
         },
         new("fans-not-known", null, RejectReads, ["Fans", "Diagnostics"]) { Later = TooOld },
         new("fixed-not-known", SetFixed, RejectReads, ["Fans", "Diagnostics"]) { Later = TooOld },
@@ -690,7 +757,7 @@ internal sealed record Scenario(
             },
             Applies = "Apply"
         },
-        new("mix-two-speeds-refused", SetTwoSpeeds, null, ["Fans"])
+        new("mix-two-speeds-refused", SetTwoSpeeds, null, ["Fans", "Monitoring", "Diagnostics"])
         {
             Panel = RefuseFixed,
             Applies = "Apply Fixed"
@@ -910,6 +977,11 @@ internal sealed record Scenario(
             "Silent, and the new state does not qualify for thermal ownership: CPU Package " +
             "temperature reached 91.0 C.";
 
+    private const string NoLimits =
+        "Performance mode changed from Balanced to Silent, and the new state does not qualify for " +
+            "thermal ownership: GPU thermal limits could not be established, so no GPU safety " +
+            "thresholds exist: the driver reported no limits.";
+
     private const string NoReadings =
         "Emergency firmware handoff required: CPU Package temperature is stale (age 3.2 s, " +
             "limit 3.0 s).";
@@ -1005,7 +1077,10 @@ internal sealed record Scenario(
         {
             State = "Running",
             SessionId = Guid.Parse("00000000-0000-0000-0000-000000000001"),
-            StartTimestamp = DateTimeOffset.UtcNow.AddMinutes(-3),
+            StartTimestamp = fake.Now.AddMinutes(-3),
+            LastRazerWatchdogState =
+                RuntimeUiSampleData.Watchdog(isAuto: false, fake.PerformanceState.Mode.Zone1PerformanceMode),
+            LastRazerWatchdogObservedAt = fake.Now,
             CurrentProfile = "Thermal/default",
             CurrentEffectiveFanTargetRpm = target,
             Scheduler = cycles,
@@ -1016,7 +1091,17 @@ internal sealed record Scenario(
         };
     }
 
-    private static void SetEmergency(FakeRuntimeUiClient fake, string state, string reason)
+    /// <param name="fake">The service.</param>
+    /// <param name="state">The state it ends in.</param>
+    /// <param name="reason">What the service says of it.</param>
+    /// <param name="secondsAgo">
+    /// Half a minute, so that the charts show what came before and after.
+    /// </param>
+    private static void SetEmergency(
+        FakeRuntimeUiClient fake,
+        string state,
+        string reason,
+        double secondsAgo = 30)
     {
         fake.Status = fake.Status with
         {
@@ -1029,8 +1114,6 @@ internal sealed record Scenario(
             TelemetryHealth = RuntimeUiSampleData.StaleTelemetry,
             StopWouldHandOver = false
         };
-
-        // Half a minute ago, so that the charts show what came before and after.
-        fake.Append("EmergencyHandoff", reason, DateTimeOffset.UtcNow.AddSeconds(-30));
+        fake.Append("EmergencyHandoff", reason, fake.Now.AddSeconds(-secondsAgo));
     }
 }

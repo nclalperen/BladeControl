@@ -169,6 +169,7 @@ public sealed class NotificationAreaService : IDisposable
         _autoItem.Enabled = _connection.CanApplyStaticProfile;
         string text = _connection.IsOnline
             ? $"BladeControl · {runtimeState}"
+            : _connection.IsStillConnecting ? "BladeControl · Runtime starting"
             : "BladeControl · Runtime offline";
         _icon.Text = text.Length <= 63 ? text : text[..63];
 

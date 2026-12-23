@@ -12,19 +12,31 @@ namespace BladeControl.UI.Ipc;
 /// </summary>
 public sealed class FakeRuntimeUiClient : IRuntimeUiClient
 {
+    /// <summary>
+    /// After a start and between two checks of the watchdog (BladeRuntime.DefaultWatchdogInterval,
+    /// StartThermalControl and RunScheduledCycleAsync).
+    /// </summary>
+    private static readonly TimeSpan WatchdogPeriod = TimeSpan.FromSeconds(5);
+
     private readonly object _sync = new();
+    private readonly Func<DateTimeOffset> _now;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly List<RuntimeEventDto> _events = [];
     private long _sequence;
 
-    public FakeRuntimeUiClient()
+    /// <param name="now">The clock of the service. Null for the real one.</param>
+    public FakeRuntimeUiClient(Func<DateTimeOffset>? now = null)
     {
+        _now = now ?? (() => DateTimeOffset.UtcNow);
         Status = RuntimeUiSampleData.Status(
-            telemetry: RuntimeUiSampleData.Telemetry(),
+            telemetry: RuntimeUiSampleData.Telemetry(timestamp: Now),
             health: RuntimeUiSampleData.HealthyTelemetry,
-            watchdog: RuntimeUiSampleData.Watchdog());
-        Doctor = RuntimeUiSampleData.Doctor();
-        TelemetrySample = RuntimeUiSampleData.Telemetry();
+            watchdog: RuntimeUiSampleData.Watchdog()) with
+        {
+            LastRazerWatchdogObservedAt = Now
+        };
+        Doctor = RuntimeUiSampleData.Doctor() with { QualificationTimestamp = Now };
+        TelemetrySample = RuntimeUiSampleData.Telemetry(timestamp: Now);
         PerformanceState = new PerformanceStateDto(
             new RuntimeModeDto("Balanced", "Auto", "Balanced", "Auto"),
             "Medium",
@@ -39,6 +51,9 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     }
 
     public bool IsLiveRuntimeChannel => false;
+
+    /// <summary>The time by the clock of this service.</summary>
+    public DateTimeOffset Now => _now();
 
     /// <summary>When false every operation fails as a transport error.</summary>
     public bool IsOnline { get; set; } = true;
@@ -143,6 +158,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 Status = Status with { LatestAuthoritativeTelemetry = Drift() };
             }
 
+            LookAsTheWatchdogDoes();
             return Status;
         }
     }
@@ -408,14 +424,15 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
             {
                 State = "Running",
                 SessionId = Guid.NewGuid(),
-                StartTimestamp = DateTimeOffset.UtcNow,
+                StartTimestamp = Now,
                 CurrentProfile = curve,
                 CurrentEffectiveFanTargetRpm = 3300,
                 GpuLimits = Doctor.GpuLimits,
                 PerformanceChange = RuntimeUiSampleData.ChangeAllowed,
                 StopWouldHandOver = true,
                 LatestAuthoritativeTelemetry =
-                    Status.LatestAuthoritativeTelemetry ?? RuntimeUiSampleData.Telemetry(),
+                    Status.LatestAuthoritativeTelemetry ??
+                        RuntimeUiSampleData.Telemetry(timestamp: Now),
                 TelemetryHealth = RuntimeUiSampleData.HealthyTelemetry
             };
             Append("SessionStarted", $"Thermal session started on curve '{curve}'.");
@@ -507,6 +524,50 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     }
 
     /// <summary>
+    /// Ends Dynamic after a pause of the laptop, without a lock and in the service's own words
+    /// (BladeRuntime.EndWithoutLock).
+    /// </summary>
+    /// <param name="laptopHasTheFans">
+    /// False when that is not confirmed. Then it is a fault, and a Stop tries again.
+    /// </param>
+    /// <param name="reason">The technical reason, which comes last.</param>
+    /// <returns>What the event list says of it.</returns>
+    public string EndWithoutLock(bool laptopHasTheFans, string reason)
+    {
+        lock (_sync)
+        {
+            string message = "BladeControl was interrupted for 2 min. Dynamic ended" +
+                (laptopHasTheFans
+                    ? " and the laptop has the fans. "
+                    : ", but it is not confirmed that the laptop has the fans. Stop tries again. ") +
+                $"Nothing is locked. {reason}";
+            if (laptopHasTheFans)
+            {
+                HandOver();
+            }
+            else
+            {
+                // A faulted service refuses every reading with its last failure.
+                RejectReadsWith = message;
+            }
+
+            Status = Status with
+            {
+                State = laptopHasTheFans ? "Stopped" : "Faulted",
+                CurrentProfile = null,
+                CurrentEffectiveFanTargetRpm = null,
+                GpuLimits = null,
+                PerformanceChange = null,
+                EmergencyStatus = null,
+                LastFailureReason = laptopHasTheFans ? null : message,
+                StopWouldHandOver = !laptopHasTheFans
+            };
+            Append("SessionStopped", message);
+            return message;
+        }
+    }
+
+    /// <summary>
     /// Why the service would not take this change now, by the verdict in its status, or null.
     /// </summary>
     private string? Refuse(ApplyPerformanceProfileRequest request)
@@ -537,6 +598,35 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 : null;
     }
 
+    /// <summary>
+    /// Five seconds after a start, every five from then on, and soon after a change of the mode the
+    /// service sees both fans in Manual, in the mode that is on.
+    /// </summary>
+    private void LookAsTheWatchdogDoes()
+    {
+        if (Status.State != "Running" ||
+            Status.StartTimestamp is not { } start ||
+            Status.LastRazerWatchdogState is not { } last ||
+            Status.LastRazerWatchdogObservedAt is not { } seen)
+        {
+            return;
+        }
+
+        string mode = PerformanceState.Mode.Zone1PerformanceMode;
+        bool isOfThisSession = seen >= start;
+        if (Now - (isOfThisSession ? seen : start) < WatchdogPeriod &&
+            (!isOfThisSession || last.Zone1PerformanceMode == mode))
+        {
+            return;
+        }
+
+        Status = Status with
+        {
+            LastRazerWatchdogState = RuntimeUiSampleData.Watchdog(isAuto: false, mode),
+            LastRazerWatchdogObservedAt = Now
+        };
+    }
+
     private void HandOver()
     {
         PerformanceState = PerformanceState with
@@ -553,7 +643,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
 
     /// <summary>Appends a runtime event, mirroring the bounded server-side log.</summary>
     public void Append(string kind, string message, DateTimeOffset? timestamp = null) =>
-        Append(sequence => RuntimeUiSampleData.Event(kind, sequence, message, timestamp));
+        Append(sequence => RuntimeUiSampleData.Event(kind, sequence, message, timestamp ?? Now));
 
     /// <summary>Appends one decision, and before it the readings it was made from.</summary>
     public void AppendDecision(ThermalDecisionDto decision, ThermalTelemetrySampleDto readings)
@@ -630,6 +720,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
             cpuPower: 32 + (18 * Math.Abs(Math.Sin(seconds / 6))),
             cpuLoad: 14 + (30 * Math.Abs(Math.Sin(seconds / 4.5))),
             gpuPower: 20 + (26 * Math.Abs(Math.Sin((seconds / 7) + 0.6))),
-            gpuUtilization: 6 + (40 * Math.Abs(Math.Sin((seconds / 5) + 2.1))));
+            gpuUtilization: 6 + (40 * Math.Abs(Math.Sin((seconds / 5) + 2.1))),
+            timestamp: Now);
     }
 }

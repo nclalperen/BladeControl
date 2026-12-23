@@ -251,9 +251,7 @@ public sealed class FansThermalViewModel : PageViewModel
     public string FixedNoticeDetail => FixedMessage.Detail;
 
     // Live state ------------------------------------------------------------
-    public string EffectiveFanTarget => InUse.HasCurrentTarget(Connection)
-        ? Display.Rpm(Connection.Status?.CurrentEffectiveFanTargetRpm)
-        : Display.Unavailable;
+    public string EffectiveFanTarget => InUse.Target(Connection);
 
     public string? ProfileBlockedReason => Connection.StaticProfileBlockedReason;
 
@@ -471,6 +469,7 @@ public sealed class FansThermalViewModel : PageViewModel
     private async Task StopDynamicAsync()
     {
         string? before = Connection.RuntimeStateName;
+        Connection.NoticeStop();
         await RunAndFollowAsync(CoolingChange.Stop, async (client, token) =>
         {
             StopThermalControlResultDto result = await client
