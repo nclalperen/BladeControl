@@ -619,10 +619,11 @@ internal sealed class FakeRuntimeHardware : IRuntimeHardwareController
                 null);
         }
 
+        // Neither changes the performance mode, as on the real laptop.
         if (profile.IsFixed)
         {
             _state = Machine(
-                RazerPerformanceMode.Balanced,
+                _state.Zone1PerformanceMode,
                 RazerFanMode.Manual,
                 _state.CpuLevel,
                 _state.GpuLevel,
@@ -634,7 +635,7 @@ internal sealed class FakeRuntimeHardware : IRuntimeHardwareController
         else
         {
             _state = Machine(
-                RazerPerformanceMode.Balanced,
+                _state.Zone1PerformanceMode,
                 RazerFanMode.Auto,
                 _state.CpuLevel,
                 _state.GpuLevel,
