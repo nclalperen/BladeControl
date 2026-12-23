@@ -28,6 +28,12 @@ public sealed class RuntimeThermalClient
     public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMilliseconds(250);
     public static readonly TimeSpan DefaultFinalEventDrainTimeout = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// How long a request that gets no connection is tried again. The laptop has shown answers
+    /// that took up to about 10 seconds.
+    /// </summary>
+    public static readonly TimeSpan DefaultNoAnswerTimeout = TimeSpan.FromSeconds(30);
+
     private readonly IRuntimeIpcClient _ipc;
     private readonly TimeSpan _pollInterval;
     private readonly TimeSpan _finalEventDrainTimeout;
@@ -35,7 +41,8 @@ public sealed class RuntimeThermalClient
     public RuntimeThermalClient(
         IRuntimeIpcClient ipc,
         TimeSpan? pollInterval = null,
-        TimeSpan? finalEventDrainTimeout = null)
+        TimeSpan? finalEventDrainTimeout = null,
+        TimeSpan? noAnswerTimeout = null)
     {
         _ipc = ipc ?? throw new ArgumentNullException(nameof(ipc));
         _pollInterval = pollInterval ?? DefaultPollInterval;
@@ -49,6 +56,12 @@ public sealed class RuntimeThermalClient
             _finalEventDrainTimeout == Timeout.InfiniteTimeSpan)
         {
             throw new ArgumentOutOfRangeException(nameof(finalEventDrainTimeout));
+        }
+
+        TimeSpan limit = noAnswerTimeout ?? DefaultNoAnswerTimeout;
+        if (limit <= TimeSpan.Zero || limit == Timeout.InfiniteTimeSpan)
+        {
+            throw new ArgumentOutOfRangeException(nameof(noAnswerTimeout));
         }
     }
 
