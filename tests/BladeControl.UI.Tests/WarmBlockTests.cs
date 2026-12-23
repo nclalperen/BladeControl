@@ -374,7 +374,7 @@ public sealed class WarmBlockTests
     [DataRow("Starting", "Dynamic is starting")]
     [DataRow("Stopping", "Dynamic is stopping")]
     [DataRow("EmergencyHandoff", "Locked after an emergency")]
-    [DataRow("Faulted", "Locked by a fault")]
+    [DataRow("Faulted", "Press Stop Dynamic first")]
     [DataRow("lost", "Not connected")]
     [DataRow("silent", "The service does not answer right now.")]
     public async Task EveryOtherLockKeepsItsOwnReason(string state, string reason)

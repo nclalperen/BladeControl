@@ -138,6 +138,13 @@ public sealed partial class HonestStatesTests
         "emergency", "Locked", "Fan control is locked after an emergency.", StatusTone.Warning)]
     [DataRow(
         "fault", "Locked", "Fan control is locked by a fault; see Last failure.", StatusTone.Danger)]
+    [DataRow(
+        "fault, stop again", "Not now",
+        "A fault is in the way. Press Stop Dynamic. Last failure has the reason.",
+        StatusTone.Danger)]
+    [DataRow(
+        "fault after an emergency, stop again", "Locked",
+        "Fan control is locked by a fault; see Last failure.", StatusTone.Danger)]
     public async Task NoFanControlIsCalledReadyWhileItIsLocked(
         string state,
         string value,

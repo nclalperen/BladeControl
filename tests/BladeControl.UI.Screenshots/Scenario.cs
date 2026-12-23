@@ -328,6 +328,42 @@ internal sealed record Scenario(
             HasMessage = true
         },
 
+        // After a pause of the laptop Dynamic can end without a lock: with a change that was taken,
+        // with one that was refused, and in a fault that Stop can end, with a change and without.
+        new("dynamic-ended-without-lock", SetDynamic, null, ["Fans", "Diagnostics"])
+        {
+            Panel = (fake, panel) => ChangeToSilent(fake, panel, () =>
+                fake.EndWithoutLock(laptopHasTheFans: true, NoLimits)),
+            HasMessage = true,
+            AlsoSmallest = true
+        },
+        new("dynamic-ended-by-refused-change", SetDynamic, null, ["Fans"])
+        {
+            Panel = (fake, panel) =>
+            {
+                fake.RejectCommandsWith = "The firmware did not confirm the change.";
+                ChangeToSilent(fake, panel, () =>
+                    fake.EndWithoutLock(laptopHasTheFans: true, NoLimits));
+                fake.RejectCommandsWith = null;
+            },
+            HasMessage = true
+        },
+        new("fault-nothing-locked-by-change", SetDynamic, null, ["Monitoring"])
+        {
+            Panel = (fake, panel) => ChangeToSilent(fake, panel, () =>
+                fake.EndWithoutLock(laptopHasTheFans: false, NoLimits)),
+            HasMessage = true
+        },
+        new(
+            "fault-nothing-locked",
+            SetDynamic,
+            (fake, _) => fake.EndWithoutLock(laptopHasTheFans: false, NoLimits),
+            ["Fans", "Diagnostics"])
+        {
+            HasMessage = false,
+            AlsoSmallest = true
+        },
+
         // The service would not take a change of the mode now: too warm, no reading to go by, too
         // warm with a level already chosen, and too warm only by the time it was asked.
         new("change-too-warm", fake => SetDynamic(fake, 5000), null, ["Fans"])
@@ -940,6 +976,11 @@ internal sealed record Scenario(
         "Emergency handoff to Silent + Auto completed: Performance mode changed from Balanced to " +
             "Silent, and the new state does not qualify for thermal ownership: CPU Package " +
             "temperature reached 91.0 C.";
+
+    private const string NoLimits =
+        "Performance mode changed from Balanced to Silent, and the new state does not qualify for " +
+            "thermal ownership: GPU thermal limits could not be established, so no GPU safety " +
+            "thresholds exist: the driver reported no limits.";
 
     private const string NoReadings =
         "Emergency firmware handoff required: CPU Package temperature is stale (age 3.2 s, " +

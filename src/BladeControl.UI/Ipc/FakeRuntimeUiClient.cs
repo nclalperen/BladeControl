@@ -524,6 +524,50 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     }
 
     /// <summary>
+    /// Ends Dynamic after a pause of the laptop, without a lock and in the service's own words
+    /// (BladeRuntime.EndWithoutLock).
+    /// </summary>
+    /// <param name="laptopHasTheFans">
+    /// False when that is not confirmed. Then it is a fault, and a Stop tries again.
+    /// </param>
+    /// <param name="reason">The technical reason, which comes last.</param>
+    /// <returns>What the event list says of it.</returns>
+    public string EndWithoutLock(bool laptopHasTheFans, string reason)
+    {
+        lock (_sync)
+        {
+            string message = "BladeControl was interrupted for 2 min. Dynamic ended" +
+                (laptopHasTheFans
+                    ? " and the laptop has the fans. "
+                    : ", but it is not confirmed that the laptop has the fans. Stop tries again. ") +
+                $"Nothing is locked. {reason}";
+            if (laptopHasTheFans)
+            {
+                HandOver();
+            }
+            else
+            {
+                // A faulted service refuses every reading with its last failure.
+                RejectReadsWith = message;
+            }
+
+            Status = Status with
+            {
+                State = laptopHasTheFans ? "Stopped" : "Faulted",
+                CurrentProfile = null,
+                CurrentEffectiveFanTargetRpm = null,
+                GpuLimits = null,
+                PerformanceChange = null,
+                EmergencyStatus = null,
+                LastFailureReason = laptopHasTheFans ? null : message,
+                StopWouldHandOver = !laptopHasTheFans
+            };
+            Append("SessionStopped", message);
+            return message;
+        }
+    }
+
+    /// <summary>
     /// Why the service would not take this change now, by the verdict in its status, or null.
     /// </summary>
     private string? Refuse(ApplyPerformanceProfileRequest request)

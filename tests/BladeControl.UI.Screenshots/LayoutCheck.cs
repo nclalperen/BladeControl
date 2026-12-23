@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -639,14 +640,16 @@ internal static partial class LayoutCheck
 
     /// <summary>
     /// The texts of a window say the same as its first line: nothing is offline while the service is
-    /// only starting, two Fixed speeds are named wherever one would be, and no row says that the
-    /// watchdog sees the fans in Auto, or shows bad news of it, while Dynamic runs.
+    /// only starting, two Fixed speeds are named wherever one would be, no row says that the
+    /// watchdog sees the fans in Auto, or shows bad news of it, while Dynamic runs, and how Dynamic
+    /// ended is the same everywhere.
     /// </summary>
     public static void InspectAgreement(Window window, string place, ShellViewModel shell)
     {
         RuntimeConnection connection = shell.Connection;
         TextBlock[] seen = [.. window.Descendants().OfType<TextBlock>()
             .Where(text => text.IsVisible && !Rests(text))];
+        InspectEndOfDynamic(window, place, shell, seen);
         string[] offline = [.. seen.Select(text => text.Text)
             .Where(words => words.Contains("offline", StringComparison.OrdinalIgnoreCase))];
         if (connection.IsAwaitingRuntimeStartup)
@@ -695,6 +698,59 @@ internal static partial class LayoutCheck
             if (row.Tone == StatusTone.Danger || row.Value.Contains("Auto", StringComparison.Ordinal))
             {
                 Found.Add($"{place}: Dynamic runs, but \"{row.Label}\" is a {row.Tone} \"{row.Value}\"");
+            }
+        }
+    }
+
+    /// <summary>
+    /// While the service says "Nothing is locked", or a Stop can end its fault, no text says "locked".
+    /// A green success never stands beside an end of Dynamic that nobody asked for.
+    /// </summary>
+    private static void InspectEndOfDynamic(
+        Window window,
+        string place,
+        ShellViewModel shell,
+        IEnumerable<TextBlock> seen)
+    {
+        const string NothingIsLocked = "Nothing is locked";
+        RuntimeConnection connection = shell.Connection;
+        RuntimeEventViewModel? last = shell.Diagnostics.Events.FirstOrDefault(item =>
+            item.Kind is "SessionStarted" or "SessionStopped" or "EmergencyHandoff");
+        bool endedFree = connection.RuntimeStateName is "Stopped" or "Faulted" &&
+            last?.Message.Contains(NothingIsLocked, StringComparison.Ordinal) == true;
+
+        // By the service's own rule, not by the app's.
+        bool stopCanEndIt = connection is { ServiceAnswers: true, RuntimeStateName: "Faulted" } &&
+            connection.Status is { StopWouldHandOver: true, EmergencyStatus: null };
+        if (endedFree || stopCanEndIt)
+        {
+            foreach (string words in window.Descendants().OfType<FrameworkElement>()
+                .Where(part => part.IsVisible && !Rests(part))
+                .SelectMany(part => new[]
+                {
+                    (part as TextBlock)?.Text,
+                    part.ToolTip as string,
+                    AutomationProperties.GetHelpText(part)
+                })
+                .OfType<string>()
+                .Where(words => words
+                    .Replace(NothingIsLocked, string.Empty, StringComparison.Ordinal)
+                    .Contains("locked", StringComparison.OrdinalIgnoreCase)))
+            {
+                Found.Add($"{place}: nothing is locked, but this is shown: \"{words}\"");
+            }
+        }
+
+        if (endedFree || connection.IsLocked)
+        {
+            foreach (TextBlock text in seen.Where(text =>
+                IsBoundTo(
+                    text,
+                    nameof(CompactControlViewModel.OperationBrief),
+                    nameof(CompactControlViewModel.OperationMessage)) &&
+                text.DataContext is CompactControlViewModel { OperationTone: StatusTone.Good }))
+            {
+                Found.Add($"{place}: Dynamic ended, but \"{text.Text}\" is green");
             }
         }
     }
