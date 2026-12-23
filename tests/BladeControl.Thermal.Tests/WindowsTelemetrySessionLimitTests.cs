@@ -126,8 +126,8 @@ public sealed class WindowsTelemetrySessionLimitTests
     }
 
     /// <summary>
-    /// Limits are read at a qualification and nowhere else. The 500 ms path must not pay for
-    /// them, and must not change them either.
+    /// Limits are read at a qualification or when they are asked for. The 500 ms path must not pay
+    /// for them, and must not change them either.
     /// </summary>
     [TestMethod]
     public void ControlSamplesNeverReadLimits()

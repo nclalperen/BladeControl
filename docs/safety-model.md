@@ -98,7 +98,8 @@ Limits are discovered afresh at **every** qualification, because the anchor foll
 performance mode. A discovery that fails finds no limits and cannot start a session: earlier numbers
 may describe a mode the machine has already left. A running session goes on without a successful
 discovery at most once in a row, and only when the GPU temperature was missing. *The graded response*
-below says which limits count until the next one.
+below says which limits count until the next one. The watchdog's question for the limits in Custom is
+not such a discovery: see *The watchdog*.
 
 One discovery reads the driver up to three times, because the temperature can change between the two
 readings the limits are derived from. Each attempt has to match a validated signature exactly.
@@ -151,7 +152,7 @@ during a session changes the row:
   Medium or High, and read it back. Then the limits the driver reports count at once, also when they
   are higher. No other mode or level has higher limits, so what the driver may still report from
   before can be too low, but not too high. The second discovery still comes, and lower limits in it
-  count at once.
+  count at once, in Custom in the two steps of the last point.
 - If the new mode does not qualify, BladeControl tries to give the fans back to firmware Auto and
   sets the emergency latch. After a change made through BladeControl, a single temperature that is
   too high or missing in that first discovery is not enough for that: the ladder answers heat that
@@ -163,6 +164,16 @@ during a session changes the row:
   force stay as they are. A second time in a row ends the session. After a change from outside, the
   first time already does. A failure only in the discovery counts as unknown limits and ends the
   session at once.
+- If another program changes the GPU level inside Custom, the mode stays the same, and only the driver
+  shows the change: it names other limits. The watchdog asks it for them. The first time it names
+  others, *keep control* moves at once if the new one is lower, so both fans are at full before the
+  session can end. When it names them again at the next check, about five seconds later, all
+  temperatures move, higher ones only if at least five seconds have passed. This way neither the change
+  itself nor one wrong answer ends the session
+  (`AtEightyDynamicGoesOnUntilTheDriverHasNamedTheLowLimitsTwice`,
+  `OneWrongAnswerAtEightyFiveDoesNotEndDynamic`). A GPU that is still too hot for the new limits then
+  ends it by the table. If the second discovery after a start or another change finds other limits than
+  the first one in Custom, they take the same two steps.
 
 A session that has just started treats its first reading the same way, since the mode may have been
 changed a moment earlier. Outside Balanced it uses the lower row until a second reading confirms
@@ -225,6 +236,15 @@ the session normally continues. It ends if the new mode does not qualify, and it
 laptop or its limits cannot be read after the change. A change made through
 BladeControl, including one to the CPU or GPU level inside Custom, does not wait for the
 watchdog: the limits are derived again before the change is reported as applied.
+
+In Custom the watchdog also asks the driver for its GPU limits, once those from the start or the last
+change are confirmed. It does not read the levels for that, so it costs no exchange with the laptop, and
+it takes no temperature that is judged. If the limits differ from the last answer, the levels are read
+from the laptop once, so that a stop leaves the ones that are on. Neither can end the session
+(`ADriverThatDoesNotAnswerWellEndsAndMovesNothing`, `LevelsThatCannotBeReadEndNothingAndAreReadAgain`):
+without an answer of the driver nothing moves, and the next check asks again; if the levels cannot be
+read, each further check tries again. The event list has a line for each step. A change that moves no
+limits, of the CPU level alone or between GPU Medium and High, is not noticed.
 
 When a fan write has *just* read that same state, its observation may answer the deadline
 instead of issuing a second identical pair — but only if its measured age is within one control
@@ -337,7 +357,9 @@ offers no Stop in `Stopped`.)
 
 Normally the performance state from the start returns, or the one chosen in BladeControl since: the
 mode and, for Custom, the CPU and GPU levels. Dynamic normally also keeps a mode chosen elsewhere,
-once its regular check has seen it. Restoring can fail or be left out, and the laptop may then stay in
+once its regular check has seen it, and levels set elsewhere inside Custom, once other GPU limits have
+shown them and they were read (`TheEndKeepsWhatIsReallyOn`). Levels that BladeControl cannot write are
+not kept; the event list says so. Restoring can fail or be left out, and the laptop may then stay in
 another mode, for example Balanced. After a handover that was not confirmed the fans may stay at their
 last speed, and BladeControl may not notice what other software does with them. A new try may then
 write over what that software has set, both the fan mode and the performance mode. After a crash the

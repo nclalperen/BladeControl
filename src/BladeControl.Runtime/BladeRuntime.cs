@@ -236,6 +236,27 @@ public sealed class BladeRuntime : IAsyncDisposable
     private TimeSpan _unconfirmedGpuLimitsAt;
 
     /// <summary>
+    /// What the driver named last inside Custom without a change of the mode, while it does not
+    /// fully count yet. Null when what it named last is what the ladder uses.
+    /// </summary>
+    private GpuThermalLimits? _namedGpuLimits;
+
+    /// <summary>When the driver named them for the first time in a row.</summary>
+    private TimeSpan _namedGpuLimitsAt;
+
+    /// <summary>
+    /// True when other limits have shown that the levels have changed, until the laptop has said
+    /// which ones are on.
+    /// </summary>
+    private bool _levelsToBeRead;
+
+    /// <summary>
+    /// True when the driver did not answer the last question for its limits, which the event list
+    /// says once.
+    /// </summary>
+    private bool _driverNamedNoLimits;
+
+    /// <summary>
     /// True when a performance change may have taken effect without being read back, so the
     /// next watchdog must examine the machine even if the mode looks the same.
     /// </summary>
@@ -627,6 +648,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                 // keeps discovery off the telemetry path.
                 _sessionGpuLimits = qualification.GpuThermalLimits;
                 _unconfirmedGpuLimits = null;
+                _driverNamedNoLimits = false;
                 _performanceStateUncertain = false;
                 _uncertainAfterOwnChange = false;
                 _lastChangeCameFromOutside = false;
@@ -1590,9 +1612,22 @@ public sealed class BladeRuntime : IAsyncDisposable
                 return OnPerformanceChangeObserved(mode);
             }
 
-            return _unconfirmedGpuLimits is null ||
-                _clock.MonotonicNow - _unconfirmedGpuLimitsAt < GpuLimitConfirmationInterval ||
-                ConfirmGpuLimits();
+            if (_unconfirmedGpuLimits is not null)
+            {
+                return _clock.MonotonicNow - _unconfirmedGpuLimitsAt <
+                    GpuLimitConfirmationInterval ||
+                    ConfirmGpuLimits();
+            }
+
+            // Inside Custom the limits follow the GPU level, which this check does not read. The
+            // driver names other limits soon after a change, and asking it costs no exchange with
+            // the laptop.
+            if (mode.Zone1PerformanceMode == RazerPerformanceMode.Custom)
+            {
+                AskForGpuLimits();
+            }
+
+            return true;
         }
 
         return mode.IsKnownAuto
@@ -1667,8 +1702,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </param>
     /// <remarks>
     /// Acted on here rather than left to the watchdog for two reasons. The watchdog may be five
-    /// seconds away, and it compares only the mode, so it can never see the levels change inside
-    /// Custom.
+    /// seconds away, and it compares only the mode. Inside Custom it sees a change of the levels
+    /// only by other GPU limits, and most changes of the levels do not move those.
     /// </remarks>
     private void OnPerformanceApplied(ThermalMachineState applied, bool writtenHere)
     {
@@ -1858,7 +1893,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// finds none because the GPU temperature is missing changes nothing, once: the limits in
     /// force stay, which are no higher than those reported, and the report still waits for one
     /// that agrees. The lowest known limits would be wrong here. In Balanced they would end the
-    /// session at an ordinary 77 C, over one missing reading.
+    /// session at an ordinary 77 C, over one missing reading. One that finds other limits than the
+    /// first look in Custom is over, and <see cref="TakeInGpuLimits"/> goes on from there: the
+    /// level may have been changed since, and the mode does not show that.
     /// </remarks>
     private bool ConfirmGpuLimits()
     {
@@ -1882,6 +1919,17 @@ public sealed class BladeRuntime : IAsyncDisposable
                 $"{Confirmation} and are no longer available: {string.Join(" ", look.Reasons)}");
         }
 
+        if (discovered != _unconfirmedGpuLimits &&
+            _sessionPerformanceMode == RazerPerformanceMode.Custom)
+        {
+            // Another level since the first look, or a driver that was late. Either way it is what
+            // the regular check would find from now on, so it goes the same way.
+            _namedGpuLimits = _unconfirmedGpuLimits;
+            _unconfirmedGpuLimits = null;
+            TakeInGpuLimits(discovered, askedAt: _clock.MonotonicNow);
+            return true;
+        }
+
         bool mayAdopt = look.ThermalOwnershipReady || discovered == _sessionGpuLimits;
         if (!mayAdopt || discovered != _unconfirmedGpuLimits)
         {
@@ -1898,6 +1946,180 @@ public sealed class BladeRuntime : IAsyncDisposable
             $"GPU thermal limits confirmed for {_sessionPerformanceMode}: {discovered.Describe()}.",
             true));
         return true;
+    }
+
+    /// <summary>
+    /// Asks the driver for its limits, to notice a level that something else has set in Custom.
+    /// </summary>
+    /// <remarks>
+    /// Never ends the session. An error that got out of here would, and would lock the fans, so
+    /// it counts as no answer.
+    /// </remarks>
+    private void AskForGpuLimits()
+    {
+        TimeSpan askedAt = _clock.MonotonicNow;
+        GpuThermalLimits? named;
+        try
+        {
+            named = _controlTelemetry.ReadGpuThermalLimits();
+        }
+        catch (Exception)
+        {
+            named = null;
+        }
+
+        TakeInGpuLimits(named, askedAt);
+    }
+
+    /// <summary>
+    /// Follows the limits the driver names in Custom, in two steps, and finds out which levels
+    /// are on.
+    /// </summary>
+    /// <param name="named">What the driver names now, or null when it did not answer.</param>
+    /// <param name="askedAt">When it was asked.</param>
+    /// <remarks>
+    /// <para>The answer is compared with what the driver named last, and not with the limits in
+    /// force. So a level that is changed there and back is noticed both times.</para>
+    /// <para>The first time, only the point for full fans moves, and only down. A GPU at 80 C is
+    /// within its limits on High. If the two points that end the session moved as well, the next
+    /// reading would lock the fans, although the GPU was just told to use less power, or although
+    /// the driver was wrong once. The second time in a row all three move. Higher ones wait for
+    /// <see cref="GpuLimitConfirmationInterval"/>, as after any other change.</para>
+    /// <para>The levels are read because a stop or an emergency would otherwise put the old ones
+    /// back, and with them the higher power of the GPU.</para>
+    /// </remarks>
+    private void TakeInGpuLimits(GpuThermalLimits? named, TimeSpan askedAt)
+    {
+        GpuThermalLimits inForce = _sessionGpuLimits!;
+        string? step = null;
+        if (named is null)
+        {
+            if (!_driverNamedNoLimits)
+            {
+                step = "The driver named no GPU thermal limits. It is asked again every few " +
+                    "seconds.";
+            }
+        }
+        else if (named != (_namedGpuLimits ?? inForce))
+        {
+            _namedGpuLimitsAt = _clock.MonotonicNow;
+            _levelsToBeRead = true;
+            UseNamedGpuLimits(named, WithFullFansNoLaterThan(inForce, named));
+            step = $"The driver names other GPU thermal limits in Custom: {named.Describe()}.";
+            if (_namedGpuLimits is not null)
+            {
+                step += " The temperatures at which Dynamic ends stay until it names them again.";
+            }
+        }
+        else if (_namedGpuLimits is not null)
+        {
+            bool mayLoosen = askedAt - _namedGpuLimitsAt >= GpuLimitConfirmationInterval;
+            UseNamedGpuLimits(
+                named,
+                mayLoosen ? named : GpuThermalLimits.Stricter(inForce, named));
+            if (_sessionGpuLimits != inForce)
+            {
+                step = "The driver named the same GPU thermal limits again.";
+            }
+        }
+
+        _driverNamedNoLimits = named is null;
+        bool levelsRead = false;
+        string? levels = null;
+        if (_levelsToBeRead)
+        {
+            levels = ReadLevelsAfterAChange();
+            levelsRead = !_levelsToBeRead;
+        }
+
+        // Without a step there is something to tell only when the levels are known at last.
+        if (step is not null || levelsRead)
+        {
+            string message = string.Join(
+                " ",
+                new[]
+                {
+                    step,
+                    $"In force: {_sessionGpuLimits!.Describe()}.",
+                    "The session continues.",
+                    levels
+                }.Where(part => part is not null));
+            AddEvent((sequence, timestamp) => new RecoveryResultEvent(
+                sequence,
+                timestamp,
+                message,
+                true));
+        }
+    }
+
+    /// <summary>
+    /// Has the ladder use one set, and remembers what the driver named unless that is the same.
+    /// </summary>
+    private void UseNamedGpuLimits(GpuThermalLimits named, GpuThermalLimits inForce)
+    {
+        _namedGpuLimits = named == inForce ? null : named;
+        _sessionGpuLimits = inForce;
+        _controller!.AdoptGpuThermalLimits(inForce);
+    }
+
+    /// <summary>
+    /// The limits in force, with full fans from where the named ones want them if that is lower.
+    /// </summary>
+    private static GpuThermalLimits WithFullFansNoLaterThan(
+        GpuThermalLimits inForce,
+        GpuThermalLimits named) =>
+        named.MaxOperatingCelsius < inForce.MaxOperatingCelsius &&
+        GpuThermalLimits.TryCreate(
+            named.MaxOperatingCelsius,
+            inForce.HardwareSlowdownCelsius,
+            inForce.HardwareShutdownCelsius,
+            named.Source,
+            out GpuThermalLimits? between,
+            out _)
+            ? between!
+            : inForce;
+
+    /// <summary>
+    /// Reads which levels are on after other limits have shown a change, so that a stop leaves
+    /// them.
+    /// </summary>
+    /// <returns>What a stop will do now, for the event list.</returns>
+    /// <remarks>
+    /// Never ends the session, for the reason given at <see cref="AskForGpuLimits"/>. Until a read
+    /// works <see cref="_levelsToBeRead"/> stays set, and each regular check tries again. Levels
+    /// that were read but cannot be written back are not asked for again.
+    /// </remarks>
+    private string ReadLevelsAfterAChange()
+    {
+        const string NotKnown = "Which levels are on is not known yet. Until it is, stopping will " +
+            "restore the ones from before the change.";
+        TimeSpan began = _clock.MonotonicNow;
+        try
+        {
+            ThermalMachineState state = _hardware.CaptureState();
+            TimeSpan now = _clock.MonotonicNow;
+
+            // A pause of the laptop inside the read: its first answers may be from before it.
+            bool isCut = now - began > StandstillWatch.LongestGap &&
+                _standstills.Find(began, now) is not null;
+            if (isCut ||
+                !state.ZonesAgree ||
+                state.Zone1PerformanceMode != RazerPerformanceMode.Custom)
+            {
+                return NotKnown;
+            }
+
+            string levels = _controller!.TryAdoptRestorationState(state, out string? rejection)
+                ? $"Stopping will keep the CPU level {state.CpuLevel} and the GPU level " +
+                    $"{state.GpuLevel}."
+                : $"Stopping will restore the levels from before the change: {rejection}.";
+            _levelsToBeRead = false;
+            return levels;
+        }
+        catch (Exception exception)
+        {
+            return $"{NotKnown} {exception.Message}";
+        }
     }
 
     /// <summary>
@@ -2056,6 +2278,10 @@ public sealed class BladeRuntime : IAsyncDisposable
         _controller!.AdoptGpuThermalLimits(inForce);
         _unconfirmedGpuLimits = discovered;
         _unconfirmedGpuLimitsAt = _clock.MonotonicNow;
+
+        // What the driver named before belongs to the state that was left, and so do its levels.
+        _namedGpuLimits = null;
+        _levelsToBeRead = false;
     }
 
     /// <summary>

@@ -237,7 +237,8 @@ public sealed class PerformanceChangeDuringSessionTests
     }
 
     /// <summary>
-    /// The watchdog compares only the mode, so a level change inside Custom is invisible to it.
+    /// The watchdog compares only the mode and would notice it later, by the limits the driver
+    /// names then.
     /// </summary>
     [TestMethod]
     public async Task CustomLevelChangeRediscoversTheLimits()
