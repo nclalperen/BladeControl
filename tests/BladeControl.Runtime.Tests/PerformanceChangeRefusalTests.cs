@@ -215,7 +215,8 @@ public sealed class PerformanceChangeRefusalTests
 
         await rig.AssertRefuses("Custom", "Low", "Low");
 
-        await rig.RunFor(10);
+        // Until the driver has named the lower limits twice. Then they end Dynamic at 82 C.
+        await rig.RunFor(8);
         Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
     }
 

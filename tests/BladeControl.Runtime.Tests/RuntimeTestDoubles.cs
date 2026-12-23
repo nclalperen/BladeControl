@@ -199,6 +199,12 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
 
     internal int QualificationReads { get; private set; }
 
+    /// <summary>How often only the limits were asked for, without a qualification.</summary>
+    internal int LimitQuestions { get; private set; }
+
+    /// <summary>Takes the place of the driver's answer to that question.</summary>
+    internal Func<GpuThermalLimits?>? AnswerLimitQuestion { get; set; }
+
     internal double? FixedCpuTemperature { get; set; }
 
     internal double? FixedGpuTemperature { get; set; }
@@ -315,6 +321,14 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
             CpuProviderProvenanceSafe,
             CreateCapabilities(),
             sample);
+    }
+
+    public GpuThermalLimits? ReadGpuThermalLimits()
+    {
+        LimitQuestions++;
+        return AnswerLimitQuestion is { } answer
+            ? answer()
+            : MissingGpu ? null : GpuThermalLimits;
     }
 
     public void Dispose()

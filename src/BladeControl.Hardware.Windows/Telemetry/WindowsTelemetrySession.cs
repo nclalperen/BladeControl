@@ -239,6 +239,30 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
             sample);
     }
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Asks the driver directly. A qualification would read the CPU as well, which takes most of a
+    /// control period, and would forget the known limits if the driver did not answer.
+    /// </remarks>
+    public GpuThermalLimits? ReadGpuThermalLimits()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        try
+        {
+            return _gpu is not null &&
+                _gpu.TryDiscoverThermalLimits(out GpuThermalLimits? limits, out _)
+                ? limits
+                : null;
+        }
+        catch (Exception exception) when (exception is
+            DllNotFoundException or
+            BadImageFormatException or
+            EntryPointNotFoundException)
+        {
+            return null;
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)
