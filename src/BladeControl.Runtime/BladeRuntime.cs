@@ -251,6 +251,17 @@ public sealed class BladeRuntime : IAsyncDisposable
     private bool _levelsToBeRead;
 
     /// <summary>
+    /// True from the moment other limits have shown a change of the levels until the session has
+    /// taken in a performance state again. Until then the limits in force and what a stop puts back
+    /// can belong to different levels.
+    /// </summary>
+    /// <remarks>
+    /// Not the same as <see cref="_levelsToBeRead"/>: levels that cannot be written back are read
+    /// once, but never taken in.
+    /// </remarks>
+    private bool _levelsNotTakenIn;
+
+    /// <summary>
     /// True when the driver did not answer the last question for its limits, which the event list
     /// says once.
     /// </summary>
@@ -649,6 +660,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                 _sessionGpuLimits = qualification.GpuThermalLimits;
                 _unconfirmedGpuLimits = null;
                 _driverNamedNoLimits = false;
+                _levelsNotTakenIn = false;
                 _performanceStateUncertain = false;
                 _uncertainAfterOwnChange = false;
                 _lastChangeCameFromOutside = false;
@@ -1738,9 +1750,26 @@ public sealed class BladeRuntime : IAsyncDisposable
            state.GpuLevel == RazerGpuPerformanceLevel.High)));
 
     /// <summary>Whether the running session has taken in exactly this performance state.</summary>
+    /// <remarks>
+    /// Not while levels are on that it could not take in: its limits may then be those of another
+    /// level than the one it remembers.
+    /// </remarks>
     private bool SessionKnows(ThermalMachineState state) =>
+        !_levelsNotTakenIn &&
         state.Zone1PerformanceMode == _sessionPerformanceMode &&
         state.RestorationFingerprint == _controller!.OriginalState?.RestorationFingerprint;
+
+    /// <summary>Has a stop put back this state from now on, unless it cannot be written.</summary>
+    private bool TryTakeInState(ThermalMachineState state, out string? rejection)
+    {
+        if (!_controller!.TryAdoptRestorationState(state, out rejection))
+        {
+            return false;
+        }
+
+        _levelsNotTakenIn = false;
+        return true;
+    }
 
     /// <summary>
     /// Takes in a performance change that something else made, or one of ours whose outcome is
@@ -1833,7 +1862,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             "new one is established.";
         if (state is not null)
         {
-            restoration = _controller!.TryAdoptRestorationState(state, out string? rejection)
+            restoration = TryTakeInState(state, out string? rejection)
                 ? $"Stopping will keep {current}."
                 : $"Stopping will restore the state from before the change: {rejection}.";
         }
@@ -2004,6 +2033,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         {
             _namedGpuLimitsAt = _clock.MonotonicNow;
             _levelsToBeRead = true;
+            _levelsNotTakenIn = true;
             UseNamedGpuLimits(named, WithFullFansNoLaterThan(inForce, named));
             step = $"The driver names other GPU thermal limits in Custom: {named.Describe()}.";
             if (_namedGpuLimits is not null)
@@ -2109,7 +2139,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                 return NotKnown;
             }
 
-            string levels = _controller!.TryAdoptRestorationState(state, out string? rejection)
+            string levels = TryTakeInState(state, out string? rejection)
                 ? $"Stopping will keep the CPU level {state.CpuLevel} and the GPU level " +
                     $"{state.GpuLevel}."
                 : $"Stopping will restore the levels from before the change: {rejection}.";
