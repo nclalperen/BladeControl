@@ -586,7 +586,8 @@ internal static class LayoutCheck
                 part.IsVisible &&
                 !Rests(part) &&
                 !IsInScrollBar(part) &&
-                CutOff(part) is double cut and >= SmallestCut)
+                CutOff(part) is double cut and >= SmallestCut &&
+                !IsRowOutOfView(part))
             {
                 string inside = string.Join(", ", part.Descendants().OfType<TextBlock>()
                     .Where(text => text.IsVisible)
@@ -622,7 +623,7 @@ internal static class LayoutCheck
                     ScrollerAround(part) == scroller)
                 .Select(part => (part, part.TransformToAncestor(seen)
                     .TransformBounds(new Rect(part.RenderSize)).Right - seen.ActualWidth))
-                .Where(item => item.Item2 >= SmallestCut)];
+                .Where(item => item.Item2 >= SmallestCut && !IsRowOutOfView(item.part))];
             if (over.Length > 0)
             {
                 (FrameworkElement part, double by) = over.MaxBy(item => item.Over);
@@ -631,6 +632,42 @@ internal static class LayoutCheck
                     $"{seen.ActualWidth:0.#} and says it is {scroller.ExtentWidth:0.#} wide");
             }
         }
+    }
+
+    /// <summary>The rows of the event list are whole wherever it is scrolled to.</summary>
+    public static void InspectScrolledRows(Window window, string place)
+    {
+        foreach (ListBox list in window.Descendants().OfType<ListBox>().Where(item =>
+            item.IsVisible && item.Descendants().OfType<Expander>().Any()).ToArray())
+        {
+            ScrollViewer scroller = list.Descendants().OfType<ScrollViewer>().First();
+            for (int pages = 0; pages < 100 && scroller.VerticalOffset < scroller.ScrollableHeight - 0.5; pages++)
+            {
+                scroller.PageDown();
+                Pump.UntilIdle();
+                InspectEdges(window, $"{place}, events scrolled");
+            }
+
+            scroller.ScrollToTop();
+            Pump.UntilIdle();
+        }
+    }
+
+    /// <summary>
+    /// A long list keeps some rows above and below what is seen of it, and measures them again only
+    /// when they come into view.
+    /// </summary>
+    private static bool IsRowOutOfView(FrameworkElement part)
+    {
+        if (ScrollerAround(part) is not { } scroller ||
+            !scroller.Descendants().OfType<VirtualizingStackPanel>().Any(panel =>
+                ScrollerAround(panel) == scroller && part.IsDescendantOf(panel)))
+        {
+            return false;
+        }
+
+        double top = part.TranslatePoint(new Point(0, 0), scroller).Y;
+        return top >= scroller.ActualHeight || top + part.ActualHeight <= 0;
     }
 
     private static ScrollViewer? ScrollerAround(DependencyObject part)

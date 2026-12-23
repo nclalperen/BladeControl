@@ -348,6 +348,10 @@ internal static class Program
                 InspectFull(place);
                 LayoutCheck.InspectFirstLine(full, place, shell);
                 LayoutCheck.InspectStop(full, place, connection);
+                if (page == shell.Diagnostics)
+                {
+                    LayoutCheck.InspectScrolledRows(full, place);
+                }
             }
 
             SaveScaled("smallest");
