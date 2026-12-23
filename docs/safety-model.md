@@ -95,10 +95,13 @@ A GPU with no validated signature, or one whose derived limits no longer reprodu
 **no limits at all**. Dynamic refuses to start and sends zero writes.
 
 Limits are discovered afresh at **every** qualification, because the anchor follows the
-performance mode. A discovery that fails leaves no limits; the previous numbers are never kept as
-a substitute, since they may describe a mode the machine has already left. One discovery reads
-the driver up to three times, because the temperature can change between the two readings the
-limits are derived from. Each attempt has to match a validated signature exactly.
+performance mode. A discovery that fails finds no limits and cannot start a session: earlier numbers
+may describe a mode the machine has already left. A running session goes on without a successful
+discovery at most once in a row, and only when the GPU temperature was missing. *The graded response*
+below says which limits count until the next one.
+
+One discovery reads the driver up to three times, because the temperature can change between the two
+readings the limits are derived from. Each attempt has to match a validated signature exactly.
 
 There is deliberately no generic fallback. BladeControl previously handed off at a hard-coded
 80 °C; on the reference RTX 4090 Laptop GPU that turned out to be the temperature at which the
