@@ -4,6 +4,10 @@ rem no line starts a second cmd: "for /f" over a command and pipes would do that
 if /i not "%~dp0"=="C:\Program Files\BladeControl test installs\" goto place
 cd /d C:\Windows\System32 || goto place
 
+rem A window that is open holds this file. Otherwise what the last one left in "work" goes first.
+del /f /q "C:\Program Files\BladeControl test installs\work\window.lock" >nul 2>&1
+if exist "C:\Program Files\BladeControl test installs\work\window.lock" goto open
+rmdir /s /q "C:\Program Files\BladeControl test installs\work" >nul 2>&1
 if not exist "C:\Program Files\BladeControl test installs\work\" mkdir "C:\Program Files\BladeControl test installs\work" 2>nul
 C:\Windows\System32\icacls.exe "C:\Program Files\BladeControl test installs\work" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" >nul 2>&1 || goto rights
 if not exist "C:\Program Files\BladeControl test installs\work\temp\" mkdir "C:\Program Files\BladeControl test installs\work\temp" || goto rights
@@ -48,6 +52,11 @@ exit 1
 
 :rights
 echo Start it with the shortcut "Allow test installs" and answer Yes. Nothing was started.
+pause
+exit 1
+
+:open
+echo Such a window is open already.
 pause
 exit 1
 

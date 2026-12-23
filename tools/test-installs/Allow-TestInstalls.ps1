@@ -333,7 +333,9 @@ function Get-OwnFolderFault {
         $fault = Test-OwnItem $item
         if ($fault) { return $fault }
         if (-not $isFolder) { continue }
-        foreach ($inner in [IO.Directory]::GetFileSystemEntries($item, '*', 'AllDirectories')) {
+        # Start.cmd empties "work". What Windows does not let go of in its "temp" is never used again.
+        $depth = if ($name -eq 'work') { 'TopDirectoryOnly' } else { 'AllDirectories' }
+        foreach ($inner in [IO.Directory]::GetFileSystemEntries($item, '*', $depth)) {
             $fault = Test-OwnItem $inner
             if ($fault) { return $fault }
         }

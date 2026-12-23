@@ -307,6 +307,27 @@ Case 'traps: planted module and profile with the protection' "not in the window'
 Remove-ItemProperty $autorun AutoRun
 Remove-Item $modules, $profileFile -Recurse
 
+Step 'A second opening'
+Get-ChildItem "$place\work\temp" -Force | ForEach-Object { Write-Host "left in temp: $($_.Name)"; cmd /c "icacls `"$($_.FullName)`" 2>&1" }
+$number = [int](Get-Status 'next number')
+$held = Get-Status 'kept, on the computer'
+Remove-Item "$place\log\status.txt"
+Start-Process -FilePath "$place\Allow test installs.lnk"
+Wait-For { Get-WindowProcess } 30 | Out-Null
+Start-Sleep 8
+$window = Get-WindowProcess
+$look = if ($window) { Use-Console $window.ProcessId '2' } else { 'no window' }
+Wait-For { Test-Path "$place\log\status.txt" } 30 | Out-Null
+Start-Sleep 6
+Case 'a second opening' "one number is left out ($($number + 1)), the same build is kept, the request from before is not taken" "$look; next $(Get-Status 'next number'), kept $(Get-Status 'kept, on the computer'), $(Get-Status note)" ([int](Get-Status 'next number') -eq $number + 1 -and (Get-Status 'kept, on the computer') -eq $held -and (Get-Status note) -like '*before the window opened*')
+Start-Process -FilePath "$place\Allow test installs.lnk"
+Start-Sleep 8
+$second = Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object { $_.CommandLine -like '*Start.cmd*' -and $_.ProcessId -ne $window.ParentProcessId } | Select-Object -First 1
+$look = if ($second) { Use-Console $second.ProcessId 'CLOSE' } else { 'no second window' }
+Case 'a second window beside it' 'says so and does nothing; the first goes on' "$look; first: $([bool](Get-Process -Id $window.ProcessId -ErrorAction SilentlyContinue))" ($look -like '*Such a window is open already*' -and (Get-Process -Id $window.ProcessId -ErrorAction SilentlyContinue))
+Use-Console $window.ProcessId 'CLOSE' | Out-Null
+Wait-For { -not (Get-WindowProcess) } 30 | Out-Null
+
 $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
 . "$PSScriptRoot\Trial-Functions.ps1"
 
