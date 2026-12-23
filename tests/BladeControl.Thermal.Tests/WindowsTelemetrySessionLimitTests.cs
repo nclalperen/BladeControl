@@ -58,8 +58,9 @@ public sealed class WindowsTelemetrySessionLimitTests
 
     /// <summary>
     /// The margin and the temperature are separate calls. A core that warms by a degree between
-    /// them gives an anchor of 86 or 88, which describes no mode. During a session that one
-    /// unlucky read would hand the fans back and latch.
+    /// them gives an anchor of 86 or 88, which describes no mode. Reading again finds the limits
+    /// at once. A start would be refused without them, and a running session goes on without them
+    /// only twice in a row.
     /// </summary>
     [TestMethod]
     [DataRow(1)]

@@ -866,12 +866,16 @@ public sealed class PerformanceChangeDuringSessionTests
 
     /// <summary>
     /// A look takes time, so less than five seconds lie between its end and the next check. That
-    /// must not leave the check after a slip out.
+    /// must not leave the check after a slip out. In Silent a slip puts other limits in force, and
+    /// that must not start the wait anew.
     /// </summary>
     [TestMethod]
-    public async Task ASlipAtAConfirmationIsAskedAgainAtTheVeryNextCheck()
+    [DataRow(false, DisplayName = "in Balanced")]
+    [DataRow(true, DisplayName = "in Silent")]
+    public async Task ASlipAtAConfirmationIsAskedAgainAtTheVeryNextCheck(bool silent)
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        (RazerPerformanceMode mode, GpuThermalLimits limits) = Known(silent);
+        await using Rig rig = Rig.Running(mode, limits);
         List<string> lines = rig.CollectSlipLines();
         rig.Telemetry.WorkDuration = TimeSpan.FromMilliseconds(400);
         rig.Telemetry.GpuThermalLimits = null;

@@ -154,17 +154,18 @@ during a session changes the row:
   are higher. No other mode or level has higher limits, so what the driver may still report from
   before can be too low, but not too high. The second discovery still comes, and lower limits in it
   count at once, in Custom in the two steps of the last point.
-- If the new mode does not qualify for any reason but the two below, BladeControl tries to give the fans back to firmware Auto and
-  sets the emergency latch. After a change made through BladeControl, a single temperature that is
-  too high or missing in that first discovery is not enough for that: the ladder answers heat that
-  lasts.
+- If the new mode does not qualify for any reason but the two below, BladeControl tries to give the
+  fans back to firmware Auto and sets the emergency latch. After a change made through BladeControl, a
+  single temperature that is too high or missing in that first discovery is not enough for that: the
+  ladder answers heat that lasts.
 - If a discovery finds good temperatures but no limits, the session goes on and asks again with one
   of the next regular checks, which come every five seconds. The two readings behind the limits can
   be one degree apart, and then they match no signature. Such an answer is never used. After a
   change to Silent or Custom the lowest known limits count meanwhile, also when BladeControl itself
   set the GPU to Medium or High. After a change to Balanced the limits in force stay, because no mode
-  has higher ones. They also stay while limits are being confirmed, except in Silent, where only the
-  lowest are right.
+  has higher ones. That needs the full state to have been read and to show Balanced; otherwise the
+  lowest known limits count there too. The limits in force also stay while limits are being confirmed,
+  except in Silent, where only the lowest are right.
 - Good temperatures means present, plausible and fresh, however hot, because the tables above already
   answer the heat. Only right after a change from outside it means what a start asks for: CPU below
   90 °C and GPU below 80 °C.
@@ -176,7 +177,8 @@ during a session changes the row:
   a change from outside, the first time already does.
 - Both kinds count together: the third discovery in a row without limits ends the session, whatever
   the reasons were. Limits that are found start the count anew. Limits that are missing for a part
-  without a validated signature, or together with a missing CPU temperature, end it at once.
+  without a validated signature, or, with a good GPU temperature, together with a missing CPU
+  temperature, end it at once.
 - If another program changes the GPU level inside Custom, the mode stays the same, and only the driver
   shows the change: it names other limits. The watchdog asks it for them. The first time it names
   others, *keep control* moves at once if the new one is lower, so both fans are at full before the
