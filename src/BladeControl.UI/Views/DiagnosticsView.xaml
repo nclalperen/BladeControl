@@ -150,8 +150,19 @@
                                             <TextBlock Grid.Column="1"
                                                        Text="{Binding Kind}"
                                                        FontSize="11.5"
-                                                       FontWeight="SemiBold"
-                                                       Foreground="{Binding Tone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
+                                                       FontWeight="SemiBold">
+                                                <TextBlock.Style>
+                                                    <!-- Red is too faint on what lies under the mouse. -->
+                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                                        <Setter Property="Foreground" Value="{Binding Tone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ToggleButton}}" Value="True">
+                                                                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
                                             <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="11.5" TextWrapping="Wrap" />
                                         </Grid>
                                     </Expander.Header>

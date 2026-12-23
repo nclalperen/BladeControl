@@ -320,6 +320,18 @@ internal sealed record Scenario(
             AlsoSmallest = true
         },
         new(
+            "emergency-unconfirmed-stop-again",
+            SetDynamic,
+            (fake, _) =>
+            {
+                SetEmergency(
+                    fake,
+                    "Faulted",
+                    "Emergency handoff to firmware Auto failed: the watchdog could not confirm Auto.");
+                fake.Status = fake.Status with { StopWouldHandOver = true };
+            },
+            ["Monitoring"]),
+        new(
             "performance-failed",
             fake => SetPerformance(fake, "Balanced"),
             (fake, shell) =>

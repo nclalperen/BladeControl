@@ -145,7 +145,7 @@ public sealed partial class SheetTests
         Assert.AreEqual(StatusTone.Muted, profile.Tone);
         StringAssert.Contains(profile.Detail!, "not a claim about current hardware state");
         StringAssert.StartsWith(shell.Row(fans).Value, "Last reported · Fan 1 ");
-        StringAssert.StartsWith(shell.Row("Performance last read").Value, "Last reported · ");
+        Assert.AreEqual(Display.Unavailable, shell.Row("Performance last read").Value);
         Assert.AreEqual(Display.Unavailable, shell.Row("Reported fan state").Value);
         Assert.AreEqual(Display.Unavailable, shell.Row("Firmware fan mode").Value);
     }
