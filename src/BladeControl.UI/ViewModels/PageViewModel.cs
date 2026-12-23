@@ -18,6 +18,7 @@ public abstract class PageViewModel : ObservableObject
     private long _statusMessageRevision;
     private DateTimeOffset _reportedAt;
     private bool _statusIsError;
+    private bool _statusIsNews;
     private int _commandsRunning;
     private bool _lockedDuringCommand;
     private bool _isInView;
@@ -70,8 +71,10 @@ public abstract class PageViewModel : ObservableObject
     public string? BriefStatusMessage =>
         _claim is { } claim && !_claimHolds ? claim.BriefWithoutIt : _briefMessage ?? _statusMessage;
 
-    private void Report(string? message, string? brief, Claim? claim = null)
+    private void Report(string? message, string? brief, Claim? claim = null, bool isNews = false)
     {
+        // Before the message, as with an error: whoever reacts to it asks for its colour.
+        StatusIsNews = isNews;
         _claim = claim;
         _claimHolds = true;
         _describeEnd = null;
@@ -108,6 +111,16 @@ public abstract class PageViewModel : ObservableObject
     {
         get => _statusIsError;
         protected set => Set(ref _statusIsError, value);
+    }
+
+    /// <summary>
+    /// The message is neither a success nor an error: it worked, but changed nothing, or something
+    /// else than was asked for.
+    /// </summary>
+    public bool StatusIsNews
+    {
+        get => _statusIsNews;
+        private set => Set(ref _statusIsNews, value);
     }
 
     public bool HasStatusMessage => !string.IsNullOrEmpty(_statusMessage);
@@ -154,6 +167,7 @@ public abstract class PageViewModel : ObservableObject
         }
 
         StatusIsError = false;
+        StatusIsNews = false;
     }
 
     /// <summary>
@@ -212,6 +226,7 @@ public abstract class PageViewModel : ObservableObject
             Raise(nameof(BriefStatusMessage));
             Raise(nameof(HasStatusMessage));
             StatusIsError = false;
+            StatusIsNews = false;
         }
 
         if (dropsResult)
@@ -320,7 +335,6 @@ public abstract class PageViewModel : ObservableObject
         bool ranDynamic = Connection.RuntimeStateName is "Running";
         return RunCommandAsync(
             command,
-            $"{mode} was applied.",
             $"{mode} was not applied.",
             () => CurrentStateMessage.Performance(Connection) is { } now
                 ? ($"The laptop is {(now == before ? "still" : "now")} on {now}.",
@@ -345,18 +359,36 @@ public abstract class PageViewModel : ObservableObject
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command) =>
         RunCommandAsync(
             command,
-            change.Done,
             change.Failure,
             () => CurrentStateMessage.Cooling(Connection) is { } now ? (now, now) : null,
             () => change.IsInUse(Connection) ? change.WorkedAnyway : null,
             namesWhoHasTheFans: true);
 
     /// <summary>
+    /// What came of a change of the mode or the fans. A success is said in the app's own words,
+    /// because the service names its outcome; the reason of a refusal is the service's.
+    /// </summary>
+    protected static RuntimeCommandOutcome Describe(RuntimeCommandResultDto result, string what)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        if (!result.Succeeded)
+        {
+            string outcome = result.Outcome ?? "Applied";
+            return RuntimeCommandOutcome.Fail(string.IsNullOrWhiteSpace(result.Message)
+                ? $"{outcome}."
+                : $"{outcome} — {result.Message}");
+        }
+
+        return result.Outcome is "NoChangesRequired"
+            ? RuntimeCommandOutcome.Ok($"{what} was already on. Nothing was changed.") with { ChangedNothing = true }
+            : RuntimeCommandOutcome.Ok($"{what} was applied.");
+    }
+
+    /// <summary>
     /// Issues one state-changing runtime command, surfaces its result, and re-reads the
     /// resulting hardware state. A failure is reported and never retried automatically.
     /// </summary>
     /// <param name="command">The one request to send.</param>
-    /// <param name="done">What to say in a few words when it worked.</param>
     /// <param name="failure">What did not happen, such as "Silent was not applied."</param>
     /// <param name="describeCurrent">
     /// What the laptop is on instead, read after the failure, in a sentence and in a few words, or
@@ -376,7 +408,6 @@ public abstract class PageViewModel : ObservableObject
     /// </param>
     protected async Task RunCommandAsync(
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
-        string done,
         string failure,
         Func<(string Full, string Brief)?> describeCurrent,
         Func<string?> describeWorkedAnyway,
@@ -390,7 +421,6 @@ public abstract class PageViewModel : ObservableObject
         {
             await RunAndReportAsync(
                 command,
-                done,
                 failure,
                 describeCurrent,
                 describeWorkedAnyway,
@@ -407,7 +437,6 @@ public abstract class PageViewModel : ObservableObject
 
     private async Task RunAndReportAsync(
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
-        string done,
         string failure,
         Func<(string Full, string Brief)?> describeCurrent,
         Func<string?> describeWorkedAnyway,
@@ -426,11 +455,14 @@ public abstract class PageViewModel : ObservableObject
         {
             Report($"{failure} {outcome.Message}", failure);
         }
+        else if (_lockedDuringCommand && !outcome.IsNews)
+        {
+            // The first line says what happened.
+            Report(null, null);
+        }
         else
         {
-            Report(
-                _lockedDuringCommand ? null : outcome.Message,
-                _lockedDuringCommand ? null : done);
+            Report(outcome.Message, outcome.Brief, isNews: outcome.IsNews);
         }
 
         if (Connection.IsOnline)
@@ -442,7 +474,8 @@ public abstract class PageViewModel : ObservableObject
             await Connection.PollOnceAsync(Lifetime).ConfigureAwait(true);
             if (outcome.Succeeded)
             {
-                _describeEnd = describeEnd;
+                // What changed nothing cannot have ended Dynamic either.
+                _describeEnd = outcome.ChangedNothing ? null : describeEnd;
                 if (!TellEnd() && _statusMessage is null)
                 {
                     // The success is over already, so what comes later is not put down to it.

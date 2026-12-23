@@ -347,6 +347,38 @@ internal sealed record Scenario(
                 fake.Status = fake.Status with { StopWouldHandOver = true };
             },
             ["Monitoring"]),
+
+        // Stop pressed when Dynamic is over already, and when the laptop takes the fans after all.
+        new(
+            "emergency-stop-pressed",
+            SetDynamic,
+            (fake, _) =>
+            {
+                SetEmergency(fake, "EmergencyHandoff", Heat);
+                fake.Status = fake.Status with { PerformanceAfterEmergency = fake.PerformanceState };
+            },
+            [])
+        {
+            Panel = (_, panel) => Press(panel.StopDynamicCommand),
+            HasMessage = true
+        },
+        new(
+            "emergency-unconfirmed-stopped",
+            SetDynamic,
+            (fake, _) =>
+            {
+                SetEmergency(
+                    fake,
+                    "Faulted",
+                    "Emergency handoff to firmware Auto failed: the watchdog could not confirm Auto.");
+                fake.Status = fake.Status with { StopWouldHandOver = true };
+                fake.RejectReadsWith = "Runtime host initialization failed.";
+            },
+            [])
+        {
+            Panel = (_, panel) => Press(panel.StopDynamicCommand),
+            HasMessage = true
+        },
         new(
             "performance-failed",
             fake => SetPerformance(fake, "Balanced"),
@@ -503,6 +535,15 @@ internal sealed record Scenario(
             Panel = (_, panel) => Press(panel.StopDynamicCommand),
             HasMessage = true,
             HasGraph = true
+        },
+        new("silent-pressed-again", fake => SetPerformance(fake, "Silent"), null, [])
+        {
+            Panel = (_, panel) =>
+            {
+                panel.SelectSilentCommand.Execute(null);
+                WaitFor(panel.ApplyCustomCommand);
+            },
+            HasMessage = true
         },
         new("fixed-applied", null, null, []) { Panel = ApplyFixed, HasMessage = true, HasGraph = false },
         new("fixed-applied-message-over", null, null, [])
@@ -828,6 +869,7 @@ internal sealed record Scenario(
             CurrentProfile = null,
             CurrentEffectiveFanTargetRpm = null,
             LastFailureReason = "The watchdog could not confirm that the laptop has the fans.",
+            TelemetryHealth = RuntimeUiSampleData.StaleTelemetry,
             StopWouldHandOver = stopWouldHandOver
         };
         fake.RejectReadsWith = "Runtime host initialization failed.";
@@ -835,7 +877,10 @@ internal sealed record Scenario(
 
     private static void SetDynamic(FakeRuntimeUiClient fake) => SetDynamic(fake, 3400);
 
-    private static void SetDynamic(FakeRuntimeUiClient fake, int target) =>
+    private static void SetDynamic(FakeRuntimeUiClient fake, int target)
+    {
+        SchedulerMetrics cycles =
+            RuntimeUiSampleData.Scheduler(360, 0, 500, 370, 390, recentWindowSize: 120);
         fake.Status = fake.Status with
         {
             State = "Running",
@@ -843,10 +888,12 @@ internal sealed record Scenario(
             StartTimestamp = DateTimeOffset.UtcNow.AddMinutes(-3),
             CurrentProfile = "Thermal/default",
             CurrentEffectiveFanTargetRpm = target,
-            Scheduler = RuntimeUiSampleData.Scheduler(360, 0, 500, 370, 390),
+            Scheduler = cycles,
+            SchedulerHealth = RuntimeUiSampleData.SchedulerHealth(cycles),
             GpuLimits = RuntimeUiSampleData.GpuLimits,
             StopWouldHandOver = true
         };
+    }
 
     private static void SetEmergency(FakeRuntimeUiClient fake, string state, string reason)
     {
@@ -857,6 +904,7 @@ internal sealed record Scenario(
             CurrentEffectiveFanTargetRpm = null,
             EmergencyStatus = reason,
             LastFailureReason = reason,
+            TelemetryHealth = RuntimeUiSampleData.StaleTelemetry,
             StopWouldHandOver = false
         };
 

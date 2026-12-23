@@ -455,7 +455,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     /// <summary>Why no mode can be applied, where <see cref="ApplyNote"/> speaks of something else.</summary>
     public string? ModeBlockedReason =>
-        Performance.ApplyBlockedReason is { } reason && reason != ApplyNote ? reason : null;
+        Performance.ModeBlockedReason is { } reason && reason != ApplyNote ? reason : null;
 
     public bool HasModeBlockedReason => ModeBlockedReason is not null;
 
@@ -486,7 +486,9 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public bool OperationIsError => OperationPresentation.IsError;
 
-    public StatusTone OperationTone => OperationIsError ? StatusTone.Danger : StatusTone.Good;
+    public StatusTone OperationTone => OperationIsError ? StatusTone.Danger
+        : LatestPage.StatusIsNews ? StatusTone.Neutral
+        : StatusTone.Good;
 
     public bool HasOperationMessage => OperationPresentation.Message is not null;
 
@@ -541,6 +543,8 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
                 return ("Auto", "the laptop decides", StatusTone.Neutral);
             }
 
+            bool isRead = Connection.IsReadingFans ||
+                InUse.IsSettling(Connection, _shell.IsChanging);
             if (!Display.HasCurrentFanTarget(
                     Connection.IsOnline,
                     Connection.RuntimeStateName,
@@ -555,12 +559,19 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
                     _ => "target unavailable"
                 };
                 return (Display.Unavailable, caption,
-                    Display.RuntimeStateTone(Connection.RuntimeStateName));
+                    Connection.RuntimeStateName is "Stopped" && !isRead
+                        ? StatusTone.Warning
+                        : Display.RuntimeStateTone(Connection.RuntimeStateName));
             }
 
             if (authoritativeFixed)
             {
                 bool doubtful = !InUse.NamesFixed(Connection);
+                if (doubtful && isRead && Connection.FixedTargetsInForce is not null)
+                {
+                    return (Display.Unavailable, "not known", StatusTone.Neutral);
+                }
+
                 return Connection.Status?.CurrentEffectiveFanTargetRpm is { } target
                     ? (target.ToString("N0", CultureInfo.CurrentCulture),
                         doubtful ? "target · not confirmed" : AskedFor,
@@ -599,14 +610,9 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             }
 
             string? state = Connection.RuntimeStateName;
-            if (Connection.IsFixedInForce && !InUse.NamesFixed(Connection))
+            if (HeaderState.For(Connection, _shell.IsChanging) is { } header)
             {
-                return ("Fixed may still be on", StatusTone.Warning);
-            }
-
-            if (IsSilent)
-            {
-                return ("Not known who controls the fans", StatusTone.Warning);
+                return (header.Text, header.Tone);
             }
 
             if (state is "Running" && Fans.EffectiveFanTarget == Display.Unavailable)
@@ -624,15 +630,6 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
                 "Running" => $"Dynamic · {Fans.EffectiveFanTarget}",
                 "Starting" => "Dynamic · Starting",
                 "Stopping" => "Dynamic · Stopping",
-                "Stopped" when
-                    string.Equals(
-                        Connection.Status?.CurrentProfile,
-                        "Fan/Fixed",
-                        StringComparison.Ordinal) =>
-                    Fans.EffectiveFanTarget == Display.Unavailable
-                        ? "Fixed fan target"
-                        : $"Fixed · {Fans.EffectiveFanTarget}",
-                "Stopped" => "Stopped · no Dynamic session",
                 _ => $"Runtime {Display.Text(state)}"
             };
             return (text, Display.RuntimeStateTone(state));

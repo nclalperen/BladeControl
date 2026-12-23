@@ -30,6 +30,18 @@ public enum TelemetryOrigin
 
 public sealed record RuntimeCommandOutcome(bool Succeeded, string Message)
 {
+    /// <summary>The same in fewer words, or null when the message is short enough itself.</summary>
+    public string? Brief { get; init; }
+
+    /// <summary>It worked, and the laptop was in the state asked for already.</summary>
+    public bool ChangedNothing { get; init; }
+
+    /// <summary>
+    /// It worked, but not as someone who asked for it would expect. So it is no success, and it is
+    /// said also when the service locked itself meanwhile.
+    /// </summary>
+    public bool IsNews { get; init; }
+
     public static RuntimeCommandOutcome Ok(string message) => new(true, message);
 
     public static RuntimeCommandOutcome Fail(string message) => new(false, message);

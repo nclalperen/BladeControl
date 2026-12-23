@@ -64,6 +64,12 @@ public sealed class PerformanceViewModel : PageViewModel
 
     private string _selectedMode = "Balanced";
     private PerformanceStateDto? _lastState;
+
+    /// <summary>What was in use when that was last known. See <see cref="IsAlreadyOn"/>.</summary>
+    private PerformanceStateDto? _lastInUse;
+
+    /// <summary>The Custom applied last, until the laptop has been read again.</summary>
+    private AppliedLevels? _justApplied;
     private string _selectedCpuLevel = "Medium";
     private string _selectedGpuLevel = "Low";
     private string _currentMode = Display.Unavailable;
@@ -181,9 +187,26 @@ public sealed class PerformanceViewModel : PageViewModel
          (!string.Equals(_selectedCpuLevel, _currentCpuLevel, StringComparison.Ordinal) ||
           !string.Equals(_selectedGpuLevel, _currentGpuLevel, StringComparison.Ordinal)));
 
-    public bool CanApply => Connection.CanApplyPerformance && IsPendingSelectionValid;
+    public bool CanApply =>
+        Connection.CanApplyPerformance && IsPendingSelectionValid && !IsAlreadyOn;
 
-    public string? ApplyBlockedReason => Connection.PerformanceBlockedReason ??
+    public string? ApplyBlockedReason => ModeBlockedReason ??
+        (IsAlreadyOn ? "These levels are already on." : null);
+
+    /// <summary>
+    /// Custom with these levels is in use, so to apply it would change nothing. False while it is not
+    /// known what is in use, but the last answer counts while the laptop is being read again. Right
+    /// after a change that is the service's answer to it.
+    /// </summary>
+    private bool IsAlreadyOn => IsCustomSelected &&
+        (_justApplied is { } applied
+            ? applied.CpuLevel == _selectedCpuLevel && applied.GpuLevel == _selectedGpuLevel
+            : _lastInUse is { Mode.Zone1PerformanceMode: "Custom" } inUse &&
+                inUse.CpuLevel == _selectedCpuLevel &&
+                inUse.GpuLevel == _selectedGpuLevel);
+
+    /// <summary>Why nothing can be applied, whatever is chosen, or why this choice never can.</summary>
+    public string? ModeBlockedReason => Connection.PerformanceBlockedReason ??
         (!_pendingInitialized
             ? "Waiting for Runtime Core to report the current performance policy."
             : !_modeSelectionConfirmed
@@ -339,15 +362,43 @@ public sealed class PerformanceViewModel : PageViewModel
             _isChoice = false;
         }
 
+        PerformanceStateDto? inUse = InUse.Performance(Connection);
+        if (inUse is not null || (Connection.CanApplyPerformance && !Connection.IsReadingFans))
+        {
+            _lastInUse = inUse;
+        }
+
+        if (inUse is not null || !StillHolds(_justApplied))
+        {
+            _justApplied = null;
+        }
+
         SyncMarks();
         RaiseAll(
             nameof(HasPendingChanges),
             nameof(CanApply),
-            nameof(ApplyBlockedReason));
+            nameof(ApplyBlockedReason),
+            nameof(ModeBlockedReason));
         RaiseNotes();
         ApplyCommand.RaiseCanExecuteChanged();
         RefreshCommand.RaiseCanExecuteChanged();
     }
+
+    /// <summary>
+    /// What the service answered to a change holds no longer than a reading would, and not beyond a
+    /// start or an end of Dynamic, which can change the levels too.
+    /// </summary>
+    private bool StillHolds(AppliedLevels? applied) =>
+        applied is not null &&
+        Connection.IsOnline &&
+        Connection.RuntimeStateName == applied.RuntimeState &&
+        RuntimeConnection.Elapsed(applied.At, Connection.Now) <= RuntimeConnection.OldestKnownAnswer;
+
+    private sealed record AppliedLevels(
+        string CpuLevel,
+        string GpuLevel,
+        string? RuntimeState,
+        DateTimeOffset At);
 
     private static bool HasSameModeAndLevels(PerformanceStateDto state, PerformanceStateDto? other) =>
         other is not null &&
@@ -379,17 +430,20 @@ public sealed class PerformanceViewModel : PageViewModel
         string mode = _selectedMode;
         string? cpu = IsCustomSelected ? _selectedCpuLevel : null;
         string? gpu = IsCustomSelected ? _selectedGpuLevel : null;
+        string? runtimeState = Connection.RuntimeStateName;
+        _justApplied = null;
         await RunPerformanceCommandAsync(mode, cpu, gpu, async (client, token) =>
         {
             RuntimeCommandResultDto result = await client.ApplyPerformanceProfileAsync(
                 new ApplyPerformanceProfileRequest(mode, cpu, gpu),
                 token).ConfigureAwait(false);
-            string message = string.IsNullOrWhiteSpace(result.Message)
-                ? $"{result.Outcome ?? "Applied"}."
-                : $"{result.Outcome ?? "Applied"} — {result.Message}";
-            return result.Succeeded
-                ? RuntimeCommandOutcome.Ok(message)
-                : RuntimeCommandOutcome.Fail(message);
+            if (result.Succeeded && cpu is not null && gpu is not null)
+            {
+                // Here, before anything on screen learns that the change is over.
+                _justApplied = new AppliedLevels(cpu, gpu, runtimeState, Connection.Now);
+            }
+
+            return Describe(result, mode);
         }).ConfigureAwait(true);
 
         // A rejected apply must leave the panel showing what the firmware actually reports.
@@ -483,7 +537,8 @@ public sealed class PerformanceViewModel : PageViewModel
             nameof(IsCustomSelected),
             nameof(HasPendingChanges),
             nameof(CanApply),
-            nameof(ApplyBlockedReason));
+            nameof(ApplyBlockedReason),
+            nameof(ModeBlockedReason));
         RaiseNotes();
         ApplyCommand.RaiseCanExecuteChanged();
     }

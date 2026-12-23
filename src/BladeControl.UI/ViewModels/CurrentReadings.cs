@@ -40,7 +40,7 @@ internal static class CurrentReadings
                     ? $"Last reported · {session}"
                     : session,
                 null,
-                connection.IsOnline ? Display.RuntimeStateTone(state) : StatusTone.Muted),
+                Display.ReportedStateTone(connection)),
             new DiagnosticItem(
                 "Fan target",
                 hasTarget
@@ -153,22 +153,61 @@ internal static class CurrentReadings
                     StatusTone.Muted);
         }
 
+        (string value, string? detail, StatusTone tone) = SessionHealth(connection, observation);
         return new DiagnosticItem(
             observation switch
             {
+                SessionObservationScope.Current when !connection.ServiceAnswers =>
+                    "Last reported telemetry",
                 SessionObservationScope.Starting => "Session telemetry · session starting",
                 SessionObservationScope.Stopping => "Session telemetry · session stopping",
                 SessionObservationScope.LastReported => "Last reported telemetry",
                 SessionObservationScope.LastSession => "Last session telemetry",
                 _ => "Session telemetry"
             },
-            status.TelemetryHealth is { } health
-                ? health.IsHealthy ? "Healthy" : health.Kind
-                : Display.Unavailable,
-            status.TelemetryHealth?.Reason,
-            observation == SessionObservationScope.Current
-                ? Display.HealthTone(status.TelemetryHealth)
-                : StatusTone.Muted);
+            value,
+            detail,
+            tone);
+    }
+
+    /// <summary>
+    /// What the service says of a session's readings. "Healthy" holds only as long as the service
+    /// answers, the session lasts and the readings are new; any other word of it stays.
+    /// </summary>
+    private static (string Value, string? Detail, StatusTone Tone) SessionHealth(
+        RuntimeConnection connection,
+        SessionObservationScope observation)
+    {
+        TelemetryHealthDto? health = connection.Status?.TelemetryHealth;
+        StatusTone tone = observation == SessionObservationScope.Current
+            ? Display.HealthTone(health)
+            : StatusTone.Muted;
+        if (health is null)
+        {
+            return (Display.Unavailable, null, tone);
+        }
+
+        if (!health.IsHealthy)
+        {
+            return (health.Kind, health.Reason, tone);
+        }
+
+        if (!connection.ServiceAnswers)
+        {
+            return (
+                "Not known",
+                "The service does not answer.",
+                connection.IsOnline ? StatusTone.Warning : StatusTone.Muted);
+        }
+
+        if (observation == SessionObservationScope.LastSession)
+        {
+            return ("Session over", "No newer readings come from it.", StatusTone.Muted);
+        }
+
+        return connection.IsTelemetryStale
+            ? ("Old readings", Display.ReadingsTooOld, StatusTone.Warning)
+            : ("Healthy", health.Reason, tone);
     }
 
     private static string TargetDetail(RuntimeConnection connection, bool hasTarget)

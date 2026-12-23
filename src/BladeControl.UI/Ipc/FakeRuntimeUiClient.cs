@@ -20,7 +20,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     {
         Status = RuntimeUiSampleData.Status(
             telemetry: RuntimeUiSampleData.Telemetry(),
-            health: new TelemetryHealthDto("Healthy", "Telemetry is live.", true),
+            health: RuntimeUiSampleData.HealthyTelemetry,
             watchdog: RuntimeUiSampleData.Watchdog());
         Doctor = RuntimeUiSampleData.Doctor();
         TelemetrySample = RuntimeUiSampleData.Telemetry();
@@ -130,7 +130,8 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                     State = "EmergencyHandoff",
                     CurrentProfile = null,
                     EmergencyStatus = "Emergency handoff to Balanced + Auto completed: CPU " +
-                        "Package temperature reached 100.0 C, at or above the 100 C immediate limit."
+                        "Package temperature reached 100.0 C, at or above the 100 C immediate limit.",
+                    TelemetryHealth = RuntimeUiSampleData.StaleTelemetry
                 };
                 Append("EmergencyHandoff", Status.EmergencyStatus);
             }
@@ -283,6 +284,13 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         await BeginCommandAsync(cancellationToken).ConfigureAwait(false);
         lock (_sync)
         {
+            // As the service compares it (PerformanceControl.BuildPerformanceApplyPlan): the levels
+            // count only in Custom.
+            PerformanceStateDto before = PerformanceState;
+            bool changes = before.Mode.Zone1PerformanceMode != request.Mode ||
+                before.Mode.Zone2PerformanceMode != request.Mode ||
+                (request.Mode == "Custom" &&
+                    (before.CpuLevel != request.CpuLevel || before.GpuLevel != request.GpuLevel));
             PerformanceState = new PerformanceStateDto(
                 PerformanceState.Mode with
                 {
@@ -294,12 +302,15 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 PerformanceState.Fan1Rpm,
                 PerformanceState.Fan2Rpm);
             Status = Status with { PerformanceApplyCount = Status.PerformanceApplyCount + 1 };
-            if (Status.State == "Running")
+            if (changes && Status.State == "Running")
             {
                 Append("RecoveryResult", $"Performance state changed to {request.Mode}.");
             }
 
-            return new RuntimeCommandResultDto(true, "Applied", "Verified against firmware.");
+            return new RuntimeCommandResultDto(
+                true,
+                changes ? "Applied" : "NoChangesRequired",
+                "Target state verified.");
         }
     }
 
@@ -316,12 +327,18 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         await BeginCommandAsync(cancellationToken).ConfigureAwait(false);
         lock (_sync)
         {
+            // As the service compares it (FanControl.BuildFanControlPlan).
+            string fans = request.Mode == "Auto" ? "Auto" : "Manual";
+            bool changes = !AreBoth(FanState.Mode, fans) ||
+                !AreBoth(PerformanceState.Mode, fans) ||
+                (request.Mode != "Auto" &&
+                    (FanState.Fan1Rpm != request.Fan1Rpm || FanState.Fan2Rpm != request.Fan2Rpm));
             FanState = new FanStateDto(
                 new RuntimeModeDto(
                     FanState.Mode.Zone1PerformanceMode,
-                    request.Mode == "Auto" ? "Auto" : "Manual",
+                    fans,
                     FanState.Mode.Zone2PerformanceMode,
-                    request.Mode == "Auto" ? "Auto" : "Manual"),
+                    fans),
                 request.Fan1Rpm ?? 0,
                 request.Fan2Rpm ?? 0);
 
@@ -345,7 +362,13 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 StopWouldHandOver = request.Mode != "Auto"
             };
             Append("FanTargetChanged", $"Fan profile applied: {request.Mode}.");
-            return new RuntimeCommandResultDto(true, "Applied", "Verified against firmware.");
+            string mode = PerformanceState.Mode.Zone1PerformanceMode;
+            return new RuntimeCommandResultDto(
+                true,
+                changes ? "Applied" : "NoChangesRequired",
+                request.Mode == "Auto"
+                    ? $"{mode} + Auto verified; firmware fan control is active."
+                    : $"{mode} + Manual verified; RPM targets verified.");
         }
     }
 
@@ -385,7 +408,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 StopWouldHandOver = true,
                 LatestAuthoritativeTelemetry =
                     Status.LatestAuthoritativeTelemetry ?? RuntimeUiSampleData.Telemetry(),
-                TelemetryHealth = new TelemetryHealthDto("Healthy", "Telemetry is live.", true)
+                TelemetryHealth = RuntimeUiSampleData.HealthyTelemetry
             };
             Append("SessionStarted", $"Thermal session started on curve '{curve}'.");
             return Status;
@@ -403,27 +426,90 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         await BeginCommandAsync(cancellationToken).ConfigureAwait(false);
         lock (_sync)
         {
-            bool wasActive = Status.SessionId.HasValue;
-            Status = Status with
+            // What the service does in each state (BladeRuntime.StopAsync): an emergency stays one,
+            // and a fault ends only if the laptop takes the fans now.
+            RuntimeStatusDto before = Status;
+            bool wasEmergency = !string.IsNullOrWhiteSpace(before.EmergencyStatus);
+            if (before is { State: "Faulted", StopWouldHandOver: false })
             {
-                State = "Stopped",
-                SessionId = null,
-                StartTimestamp = null,
+                const string Failure = "FAN AUTO RESTORATION FAILED";
+                Status = before with
+                {
+                    CurrentProfile = null,
+                    CurrentEffectiveFanTargetRpm = null,
+                    LastFailureReason = Failure
+                };
+                Append("SessionStopped", Failure);
+                return new StopThermalControlResultDto(true, false, Failure, Status);
+            }
+
+            string state = before.State == "EmergencyHandoff" ||
+                (before.State == "Faulted" && wasEmergency)
+                    ? "EmergencyHandoff"
+                    : "Stopped";
+            string mode = PerformanceState.Mode.Zone1PerformanceMode;
+            if (before.State != "EmergencyHandoff")
+            {
+                HandOver();
+            }
+
+            // The session keeps its name after it ended.
+            Status = before with
+            {
+                State = state,
                 CurrentProfile = null,
                 CurrentEffectiveFanTargetRpm = null,
                 GpuLimits = null,
+                LastFailureReason = before.State == "Faulted" ? null : before.LastFailureReason,
                 StopWouldHandOver = false
             };
-            Append("SessionStopped", "Thermal session stopped; cooling returned to firmware Auto.");
+            if (before.State == "Faulted" && state == "EmergencyHandoff")
+            {
+                Status = Status with
+                {
+                    EmergencyStatus =
+                        $"Emergency handoff to {mode} + Auto completed: {before.EmergencyStatus}",
+                    PerformanceAfterEmergency = PerformanceState
+                };
+            }
+            else if (before.State == "Faulted")
+            {
+                // The service reads the laptop again.
+                RejectReadsWith = null;
+            }
+
+            bool hadSession = before.SessionId.HasValue ||
+                before.State is "Running" or "EmergencyHandoff";
+            bool hadFixed = before.CurrentProfile == "Fan/Fixed" || before.State == "Faulted";
+            string message = hadSession
+                ? "Thermal session stopped; firmware Auto was established before the performance " +
+                    $"state was restored to {mode}."
+                : hadFixed
+                    ? "Standalone Manual fan profile stopped; Auto was verified before performance " +
+                        "restoration."
+                    : "No thermal-control session was active.";
+            Append("SessionStopped", message);
             return new StopThermalControlResultDto(
-                wasActive,
+                hadSession || hadFixed,
                 true,
-                wasActive
-                    ? "Thermal session stopped and cooling handed back to firmware Auto."
-                    : "No thermal-control session was active.",
+                message,
                 Status);
         }
     }
+
+    private void HandOver()
+    {
+        PerformanceState = PerformanceState with
+        {
+            Mode = PerformanceState.Mode with { Zone1FanMode = "Auto", Zone2FanMode = "Auto" },
+            Fan1Rpm = 0,
+            Fan2Rpm = 0
+        };
+        FanState = new FanStateDto(PerformanceState.Mode, 0, 0);
+    }
+
+    private static bool AreBoth(RuntimeModeDto mode, string fans) =>
+        mode.Zone1FanMode == fans && mode.Zone2FanMode == fans;
 
     /// <summary>Appends a runtime event, mirroring the bounded server-side log.</summary>
     public void Append(string kind, string message, DateTimeOffset? timestamp = null) =>

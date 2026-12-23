@@ -27,7 +27,7 @@ public sealed partial class SheetTests
                 currentProfile: "Thermal/default",
                 effectiveFanTargetRpm: 3400,
                 telemetry: RuntimeUiSampleData.Telemetry(),
-                health: new TelemetryHealthDto("Healthy", "Telemetry is live.", true),
+                health: RuntimeUiSampleData.HealthyTelemetry,
                 scheduler: RuntimeUiSampleData.Scheduler(completedCycles: 20),
                 watchdog: RuntimeUiSampleData.Watchdog())
         };

@@ -1,7 +1,9 @@
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using BladeControl.UI.Controls;
@@ -15,7 +17,7 @@ namespace BladeControl.UI.Screenshots;
 /// Finds words and buttons that are cut off although there was room for them, and locked choices that
 /// look as if they could be chosen.
 /// </summary>
-internal static class LayoutCheck
+internal static partial class LayoutCheck
 {
     private static readonly SortedSet<string> Found = new(StringComparer.Ordinal);
 
@@ -495,7 +497,89 @@ internal static class LayoutCheck
         {
             InspectNobodyIsNamed(window, place);
         }
+
+        InspectHonesty(window, place, shell);
     }
+
+    /// <summary>
+    /// No window looks calmer than the state is. Without an answer, in an emergency or a fault, on old
+    /// readings or while nobody knows who has the fans, nothing says healthy, live, verified or
+    /// applied. The header never says "Stopped", and a first line that does not know is yellow.
+    /// </summary>
+    private static void InspectHonesty(Window window, string place, ShellViewModel shell)
+    {
+        RuntimeConnection connection = shell.Connection;
+        FirstLineViewModel line = shell.FirstLine;
+        TextBlock[] seen = [.. window.Descendants().OfType<TextBlock>()
+            .Where(text => text.IsVisible && !Rests(text))];
+        foreach (TextBlock header in seen.Where(text =>
+            IsBoundTo(text, nameof(ShellViewModel.StateText), nameof(CompactControlViewModel.FooterText)) &&
+            text.Text.StartsWith("Stopped", StringComparison.OrdinalIgnoreCase)))
+        {
+            Found.Add($"{place}: the header says \"{header.Text}\"");
+        }
+
+        bool isNotKnown =
+            line.Title.StartsWith("Not known who controls the fans.", StringComparison.Ordinal);
+        if (isNotKnown && line.Tone != StatusTone.Warning)
+        {
+            Found.Add($"{place}: \"{line.Title}\" is {line.Tone}, not yellow");
+        }
+
+        if (connection.ServiceAnswers &&
+            !connection.IsLocked &&
+            !connection.IsTelemetryStale &&
+            !isNotKnown)
+        {
+            return;
+        }
+
+        foreach (string words in seen
+            .Where(text => !IsHistoryOrRefusal(text))
+            .Select(text => text.Text)
+            .Where(shown => CalmWord().IsMatch(TrueWords().Replace(shown, string.Empty)) ||
+                (connection.IsLocked &&
+                    shown.Contains("has qualified", StringComparison.OrdinalIgnoreCase))))
+        {
+            Found.Add($"{place}: \"{words}\" is calmer than the state is");
+        }
+    }
+
+    /// <summary>An event has a time of its own, and a red message says what did not work.</summary>
+    private static bool IsHistoryOrRefusal(TextBlock text)
+    {
+        if (IsBoundTo(
+                text,
+                nameof(CompactControlViewModel.OperationBrief),
+                nameof(CompactControlViewModel.OperationMessage)) &&
+            text.DataContext is CompactControlViewModel { OperationIsError: true })
+        {
+            return true;
+        }
+
+        for (DependencyObject? item = text; item is not null; item = VisualTreeHelper.GetParent(item))
+        {
+            if (item is FrameworkElement { DataContext: RuntimeEventViewModel })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsBoundTo(TextBlock text, params string[] names) =>
+        BindingOperations.GetBinding(text, TextBlock.TextProperty)?.Path?.Path is { } path &&
+        names.Contains(path, StringComparer.Ordinal);
+
+    [GeneratedRegex(@"\b(healthy|live|verified|applied)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex CalmWord();
+
+    /// <summary>These deny it, or say that it is not so yet.</summary>
+    [GeneratedRegex(
+        @"\b(not live\b|not a live\b|a live fan reading\b|not applied\b|still being applied\b)",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex TrueWords();
 
     /// <summary>What speaks about an emergency also knows which one, or it says it twice.</summary>
     private static void InspectSubject(Window window, string place, ShellViewModel shell)

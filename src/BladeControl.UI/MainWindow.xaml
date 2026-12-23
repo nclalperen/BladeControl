@@ -80,9 +80,9 @@
                                 Margin="16,0,0,0"
                                 ToolTip="{Binding ConnectionLabel}">
                         <Ellipse Style="{StaticResource StatusDotStyle}"
-                                 Fill="{Binding ConnectionTone, Converter={StaticResource StatusToneBrushConverter}}" />
+                                 Fill="{Binding StateTone, Converter={StaticResource StatusToneBrushConverter}}" />
                         <TextBlock Text="{Binding StateText}"
-                                   MaxWidth="185"
+                                   MaxWidth="240"
                                    controls:LiveRegion.Subject="{Binding EmergencySubject}"
                                    controls:LiveRegion.Announcement="{Binding EmergencyAnnouncement}"
                                    Style="{StaticResource CaptionTextStyle}" />

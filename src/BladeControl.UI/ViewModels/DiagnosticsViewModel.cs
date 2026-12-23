@@ -520,9 +520,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
                     : observation == SessionObservationScope.LastReported
                         ? "Runtime Core is offline; this is the last state it reported."
                         : "Runtime Core is offline; no runtime state has been reported.",
-                Connection.IsOnline
-                    ? Display.RuntimeStateTone(status?.State)
-                    : StatusTone.Muted),
+                Display.ReportedStateTone(Connection)),
             new DiagnosticItem(
                 observation switch
                 {
@@ -717,15 +715,23 @@ public sealed class DiagnosticsViewModel : PageViewModel
                     : Display.Boolean(capabilities.AcpiZonesAvailable)),
         ]);
 
+        // The doctor speaks of the sensors. In these two states nothing can be started all the same.
+        (string Value, string? Detail, StatusTone Tone) readiness =
+            doctor is null ? (Display.Unavailable, Connection.ThermalReadinessReason, StatusTone.Muted)
+            : !doctor.ThermalOwnershipReady || !Connection.IsLocked
+                ? (Display.Boolean(doctor.ThermalOwnershipReady),
+                    Connection.ThermalReadinessReason,
+                    Display.BooleanTone(doctor.ThermalOwnershipReady))
+            : status?.State is "Faulted"
+                ? ("Locked", "Fan control is locked by a fault; see Last failure.", StatusTone.Danger)
+            : ("Locked", "Fan control is locked after an emergency.", StatusTone.Warning);
         Qualification.Replace(
         [
             new DiagnosticItem(
                 "Thermal ownership ready",
-                doctor is null ? Display.Unavailable : Display.Boolean(doctor.ThermalOwnershipReady),
-                Connection.ThermalReadinessReason,
-                doctor is null
-                    ? StatusTone.Muted
-                    : Display.BooleanTone(doctor.ThermalOwnershipReady)),
+                readiness.Value,
+                readiness.Detail,
+                readiness.Tone),
             new DiagnosticItem(
                 "GPU thermal limits",
                 doctor is null ? Display.Unavailable : Display.Boolean(doctor.GpuThermalLimitsKnown),
@@ -919,7 +925,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
                 metrics?.SlowCycleCount.ToString("N0", CultureInfo.CurrentCulture) ??
                     Display.Unavailable,
                 null,
-                metrics is null || historicalSession
+                metrics is null || historicalSession || isSilent
                     ? StatusTone.Muted
                     : metrics.SlowCycleCount == 0 ? StatusTone.Good : StatusTone.Warning),
             new DiagnosticItem(
@@ -931,9 +937,12 @@ public sealed class DiagnosticsViewModel : PageViewModel
                     Display.Unavailable),
             new DiagnosticItem(
                 "Scheduler health",
-                Display.Text(status?.SchedulerHealth),
+                Display.SchedulerHealth(
+                    status?.SchedulerHealth,
+                    metrics?.SlowCycleCount ?? 0,
+                    currentSession && Connection.ServiceAnswers && !Connection.IsTelemetryStale),
                 null,
-                historicalSession
+                historicalSession || isSilent
                     ? StatusTone.Muted
                     : Display.SchedulerTone(status?.SchedulerHealth)),
             new DiagnosticItem(
