@@ -148,11 +148,13 @@ during a session changes the row:
   sets the emergency latch. After a change made through BladeControl, a single temperature that is
   too high or missing in that first discovery is not enough for that: the ladder answers heat that
   lasts.
-- Without a GPU temperature a discovery finds no limits. The first time, the session goes on and the
+- The GPU temperature is read twice: once as a reading of its own, and again, up to three times, for
+  the discovery. If both fail, no limits are found. The first time, the session goes on and the
   discovery is repeated at least five seconds later. Until then the lowest known limits count if it
   was the first discovery after a change. If it was one that should have confirmed limits, those in
-  force stay as they are. A second one in a row ends the session. After a change from outside, the
-  first one already does.
+  force stay as they are. A second time in a row ends the session. After a change from outside, the
+  first time already does. A failure only in the discovery counts as unknown limits and ends the
+  session at once.
 
 A session that has just started treats its first reading the same way, since the mode may have been
 changed a moment earlier. Outside Balanced it uses the lower row until a second reading confirms

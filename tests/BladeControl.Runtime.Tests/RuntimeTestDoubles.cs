@@ -167,8 +167,9 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
         QualificationReads++;
         ThermalTelemetrySample sample = GetControlSample();
 
-        // As in the real provider, whose limits rest on the temperature: without one there are
-        // none, whatever the driver enforces.
+        // The real provider reads the temperature twice: for the sample, and again, up to three
+        // times, for the limits that rest on it. A missing GPU here stands for a failure of both,
+        // which leaves no limits, whatever the driver enforces.
         _discoveredLimits = MissingGpu ? null : GpuThermalLimits;
         _discoveredDiagnostic = MissingGpu
             ? "GPU temperature for thermal limit anchoring: injected GPU loss"

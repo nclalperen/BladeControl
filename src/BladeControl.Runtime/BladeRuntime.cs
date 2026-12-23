@@ -1712,8 +1712,11 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// time in a row. The session then goes on, and the driver is asked again later.
     /// </summary>
     /// <remarks>
-    /// <para>The limits are derived from that temperature, so without it there are none. The
-    /// control loop puts up with a single missing reading as well.</para>
+    /// <para>The driver is asked for that temperature twice: once for the reading of the look, and
+    /// again, up to three times, to find the limits, which are derived from it. Only a failure of
+    /// both counts here. When only the second one fails, a good reading comes without limits. That
+    /// counts as limits nobody knows, and ends the session.</para>
+    /// <para>The control loop puts up with a single missing reading as well.</para>
     /// <para>Once. A second such look in a row leaves nothing to go by, and the session ends. So
     /// does the first one after a change that something else made.</para>
     /// </remarks>
