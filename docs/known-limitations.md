@@ -135,6 +135,21 @@ single snapshot.
 
 ---
 
+## Sleep during Dynamic can look like an emergency
+
+**Found by reading the code; not tried on a real laptop.** A reading is stamped with the time before it
+starts, and its age is judged after it ends, both by the system clock. An age of more than two seconds
+is an emergency at once. Nothing in the service knows about sleep, so if the laptop falls asleep in the
+middle of a reading, the time asleep counts as age. The service then tries to hand the fans back to
+firmware Auto and sets the emergency lock. A sleep between two readings does not do this, but a reading
+takes roughly 160 to 400 ms of every 500 ms.
+
+The lock ends only when the service starts anew, which restarting Windows does. `runtime stop-thermal`
+does not end it. Until this is repaired, stop Dynamic before the laptop sleeps, for example before
+closing the lid.
+
+---
+
 ## GPU power and utilization are intermittent, and power is occasionally absurd
 
 The GPU card sometimes shows a temperature with `—` for power and utilization. Both metrics

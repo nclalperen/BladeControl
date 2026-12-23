@@ -88,6 +88,9 @@ Fixes to cooling, to handing the fans back and to what the app says.
 
 - **Custom still does not accept every level.** The app lists CPU High and Boost and GPU Medium and
   High, but the service refuses them; only CPU Low or Medium with GPU Low can be applied.
+- **If the laptop goes to sleep while Dynamic is on, the service may take it for an emergency and lock
+  fan control** until it starts anew, which restarting Windows does. Stop Dynamic before the laptop
+  sleeps. Found by reading the code; not tried on a real laptop.
 
 ## [0.1.6] — 2026-08-25
 

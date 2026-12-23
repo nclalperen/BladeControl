@@ -15,11 +15,24 @@ Dynamic refuses to start on hardware it cannot verify.
 - **Fixed: GPU thermal limits now follow the performance mode.** 0.1.6 read them once, when the
   service started. After a change of mode, Dynamic could keep working with the previous mode's
   limits, up to 12 °C too high. They are now read again every time Dynamic starts and when the mode
-  changes while it runs. If they cannot be read, Dynamic does not start, or
-  tries to hand the fans back.
+  changes while it runs. If they cannot be read, Dynamic does not start, or tries
+  to hand the fans back.
 - **Not fixed: Custom does not accept every level.** Only CPU Low or Medium together with GPU Low can
   be applied. The app still lists CPU High and Boost and GPU Medium and High, but the service refuses
   them before anything is written, and the app shows the refusal.
+
+## Known problem: sleep while Dynamic is on
+
+**If the laptop goes to sleep while Dynamic is on, BladeControl may take it for an emergency and lock
+fan control. Until this is repaired, stop Dynamic before the laptop sleeps, for example before
+closing the lid.** This was found by reading the code and has not been tried on a real laptop. 0.1.6
+has the same code.
+
+It can happen when the laptop falls asleep in the middle of a temperature reading. After waking, that
+reading looks too old, and BladeControl treats an old reading as an emergency at once. It then tries
+to hand the fans back to the laptop. The lock ends only when the BladeControl service starts anew:
+restart Windows, and choose Restart, not Shut down. Stopping Dynamic or closing the app does not end
+it.
 
 ## Other changes you may notice
 
@@ -40,7 +53,8 @@ The [changelog](../CHANGELOG.md) has the full list.
   running. Dynamic also keeps a mode changed by a keyboard shortcut or other software, if it noticed
   the change and BladeControl can set that mode and its levels. Any other change is undone when you
   stop.
-- After sleep, it drops the cycles it missed instead of running them all at once.
+- After sleep, it drops the cycles it missed instead of running them all at once. See also the
+  known problem above.
 
 **Handing the fans back**
 
