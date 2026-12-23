@@ -97,12 +97,13 @@ A GPU with no validated signature, or one whose derived limits no longer reprodu
 Limits are discovered afresh at **every** qualification, because the anchor follows the
 performance mode. A discovery that fails finds no limits and cannot start a session: earlier numbers
 may describe a mode the machine has already left. A running session goes on without a successful
-discovery at most once in a row, and only when the GPU temperature was missing. *The graded response*
-below says which limits count until the next one. The watchdog's question for the limits in Custom is
-not such a discovery: see *The watchdog*.
+discovery at most twice in a row. *The graded response* below says when, and which limits count until
+the next one. The watchdog's question for the limits in Custom is not such a discovery: see *The
+watchdog*.
 
-One discovery reads the driver up to three times, because the temperature can change between the two
-readings the limits are derived from. Each attempt has to match a validated signature exactly.
+One discovery reads the driver up to three times, with a short pause (0.15 seconds) after a try that
+failed, because the temperature can change between the two readings the limits are derived from. Each
+attempt has to match a validated signature exactly.
 
 There is deliberately no generic fallback. BladeControl previously handed off at a hard-coded
 80 °C; on the reference RTX 4090 Laptop GPU that turned out to be the temperature at which the
@@ -153,17 +154,29 @@ during a session changes the row:
   are higher. No other mode or level has higher limits, so what the driver may still report from
   before can be too low, but not too high. The second discovery still comes, and lower limits in it
   count at once, in Custom in the two steps of the last point.
-- If the new mode does not qualify, BladeControl tries to give the fans back to firmware Auto and
+- If the new mode does not qualify for any reason but the two below, BladeControl tries to give the fans back to firmware Auto and
   sets the emergency latch. After a change made through BladeControl, a single temperature that is
   too high or missing in that first discovery is not enough for that: the ladder answers heat that
   lasts.
+- If a discovery finds good temperatures but no limits, the session goes on and asks again with one
+  of the next regular checks, which come every five seconds. The two readings behind the limits can
+  be one degree apart, and then they match no signature. Such an answer is never used. After a
+  change to Silent or Custom the lowest known limits count meanwhile, also when BladeControl itself
+  set the GPU to Medium or High. After a change to Balanced the limits in force stay, because no mode
+  has higher ones. They also stay while limits are being confirmed, except in Silent, where only the
+  lowest are right.
+- Good temperatures means present, plausible and fresh, however hot, because the tables above already
+  answer the heat. Only right after a change from outside it means what a start asks for: CPU below
+  90 °C and GPU below 80 °C.
 - The GPU temperature is read twice: once as a reading of its own, and again, up to three times, for
   the discovery. If both fail, no limits are found. The first time, the session goes on and the
   discovery is repeated at least five seconds later. Until then the lowest known limits count if it
   was the first discovery after a change. If it was one that should have confirmed limits, those in
-  force stay as they are. A second time in a row ends the session. After a change from outside, the
-  first time already does. A failure only in the discovery counts as unknown limits and ends the
-  session at once.
+  force stay as they are. A second time ends the session, unless limits were found in between. After
+  a change from outside, the first time already does.
+- Both kinds count together: the third discovery in a row without limits ends the session, whatever
+  the reasons were. Limits that are found start the count anew. Limits that are missing for a part
+  without a validated signature, or together with a missing CPU temperature, end it at once.
 - If another program changes the GPU level inside Custom, the mode stays the same, and only the driver
   shows the change: it names other limits. The watchdog asks it for them. The first time it names
   others, *keep control* moves at once if the new one is lower, so both fans are at full before the
@@ -178,7 +191,8 @@ during a session changes the row:
 A session that has just started treats its first reading the same way, since the mode may have been
 changed a moment earlier. Outside Balanced it uses the lower row until a second reading confirms
 the limits. In Balanced it uses what was reported at once: no other mode has higher limits, so
-nothing left over from one can be too high.
+nothing left over from one can be too high. If that second reading finds no limits, the rules above
+apply as for limits that are being confirmed.
 
 See [known limitations](known-limitations.md).
 

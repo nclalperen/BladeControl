@@ -224,7 +224,7 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
     /// <remarks>
     /// The limits are discovered last, after the slow CPU read, so they are the freshest thing
     /// in the answer. That costs a few NVML calls, a fraction of a millisecond against several
-    /// hundred for the sample.
+    /// hundred for the sample. Only a try that fails costs more, a short pause before the next.
     /// </remarks>
     public ThermalOwnershipQualification QualifyThermalOwnership()
     {

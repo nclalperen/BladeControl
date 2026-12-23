@@ -251,9 +251,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     private bool _levelsToBeRead;
 
     /// <summary>
-    /// True from the moment other limits have shown a change of the levels until the session has
-    /// taken in a performance state again. Until then the limits in force and what a stop puts back
-    /// can belong to different levels.
+    /// True from the moment other limits have shown a change of the levels, or a performance state
+    /// could not be taken in, until the session has taken one in again. Until then the limits in
+    /// force and what a stop puts back can belong to different levels.
     /// </summary>
     /// <remarks>
     /// Not the same as <see cref="_levelsToBeRead"/>: levels that cannot be written back are read
@@ -284,11 +284,16 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </summary>
     private bool _lastChangeCameFromOutside;
 
+    /// <summary>How many looks in a row without GPU limits a session puts up with.</summary>
+    private const int LooksWithoutLimitsAllowed = 2;
+
     /// <summary>
-    /// True when the last look at the GPU limits found none because the GPU temperature was
-    /// missing.
+    /// How many looks in a row have found no GPU limits. See <see cref="JudgeLook"/>.
     /// </summary>
-    private bool _lastLookMissedTheGpuTemperature;
+    private int _looksWithoutLimits;
+
+    /// <summary>True when one of them found none because the GPU temperature was missing.</summary>
+    private bool _aLookMissedTheGpuTemperature;
 
     /// <summary>
     /// When the cycle, the command or the start began that is being worked on. Trouble that is
@@ -302,7 +307,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </summary>
     private TimeSpan? _readingsFailSince;
 
-    /// <summary>The same for looks at the GPU limits that miss the GPU temperature.</summary>
+    /// <summary>The same for looks at the GPU limits that find none.</summary>
     private TimeSpan _looksFailSince;
 
     /// <summary>What the controller has found in this cycle or start, already judged.</summary>
@@ -664,7 +669,8 @@ public sealed class BladeRuntime : IAsyncDisposable
                 _performanceStateUncertain = false;
                 _uncertainAfterOwnChange = false;
                 _lastChangeCameFromOutside = false;
-                _lastLookMissedTheGpuTemperature = false;
+                _looksWithoutLimits = 0;
+                _aLookMissedTheGpuTemperature = false;
 
                 // Before the start takes its own reading, which is the first of this session.
                 _changeJudge.Forget();
@@ -1762,13 +1768,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <summary>Has a stop put back this state from now on, unless it cannot be written.</summary>
     private bool TryTakeInState(ThermalMachineState state, out string? rejection)
     {
-        if (!_controller!.TryAdoptRestorationState(state, out rejection))
-        {
-            return false;
-        }
-
-        _levelsNotTakenIn = false;
-        return true;
+        bool taken = _controller!.TryAdoptRestorationState(state, out rejection);
+        _levelsNotTakenIn = !taken;
+        return taken;
     }
 
     /// <summary>
@@ -1838,6 +1840,13 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// too strict there but never too high, as at a start in Balanced. Such a change gives the GPU
     /// more power. Holding the low limits would end the session at 77 C, which is ordinary in the
     /// new state. The second look still comes, and can still tighten.</para>
+    /// <para>A look that finds no limits is repeated, see <see cref="JudgeLook"/>. Nothing has been
+    /// reported for the new state yet, so the limits in force may be too high for it, and the lowest
+    /// known ones count. They act early, never late. That includes a level with the highest limits
+    /// that was written here: its limits count at once when they are named, and not before. Only a
+    /// slip in Balanced leaves the limits in force as they are, if the full state agrees that it is
+    /// Balanced. None are higher than its own, so whatever is in force is right or too strict, and
+    /// the lowest would end the session of a GPU at 78 C.</para>
     /// <para>It still fails closed. If the new mode does not qualify — an anchor nobody has
     /// validated, telemetry gone — there are no thresholds to run against and the fans go back to
     /// firmware, which is the one case that genuinely warrants a handoff.</para>
@@ -1873,14 +1882,24 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
 
         _lastChangeCameFromOutside = fromOutside;
-        if (MissesTheGpuTemperatureOnce(look) && LowestKnownGpuLimits is { } lowest)
+        LimitsLook found = JudgeLook(look, heatCounts: fromOutside);
+        if (LowestKnownGpuLimits is { } lowest)
         {
-            // Nothing has been reported for the new state yet, so the limits in force may be too
-            // high for it. The lowest known ones act early, never late. A part without any ends
-            // the session below.
-            TightenGpuLimits(lowest);
-            AddMissedGpuTemperatureEvent($"{change}. {restoration}");
-            return true;
+            // A part without known limits ends the session below.
+            if (found == LimitsLook.MissedTheGpuTemperature)
+            {
+                TightenGpuLimits(lowest);
+                AddMissedGpuTemperatureEvent($"{change}. {restoration}");
+                return true;
+            }
+
+            if (found == LimitsLook.Slipped)
+            {
+                TightenGpuLimits(
+                    current == RazerPerformanceMode.Balanced ? _sessionGpuLimits! : lowest);
+                AddGpuLimitSlipEvent(look, $"{change}. ", $" {restoration}");
+                return true;
+            }
         }
 
         if (look.GpuThermalLimits is not { } discovered ||
@@ -1915,14 +1934,15 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// Asks for the limits a second time, and only then lets the ladder relax to them.
     /// </summary>
     /// <remarks>
-    /// A discovery that finds no limits hands off like any other. One that finds limits while the
+    /// A discovery that does not qualify hands off like any other. One that finds limits while the
     /// machine is too hot to <i>start</i> a session does not: the running ladder is already
     /// answering that heat, under the stricter limits, and confirmation simply waits. If the
     /// ladder already uses the limits that were found, there is nothing to wait for. One that
-    /// finds none because the GPU temperature is missing changes nothing, once: the limits in
+    /// finds none, but is forgiven by <see cref="JudgeLook"/>, changes nothing: the limits in
     /// force stay, which are no higher than those reported, and the report still waits for one
     /// that agrees. The lowest known limits would be wrong here. In Balanced they would end the
-    /// session at an ordinary 77 C, over one missing reading. One that finds other limits than the
+    /// session at an ordinary 77 C, over one failed look. Only in Silent they are the only right
+    /// ones, so a slip puts them in force there. One that finds other limits than the
     /// first look in Custom is over, and <see cref="TakeInGpuLimits"/> goes on from there: the
     /// level may have been changed since, and the mode does not show that.
     /// </remarks>
@@ -1934,10 +1954,19 @@ public sealed class BladeRuntime : IAsyncDisposable
             return false;
         }
 
-        if (MissesTheGpuTemperatureOnce(look))
+        LimitsLook found = JudgeLook(look, heatCounts: false);
+        if (found == LimitsLook.MissedTheGpuTemperature)
         {
             _unconfirmedGpuLimitsAt = _clock.MonotonicNow;
             AddMissedGpuTemperatureEvent($"{Confirmation}.");
+            return true;
+        }
+
+        if (found == LimitsLook.Slipped)
+        {
+            // Nothing was reported, so the wait since the last report goes on. It is already long
+            // enough, which makes the very next check ask again.
+            AddGpuLimitSlipEvent(look);
             return true;
         }
 
@@ -2152,25 +2181,48 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
     }
 
+    /// <summary>What a look at the GPU limits means for the running session.</summary>
+    private enum LimitsLook
+    {
+        /// <summary>It found limits.</summary>
+        Found,
+
+        /// <summary>No limits, because the GPU temperature was missing. The session goes on.</summary>
+        MissedTheGpuTemperature,
+
+        /// <summary>Good temperatures, but no limits. The session goes on.</summary>
+        Slipped,
+
+        /// <summary>No limits, and the session cannot go on without them.</summary>
+        Ends
+    }
+
     /// <summary>
-    /// Whether a look found no limits only because the GPU temperature was missing, for the first
-    /// time in a row. The session then goes on, and the driver is asked again later.
+    /// The one place that says what a look without limits means. Counts such looks in a row.
     /// </summary>
+    /// <param name="heatCounts">
+    /// Whether a temperature that is too high to start with ends the session, as it does after a
+    /// change that something else made.
+    /// </param>
     /// <remarks>
-    /// <para>The driver is asked for that temperature twice: once for the reading of the look, and
-    /// again, up to three times, to find the limits, which are derived from it. Only a failure of
-    /// both counts here. When only the second one fails, a good reading comes without limits. That
-    /// counts as limits nobody knows, and ends the session.</para>
-    /// <para>The control loop puts up with a single missing reading as well.</para>
-    /// <para>Once. A second such look in a row leaves nothing to go by, and the session ends. So
-    /// does the first one after a change that something else made.</para>
+    /// <para>A slip: the limits are worked out from two driver readings that can be a degree apart.
+    /// Such an answer is never used, but it says nothing against the laptop either, so the session
+    /// goes on under limits it already trusts and asks again.</para>
+    /// <para>A missing GPU temperature: the driver is asked for it twice, once for the reading of
+    /// the look, and again, up to three times, to find the limits. Here both failed. The control
+    /// loop puts up with a single missing reading as well. This is forgiven once in a row, and not
+    /// after a change that something else made: a second one leaves nothing to go by.</para>
+    /// <para>The third look in a row without limits ends the session, whichever of the two each of
+    /// them was. Only limits that are found start the count anew. A part without known limits, a
+    /// CPU temperature that is missing with a slip and an unsafe driver end it at once.</para>
     /// </remarks>
-    private bool MissesTheGpuTemperatureOnce(ThermalOwnershipQualification look)
+    private LimitsLook JudgeLook(ThermalOwnershipQualification look, bool heatCounts)
     {
         if (look.GpuThermalLimits is not null)
         {
-            _lastLookMissedTheGpuTemperature = false;
-            return false;
+            _looksWithoutLimits = 0;
+            _aLookMissedTheGpuTemperature = false;
+            return LimitsLook.Found;
         }
 
         // Judged at the time of the reading, so that a slow driver does not make it look missing.
@@ -2178,15 +2230,65 @@ public sealed class BladeRuntime : IAsyncDisposable
             !TelemetryHealthEvaluator.EvaluateGpuTemperatureIntegrity(
                 sample.GpuTemperatureCelsius,
                 sample.Timestamp).IsHealthy;
-        if (!missing || _lastLookMissedTheGpuTemperature || _lastChangeCameFromOutside ||
-            !OnlyReadingsFail(look))
+        bool forgiven = missing
+            ? !_aLookMissedTheGpuTemperature && !_lastChangeCameFromOutside
+            : LowestKnownGpuLimits is not null &&
+                HasSoundTemperatures(look) &&
+                (!heatCounts ||
+                 (look.CpuPackageTemperatureHealthy && look.GpuTemperatureHealthy));
+        if (!forgiven || !OnlyReadingsFail(look) || _looksWithoutLimits == LooksWithoutLimitsAllowed)
         {
-            return false;
+            return LimitsLook.Ends;
         }
 
-        _lastLookMissedTheGpuTemperature = true;
-        _looksFailSince = _workBegan;
-        return true;
+        if (_looksWithoutLimits == 0)
+        {
+            _looksFailSince = _workBegan;
+        }
+
+        _looksWithoutLimits++;
+        _aLookMissedTheGpuTemperature |= missing;
+        return missing ? LimitsLook.MissedTheGpuTemperature : LimitsLook.Slipped;
+    }
+
+    /// <summary>
+    /// True when both temperatures are present, plausible, fresh and from the right source,
+    /// however hot.
+    /// </summary>
+    /// <remarks>
+    /// The control loop judges its own readings the same way. It answers heat by itself.
+    /// </remarks>
+    private bool HasSoundTemperatures(ThermalOwnershipQualification look) =>
+        look.Sample is { } sample &&
+        sample.CpuPackageTemperatureCelsius.Source == TelemetrySources.CpuPackageTemperature &&
+        sample.GpuTemperatureCelsius.Source == TelemetrySources.GpuTemperature &&
+        TelemetryHealthEvaluator.EvaluateCpuTemperatureIntegrity(
+            sample.CpuPackageTemperatureCelsius,
+            _clock.UtcNow).IsHealthy &&
+        TelemetryHealthEvaluator.EvaluateGpuTemperatureIntegrity(
+            sample.GpuTemperatureCelsius,
+            _clock.UtcNow).IsHealthy;
+
+    /// <param name="before">What the look was for, or empty at a confirmation.</param>
+    /// <param name="after">What a stop will do now, or empty at a confirmation.</param>
+    private void AddGpuLimitSlipEvent(
+        ThermalOwnershipQualification look,
+        string before = "",
+        string after = "")
+    {
+        // The reason is worded for a refused start. Here the session has written to the laptop.
+        string reason = look.GpuThermalLimitDiagnostic.Replace(
+            " No SET was sent.",
+            string.Empty,
+            StringComparison.Ordinal);
+        AddEvent((sequence, timestamp) => new RecoveryResultEvent(
+            sequence,
+            timestamp,
+            $"{before}GPU thermal limits could not be established (attempt {_looksWithoutLimits} of " +
+            $"{LooksWithoutLimitsAllowed + 1}). In force until they are: " +
+            $"{_sessionGpuLimits!.Describe()}. The session continues and asks again.{after} " +
+            $"Reason: {reason}",
+            true));
     }
 
     private void AddMissedGpuTemperatureEvent(string context) =>
@@ -2365,16 +2467,16 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </remarks>
     /// <param name="foundByALook">
     /// Whether a bad reading comes from a look at the GPU limits and not from the control loop.
-    /// Only then can an earlier look be the first of two that failed.
+    /// Only then can an earlier look be the first of those that failed.
     /// </param>
     private LockExcuse? ExcuseFor(ThermalTroubleKind kind, bool foundByALook = false)
     {
-        // When a reading fails twice, the trouble began with the first of the two.
+        // When a reading fails several times in a row, the trouble began with the first one.
         TimeSpan began = _workBegan;
         if (kind == ThermalTroubleKind.Reading)
         {
             began = Earlier(began, _readingsFailSince);
-            if (foundByALook && _lastLookMissedTheGpuTemperature)
+            if (foundByALook && _looksWithoutLimits > 0)
             {
                 began = Earlier(began, _looksFailSince);
             }
