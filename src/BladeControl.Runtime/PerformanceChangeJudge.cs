@@ -96,17 +96,21 @@ internal sealed class PerformanceChangeJudge
                 "change is safe. Nothing was changed.";
         }
 
-        string[] warmNow = verdict.TooWarm
-            .Where(chip => chip.TemperatureCelsius >= chip.WorksBelowCelsius)
-            .Select(chip =>
-                $"{chip.Chip} {Degrees(chip.TemperatureCelsius)}, " +
-                $"works below {Degrees(chip.WorksBelowCelsius)}")
-            .ToArray();
+        string warmNow = DescribeWarmChips(verdict.TooWarm);
         return warmNow.Length == 0
             ? "It was too warm a moment ago. This works again in a few seconds. " +
                 "Nothing was changed."
-            : $"Too warm to change this now: {string.Join("; ", warmNow)}. Nothing was changed.";
+            : $"Too warm to change this now: {warmNow}. Nothing was changed.";
     }
+
+    /// <summary>Names the chips that are too warm now, or nothing when none is.</summary>
+    internal static string DescribeWarmChips(IEnumerable<WarmChip> chips) => string.Join(
+        "; ",
+        chips
+            .Where(chip => chip.TemperatureCelsius >= chip.WorksBelowCelsius)
+            .Select(chip =>
+                $"{chip.Chip} {Degrees(chip.TemperatureCelsius)}, " +
+                $"works below {Degrees(chip.WorksBelowCelsius)}"));
 
     private static PerformanceChangeVerdict Answer(
         string verdict,
