@@ -114,6 +114,35 @@ public sealed class StatusRenderingTests
         AssertHas(report, "Last session telemetry (historical; not a current hardware read)");
     }
 
+    [DataTestMethod]
+    [DataRow("Stopped")]
+    [DataRow("Faulted")]
+    public void WhyDynamicEndedIsShown(string state)
+    {
+        string report = Render(Status(state) with
+        {
+            FixedProtection = new FixedProtection(false),
+            DynamicEnding = new DynamicEnding(
+                DateTimeOffset.UtcNow.AddMinutes(-12),
+                DynamicEnding.Pause)
+        });
+
+        AssertHas(report, $"Dynamic{Environment.NewLine}  Last ended             ");
+        AssertHas(report, "(12 min ago), because BladeControl was interrupted");
+    }
+
+    /// <summary>The user ended it, or the service is too old to say.</summary>
+    [TestMethod]
+    public void WithoutAnEndingNothingIsSaidAboutDynamic()
+    {
+        string report = Render(Status("Stopped") with
+        {
+            FixedProtection = new FixedProtection(false)
+        });
+
+        Assert.IsFalse(report.Contains("Last ended", StringComparison.Ordinal), report);
+    }
+
     /// <summary>
     /// A speed that could not be taken back. Nobody looks then, and that is what has to be read
     /// here.

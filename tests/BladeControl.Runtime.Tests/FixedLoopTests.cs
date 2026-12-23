@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using BladeControl.Razer;
+using BladeControl.Razer.Protocol;
 using BladeControl.Razer.Tests;
 using BladeControl.Runtime;
 using BladeControl.Telemetry;
@@ -483,15 +484,15 @@ public sealed class FixedLoopTests
 
     // --- Helpers -------------------------------------------------------------------------------
 
-    private static object Answered(RuntimeIpcResponse response)
+    internal static object Answered(RuntimeIpcResponse response)
     {
         Assert.IsTrue(response.Succeeded, response.Error);
         return response.Data!;
     }
 
-    private static JsonElement JsonOf(object data) => JsonSerializer.SerializeToElement(data);
+    internal static JsonElement JsonOf(object data) => JsonSerializer.SerializeToElement(data);
 
-    private static void AssertApplied(RuntimeIpcResponse response)
+    internal static void AssertApplied(RuntimeIpcResponse response)
     {
         JsonElement answer = JsonOf(Answered(response));
         Assert.IsTrue(
@@ -500,7 +501,7 @@ public sealed class FixedLoopTests
     }
 
     /// <summary>The laptop in Balanced behind the service, with the loop on a lead.</summary>
-    private sealed class Rig : IAsyncDisposable
+    internal sealed class Rig : IAsyncDisposable
     {
         private readonly StepClock _clock;
         private int _loops;
@@ -526,7 +527,8 @@ public sealed class FixedLoopTests
                 Telemetry,
                 new RazerRuntimeHardwareController(new RazerClient(Transport)),
                 new SharedTestOwnershipGate(),
-                _clock);
+                _clock,
+                emergencyLock: new SavedLock(SavedLocks));
             Dispatcher = new RuntimeIpcDispatcher(Runtime) { StartLoopTask = StartLoop };
             Assert.IsTrue(Runtime.InitializeHost());
         }
@@ -546,6 +548,9 @@ public sealed class FixedLoopTests
 
         /// <summary>The service hands this one to every press.</summary>
         internal CancellationTokenSource ServiceStops { get; } = new();
+
+        /// <summary>The emergencies that were saved for the next start of the service.</summary>
+        internal List<string> SavedLocks { get; } = [];
 
         /// <summary>What the CPU sensor says from the next reading on. Null for nothing.</summary>
         internal double? Cpu { get; set; } = 50;
@@ -654,6 +659,34 @@ public sealed class FixedLoopTests
         }
 
         /// <summary>
+        /// Presses while BladeControl tries by itself to hand the fans over, and lets that try end
+        /// afterwards.
+        /// </summary>
+        /// <param name="then">What has changed by the time the try goes on.</param>
+        internal async Task<RuntimeIpcResponse> PressDuringATry(string press, Action then)
+        {
+            await Ready();
+            using var tries = new ManualResetEventSlim();
+            using var goOn = new ManualResetEventSlim();
+            Action<RazerPacket>? asBefore = Transport.AfterRequest;
+            Transport.AfterRequest = packet =>
+            {
+                Transport.AfterRequest = asBefore;
+                asBefore?.Invoke(packet);
+                tries.Set();
+                Assert.IsTrue(goOn.Wait(TimeSpan.FromSeconds(30)));
+            };
+            _clock.Step(1);
+            Assert.IsTrue(tries.Wait(TimeSpan.FromSeconds(30)), "BladeControl tries.");
+
+            Task<RuntimeIpcResponse> pressed = Task.Run(() => Press(press));
+            await Task.Delay(50);
+            then();
+            goOn.Set();
+            return await pressed.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+
+        /// <summary>
         /// A mode change shortly after a pause whose look at the sensors fails: Fixed ends without a
         /// lock, outside the loop.
         /// </summary>
@@ -756,10 +789,17 @@ public sealed class FixedLoopTests
         }
     }
 
+    private sealed class SavedLock(List<string> saved) : IEmergencyLock
+    {
+        public string? Read() => null;
+
+        public void Save(string reason) => saved.Add(reason);
+    }
+
     /// <summary>
     /// The virtual clock, on which a loop waits for its next cycle until the test lets it go on.
     /// </summary>
-    private sealed class StepClock(VirtualRuntimeClock time) : IRuntimeClock
+    internal sealed class StepClock(VirtualRuntimeClock time) : IRuntimeClock
     {
         private readonly SemaphoreSlim _steps = new(0);
         private int _waiting;
@@ -797,7 +837,8 @@ public sealed class FixedLoopTests
                 Interlocked.Decrement(ref _waiting);
             }
 
-            time.Advance(delay);
+            // A wait is over once its time has passed, also when the laptop slept meanwhile.
+            await time.DelayAsync(delay, CancellationToken.None);
         }
 
         public IDisposable StartBeat(TimeSpan interval, Action beat) =>

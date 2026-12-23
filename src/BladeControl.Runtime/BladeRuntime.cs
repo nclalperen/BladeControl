@@ -90,6 +90,12 @@ public sealed record RuntimeStatus(
 
     /// <summary>What is done about the temperatures while Fixed is on. Never null.</summary>
     public FixedProtection FixedProtection { get; init; } = new(IsWatching: false);
+
+    /// <summary>
+    /// When and why BladeControl ended Dynamic by itself and without an emergency, until the next
+    /// Dynamic, Fixed or Firmware. Null when the user ended it.
+    /// </summary>
+    public DynamicEnding? DynamicEnding { get; init; }
 }
 
 public sealed class RuntimeOwnershipException : Exception
