@@ -25,7 +25,7 @@ public sealed class StandstillReportTests
 
         rig.Clock.Advance(Seconds(5));
         Assert.AreEqual(0, rig.Lines.Count, "Another one may still follow.");
-        rig.Clock.Advance(Seconds(60));
+        rig.Clock.Advance(Seconds(1));
 
         Assert.AreEqual(
             $"BladeControl did not run for 2 min, from {At(10)} to {At(130)}.",
@@ -45,7 +45,7 @@ public sealed class StandstillReportTests
         rig.Clock.Advance(Seconds(60));
 
         Assert.AreEqual(
-            $"BladeControl did not run 960 times, from {At(11)} to {At(28810)}: " +
+            $"BladeControl stood still 960 times, from {At(11)} to {At(28810)}: " +
             "7 h 44 min together, 29 s at the longest.",
             rig.Lines.Single());
     }

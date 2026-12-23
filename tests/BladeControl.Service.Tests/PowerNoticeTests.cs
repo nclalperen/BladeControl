@@ -162,20 +162,74 @@ public sealed class PowerNoticeTests
     }
 
     [TestMethod]
-    public async Task WindowsIsToldToStopCallingBeforeTheFansGoBack()
+    public async Task TheFansAreBackBeforeWindowsIsToldToStopCalling()
     {
         var windows = new StandInWindows();
         await using RunningService service = RunningService.Start(windows);
         service.HoldFans();
-        var heldWhenUnregistered = new List<bool>();
+        var backWhenUnregistered = new List<bool>();
         windows.OnUnregister = () =>
-            heldWhenUnregistered.Add(service.Hardware.ModeState.IsOwnedManual);
+        {
+            backWhenUnregistered.Add(service.Hardware.ModeState.IsKnownAuto);
+
+            // Windows may still call until it has answered.
+            windows.CallAboutSleep(4);
+        };
 
         Assert.AreEqual(RuntimeHostExitCode.Success, await service.EndAsync());
 
         CollectionAssert.AreEquivalent(new[] { "sleep", "screen" }, windows.Unregistered);
-        CollectionAssert.AreEqual(new[] { true, true }, heldWhenUnregistered);
-        Assert.IsTrue(service.Hardware.ModeState.IsKnownAuto, "The fans went back.");
+        CollectionAssert.AreEqual(new[] { true, true }, backWhenUnregistered);
+        Assert.AreEqual(0, service.Lines.Count, string.Join(Environment.NewLine, service.Lines));
+    }
+
+    /// <summary>
+    /// The stand-in does not answer until the test has looked. It gives up by itself after a
+    /// while, so that nothing can keep the test run waiting.
+    /// </summary>
+    [TestMethod]
+    public async Task TheFansGoBackWhenWindowsDoesNotAnswerAtTheEnd()
+    {
+        using var asked = new ManualResetEventSlim();
+        using var answer = new ManualResetEventSlim();
+        var windows = new StandInWindows();
+        await using RunningService service = RunningService.Start(windows);
+        service.HoldFans();
+        windows.OnUnregister = () =>
+        {
+            asked.Set();
+            answer.Wait(Patience);
+        };
+
+        // On another thread, because the end may run on the thread that asks for it.
+        Task<int> end = Task.Run(() => service.EndAsync());
+        try
+        {
+            Assert.IsTrue(asked.Wait(Patience), "Windows was not told to stop calling.");
+            Assert.IsTrue(
+                service.Hardware.ModeState.IsKnownAuto,
+                "The fans wait for an answer of Windows.");
+            Assert.IsFalse(end.IsCompleted);
+        }
+        finally
+        {
+            answer.Set();
+            _ = await end;
+        }
+    }
+
+    [TestMethod]
+    public async Task AnErrorWhileTheFansGoBackDoesNotKeepWindowsFromBeingTold()
+    {
+        var windows = new StandInWindows();
+        RunningService service = RunningService.Start(windows, gate: new FailingGate());
+        service.HoldFans();
+
+        InvalidOperationException error =
+            await Assert.ThrowsExceptionAsync<InvalidOperationException>(service.EndAsync);
+
+        Assert.AreEqual("injected", error.Message);
+        CollectionAssert.AreEquivalent(new[] { "sleep", "screen" }, windows.Unregistered);
     }
 
     [DataTestMethod]
@@ -364,7 +418,7 @@ public sealed class PowerNoticeTests
         private readonly List<string> _lines = [];
         private Task<int> _serving = Task.FromResult(RuntimeHostExitCode.Success);
 
-        private RunningService()
+        private RunningService(IRuntimeOwnershipGate gate)
         {
             var clock = new VirtualRuntimeClock();
             var telemetry = new FakeRuntimeTelemetry(clock);
@@ -372,7 +426,7 @@ public sealed class PowerNoticeTests
                 telemetry,
                 telemetry,
                 Hardware,
-                new InProcessRuntimeOwnershipGate(),
+                gate,
                 clock);
             Runtime.EventPublished += item =>
             {
@@ -392,9 +446,10 @@ public sealed class PowerNoticeTests
         /// <summary>Everything up to the first wait for a client is done when this returns.</summary>
         internal static RunningService Start(
             StandInWindows windows,
-            PowerNotices? notices = null)
+            PowerNotices? notices = null,
+            IRuntimeOwnershipGate? gate = null)
         {
-            var service = new RunningService();
+            var service = new RunningService(gate ?? new InProcessRuntimeOwnershipGate());
             service._serving = RuntimeWindowsHost.ServeAsync(
                 service.Runtime,
                 new RuntimeIpcDispatcher(service.Runtime),
@@ -425,6 +480,20 @@ public sealed class PowerNoticeTests
             _stop.Cancel();
             _ = await _serving.WaitAsync(Patience);
             _stop.Dispose();
+        }
+    }
+
+    /// <summary>Lets the end of the runtime fail.</summary>
+    private sealed class FailingGate : IRuntimeOwnershipGate
+    {
+        private readonly InProcessRuntimeOwnershipGate _gate = new();
+
+        public IRuntimeOwnershipLease? TryAcquire() => _gate.TryAcquire();
+
+        public void Dispose()
+        {
+            _gate.Dispose();
+            throw new InvalidOperationException("injected");
         }
     }
 
