@@ -138,8 +138,35 @@ public sealed class CurvePictureTests
         Assert.AreEqual(4400, now?.Rpm, "Still the speed from before.");
         Assert.AreEqual(70d, now?.Temperature);
         Assert.AreEqual(
-            "CPU 70.0 °C asks for 3,800 RPM. The fans wait, then slow down step by step.",
+            "CPU 70.0 °C asks for 3,800 RPM. The fans slow down only once it is cooler, and then " +
+                "step by step.",
             now?.Words);
+    }
+
+    /// <summary>
+    /// The service keeps the speed for as long as it is hardly cooler, and after every step again.
+    /// </summary>
+    [TestMethod]
+    public void HoldingASpeedAndSlowingDownAreTwoDifferentSentences()
+    {
+        const string Holds = " The fans hold this speed until it is cooler.";
+        ThermalDecisionEngine engine = NewEngine();
+        _ = Decide(engine, 80, 50, 2);
+        Assert.AreEqual(
+            new AskedFor(4400, 78, "CPU 78.0 °C asks for 4,300 RPM." + Holds),
+            AskedFor.From(Decide(engine, 78, 50, 2.5)));
+
+        _ = Decide(engine, 70, 50, 3);
+        _ = Decide(engine, 70, 50, 3.5);
+        Assert.AreEqual(
+            new AskedFor(
+                4300,
+                70,
+                "CPU 70.0 °C asks for 3,800 RPM. The fans slow down step by step."),
+            AskedFor.From(Decide(engine, 70, 50, 4)));
+        Assert.AreEqual(
+            new AskedFor(4300, 70, "CPU 70.0 °C asks for 3,800 RPM." + Holds),
+            AskedFor.From(Decide(engine, 70, 50, 4.5)));
     }
 
     [TestMethod]
@@ -152,8 +179,17 @@ public sealed class CurvePictureTests
             new AskedFor(
                 4400,
                 null,
-                "A temperature is missing or too old. The speed stays for now."),
+                "A temperature is missing. The speed stays for now."),
             now);
+    }
+
+    /// <summary>The service does not keep a speed on it, so there is nothing to say about one.</summary>
+    [TestMethod]
+    public void ATemperatureThatIsTooOldEndsDynamicAtOnce()
+    {
+        ReportedDecision reported = Decide(NewEngine(), 80, 50, 12, readingsAge: 10);
+        Assert.IsTrue(reported.Decision.EmergencyAuto);
+        Assert.IsNull(AskedFor.From(reported));
     }
 
     [TestMethod]
@@ -252,6 +288,27 @@ public sealed class CurvePictureTests
         Assert.IsNotNull(bench.Page.Picture);
     }
 
+    [TestMethod]
+    public async Task ALoadThatWorksEndsTheErrorAndKeepsWhatWasTyped()
+    {
+        using var bench = new Bench();
+        bench.Client.RejectCurveWith = "The service is busy.";
+        await bench.PollFor(1);
+        ThermalCurveEditorViewModel editor = bench.Page.CurveEditor;
+        StringAssert.Contains(editor.LoadError!, "The service is busy.");
+        editor.AddPoint();
+
+        // Opening the page tries again.
+        bench.Client.RejectCurveWith = null;
+        bench.Shell.SelectedPage = bench.Shell.Settings;
+        bench.Shell.SelectedPage = bench.Page;
+        await bench.PollFor(0.5);
+        Assert.IsNotNull(bench.Page.Picture);
+        Assert.IsNull(editor.LoadError, "The error of the time before.");
+        Assert.AreEqual(1, editor.CpuPoints.Count, "What was typed stays.");
+        Assert.IsTrue(editor.IsDirty);
+    }
+
     [DataTestMethod]
     [DataRow("Stopped")]
     [DataRow("Running")]
@@ -319,9 +376,11 @@ public sealed class CurvePictureTests
         ThermalDecisionEngine engine,
         double cpu,
         double? gpu,
-        double seconds)
+        double seconds,
+        double readingsAge = 0)
     {
         DateTimeOffset now = Start.AddSeconds(seconds);
+        DateTimeOffset read = now.AddSeconds(-readingsAge);
         ThermalDecision made = engine.Evaluate(
             new TelemetrySnapshot(now, Metric(cpu), Metric(gpu)),
             now);
@@ -351,7 +410,7 @@ public sealed class CurvePictureTests
             null);
 
         TelemetryMetric<double> Metric(double? value) => value is { } known
-            ? TelemetryMetric<double>.Available(known, now, TelemetrySources.CpuPackageTemperature)
+            ? TelemetryMetric<double>.Available(known, read, TelemetrySources.CpuPackageTemperature)
             : TelemetryMetric<double>.Missing(now, TelemetrySources.CpuPackageTemperature, "no sample");
     }
 

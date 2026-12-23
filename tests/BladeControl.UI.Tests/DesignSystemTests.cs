@@ -585,6 +585,65 @@ public sealed class DesignSystemTests
             new(46 + ((temperature - 40) * 5.8), 208 - ((rpm - 2000) / 1000 * 200 / 3));
     });
 
+    /// <summary>Whatever the speeds are, both curves keep a name that can be read.</summary>
+    [TestMethod]
+    public void NoLineGoesThroughTheNameOfACurve() => OnStaThread(() =>
+    {
+        ResourceDictionary theme = LoadTheme();
+        BladeControl.Runtime.StoredThermalCurveDocument curve =
+            Ipc.RuntimeUiSampleData.DefaultCurve();
+        var chart = new CurveChart();
+        var host = new Border { Child = chart };
+        host.Resources.MergedDictionaries.Add(theme);
+        for (int rpm = 2000; rpm <= 5000; rpm += 100)
+        {
+            AssertNamesAreFree(new CurvePicture(curve.Cpu, curve.Gpu, Fixed: (rpm, rpm)));
+            AssertNamesAreFree(new CurvePicture(curve.Cpu, curve.Gpu, Fixed: (rpm, 4200)));
+        }
+
+        for (int step = 0; step <= 20; step++)
+        {
+            foreach (double fullFans in new[] { 75d, 87d })
+            {
+                AssertNamesAreFree(new CurvePicture(
+                    curve.Cpu,
+                    curve.Gpu,
+                    true,
+                    new(90, 95, 100),
+                    new(fullFans, fullFans + 2, fullFans + 4),
+                    new AskedFor(3000 + (step * 100), 50 + (step * 1.9), "words")));
+            }
+        }
+
+        void AssertNamesAreFree(CurvePicture picture)
+        {
+            chart.Picture = picture;
+            chart.InvalidateVisual();
+            host.Measure(new Size(520, 210));
+            host.Arrange(new Rect(0, 0, 520, 210));
+            host.UpdateLayout();
+            Drawing[] drawn = [.. Parts(VisualTreeHelper.GetDrawing(chart)!)];
+            Rect[] names = [.. drawn.OfType<GlyphRunDrawing>()
+                .Where(text => text.ForegroundBrush == theme["CpuBrush"] ||
+                    text.ForegroundBrush == theme["GpuBrush"])
+                .Select(text => text.Bounds)];
+            Assert.AreEqual(2, names.Length);
+            foreach (GeometryDrawing line in drawn.OfType<GeometryDrawing>().Where(item =>
+                item.Pen?.Brush == theme["TextPrimaryBrush"] ||
+                item.Pen?.Brush == theme["TextMutedBrush"] ||
+                item.Pen?.Brush == theme["WarningBrush"]))
+            {
+                Assert.IsFalse(
+                    names.Any(name => name.IntersectsWith(line.Bounds)),
+                    $"A line at {line.Bounds} goes through a name, with {picture.Fixed} {picture.Now}");
+            }
+        }
+
+        static IEnumerable<Drawing> Parts(Drawing drawing) => drawing is DrawingGroup group
+            ? group.Children.SelectMany(Parts)
+            : [drawing];
+    });
+
     /// <summary>What may go goes in its order, and comes back.</summary>
     [TestMethod]
     public void WhenItGetsTightTheGraphGoesFirst() => OnStaThread(() =>

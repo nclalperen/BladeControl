@@ -78,6 +78,9 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     /// <summary>When set, read operations are rejected (mirrors a runtime state transition).</summary>
     public string? RejectReadsWith { get; set; }
 
+    /// <summary>When set, reading the curve is rejected with this message, and nothing else.</summary>
+    public string? RejectCurveWith { get; set; }
+
     /// <summary>Behaves like a service from before the regular looks, which refuses them.</summary>
     public bool RefusesLooks { get; set; }
 
@@ -262,6 +265,11 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
             throw new RuntimeUiException(
                 RuntimeUiFailureKind.Rejected,
                 "Unknown thermal curve.");
+        }
+
+        if (RejectCurveWith is { } rejection)
+        {
+            throw new RuntimeUiException(RuntimeUiFailureKind.Rejected, rejection);
         }
 
         return Task.FromResult(Curve);
