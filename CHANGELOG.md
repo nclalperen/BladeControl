@@ -51,8 +51,9 @@ Fixes to cooling, to handing the fans back and to what the app says.
   seconds later each time. The count starts again after a day without a failure. Until now it did that only when the process was killed or crashed.
 - **GPU thermal limits follow the performance mode.** They were read once, when the service
   started, so changing mode afterwards could leave Dynamic on the previous mode's limits, up to
-  12 °C too high. They are now read again every time Dynamic qualifies, and a failed read
-  refuses rather than keeping the old numbers.
+  12 °C too high. They are now read again every time Dynamic starts and when the mode changes while
+  it runs. A start whose read fails is refused rather than using the old numbers. While Dynamic
+  runs, the rule under "Changed" for an answer that is one degree off applies.
 - **Stopping the service tries to return a Fixed fan profile to firmware Auto.** After a Dynamic
   session or a refused start, the fans could be left in Manual at the last fixed speed.
 - Stopping after a refused start no longer reports a failed Auto restoration when nothing had
@@ -75,8 +76,9 @@ Fixes to cooling, to handing the fans back and to what the app says.
   the mode and levels from before it.
 - **After sleep, the control loop no longer runs every missed cycle back to back.** A loop more
   than two seconds behind drops the missed cycles and reports them as skipped deadlines.
-- A GPU temperature that changes by a degree while its limits are being read no longer makes them
-  look unrecognised.
+- A GPU temperature that changes by a degree while its limits are being read makes them look
+  unrecognised less often. They are then read again, up to three times in all with a short pause
+  between. A start can still be refused because of it; then start Dynamic again.
 - Status messages name the performance mode in force instead of always saying Balanced.
 - **After an emergency, the app no longer advises starting Dynamic again**, which the service
   refuses until it restarts. It says what happened, who controls the fans when that is confirmed,
