@@ -34,7 +34,8 @@ public static class RuntimeWindowsHost
                 telemetry,
                 telemetry,
                 new RazerRuntimeHardwareController(razer.Client),
-                new NamedSemaphoreRuntimeOwnershipGate());
+                new NamedSemaphoreRuntimeOwnershipGate(),
+                emergencyLock: RegistryEmergencyLock.ForThisComputer());
             var dispatcher = new RuntimeIpcDispatcher(
                 runtime,
                 () => CreateDoctorReport(telemetry, runtime));

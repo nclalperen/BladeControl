@@ -214,7 +214,8 @@ the performance mode:
 |---|---|---|
 | Balanced | 87 | 87 / 89 / 92 |
 | Silent | 75 | 75 / 77 / 80 |
-| Custom (CPU low, GPU low) | 75 | 75 / 77 / 80 |
+| Custom with the GPU on Low, any CPU level | 75 | 75 / 77 / 80 |
+| Custom with the GPU on Medium or High, any CPU level | 87 | 87 / 89 / 92 |
 
 Each mode therefore qualifies against the limits that are actually correct for it. Fan mode does
 not affect the anchor (verified at 87 with the fan mode read back as `Manual`), nor does
@@ -223,23 +224,35 @@ temperature within a mode, nor elapsed time.
 ### Changing performance mode during a session
 
 The session continues with limits derived again for the new mode, using the stricter of old and
-new until a second discovery confirms them. The [safety model](safety-model.md) describes the
-rule. What it does not cover:
+new until a second discovery confirms them. After a change through BladeControl to Balanced, or to
+Custom with the GPU on Medium or High, the reported limits count at once. The
+[safety model](safety-model.md) describes the rule. What it does not cover:
 
 - **A change made outside BladeControl is noticed within about five seconds, not at once.** That
   is the watchdog's period. Balanced to Silent is the direction that matters: until then the
   ladder still holds 87-based thresholds against a real target of 75.
 - **A change of CPU or GPU level inside Custom, made outside BladeControl, is not noticed.** The
   watchdog reads the mode, not the levels.
-- **How long the driver takes to move its thermal target is not measured.** If it took longer
-  than the five seconds between the two discoveries, both would report the old limits and the
-  session would settle on them. The same applies to a session started immediately after a mode
-  change.
-- **The new mode has to qualify like a new session**, which includes the CPU being below 90 °C and
-  the GPU below 80 °C. Changing mode while hotter than that hands the fans back to firmware and
-  latches.
-- **Moving to a lower limit can end the session by itself.** A GPU at 79 °C is ordinary in
-  Balanced and is the immediate-handoff point in Silent.
+- **How long the driver takes to move its thermal target is measured only on a cool laptop with no
+  session running:** at most 0.2 seconds, in four mode changes. If it ever took longer than the five
+  seconds between the two discoveries, both would report the old limits and the session would settle
+  on them. The same applies to a session started immediately after a mode change.
+- **On a warm laptop a change through BladeControl is refused while Dynamic runs:** from CPU 90 °C or
+  GPU 75 °C, in every mode and for every target, so also for changes that would probably be safe. In
+  a game that can be most of the time. Pause the game, or stop Dynamic, change, and start it again
+  once the laptop is cool enough for a start.
+- **A GPU that warms up after a change to higher limits can still end the session if the driver is
+  late.** After a change from Silent, or from Custom with the GPU on Low, to Balanced or to Custom with
+  the GPU on Medium or High, the GPU gets more power at once. The higher limits count as soon as the
+  look right after the change finds them. If the driver still reports the old ones there, or the GPU
+  temperature is missing, or the change was made outside BladeControl, they count only once they are
+  confirmed, which takes about 5 to 15 seconds and sometimes longer. Until then the session ends at
+  77 °C for three readings or 79 °C for one, and fan control is locked. That the driver reports the
+  higher limits on a GPU of 75 °C or more has not been tried on the laptop.
+- **A change made outside BladeControl cannot be refused.** The new mode then has to qualify at once,
+  which includes the CPU being below 90 °C and the GPU below 80 °C; otherwise the fans go back to
+  firmware and fan control is locked. A change to lower limits can end the session by itself: a GPU at
+  79 °C is ordinary in Balanced and is the immediate-handoff point in Silent.
 
 ### An unrecognised anchor fails closed
 
@@ -397,10 +410,13 @@ release cycle for a layering improvement with no safety consequence.
   and its driver is Authenticode-verified before its readings are trusted. Removing it disables
   closed-loop thermal control; it does not disable the rest of the application.
 - **Elevation is required** for service control and installation, as for any Windows service.
-- **An emergency handoff locks fan control until the service starts anew.** Normally that needs a
-  person. This is intentional — an automatic retry after a thermal emergency is how you get a loop.
-  The exception: if the service itself fails after an emergency, Windows starts it again without
-  the lock. Dynamic still does not resume on its own; someone has to start it.
+- **An emergency handoff locks fan control and performance changes until Windows restarts.** This is
+  intentional — an automatic retry after a thermal emergency is how you get a loop. Restarting the
+  service or updating BladeControl does not end the lock, and neither does "Shut down" while Windows'
+  fast startup is on. The exception: if the lock could not be saved or read, which the event list
+  then says, or if the service dies before saving it, a new start of the service may be open. Dynamic
+  still does not resume on its own; someone has to start it. That "Restart" ends the lock and "Shut
+  down" keeps it follows from how Windows treats such a registry key; it has not been tried here.
 - The MSI installs the service, GUI and diagnostic CLI. The portable archive also carries the
   CLI under `Diagnostics\`; neither package adds it to the machine-wide `PATH`. The shipped
   command surface is not read-only: it includes direct hardware writes and self-tests as well

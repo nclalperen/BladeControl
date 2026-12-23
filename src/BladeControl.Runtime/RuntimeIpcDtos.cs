@@ -171,7 +171,8 @@ public sealed record RuntimeStatusDto(
     public long PerformanceApplyCount { get; init; }
 
     /// <summary>
-    /// What an emergency handoff left the laptop on, or null when there was none.
+    /// What an emergency handoff left the laptop on. Null when there was none, and also when this
+    /// start of the service only found the lock of an earlier emergency.
     /// </summary>
     public PerformanceStateDto? PerformanceAfterEmergency { get; init; }
 
@@ -181,6 +182,10 @@ public sealed record RuntimeStatusDto(
 
     /// <inheritdoc cref="RuntimeStatus.GpuLimits"/>
     public HandoverLimits? GpuLimits { get; init; }
+
+    /// <inheritdoc cref="RuntimeStatus.PerformanceChange"/>
+    /// <remarks>Null from a service that is too old to say.</remarks>
+    public PerformanceChangeVerdict? PerformanceChange { get; init; }
 
     /// <inheritdoc cref="RuntimeStatus.StopWouldHandOver"/>
     public bool StopWouldHandOver { get; init; }
@@ -271,6 +276,7 @@ internal static class RuntimeIpcDtoMapper
             : null,
         CpuLimits = status.CpuLimits,
         GpuLimits = status.GpuLimits,
+        PerformanceChange = status.PerformanceChange,
         StopWouldHandOver = status.StopWouldHandOver
     };
 

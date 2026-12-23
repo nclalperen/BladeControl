@@ -163,6 +163,8 @@ internal static partial class Program
         string mode = profile!.PerformanceMode.ToString();
         try
         {
+            // Only so that it can be told afterwards whether Dynamic ended.
+            RuntimeStatusDto? before = await ReadStatusAsync().ConfigureAwait(false);
             RuntimeIpcResponse applied = await ipc.SendAsync(
                 RuntimeIpcOperation.ApplyPerformanceProfile,
                 new ApplyPerformanceProfileRequest(
@@ -172,21 +174,22 @@ internal static partial class Program
 
             // The request succeeding only means the service answered. Whether the firmware took
             // the change is in the answer.
-            string? failure = applied.Succeeded
-                ? DescribeFailure(ReadRuntimeData<RuntimePerformanceResult>(applied))
+            RuntimePerformanceResult? result = applied.Succeeded
+                ? ReadRuntimeData<RuntimePerformanceResult>(applied)
+                : null;
+            string? failure = result is not null
+                ? DescribeFailure(result)
                 : applied.Error ?? "The service gave no reason.";
             if (failure is not null)
             {
-                error.WriteLine($"Performance apply failed: {failure}");
+                error.WriteLine(result?.Outcome is "Refused"
+                    ? $"Performance change refused: {failure}"
+                    : $"Performance apply failed: {failure}");
             }
 
             // A change made while Dynamic runs can be taken and still end it, when the GPU's
             // limits in the new state are not known.
-            RuntimeIpcResponse answer = await ipc.SendAsync(
-                RuntimeIpcOperation.GetRuntimeStatus).ConfigureAwait(false);
-            RuntimeStatusDto? status = answer.Succeeded
-                ? ReadRuntimeData<RuntimeStatusDto>(answer)
-                : null;
+            RuntimeStatusDto? status = await ReadStatusAsync().ConfigureAwait(false);
             bool stopped = status?.State is "EmergencyHandoff" or "Faulted";
             if (stopped)
             {
@@ -199,7 +202,24 @@ internal static partial class Program
                     ? "The laptop now controls the fans."
                     : "The service cannot confirm who controls the fans.");
                 error.WriteLine($"Reason: {status.EmergencyStatus ?? status.LastFailureReason}");
-                error.WriteLine("Restart Windows. Choose Restart, not Shut down.");
+
+                // A fault without an emergency is not a lock, and a Stop that tries again can
+                // end it.
+                bool stopHelps = status.State is "Faulted" &&
+                    string.IsNullOrWhiteSpace(status.EmergencyStatus) &&
+                    status.StopWouldHandOver;
+                error.WriteLine(stopHelps
+                    ? "Stop tries again to give the laptop the fans: runtime stop-thermal"
+                    : "Restart Windows. Choose Restart, not Shut down.");
+            }
+
+            // After a pause of the laptop Dynamic can end without a lock.
+            bool dynamicEnded = before?.State is "Running" && status?.State is "Stopped";
+            if (dynamicEnded)
+            {
+                error.WriteLine(
+                    (failure is null ? "The service applied the change, but " : string.Empty) +
+                    "Dynamic ended. The laptop has the fans. Nothing is locked.");
             }
 
             PerformanceStateDto? state = status?.PerformanceAfterEmergency;
@@ -218,7 +238,7 @@ internal static partial class Program
             }
 
             output.WriteLine($"Read back: {DescribePerformance(state)}");
-            if (failure is not null || stopped)
+            if (failure is not null || stopped || dynamicEnded)
             {
                 return 1;
             }
@@ -242,6 +262,13 @@ internal static partial class Program
             error.WriteLine(
                 $"BladeControl runtime service is unavailable: {exception.Message}");
             return 1;
+        }
+
+        async Task<RuntimeStatusDto?> ReadStatusAsync()
+        {
+            RuntimeIpcResponse answer = await ipc.SendAsync(
+                RuntimeIpcOperation.GetRuntimeStatus).ConfigureAwait(false);
+            return answer.Succeeded ? ReadRuntimeData<RuntimeStatusDto>(answer) : null;
         }
     }
 

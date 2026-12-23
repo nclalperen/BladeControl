@@ -155,7 +155,10 @@ public enum PerformanceApplyOutcome
     NoChangesRequired,
     Failed,
     Restored,
-    RestorationFailed
+    RestorationFailed,
+
+    /// <summary>Not tried, because of the state the laptop is in. Nothing was written.</summary>
+    Refused
 }
 
 public sealed class PerformanceRestorationResult
@@ -205,6 +208,29 @@ public sealed class PerformanceApplyResult
         Verification = verification;
         Outcome = outcome;
         Restoration = restoration;
+    }
+
+    /// <summary>The answer to a change that was refused before anything was written.</summary>
+    /// <param name="state">What the laptop is on, and stays on.</param>
+    /// <param name="requestedProfile">What was asked for.</param>
+    /// <param name="reason">One sentence for the person who asked.</param>
+    public static PerformanceApplyResult Refuse(
+        PerformanceState state,
+        PerformanceProfile requestedProfile,
+        string reason)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(requestedProfile);
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        return new PerformanceApplyResult(
+            state,
+            requestedProfile,
+            new PerformanceApplyPlan([]),
+            [],
+            finalState: null,
+            new PerformanceVerificationResult(false, reason),
+            PerformanceApplyOutcome.Refused,
+            restoration: null);
     }
 
     public PerformanceState InitialState { get; }

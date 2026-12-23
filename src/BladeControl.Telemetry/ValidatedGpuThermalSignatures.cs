@@ -18,9 +18,10 @@ public readonly record struct GpuThermalSpecifications(
 /// <param name="ValidatedAnchorsCelsius">
 /// Every anchor this part has been observed to report, each confirmed against hardware.
 /// <para>A bound cannot stand in for this. The anchor moves for two reasons that look identical
-/// from inside the derivation: a legitimate performance-mode change (75 in Silent and Custom,
-/// 87 in Balanced) and a margin measured against the wrong reference. The second is the failure
-/// this mechanism exists to catch, and nothing about its shape gives it away.</para>
+/// from inside the derivation: a legitimate performance-mode change (75 in Silent, 87 in
+/// Balanced, and one or the other in Custom) and a margin measured against the wrong reference.
+/// The second is the failure this mechanism exists to catch, and nothing about its shape gives
+/// it away.</para>
 /// <para>So the anchors are enumerated. One that has been seen and checked qualifies; anything
 /// else fails closed, including a mode or driver policy that may be perfectly legitimate but
 /// has not been looked at yet.</para>
@@ -109,15 +110,19 @@ public static class ValidatedGpuThermalSignatures
     /// Custom (CPU low, GPU low) core 47 + margin 28 = 75   ->  75 / 77 / 80
     /// Balanced (returned)       core 48 + margin 39 = 87   ->  87 / 89 / 92
     /// </code>
+    /// <para>All twelve pairs of Custom levels were measured later. Only the GPU level decides:
+    /// 75 / 77 / 80 with the GPU on Low, 87 / 89 / 92 on Medium and High, whatever the CPU
+    /// level.</para>
     /// <para>The anchor follows the mode deterministically in both directions. Fan mode does
     /// not affect it - confirmed at 87 with the fan mode read back as Manual. Neither does
     /// temperature within a mode, nor elapsed time: ten idle samples over ninety seconds gave
     /// 87 with no variation, and the four points above gave 75 across a 22 C spread.</para>
     ///
-    /// <para>Both are real. 75 is the signature of Silent and Custom; 87 is the signature of
-    /// Balanced. The four original points were collected while the machine happened to be in one
-    /// of the first two, and nvidia-smi agreed because it reports the same driver-side target
-    /// read in the same mode - two views of one number rather than two witnesses.</para>
+    /// <para>Both are real. 75 is the signature of Silent and of Custom with the GPU on Low; 87
+    /// is the signature of Balanced and of the other Custom levels. The four original points were
+    /// collected while the machine happened to be in one of the first, and nvidia-smi agreed
+    /// because it reports the same driver-side target read in the same mode - two views of one
+    /// number rather than two witnesses.</para>
     ///
     /// <para>Both are listed, because a session runs in whichever mode the user chose and
     /// preserves it, so either anchor may legitimately be the one in force. Enumerating them
@@ -135,8 +140,9 @@ public static class ValidatedGpuThermalSignatures
         ShutdownSpecification: -5,
 
         // Every anchor observed on this part, each confirmed by switching the performance
-        // mode and reading it back: 75 in Silent and Custom, 87 in Balanced. Both were checked
-        // against nvidia-smi in the same window, and both hold across a range of core
+        // mode and reading it back: 75 in Silent and in Custom with the GPU on Low, 87 in
+        // Balanced and in Custom with the GPU on Medium or High. Both anchors were
+        // checked against nvidia-smi in the same window, and both hold across a range of core
         // temperatures with the margin tracking temperature exactly.
         ValidatedAnchorsCelsius: [75, 87],
         Evidence:
@@ -230,9 +236,10 @@ public static class ValidatedGpuThermalSignatures
         //
         // The anchor is not a device property. It is the thermal target the driver is
         // currently enforcing, and it legitimately follows the Razer performance mode: 87 in
-        // Balanced, 75 in Silent and Custom, same GPU, same driver, same offsets. Pinning the
-        // derived triple pinned the anchor, so it refused a healthy machine for being in a
-        // different mode from the one the evidence happened to be collected in.
+        // Balanced, 75 in Silent, one or the other in Custom, same GPU, same driver, same
+        // offsets. Pinning the derived triple pinned the anchor, so it refused a healthy
+        // machine for being in a different mode from the one the evidence happened to be
+        // collected in.
         //
         // So the offsets are matched exactly, and the anchor is bounded instead.
         if (specifications is not { } specs ||
@@ -283,9 +290,9 @@ public static class ValidatedGpuThermalSignatures
         //
         // A rejection here is usually not a fault in the device. The anchor is the thermal
         // target the driver is currently enforcing, and it follows the Razer performance mode:
-        // 87 in Balanced, 75 in Silent and Custom, on the same GPU with the same offsets. An
-        // unfamiliar value may be a mode nobody has checked yet rather than anything wrong, and
-        // the message says so instead of announcing that the hardware has changed.
+        // 87 in Balanced, 75 in Silent, one or the other in Custom, on the same GPU with the same
+        // offsets. An unfamiliar value may be a mode nobody has checked yet rather than anything
+        // wrong, and the message says so instead of announcing that the hardware has changed.
         double anchor = derived.MaxOperatingCelsius + candidate.MaxOperatingSpecification;
         if (!candidate.ValidatedAnchorsCelsius.Any(
                 validated => Math.Abs(validated - anchor) < 0.5))

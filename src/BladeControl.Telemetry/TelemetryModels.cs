@@ -349,6 +349,13 @@ public sealed record ThermalOwnershipQualification(
     /// <summary>The discovered limits, or null. Sourced from the same evaluated capabilities.</summary>
     public GpuThermalLimits? GpuThermalLimits => Capabilities.GpuThermalLimits;
 
+    /// <summary>The reading this result rests on.</summary>
+    /// <remarks>
+    /// It tells a temperature that is missing from one that is too high, which the two flags
+    /// above do not.
+    /// </remarks>
+    public ThermalTelemetrySample? Sample { get; init; }
+
     /// <summary>One line suitable for any surface that shows a verdict.</summary>
     public string Summary => ThermalOwnershipReady
         ? "QUALIFIED"
@@ -443,6 +450,9 @@ public static class ThermalOwnershipQualifier
             capabilities.GpuThermalLimitDiagnostic,
             ready,
             capabilities,
-            reasons);
+            reasons)
+        {
+            Sample = sample
+        };
     }
 }
