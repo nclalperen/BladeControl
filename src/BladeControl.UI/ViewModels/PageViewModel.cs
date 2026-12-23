@@ -246,6 +246,12 @@ public abstract class PageViewModel : ObservableObject
             return false;
         }
 
+        if (!change.IsTold && (Connection.IsLocked || HasEndedWithoutLock(change)))
+        {
+            // Before the message, so that this page has the last word.
+            EndClaimed?.Invoke();
+        }
+
         if (!Connection.IsLocked)
         {
             return TellEndWithoutLock(change);
@@ -271,6 +277,27 @@ public abstract class PageViewModel : ObservableObject
                 : null);
         _change = change with { IsTold = true };
         return true;
+    }
+
+    /// <summary>The end of Dynamic belongs to the last command of this page, and to no other.</summary>
+    internal event Action? EndClaimed;
+
+    /// <summary>
+    /// Another page has a newer command that an end of Dynamic belongs to. The success of this page
+    /// goes, and does not turn into an error.
+    /// </summary>
+    internal void LeaveEndToOtherPage()
+    {
+        if (_change is not { IsTold: false })
+        {
+            return;
+        }
+
+        _change = null;
+        if (!_statusIsError)
+        {
+            ClearStatus(keepsOrder: true);
+        }
     }
 
     /// <summary>
@@ -319,11 +346,14 @@ public abstract class PageViewModel : ObservableObject
     /// Takes a message that only says something worked off the screen once it was there long
     /// enough. An error stays until the next command, however old it is.
     /// </summary>
+    /// <param name="isOtherCommandRunning">
+    /// Whether a command of another page is under way, which an end of Dynamic may belong to.
+    /// </param>
     /// <returns>
     /// True when it did. <see cref="ResultAnnouncement"/> can have changed then, which is left to
     /// the shell to raise: from here it would pass for news and silence what is.
     /// </returns>
-    internal bool EndOldSuccess()
+    internal bool EndOldSuccess(bool isOtherCommandRunning)
     {
         bool isOld = RuntimeConnection.Elapsed(_reportedAt, Connection.Now) >= SuccessMessageTime;
         if (_change is { } change)
@@ -331,7 +361,7 @@ public abstract class PageViewModel : ObservableObject
             if (!change.IsTold && HasEndedWithoutLock(change))
             {
                 // The mode is being read again after the end, and the message names it.
-                if (!Connection.IsReadingFans || isOld)
+                if (!isOtherCommandRunning && (!Connection.IsReadingFans || isOld))
                 {
                     _ = TellEnd();
                 }
@@ -443,15 +473,20 @@ public abstract class PageViewModel : ObservableObject
     }
 
     /// <summary>Runs a cooling change, whose failure message also says who has the fans.</summary>
+    /// <param name="change">Which one.</param>
+    /// <param name="command">The one request to send.</param>
+    /// <param name="ended">For a start: what to say when Dynamic ends again at once.</param>
     protected Task RunCoolingCommandAsync(
         CoolingChange change,
-        Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command) =>
+        Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
+        string? ended = null) =>
         RunCommandAsync(
             command,
             change.Failure,
             () => CurrentStateMessage.Cooling(Connection) is { } now ? (now, now) : null,
             () => change.IsInUse(Connection) ? change.WorkedAnyway : null,
-            namesWhoHasTheFans: true);
+            namesWhoHasTheFans: true,
+            describeEnd: ended is null ? null : () => ended);
 
     /// <summary>
     /// What came of a change of the mode or the fans. A success is said in the app's own words,
@@ -500,7 +535,7 @@ public abstract class PageViewModel : ObservableObject
     /// <param name="changesPerformance">Whether it changes the mode or the levels.</param>
     /// <param name="describeEnd">
     /// What to say, as an error, when the command worked but the service ended Dynamic with it or
-    /// while its success still stands. Null when Dynamic did not run before it.
+    /// while its success still stands. Null when Dynamic ran neither before nor after it.
     /// </param>
     protected async Task RunCommandAsync(
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
@@ -584,7 +619,9 @@ public abstract class PageViewModel : ObservableObject
             else
             {
                 ReportFailure(known, ended: null);
-                _change = change is null || _statusMessage is null
+
+                // Where a start failed, no Dynamic ran that could end.
+                _change = change is null || !changesPerformance || _statusMessage is null
                     ? null
                     : change with { AddToFailure = () => ReportFailure(known: true, "Dynamic ended.") };
                 _ = TellEnd();

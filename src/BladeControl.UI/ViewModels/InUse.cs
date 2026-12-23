@@ -128,7 +128,7 @@ public static class StateNote
     public static string? Unknown(RuntimeConnection connection, bool isKnown)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        return isKnown || !connection.IsLocked ? null
+        return isKnown || !connection.IsLocked || connection.StopCouldHaveEndedFault ? null
             : connection.StopCouldEndFault ? "Not known while this lasts"
             : "Not known until you restart Windows";
     }
@@ -136,5 +136,6 @@ public static class StateNote
     private static string? Lock(RuntimeConnection connection) =>
         !connection.IsLocked ? null
         : connection.StopCouldEndFault ? "Press Stop Dynamic first"
+        : connection.StopCouldHaveEndedFault ? "Not known"
         : "Locked, restart Windows";
 }

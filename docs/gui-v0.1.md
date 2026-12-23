@@ -133,12 +133,13 @@ line that fits counts:
 | A reason says that a chip's temperature "reached" a number | Too warm now, with the chip and its temperature; start once the laptop is cooler |
 | CPU temperature is not healthy | It can't be read right now; wait, then restart Windows |
 | GPU is not chosen, or its temperature is not healthy | The same for the graphics card |
-| `GpuThermalLimitsKnown` is no | The heat limits are not known; choose Firmware |
+| `GpuThermalLimitsKnown` is no | The heat limits are not known; Firmware works without them |
 | Anything else | Dynamic can't start right now; Diagnostics has the reason |
 
-"Firmware is on" is added to the advice for a laptop that is too warm only when the service confirmed
-it. Runtime Core's own reasons are on Diagnostics only. A start that Runtime Core refuses after it was
-pressed shows its reason as it is.
+Only when the service confirmed it, the advice for a laptop that is too warm says "Firmware is on"
+too, and the one for unknown heat limits says so instead of "Choose Firmware". Runtime Core's own
+reasons are on Diagnostics only. A start that Runtime Core refuses after it was pressed shows its
+reason as it is.
 
 Thermal readiness in the GUI is only an early gate;
 Runtime Core performs the authoritative qualification again before entering Manual mode.
@@ -159,16 +160,19 @@ visible rather than being hidden.
   the full window, in the same color and height, with the steps to take. It names Stop Dynamic only
   after a fault in which the service would try the handover again. It does not scroll away.
 - **After an emergency, the only advice is to restart Windows.** The runtime refuses fan and
-  performance changes until then, also after a new start of its service. The message says "Too hot" only when the runtime
-  reported heat; lost readings and other safety stops are named as such. When the runtime could not
-  verify the return to firmware Auto, the message says BladeControl cannot confirm who controls the
-  fans.
+  performance changes until then, also after a new start of its service. The message says "Too hot"
+  only when the runtime reported heat; lost readings and other safety stops are named as such. When
+  the runtime could not verify the return to firmware Auto, the message says BladeControl cannot
+  confirm who controls the fans.
 - **A fault that Stop can end is not called a lock.** A fault without an emergency lasts until a Stop
   that works or a new start of the service. While the service would try the handover again, both
   windows say "Press Stop Dynamic first", and "Thermal ownership ready" on Diagnostics says "Not now",
-  in red. Every other fault, and every emergency, is called "Locked".
+  in red. Once the service falls silent in such a fault, both windows say "Not known" and that the
+  service does not answer right now. The first line then advises to restart Windows. Every other fault,
+  and every emergency, is called "Locked", also while the service is silent.
 - **While the service does not answer, or nobody knows who controls the fans, nothing looks calm.** The
-  first line and the header are yellow then, and nothing on Diagnostics is called healthy. After a
+  first line and the header are yellow then, and nothing on Diagnostics is called healthy. While the
+  service is silent or lost, nothing there has the good color either. After a
   fault the header keeps the fault's words and its red dot, also while the service does not answer.
   While the fans are being read again they only say so, without yellow.
 - **A change says whether it changed anything.** "Silent was applied." stands for a change, and "Silent
@@ -193,6 +197,9 @@ visible rather than being hidden.
   starts. If it is not confirmed that the laptop has the fans, that is a fault that Stop can end. When
   a change failed and Dynamic ended without a lock, its message says "Dynamic ended." too. A Stop
   pressed in either window is never put down to a change.
+- **A start that ends at once is an error, not a success.** While "Dynamic was started." stands, an end
+  turns it into "Dynamic was started, but ended again.", with the same words after it as for a change
+  of the mode. If the mode was changed since the start, the end is put down to that change.
 - **An emergency or a fault leaves no older success on the panel.** Any other message that something
   worked goes with it.
 - **A message that only says something worked goes away by itself** after about eight seconds, in
@@ -304,8 +311,8 @@ History is an in-memory fixed-capacity ring sized for approximately two samples 
 second and at most 120 seconds. The user can select a 60- or 120-second window and clear
 the history. The compact panel keeps 120 seconds of its own whatever is selected here, and Clear
 empties both. Duplicate or out-of-order timestamps are ignored, unavailable metrics become
-gaps, and a line above the charts identifies authoritative thermal-session, provider-only, and explicit
-diagnostic-snapshot sources. A line marks the moment of an emergency while it is still on the
+gaps, and a line above the charts says where the latest sample comes from: read by Dynamic, read while
+Dynamic is off, or read for Diagnostics. A line marks the moment of an emergency while it is still on the
 charts. Nothing is written to disk, no history grows without bound,
 and offline/stale data pauses with an explicit label.
 
@@ -337,10 +344,12 @@ kind, and bounded to 500 entries in the UI. Cursor gaps and runtime restarts are
 structured decision, watchdog, exchange, timing, result, and session detail can be
 expanded. **Refresh diagnostics** explicitly runs fresh provider qualification and the
 full firmware diagnostic snapshot; ordinary monitoring never runs that heavyweight read.
-**Copy diagnostics** creates a text snapshot. There is no hardware-write console.
+**Copy diagnostics** creates a text snapshot. There is no hardware-write console. A number and its unit
+stay on one line there; the copy has ordinary spaces.
 
 The service's watchdog looks when the service starts and every five seconds while Dynamic runs, and at no
 other time. While Dynamic runs it has to see both fans in Manual, so "Known Auto: No" is no bad news then.
+Later, "Last watchdog known Auto: No" says that it did not confirm both fans in Auto when it last looked.
 What it saw before the session, or before the service fell silent, is called "Last watchdog fan mode" and
 says when that was.
 
@@ -354,8 +363,9 @@ readings", "Not known" (the service does not answer) or "Session over". Schedule
 "Healthy" only while Dynamic runs, under the same conditions, and otherwise keeps what was counted
 without the word. Any other word of the service, such as "Stale", stays. In an emergency or a fault
 "Thermal ownership ready" says "Locked", whatever the sensors allow, "Not now" in a fault that Stop can
-end, and "Not known" while the service does not answer. Provider-only GUI monitoring telemetry is a separate, genuinely live
-reading and is called "Monitoring".
+end, and "Not known" while the service does not answer, unless that is a lock. While the service is silent
+or lost, the group is called "Last reported thermal ownership qualification". Provider-only GUI
+monitoring telemetry is a separate, genuinely live reading and is called "Monitoring".
 
 ## Compact control panel
 

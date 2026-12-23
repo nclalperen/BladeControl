@@ -345,6 +345,17 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         string.IsNullOrWhiteSpace(_status?.EmergencyStatus);
 
     /// <summary>
+    /// <see cref="StopCouldEndFault"/> by the last word of a service that does not answer now. It was
+    /// no lock then, and nobody knows whether that still holds.
+    /// </summary>
+    public bool StopCouldHaveEndedFault =>
+        IsOnline &&
+        !ServiceAnswers &&
+        RuntimeStateName is "Faulted" &&
+        _status?.StopWouldHandOver == true &&
+        string.IsNullOrWhiteSpace(_status.EmergencyStatus);
+
+    /// <summary>
     /// How often Stop Dynamic was pressed in either window. A change that ended Dynamic is told from
     /// a Stop by it: the service is Stopped after both.
     /// </summary>
@@ -443,6 +454,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                     LockedByEmergency,
                 "Faulted" when StopCouldEndFault =>
                     "Press Stop Dynamic first. Diagnostics has the reason.",
+                "Faulted" when StopCouldHaveEndedFault => "The service does not answer right now.",
                 "Faulted" => "Locked by a fault. Diagnostics has the reason.",
                 null => "Waiting for the BladeControl service.",
                 { } state => $"The BladeControl service is in an unknown state ({state})."
@@ -1447,6 +1459,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(MayFixedBeOn));
         Raise(nameof(IsLocked));
         Raise(nameof(StopCouldEndFault));
+        Raise(nameof(StopCouldHaveEndedFault));
         Raise(nameof(CanChoose));
         Raise(nameof(CanRefreshProfiles));
     }
@@ -1460,6 +1473,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(GpuLimits));
         Raise(nameof(StopWouldHandOver));
         Raise(nameof(StopCouldEndFault));
+        Raise(nameof(StopCouldHaveEndedFault));
+        Raise(nameof(StaticProfileBlockedReason));
     }
 
     /// <summary>

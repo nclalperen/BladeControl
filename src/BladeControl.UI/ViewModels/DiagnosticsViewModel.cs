@@ -39,6 +39,12 @@ public sealed class DiagnosticGroup : ObservableObject
 
     public ObservableCollection<DiagnosticItem> Items { get; }
 
+    /// <summary>
+    /// The service does not answer. What it found good last is not known to hold, so nothing here has
+    /// the good colour. What was bad stays so.
+    /// </summary>
+    internal bool IsLastReported { get; set; }
+
     public override string ToString() => Title;
 
     internal void Replace(IEnumerable<DiagnosticItem> items)
@@ -46,7 +52,9 @@ public sealed class DiagnosticGroup : ObservableObject
         Items.Clear();
         foreach (DiagnosticItem item in items)
         {
-            Items.Add(item);
+            Items.Add(IsLastReported && item.Tone == StatusTone.Good
+                ? item with { Tone = StatusTone.Muted }
+                : item);
         }
     }
 }
@@ -498,6 +506,12 @@ public sealed class DiagnosticsViewModel : PageViewModel
         RuntimeDoctorReportDto? doctor = Connection.Doctor;
         RuntimeTelemetryCapabilitiesDto? capabilities = doctor?.Capabilities;
         RuntimePawnIoProvenanceDto? pawnIo = doctor?.PawnIoProvenance;
+        Qualification.Title = (Connection.ServiceAnswers || status is null ? "Most recent" : "Last reported") +
+            " thermal ownership qualification";
+        foreach (DiagnosticGroup group in Groups)
+        {
+            group.IsLastReported = !Connection.ServiceAnswers;
+        }
 
         Readings.Replace(CurrentReadings.Sensors(Connection));
         CoolingAndPerformance.Replace(CurrentReadings.CoolingAndPerformance(Connection));
@@ -507,8 +521,8 @@ public sealed class DiagnosticsViewModel : PageViewModel
                 "Connection",
                 ConnectionWord,
                 Connection.TransportError,
-                Connection.IsOnline ? StatusTone.Good
-                    : Connection.IsStillConnecting ? StatusTone.Warning
+                Connection.ServiceAnswers ? StatusTone.Good
+                    : Connection.IsOnline || Connection.IsStillConnecting ? StatusTone.Warning
                     : StatusTone.Danger),
             new DiagnosticItem(
                 "Pipe",
@@ -620,8 +634,10 @@ public sealed class DiagnosticsViewModel : PageViewModel
             new DiagnosticItem(
                 retainedWatchdog ? "Last watchdog known Auto" : "Watchdog known Auto",
                 watchdog is null ? Display.Unavailable : Display.Boolean(watchdog.IsKnownAuto),
-                watchdog is { IsKnownAuto: false } && !retainedWatchdog
-                    ? "While Dynamic runs, the fans are in Manual."
+                watchdog is { IsKnownAuto: false }
+                    ? retainedWatchdog
+                        ? "When the watchdog last looked, it did not confirm both fans in Auto."
+                        : "While Dynamic runs, the fans are in Manual."
                     : "Auto confirmed by a firmware read rather than inferred.",
                 watchdog is null || retainedWatchdog ? StatusTone.Muted
                     : watchdog.IsKnownAuto ? StatusTone.Warning
@@ -729,7 +745,8 @@ public sealed class DiagnosticsViewModel : PageViewModel
         // and what it found good is not known to hold while the service is silent.
         (string Value, string? Detail, StatusTone Tone) readiness =
             doctor is null ? (Display.Unavailable, Connection.ThermalReadinessReason, StatusTone.Muted)
-            : doctor.ThermalOwnershipReady && !Connection.IsLocked && !Connection.ServiceAnswers
+            : doctor.ThermalOwnershipReady && !Connection.ServiceAnswers &&
+                (!Connection.IsLocked || Connection.StopCouldHaveEndedFault)
                 ? ("Not known", "The service does not answer.", StatusTone.Warning)
             : !doctor.ThermalOwnershipReady || !Connection.IsLocked
                 ? (Display.Boolean(doctor.ThermalOwnershipReady),

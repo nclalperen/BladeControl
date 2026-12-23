@@ -72,6 +72,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             speaker.PropertyChanged += OnPagePropertyChanged;
         }
 
+        // A change of the mode is the newer command where both could have ended Dynamic.
+        Performance.EndClaimed += FansThermal.LeaveEndToOtherPage;
+
         // Older versions had pages that are gone: Dashboard and Performance.
         _selectedPage = Pages.FirstOrDefault(page =>
                 string.Equals(page.Key, settings.SelectedPage, StringComparison.Ordinal)) ??
@@ -461,7 +464,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         bool ended = false;
         foreach (PageViewModel speaker in _speakers)
         {
-            ended |= speaker.EndOldSuccess();
+            ended |= speaker.EndOldSuccess(
+                isOtherCommandRunning: speaker != Performance && Performance.IsCommandRunning);
         }
 
         if (ended)

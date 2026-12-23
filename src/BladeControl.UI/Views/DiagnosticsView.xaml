@@ -55,12 +55,12 @@
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Text="{Binding Label}" Style="{StaticResource CaptionTextStyle}" Margin="0,0,8,0" VerticalAlignment="Top" />
                                             <StackPanel Grid.Column="1">
-                                                <TextBlock Text="{Binding Value}"
+                                                <TextBlock Text="{Binding Value, Converter={StaticResource UnbrokenUnitsConverter}}"
                                                            FontSize="11.5"
                                                            FontWeight="SemiBold"
                                                            Foreground="{Binding Tone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}"
                                                            TextWrapping="Wrap" />
-                                                <TextBlock Text="{Binding Detail}"
+                                                <TextBlock Text="{Binding Detail, Converter={StaticResource UnbrokenUnitsConverter}}"
                                                            Margin="{StaticResource ValueCaptionMargin}"
                                                            Style="{StaticResource CaptionTextStyle}"
                                                            TextWrapping="Wrap"
@@ -165,10 +165,10 @@
                                                         </Style>
                                                     </TextBlock.Style>
                                                 </TextBlock>
-                                                <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="11.5" TextWrapping="Wrap" />
+                                                <TextBlock Grid.Column="2" Text="{Binding Message, Converter={StaticResource UnbrokenUnitsConverter}}" FontSize="11.5" TextWrapping="Wrap" />
                                             </Grid>
                                         </Expander.Header>
-                                        <TextBlock Text="{Binding Detail}"
+                                        <TextBlock Text="{Binding Detail, Converter={StaticResource UnbrokenUnitsConverter}}"
                                                    Margin="217,9,0,1"
                                                    Padding="0,8,0,0"
                                                    Style="{StaticResource CaptionTextStyle}"
