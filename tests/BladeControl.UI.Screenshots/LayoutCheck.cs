@@ -702,11 +702,14 @@ internal static partial class LayoutCheck
     /// <summary>The small panel shows the temperature that its first line speaks of.</summary>
     public static void InspectCpuTile(Window window, string place, Scenario scenario)
     {
-        if (scenario.ShowsCpu is { } degrees &&
-            window.Descendants().OfType<TextBlock>().FirstOrDefault(text =>
-                text.IsVisible && IsBoundTo(text, nameof(CompactControlViewModel.CpuTemperature))) is
-                { } tile &&
-            tile.Text != $"{degrees:0.0} °C")
+        if (scenario.ShowsCpu is not { } degrees)
+        {
+            return;
+        }
+
+        TextBlock tile = window.Descendants().OfType<TextBlock>().First(text =>
+            text.IsVisible && IsBoundTo(text, nameof(CompactControlViewModel.CpuTemperature)));
+        if (tile.Text != $"{degrees:0.0} °C")
         {
             Found.Add($"{place}: the CPU is at {degrees:0.0} °C, but its tile says \"{tile.Text}\"");
         }
@@ -717,13 +720,25 @@ internal static partial class LayoutCheck
     {
         if (item.Detail is not { Length: > 0 } detail ||
             !window.Descendants().OfType<TextBlock>().Any(text =>
-                text.IsVisible && text.Text == detail && IsWhole(text) && WhatCovers(window, text) is null))
+                text.IsVisible && text.Text == detail && IsWholeRow(text) && WhatCovers(window, text) is null))
         {
             Found.Add($"{place}: what the service said of \"{item.Message}\" is not whole and in view");
         }
 
         InspectWholeTexts(window, place);
         InspectEdges(window, place);
+    }
+
+    /// <summary>A long list counts what it shows in rows, so its own height is what matters.</summary>
+    private static bool IsWholeRow(FrameworkElement part)
+    {
+        if (ScrollerAround(part) is not { } list)
+        {
+            return false;
+        }
+
+        double top = part.TranslatePoint(new Point(0, 0), list).Y;
+        return top >= 0 && top + part.ActualHeight <= list.ActualHeight;
     }
 
     /// <summary>An event has a time of its own, and a red message says what did not work.</summary>
