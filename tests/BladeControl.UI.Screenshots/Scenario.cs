@@ -647,10 +647,53 @@ internal sealed record Scenario(
         // Firmware was pressed, and a pause of the laptop came while the service gave the fans back.
         new("firmware-cut-after-fixed", SetFixed, null, ["Fans", "Diagnostics"])
         {
+            Panel = CutFirmware,
+            HasMessage = true,
+            AlsoSmallest = true
+        },
+
+        // The same, and what can follow it, with temperatures that are old: the first line and the
+        // panel have the most to say then.
+        new("firmware-cut-after-fixed-old-readings", SetFixed, null, ["Fans", "Diagnostics"])
+        {
+            HasOldReadings = true,
+            Panel = CutFirmware,
+            HasMessage = true,
+            AlsoSmallest = true
+        },
+        new("stop-fixed-failed-old-readings", SetFixed, null, ["Fans", "Diagnostics"])
+        {
+            HasOldReadings = true,
             Panel = (fake, panel) =>
             {
-                fake.CutsEndOfFixed =
-                    "Both fans were read in Auto, but a later read did not confirm it.";
+                CutFirmware(fake, panel);
+                fake.CutsEndOfFixed = Unread;
+                Press(panel.Fans.StopDynamicCommand);
+            },
+            HasMessage = true,
+            AlsoSmallest = true
+        },
+        new("stop-fixed-under-way-old-readings", SetFixed, null, ["Fans", "Diagnostics"])
+        {
+            HasOldReadings = true,
+            Panel = (fake, panel) =>
+            {
+                CutFirmware(fake, panel);
+                fake.CommandGate = new TaskCompletionSource();
+                panel.Fans.StopDynamicCommand.Execute(null);
+            },
+            HasMessage = false,
+            AlsoSmallest = true
+        },
+
+        // The laptop has the fans, but the mode could not be put back. No Stop ends that.
+        new("firmware-not-put-back-after-fixed", SetFixed, null, ["Fans", "Diagnostics"])
+        {
+            HasOldReadings = true,
+            Panel = (fake, panel) =>
+            {
+                fake.FailsToPutBackAfterFixed =
+                    "Verification mismatch: performance or fan mode differs between zones.";
                 Press(panel.Fans.ApplyFirmwareAutoCommand);
             },
             HasMessage = true,
@@ -1038,6 +1081,13 @@ internal sealed record Scenario(
         WaitFor(panel.ApplyCustomCommand);
     }
 
+    /// <summary>Firmware is pressed after Fixed, and a pause of the laptop cuts it.</summary>
+    private static void CutFirmware(FakeRuntimeUiClient fake, CompactControlViewModel panel)
+    {
+        fake.CutsEndOfFixed = Unread;
+        Press(panel.Fans.ApplyFirmwareAutoCommand);
+    }
+
     private static void Press(AsyncRelayCommand command)
     {
         command.Execute(null);
@@ -1061,6 +1111,8 @@ internal sealed record Scenario(
     }
 
     private static TimeSpan TooOld => TimeSpan.FromSeconds(26);
+
+    private const string Unread = "Both fans were read in Auto, but a later read did not confirm it.";
 
     private const string Heat =
         "Emergency firmware handoff required: CPU Package temperature reached 100.0 C, at or above " +

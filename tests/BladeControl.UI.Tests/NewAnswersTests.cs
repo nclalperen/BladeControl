@@ -28,6 +28,9 @@ public sealed class NewAnswersTests
         "The driver named no GPU thermal limits. It is asked again every few seconds. In force: keep " +
         "control 75 C, firmware Auto 77 C, immediate handoff 79 C. The session continues.";
 
+    private const string NotPutBack =
+        "Verification mismatch: performance or fan mode differs between zones.";
+
     private const string Refusal = "The firmware did not confirm the change.";
 
     private const string ChangeEnded = "Silent was applied, but Dynamic ended.";
@@ -136,6 +139,107 @@ public sealed class NewAnswersTests
             bench.Shell.Diagnostics.Events.First(item => item.Kind == "SessionStopped").Message,
             "Standalone Manual fan profile stopped");
         Assert.IsTrue(bench.Small.StartDynamicCommand.CanExecute(null));
+    }
+
+    /// <summary>
+    /// The first line has the long warning about Fixed then, and the panel of the same window says that
+    /// the readings are old. The bottom row goes only while everything in it stands above.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("refused Firmware")]
+    [DataRow("failed Stop Fixed")]
+    [DataRow("no message")]
+    [DataRow("no Stop can end it")]
+    [DataRow("silent service")]
+    [DataRow("silent service, no Stop can end it")]
+    public async Task InAFaultAfterFixedNothingIsSaidTwice(string how)
+    {
+        using Bench bench = await Bench.OpenAsync();
+        await bench.FaultAfterFixedAsync(
+            how == "no message" ? "Stop"
+            : how.EndsWith("no Stop can end it", StringComparison.Ordinal) ? "not put back"
+            : "Firmware",
+            afterDynamic: false);
+        if (how == "failed Stop Fixed")
+        {
+            bench.Client.CutsEndOfFixed = Unread;
+            await bench.StopAsync();
+        }
+
+        bench.HasOldReadings = true;
+        await bench.PollFor(5);
+        bool isSilent = how.StartsWith("silent", StringComparison.Ordinal);
+        if (isSilent)
+        {
+            bench.FallSilent();
+        }
+
+        FirstLineViewModel line = bench.Shell.FirstLine;
+        Assert.AreEqual("Fault", line.Sign);
+        Assert.AreEqual(StopFixed, line.StopName);
+        Assert.IsNotNull(line.FixedWarning);
+        Assert.IsTrue(line.HasOldReadings);
+        Assert.AreEqual(string.Empty, line.Note);
+        Assert.AreEqual(StatusTone.Neutral, line.NoteTone);
+        foreach (CompactControlViewModel window in new[] { bench.Small, bench.Full })
+        {
+            StringAssert.StartsWith(window.ReadingsNote, "Old readings, from ");
+            Assert.AreEqual(how != "no message", window.HasOperationMessage);
+            Assert.IsNotNull(window.ApplyNote);
+            Assert.AreEqual(isSilent || how == "no message", window.HasApplyRow);
+        }
+    }
+
+    /// <summary>Stop Fixed takes the message away, and the sentence does not come back for it.</summary>
+    [TestMethod]
+    public async Task WhileStopFixedRunsOnlyTheChangeIsNoted()
+    {
+        using Bench bench = await Bench.OpenAsync();
+        await bench.FaultAfterFixedAsync("Firmware", afterDynamic: false);
+        bench.HasOldReadings = true;
+        await bench.PollFor(5);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bench.Client.CommandGate = gate;
+        bench.Small.StopDynamicCommand.Execute(null);
+        try
+        {
+            await bench.PollFor(1);
+            Assert.AreEqual("A change is still being applied.", bench.Shell.FirstLine.Note);
+            Assert.AreEqual(StatusTone.Neutral, bench.Shell.FirstLine.NoteTone);
+            bench.AssertNoMessage();
+            foreach (CompactControlViewModel window in new[] { bench.Small, bench.Full })
+            {
+                StringAssert.StartsWith(window.ReadingsNote, "Old readings, from ");
+                Assert.IsTrue(window.HasApplyRow);
+            }
+        }
+        finally
+        {
+            gate.SetResult();
+            await UiTestWait.UntilAsync(() => !bench.Small.StopDynamicCommand.IsRunning);
+        }
+    }
+
+    /// <summary>What locks it is an emergency then, and only the row says so in the panel.</summary>
+    [TestMethod]
+    public async Task AnEmergencyKeepsItsRowBesideAMessage()
+    {
+        using Bench bench = await Bench.OpenAsync();
+        await bench.ApplyFixedAsync();
+        bench.Client.RejectCommandsWith = Refusal;
+        await bench.PressFirmwareAsync();
+        bench.End("Faulted", null);
+        await bench.PollFor(1);
+
+        Assert.IsTrue(bench.Shell.Connection.MayFixedBeOn);
+        foreach (CompactControlViewModel window in new[] { bench.Small, bench.Full })
+        {
+            Assert.IsTrue(window.HasOperationMessage);
+            Assert.AreEqual(
+                "Locked after an emergency. Restart Windows. Choose Restart, not Shut down.",
+                window.ApplyNote);
+            Assert.IsTrue(window.HasApplyRow);
+        }
     }
 
     /// <summary>The button of every other state is called as before.</summary>
@@ -541,6 +645,9 @@ public sealed class NewAnswersTests
 
         internal CompactControlViewModel Full { get; }
 
+        /// <summary>The service goes on answering, but its temperatures stay the last ones.</summary>
+        internal bool HasOldReadings { get; set; }
+
         internal static async Task<Bench> OpenAsync()
         {
             var bench = new Bench();
@@ -561,7 +668,11 @@ public sealed class NewAnswersTests
             for (double passed = 0; passed < seconds; passed += 0.5)
             {
                 Advance(0.5);
-                Client.TelemetrySample = RuntimeUiSampleData.Telemetry(timestamp: Now());
+                if (!HasOldReadings)
+                {
+                    Client.TelemetrySample = RuntimeUiSampleData.Telemetry(timestamp: Now());
+                }
+
                 Client.Status = Client.Status with
                 {
                     LatestAuthoritativeTelemetry = Client.TelemetrySample
@@ -590,7 +701,11 @@ public sealed class NewAnswersTests
             {
                 case "Firmware":
                     Client.CutsEndOfFixed = Unread;
-                    await RunAsync(Shell.FansThermal.ApplyFirmwareAutoCommand);
+                    await PressFirmwareAsync();
+                    break;
+                case "not put back":
+                    Client.FailsToPutBackAfterFixed = NotPutBack;
+                    await PressFirmwareAsync();
                     break;
                 case "Stop":
                     Client.CutsEndOfFixed = Unread;
@@ -621,6 +736,8 @@ public sealed class NewAnswersTests
             await PollFor(9);
             Assert.IsTrue(Shell.Connection.IsFixedInForce);
         }
+
+        internal Task PressFirmwareAsync() => RunAsync(Shell.FansThermal.ApplyFirmwareAutoCommand);
 
         internal Task StartAsync() => RunAsync(Small.StartDynamicCommand);
 

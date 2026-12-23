@@ -443,10 +443,15 @@ public sealed class FirstLineTests
         Assert.AreEqual(1, bench.Client.StopThermalRequestCount);
     }
 
-    [TestMethod]
-    public async Task ReadingsThatAreTooOldAreSaidWithoutHidingWhoHasTheFans()
+    [DataTestMethod]
+    [DataRow("dynamic", Dynamic)]
+    [DataRow("fault, stop again", FaultStopCanEnd)]
+    [DataRow("emergency", TooHot)]
+    public async Task ReadingsThatAreTooOldAreSaidWithoutHidingWhoHasTheFans(
+        string state,
+        string words)
     {
-        using Bench bench = await Bench.InAsync("dynamic");
+        using Bench bench = await Bench.InAsync(state);
         bench.OldReadings = true;
         await bench.PollFor(5);
 
@@ -454,7 +459,7 @@ public sealed class FirstLineTests
             "The temperature readings are too old to rely on.",
             bench.Shell.FirstLine.Note);
         Assert.AreEqual(StatusTone.Warning, bench.Shell.FirstLine.NoteTone);
-        Assert.AreEqual(Dynamic, bench.Shell.FirstLine.Message.FullText);
+        Assert.AreEqual(words, bench.Shell.FirstLine.Message.FullText);
     }
 
     [TestMethod]

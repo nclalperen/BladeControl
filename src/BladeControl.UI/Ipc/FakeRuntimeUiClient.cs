@@ -100,6 +100,12 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     /// </summary>
     public string? CutsEndOfFixed { get; set; }
 
+    /// <summary>
+    /// When set, the next Firmware after Fixed gives the laptop the fans, but the mode cannot be put
+    /// back after it: a fault that no Stop can end. This is the technical reason.
+    /// </summary>
+    public string? FailsToPutBackAfterFixed { get; set; }
+
     /// <summary>When set, read operations are rejected (mirrors a runtime state transition).</summary>
     public string? RejectReadsWith { get; set; }
 
@@ -379,6 +385,15 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                     EndFixedWithoutLock(laptopHasTheFans: false, reason));
             }
 
+            if (request.Mode == "Auto" && Status.CurrentProfile == "Fan/Fixed" &&
+                FailsToPutBackAfterFixed is { } notPutBack)
+            {
+                FailsToPutBackAfterFixed = null;
+                throw new RuntimeUiException(
+                    RuntimeUiFailureKind.Rejected,
+                    FailToPutBackAfterFixed(notPutBack));
+            }
+
             // As the service compares it (FanControl.BuildFanControlPlan).
             string fans = request.Mode == "Auto" ? "Auto" : "Manual";
             bool changes = !AreBoth(FanState.Mode, fans) ||
@@ -584,6 +599,26 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
             _isEndOfFixedOpen = !laptopHasTheFans;
             return EndWithoutLock("Fixed ended", laptopHasTheFans, reason);
         }
+    }
+
+    /// <summary>
+    /// What the service does then (BladeRuntime.ApplyFanProfile). It keeps the name of the Fixed, and
+    /// its event list has nothing about it.
+    /// </summary>
+    private string FailToPutBackAfterFixed(string reason)
+    {
+        string message = $"Standalone fan-profile performance restoration failed: {reason}";
+        HandOver();
+        Status = Status with
+        {
+            State = "Faulted",
+            LastFailureReason = message,
+            StopWouldHandOver = false
+        };
+
+        // A faulted service refuses every reading with its last failure.
+        RejectReadsWith = message;
+        return message;
     }
 
     private string EndWithoutLock(string what, bool laptopHasTheFans, string reason)
