@@ -210,6 +210,47 @@ a missing executable. Windows ignores it; the user can remove it from Task Manag
 
 - [ ] Confirm this is the only leftover, and that it is harmless.
 
+## How a release is made
+
+What people download is the file that was tested here, not a new build of it. The order:
+
+1. On the release commit the number stands in `Directory.Build.props` without a suffix, and
+   `CHANGELOG.md` and `docs/release-notes-v<version>.md` are finished. Push it and wait for the
+   ordinary run to be green. Push nothing more to that branch until step 5 is done.
+2. On GitHub: Actions → Release → Run workflow, choose the branch, mode **build**. It tests, packs,
+   and tries the installer on throwaway machines.
+3. When the whole run is green, download `release-assets` from its page and go through this
+   checklist with the MSI in it. Compare its SHA-256 with the one in the run's log.
+4. Run workflow again on the same branch, mode **rehearsal**. It makes nothing. It has to name the
+   run of step 2 and show the checksum of the file you tested.
+5. Make the empty draft first, because the tag's run looks for it half a minute after the push:
+
+   ```
+   gh release create v<version> -R nclalperen/BladeControl --draft --title "BladeControl <version>" --notes "to be filled"
+   ```
+
+   Then put the tag `v<version>` on exactly that commit and push the tag. A merge makes another commit,
+   which has no release build. The tag's run builds nothing: it fills your draft with the files of step 2.
+6. Read the draft, compare the checksum once more, finish the text, and publish by hand.
+7. Give the work branch the next number in `Directory.Build.props`: the release's number, last place
+   one up, with the suffix `test`. If its number is already higher, leave it.
+
+If anything has to change, begin again at step 1. Start **build** only once per commit: a tag takes the
+newest green one. The files are kept for 90 days.
+
+**Do not re-run a green build** ("Re-run all jobs"). That makes a new installer under the same run,
+and nothing warns about it: what is published would then not be what you tested.
+
+**"Start the release build on this commit first."** means that step 2 is missing for this commit, is
+still running, was not green, or is older than 90 days. If it is still running, wait for it and do not
+start another.
+
+**If the tag's run is red**, nothing is public and your draft stays. If only its last step, "Fill
+the draft", is red, re-run the run: it fills the same draft again. Do not move the tag. If the run
+shows the sentence above, get the build of that commit green, starting it as in step 2 if there is
+none (if the branch has moved on, choose the tag instead of the branch). Test its file as in step 3,
+then re-run the tag's run.
+
 ## Recording results
 
 Note the Windows build, whether the machine was a VM or the reference laptop, PawnIO
