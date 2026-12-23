@@ -88,6 +88,75 @@ public sealed class InterruptionTests
         await rig.AssertEndedWithoutLock(Interrupted2Min);
     }
 
+    /// <summary>A value from before the pause says nothing about the laptop after it.</summary>
+    [TestMethod]
+    public async Task AHotReadingThatIsCutInTwoDoesNotLock()
+    {
+        await using Rig rig = await Rig.RunningFor(2);
+        rig.Cpu = 96;
+        rig.InNextReading = () => rig.Clock.Pause(TwoMinutes);
+
+        await rig.RunFor(1);
+
+        await rig.AssertEndedWithoutLock(Interrupted2Min, "is stale");
+    }
+
+    /// <summary>
+    /// Two readings have to fail. The first one counts, even if only the second one comes later
+    /// than 15 seconds after the pause.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(14.5, false)]
+    [DataRow(15, true)]
+    public async Task ASensorThatFailsTwiceCountsFromTheFirstTime(
+        double secondsWithout,
+        bool locks)
+    {
+        await using Rig rig = await Rig.RunningFor(2);
+        rig.Clock.Pause(TwoMinutes);
+        TimeSpan awakeAgain = rig.Clock.MonotonicNow;
+        await rig.RunFor(secondsWithout);
+        rig.Cpu = null;
+
+        await rig.RunFor(1);
+
+        Assert.IsTrue(rig.Clock.MonotonicNow - awakeAgain > TimeSpan.FromSeconds(15.25));
+        if (locks)
+        {
+            rig.AssertLocked("CPU Package temperature is unavailable");
+        }
+        else
+        {
+            await rig.AssertEndedWithoutLock(
+                Interrupted2Min,
+                "CPU Package temperature is unavailable");
+        }
+    }
+
+    /// <summary>
+    /// A look at the limits missed the GPU temperature 13 seconds after waking. That does not
+    /// make a CPU sensor that fails three seconds later a matter of the pause.
+    /// </summary>
+    [TestMethod]
+    public async Task ALookThatFailedOnceDoesNotExcuseASensorThatFailsLater()
+    {
+        await using Rig rig = new();
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.Clock.Pause(TwoMinutes);
+        TimeSpan awakeAgain = rig.Clock.MonotonicNow;
+        rig.Clock.Advance(TimeSpan.FromSeconds(8));
+        rig.Runtime.StartThermalControl();
+        rig.Looks[2] = (50, null);
+        await rig.RunFor(7.5);
+        Assert.AreEqual(2, rig.Telemetry.QualificationReads);
+        Assert.AreEqual(TimeSpan.FromSeconds(15.5), rig.Clock.MonotonicNow - awakeAgain);
+        rig.Cpu = null;
+
+        await rig.RunFor(1);
+
+        rig.AssertLocked("CPU Package temperature is unavailable");
+    }
+
     /// <summary>A slow sensor cannot be told from a waking one in the first seconds.</summary>
     [TestMethod]
     public async Task ASensorThatIsSlowRightAfterWakingDoesNotLock()
@@ -809,6 +878,42 @@ public sealed class InterruptionTests
 
         rig.AssertMachineIs(OnBalanced, RazerFanMode.Auto);
         await rig.AssertEndedWithoutLock(Interrupted2Min, "was not put back");
+    }
+
+    /// <summary>
+    /// Both fans were read in Auto, and the read before the mode is put back shows two different
+    /// halves. The last answer decides, so Stop has to write once more.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true, DisplayName = "they differ in fan mode")]
+    [DataRow(false, DisplayName = "they differ in performance mode")]
+    public async Task HalvesThatDifferAfterTheHandoverAreNotConfirmed(bool inFanMode)
+    {
+        await using Rig rig = await Rig.RunningFor(2, OnSilent);
+        rig.InNextReading = () => rig.Clock.Pause(TwoMinutes);
+
+        // Six reads, two writes, and six reads that confirm it.
+        rig.AtCall(15, () =>
+        {
+            if (inFanMode)
+            {
+                rig.Transport.Zone2FanMode = RazerFanMode.Manual;
+            }
+            else
+            {
+                rig.MakeZonesDiffer(inFanMode: false);
+            }
+        });
+
+        await rig.RunFor(0.5);
+
+        rig.AssertNotConfirmed();
+        rig.LetEverythingWork();
+        ThermalSessionResult? result = await rig.Runtime.StopThermalControlAsync();
+
+        Assert.IsTrue(result!.Succeeded, result.Message);
+        rig.AssertMachineIs(OnSilent, RazerFanMode.Auto);
+        await rig.AssertOverAndFree();
     }
 
     /// <summary>
