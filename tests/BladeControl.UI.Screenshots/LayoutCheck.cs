@@ -214,9 +214,9 @@ internal static partial class LayoutCheck
             yield return name;
         }
 
-        foreach (string name in (peer.GetChildren() ?? []).SelectMany(ReadOut))
+        foreach (string below in (peer.GetChildren() ?? []).SelectMany(ReadOut))
         {
-            yield return name;
+            yield return below;
         }
     }
 
