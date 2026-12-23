@@ -57,6 +57,16 @@ public sealed partial class WpfViewSmokeTests
     [TestMethod]
     public void TheCurvePageHasThePictureAndOpensTheTable() => AssertPassed("Curve");
 
+    [TestMethod]
+    public void TheDotAtTheTopRightHasTheColourOfTheState() => AssertPassed("Dot");
+
+    /// <summary>
+    /// By Enter, by Space and by a screen reader, in both windows. The reason can be read beside what
+    /// is locked and is its help text.
+    /// </summary>
+    [TestMethod]
+    public void NoChangeOfTheModeLeavesAWindowWhileTheServiceWouldRefuseIt() => AssertPassed("Too warm");
+
     private static void AssertPassed(string part)
     {
         Exception? failure = Run.Value["Start"] ?? Run.Value.GetValueOrDefault(part);
@@ -250,6 +260,55 @@ public sealed partial class WpfViewSmokeTests
             case "Offline":
                 fake.IsOnline = false;
                 break;
+        }
+    }
+
+    /// <summary>
+    /// It says the same as the words beside it. Those are in <see cref="HonestStatesTests"/>, but the
+    /// colour of the dot is only here.
+    /// </summary>
+    private static void AssertTheDotFollowsTheState()
+    {
+        foreach ((string state, StatusTone tone) in new[]
+        {
+            ("Firmware", StatusTone.Neutral),
+            ("Dynamic", StatusTone.Good),
+            ("nobody known", StatusTone.Warning),
+            ("Starting", StatusTone.Warning),
+            ("Stopping", StatusTone.Warning),
+            ("EmergencyHandoff", StatusTone.Warning),
+            ("Fault", StatusTone.Danger),
+            ("Lost", StatusTone.Danger)
+        })
+        {
+            var fake = new FakeRuntimeUiClient();
+            Arrange(fake, state);
+            if (state is "Starting" or "Stopping" or "EmergencyHandoff")
+            {
+                fake.Status = RuntimeUiSampleData.Status(state: state);
+            }
+
+            InTheFullWindow(fake, (full, shell) =>
+            {
+                if (state == "Lost")
+                {
+                    fake.IsOnline = false;
+                    shell.Connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
+                    Settle(full);
+                }
+
+                TextBlock words = AllDescendants(full).OfType<TextBlock>().Single(text =>
+                    System.Windows.Data.BindingOperations.GetBinding(text, TextBlock.TextProperty)
+                        ?.Path.Path == nameof(ShellViewModel.StateText));
+                var dot = AllDescendants(VisualTreeHelper.GetParent(words))
+                    .OfType<System.Windows.Shapes.Ellipse>().Single();
+                object wanted = new BladeControl.UI.Converters.StatusToneBrushConverter().Convert(
+                    tone,
+                    typeof(Brush),
+                    string.Empty,
+                    System.Globalization.CultureInfo.InvariantCulture);
+                Assert.AreEqual(wanted.ToString(), dot.Fill.ToString(), $"{state}: {shell.StateText}");
+            });
         }
     }
 
@@ -498,6 +557,8 @@ public sealed partial class WpfViewSmokeTests
                 Try("Read again", AssertDiagnosticsIsReadAgainWhenItComesIntoView);
                 Try("Wheel", AssertTheWheelGoesOnBelowTheEvents);
                 Try("Drop-downs", AssertTheWheelNeverChangesAClosedDropDown);
+                Try("Dot", AssertTheDotFollowsTheState);
+                Try("Too warm", AssertNothingIsSentWhileItIsTooWarm);
             }
             catch (Exception exception)
             {

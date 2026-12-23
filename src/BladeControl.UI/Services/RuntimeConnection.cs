@@ -30,6 +30,18 @@ public enum TelemetryOrigin
 
 public sealed record RuntimeCommandOutcome(bool Succeeded, string Message)
 {
+    /// <summary>The same in fewer words, or null when the message is short enough itself.</summary>
+    public string? Brief { get; init; }
+
+    /// <summary>It worked, and the laptop was in the state asked for already.</summary>
+    public bool ChangedNothing { get; init; }
+
+    /// <summary>
+    /// It worked, but not as someone who asked for it would expect. So it is no success, and it is
+    /// said also when the service locked itself meanwhile.
+    /// </summary>
+    public bool IsNews { get; init; }
+
     public static RuntimeCommandOutcome Ok(string message) => new(true, message);
 
     public static RuntimeCommandOutcome Fail(string message) => new(false, message);
@@ -89,6 +101,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     private const int EventTickDivisor = 2;
 
+    private const string Connecting = "Connecting to the BladeControl service.";
+
     private const string NotConnected =
         "Not connected to the BladeControl service. It can't tell you who controls the fans.";
 
@@ -108,6 +122,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private Task? _ageLoop;
     private long _tick;
     private long _eventCursor;
+    private long _stopsAsked;
     private DateTimeOffset? _lastTelemetryTimestamp;
     private RuntimeConnectionState _state = RuntimeConnectionState.Connecting;
     private RuntimeStatusDto? _status;
@@ -183,6 +198,14 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         State != RuntimeConnectionState.Online &&
         _startedAt is { } started &&
         _now() - started < _startupGracePeriod;
+
+    /// <summary>
+    /// True as long as the first line says "Connecting": the service may still be starting, or has not
+    /// been heard of at all yet. Nothing calls it offline then. An attempt to connect again is not a
+    /// first start: the trouble stays on screen meanwhile.
+    /// </summary>
+    public bool IsStillConnecting => !IsOnline &&
+        (IsAwaitingRuntimeStartup || (Status is null && TransportError is null));
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -314,6 +337,23 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     public bool StopWouldHandOver => ServiceAnswers && _status?.StopWouldHandOver == true;
 
     /// <summary>
+    /// A fault that is no lock: there was no emergency, and a Stop that works leaves everything free.
+    /// </summary>
+    public bool StopCouldEndFault =>
+        RuntimeStateName is "Faulted" &&
+        StopWouldHandOver &&
+        string.IsNullOrWhiteSpace(_status?.EmergencyStatus);
+
+    /// <summary>
+    /// How often Stop Dynamic was pressed in either window. A change that ended Dynamic is told from
+    /// a Stop by it: the service is Stopped after both.
+    /// </summary>
+    public long StopsAsked => Interlocked.Read(ref _stopsAsked);
+
+    /// <summary>Before the Stop is sent, so that no poll can see its end first.</summary>
+    internal void NoticeStop() => Interlocked.Increment(ref _stopsAsked);
+
+    /// <summary>
     /// Online, and the last status is not too old: a request has no deadline, so a service that
     /// hangs stays online.
     /// </summary>
@@ -384,9 +424,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         {
             if (!IsOnline)
             {
-                return IsAwaitingRuntimeStartup
-                    ? "Connecting to the BladeControl service."
-                    : NotConnected;
+                return IsAwaitingRuntimeStartup ? Connecting : NotConnected;
             }
 
             if (IsCommandInFlight)
@@ -403,6 +441,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 "EmergencyHandoff" => LockedByEmergency,
                 "Faulted" when !string.IsNullOrWhiteSpace(_status?.EmergencyStatus) =>
                     LockedByEmergency,
+                "Faulted" when StopCouldEndFault =>
+                    "Press Stop Dynamic first. Diagnostics has the reason.",
                 "Faulted" => "Locked by a fault. Diagnostics has the reason.",
                 null => "Waiting for the BladeControl service.",
                 { } state => $"The BladeControl service is in an unknown state ({state})."
@@ -412,7 +452,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     /// <summary>
     /// The mode and the levels can also be changed while Dynamic runs: the service keeps it running
-    /// (BladeRuntime.EnsurePerformanceOperationAllowed).
+    /// (BladeRuntime.EnsurePerformanceOperationAllowed), unless it says that it would refuse.
     /// </summary>
     public bool CanApplyPerformance => CanIssueCommand && PerformanceBlockedReason is null;
 
@@ -420,9 +460,34 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// A change sent to a service that hangs would lock Stop for as long as it hangs.
     /// </remarks>
     public string? PerformanceBlockedReason =>
-        !CanIssueCommand || RuntimeStateName is not "Running" ? StaticProfileBlockedReason
-        : ServiceAnswers ? null
-        : "The service does not answer right now.";
+        !CanIssueCommand || RuntimeStateName is not ("Running" or "Stopped") ? StaticProfileBlockedReason
+        : RuntimeStateName is "Running" && !ServiceAnswers ? "The service does not answer right now."
+        : WhyChangeIsLocked;
+
+    /// <summary>
+    /// <see cref="PerformanceBlockedReason"/> when it is that the service would refuse a change now,
+    /// or that nobody can tell. Null when something else locks the mode, or nothing does.
+    /// </summary>
+    public string? PerformanceChangeBlockedReason =>
+        CanIssueCommand &&
+        (RuntimeStateName is "Stopped" || (RuntimeStateName is "Running" && ServiceAnswers))
+            ? WhyChangeIsLocked
+            : null;
+
+    /// <summary>Why these Custom levels cannot be applied, where every other change can be.</summary>
+    public string? LevelsBlockedReason(string cpuLevel, string gpuLevel) =>
+        _status?.PerformanceChange is { } change
+            ? PerformanceChangeWords.WhyLevelsLocked(change, cpuLevel, gpuLevel)
+            : null;
+
+    /// <remarks>
+    /// The service's verdict counts in whatever state it sends one. Without one, a change while
+    /// Dynamic runs could end it, and nobody would have said so.
+    /// </remarks>
+    private string? WhyChangeIsLocked =>
+        _status?.PerformanceChange is null && RuntimeStateName is not "Running" ? null
+        : _telemetry is null || IsTelemetryStale ? PerformanceChangeWords.CannotTell
+        : PerformanceChangeWords.WhyLocked(_status?.PerformanceChange);
 
     private const string LockedByEmergency =
         "Locked after an emergency. Restart Windows. Choose Restart, not Shut down.";
@@ -472,16 +537,28 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         : ServiceAnswers && RuntimeStateName is "Running"
             ? "Dynamic is already running."
             : StaticProfileBlockedReason ??
-                (!IsFixedInForce ? ThermalReadinessReason
+                (!IsFixedInForce ? WhyNotDynamic?.ToString()
                 : InUse.NamesFixed(this)
                     ? "Fixed is on. Return to Firmware first, then start Dynamic."
                     : "A Fixed speed may still be on. Return to Firmware first, then start Dynamic.");
+
+    /// <summary>
+    /// What the service's report says is missing, or that there is no report yet. Null while something
+    /// else keeps Dynamic from starting, or nothing does.
+    /// </summary>
+    public MissingForDynamic? WhyNotDynamic =>
+        StaticProfileBlockedReason is null && !IsFixedInForce && !IsThermalOwnershipReady
+            ? MissingForDynamic.For(_doctor, InUse.Cooling(this) == CoolingMode.FirmwareAuto)
+            : null;
 
     public bool CanStopThermalControl =>
         CanIssueCommand &&
         RuntimeStateName is "Running" or "Faulted" or "EmergencyHandoff";
 
-    /// <summary>After an emergency or a fault the service takes no change until it restarts.</summary>
+    /// <summary>
+    /// The service takes no change now. After an emergency that lasts until Windows restarts, and in a
+    /// fault without one until a Stop works or the service starts anew.
+    /// </summary>
     public bool IsLocked => IsOnline && RuntimeStateName is "Faulted" or "EmergencyHandoff";
 
     /// <summary>
@@ -521,13 +598,14 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </summary>
     public bool IsThermalOwnershipReady => _doctor?.ThermalOwnershipReady == true;
 
+    /// <summary>The service's own reasons, for Diagnostics. See <see cref="WhyNotDynamic"/>.</summary>
     public string ThermalReadinessReason
     {
         get
         {
             if (!IsOnline)
             {
-                return NotConnected;
+                return IsAwaitingRuntimeStartup ? Connecting : NotConnected;
             }
 
             if (_doctor is null)
@@ -726,7 +804,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// <summary>Re-reads the performance and fan state after a state change.</summary>
     /// <remarks>
     /// A change is reported once, so a read that fails stays due and the next poll tries again.
-    /// Not after an emergency or a fault, when the runtime refuses these reads until it restarts.
+    /// Not after an emergency or in a fault, for as long as the runtime refuses these reads.
     /// After an emergency its status names the state. After a fault nothing does.
     /// </remarks>
     public async Task<bool> RefreshProfilesNowAsync(CancellationToken cancellationToken)
@@ -1191,7 +1269,14 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             bool readingsAreStale = IsTelemetryStale;
             if (readingsAreStale && !readingsWereStale)
             {
-                Publish(() => Raise(nameof(IsTelemetryStale)));
+                Publish(() =>
+                {
+                    Raise(nameof(IsTelemetryStale));
+
+                    // Whether a change of the mode is safe cannot be told from old readings.
+                    RaiseGating();
+                    Updated?.Invoke();
+                });
             }
 
             Publish(() => TimePassed?.Invoke());
@@ -1353,12 +1438,15 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(StaticProfileBlockedReason));
         Raise(nameof(CanApplyPerformance));
         Raise(nameof(PerformanceBlockedReason));
+        Raise(nameof(PerformanceChangeBlockedReason));
         Raise(nameof(IsFixedInForce));
         Raise(nameof(CanStartThermalControl));
         Raise(nameof(ThermalStartBlockedReason));
+        Raise(nameof(WhyNotDynamic));
         Raise(nameof(CanStopThermalControl));
         Raise(nameof(MayFixedBeOn));
         Raise(nameof(IsLocked));
+        Raise(nameof(StopCouldEndFault));
         Raise(nameof(CanChoose));
         Raise(nameof(CanRefreshProfiles));
     }
@@ -1371,6 +1459,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(CpuLimits));
         Raise(nameof(GpuLimits));
         Raise(nameof(StopWouldHandOver));
+        Raise(nameof(StopCouldEndFault));
     }
 
     /// <summary>

@@ -1,3 +1,4 @@
+using BladeControl.Razer;
 using BladeControl.Runtime;
 
 namespace BladeControl.UI.Ipc;
@@ -13,6 +14,41 @@ public static class RuntimeUiSampleData
 
     /// <summary>Where Dynamic acts on the GPU in Balanced, which the samples are on.</summary>
     public static HandoverLimits GpuLimits { get; } = new(87, 89, 91);
+
+    /// <summary>
+    /// What the service says of a change of the mode on a cool laptop while Dynamic runs. Every pair
+    /// of levels is measured.
+    /// </summary>
+    public static PerformanceChangeVerdict ChangeAllowed { get; } = new(
+        PerformanceChangeVerdict.AllowedVerdict,
+        [],
+        [.. PerformanceLevelPolicy.CpuLevels.SelectMany(cpu =>
+            PerformanceLevelPolicy.GpuLevels.Select(gpu =>
+                new CustomLevels(cpu.ToString(), gpu.ToString())))],
+        CustomLevelsReason: null);
+
+    /// <summary>What it says without a temperature to go by.</summary>
+    public static PerformanceChangeVerdict ChangeCannotTell { get; } =
+        ChangeAllowed with { Verdict = PerformanceChangeVerdict.CannotTellVerdict };
+
+    /// <summary>What it says when these chips are too warm, or were a moment ago.</summary>
+    public static PerformanceChangeVerdict ChangeTooWarm(params WarmChip[] chips) =>
+        ChangeAllowed with
+        {
+            Verdict = PerformanceChangeVerdict.TooWarmVerdict,
+            TooWarm = chips
+        };
+
+    /// <summary>What the service says of readings it can go by.</summary>
+    public static TelemetryHealthDto HealthyTelemetry { get; } =
+        new("Healthy", "Required telemetry is healthy.", true);
+
+    /// <summary>
+    /// What it says of readings from ten seconds ago. It judges the last ones anew at every status,
+    /// so soon after an emergency or a fault it says this too.
+    /// </summary>
+    public static TelemetryHealthDto StaleTelemetry { get; } =
+        new("Stale", "CPU Package temperature is stale (age 10000 ms).", false);
 
     public static TelemetryMetricDto<double> Metric(
         double? value,
@@ -32,9 +68,9 @@ public static class RuntimeUiSampleData
         value.HasValue,
         diagnostic);
 
-    public static TelemetryMetricDto<ulong> Bytes(ulong? value) => new(
+    public static TelemetryMetricDto<ulong> Bytes(ulong? value, DateTimeOffset? timestamp = null) => new(
         value,
-        value.HasValue ? DateTimeOffset.UtcNow : null,
+        value.HasValue ? timestamp ?? DateTimeOffset.UtcNow : null,
         "nvml",
         "vram",
         "Authoritative",
@@ -67,8 +103,8 @@ public static class RuntimeUiSampleData
             Metric(2.0, now, "nvml", "gpu-memory-utilization"),
             Metric(1_710, now, "nvml", "gpu-graphics-clock"),
             Metric(8_001, now, "nvml", "gpu-memory-clock"),
-            Bytes(1_932_735_283),
-            Bytes(17_179_869_184),
+            Bytes(1_932_735_283, now),
+            Bytes(17_179_869_184, now),
             warnings ?? []);
     }
 
@@ -78,7 +114,8 @@ public static class RuntimeUiSampleData
         double latestStartToStartMilliseconds = 0,
         double cycleDurationMilliseconds = 0,
         double maximumCycleExecutionMilliseconds = 0,
-        long catchUpCycleCount = 0) => new(
+        long catchUpCycleCount = 0,
+        int recentWindowSize = 0) => new(
         TimeSpan.FromMilliseconds(500),
         completedCycles,
         TimeSpan.FromMilliseconds(latestStartToStartMilliseconds),
@@ -89,15 +126,42 @@ public static class RuntimeUiSampleData
         0,
         TimeSpan.FromMilliseconds(maximumCycleExecutionMilliseconds),
         TimeSpan.Zero,
-        DurationStatistics.Empty);
+        DurationStatistics.Empty,
+        RecentWindowSize: recentWindowSize);
 
-    public static RuntimeRazerModeStateDto Watchdog(bool isAuto = true) => new(
-        isAuto ? "Balanced" : "Balanced",
+    /// <summary>The service's own words for these cycles (BladeRuntime.DescribeSchedulerHealth).</summary>
+    public static string SchedulerHealth(SchedulerMetrics metrics)
+    {
+        ArgumentNullException.ThrowIfNull(metrics);
+        if (metrics.RecentWindowSize == 0)
+        {
+            return metrics.CompletedCycles == 0 ? "No session has run." : "Healthy";
+        }
+
+        string history = metrics.SlowCycleCount == 0
+            ? "none this session"
+            : $"{metrics.SlowCycleCount} this session, " +
+                $"max {metrics.MaximumCycleExecutionDuration.TotalMilliseconds:F0} ms";
+        return metrics.RecentSlowCycleCount == 0
+            ? $"Healthy: no slow cycles in the last {metrics.RecentWindowSize} ({history})."
+            : $"Degraded: {metrics.RecentSlowCycleCount} slow cycles in the last " +
+                $"{metrics.RecentWindowSize} ({history}).";
+    }
+
+    /// <summary>
+    /// What the service's watchdog reports. It looks when the service starts
+    /// (BladeRuntime.GiveBackFansLeftInManual), where the laptop has the fans, and while Dynamic runs
+    /// (RunWatchdog), where anything but Manual in both zones ends the session. Nothing changes it after
+    /// that, and Fixed is not looked at. The flags are those of RuntimeRazerModeState: Manual counts as
+    /// Balanced Manual only in Balanced.
+    /// </summary>
+    public static RuntimeRazerModeStateDto Watchdog(bool isAuto = true, string mode = "Balanced") => new(
+        mode,
         isAuto ? "Auto" : "Manual",
-        isAuto ? "Balanced" : "Balanced",
+        mode,
         isAuto ? "Auto" : "Manual",
         true,
-        !isAuto,
+        !isAuto && mode == "Balanced",
         isAuto,
         isAuto);
 
@@ -121,7 +185,7 @@ public static class RuntimeUiSampleData
         ThermalTelemetrySampleDto? telemetry = null,
         TelemetryHealthDto? health = null,
         SchedulerMetrics? scheduler = null,
-        string schedulerHealth = "Healthy",
+        string? schedulerHealth = null,
         RuntimeRazerModeStateDto? watchdog = null,
         string? lastFailureReason = null,
         string? emergencyStatus = null,
@@ -129,6 +193,7 @@ public static class RuntimeUiSampleData
         string? startRejectionReason = null,
         IReadOnlyList<RuntimeEventDto>? recentEvents = null)
     {
+        SchedulerMetrics cycles = scheduler ?? Scheduler();
         return new RuntimeStatusDto(
             // Named, for the same reason the production mapper is: this record has runs of
             // same-typed neighbours where a transposition compiles and passes.
@@ -140,8 +205,8 @@ public static class RuntimeUiSampleData
             CurrentEffectiveFanTargetRpm: effectiveFanTargetRpm,
             LatestAuthoritativeTelemetry: telemetry,
             TelemetryHealth: health,
-            Scheduler: scheduler ?? Scheduler(),
-            SchedulerHealth: schedulerHealth,
+            Scheduler: cycles,
+            SchedulerHealth: schedulerHealth ?? SchedulerHealth(cycles),
             RuntimeBuild: "0.1.0+sample",
             LastRazerWatchdogState: watchdog,
             LastRazerWatchdogObservedAt: watchdog is null ? null : DateTimeOffset.UtcNow,
@@ -161,6 +226,7 @@ public static class RuntimeUiSampleData
         {
             CpuLimits = CpuLimits,
             GpuLimits = state == "Running" ? GpuLimits : null,
+            PerformanceChange = state == "Running" ? ChangeAllowed : null,
             StopWouldHandOver = state == "Running" || currentProfile == "Fan/Fixed"
         };
     }
@@ -188,7 +254,7 @@ public static class RuntimeUiSampleData
         timestamp ?? DateTimeOffset.UtcNow,
         requested is null
             ? new TelemetryHealthDto("Warning", reason, false)
-            : new TelemetryHealthDto("Healthy", "Telemetry is live.", true),
+            : HealthyTelemetry,
         cpuTarget,
         gpuTarget,
         requested,
@@ -249,6 +315,82 @@ public static class RuntimeUiSampleData
             DateTimeOffset.UtcNow)
         {
             GpuLimits = gpuThermalLimitsKnown ? GpuLimits : null
+        };
+    }
+
+    /// <summary>
+    /// Reports that keep Dynamic from starting, with the reasons as the service words them
+    /// (ThermalOwnershipQualifier): no PawnIO, a PawnIO that is not trusted, no heat limits, too warm.
+    /// </summary>
+    public static IReadOnlyList<RuntimeDoctorReportDto> DoctorsNotReady =>
+        [DoctorWithoutPawnIo, DoctorWithUntrustedPawnIo, DoctorWithoutLimits, DoctorTooWarm];
+
+    public static RuntimeDoctorReportDto DoctorWithoutPawnIo => WithoutCpuTemperature(
+        _ => new RuntimePawnIoProvenanceDto(
+            false,
+            "unavailable",
+            "unavailable",
+            "unavailable",
+            "unavailable",
+            "Unavailable",
+            "unavailable",
+            "unavailable",
+            "unavailable",
+            "Unavailable",
+            "unavailable",
+            false,
+            []));
+
+    public static RuntimeDoctorReportDto DoctorWithUntrustedPawnIo => WithoutCpuTemperature(
+        pawnIo => pawnIo with
+        {
+            AuthenticodeStatus = "Invalid",
+            WindowsTrustedSignerSubject = "unavailable",
+            IsSafeForThermalOwnership = false,
+            Diagnostics =
+            [
+                "PawnIO Authenticode validation did not succeed; authoritative CPU telemetry is " +
+                    "disabled for thermal ownership."
+            ]
+        });
+
+    public static RuntimeDoctorReportDto DoctorWithoutLimits => Doctor(
+        thermalOwnershipReady: false,
+        [
+            "GPU thermal limits could not be established, so no GPU safety thresholds exist: NVML " +
+                "reported no thresholds that qualify."
+        ],
+        gpuThermalLimitsKnown: false);
+
+    public static RuntimeDoctorReportDto DoctorTooWarm => Doctor(
+        thermalOwnershipReady: false,
+        ["CPU Package temperature reached 92.3 C.", "GPU core temperature reached 88.4 C."]) with
+    {
+        CpuPackageTemperatureHealthy = false,
+        GpuTemperatureHealthy = false
+    };
+
+    /// <summary>The service does not open the CPU's sensors without a PawnIO that it trusts.</summary>
+    private static RuntimeDoctorReportDto WithoutCpuTemperature(
+        Func<RuntimePawnIoProvenanceDto, RuntimePawnIoProvenanceDto> pawnIo)
+    {
+        RuntimeDoctorReportDto report = Doctor(
+            thermalOwnershipReady: false,
+            [
+                "PawnIO/CPU provider provenance policy did not pass.",
+                "CPU Package temperature is unavailable: no sample."
+            ]);
+        return report with
+        {
+            Capabilities = report.Capabilities! with
+            {
+                PawnIoAvailable = false,
+                CpuPackageTemperatureAvailable = false,
+                CpuPackagePowerAvailable = false
+            },
+            PawnIoProvenance = pawnIo(report.PawnIoProvenance!),
+            CpuProviderProvenanceSafe = false,
+            CpuPackageTemperatureHealthy = false
         };
     }
 

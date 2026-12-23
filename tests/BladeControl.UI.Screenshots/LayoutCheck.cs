@@ -1,9 +1,14 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using BladeControl.Runtime;
 using BladeControl.UI.Controls;
 using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
@@ -15,7 +20,7 @@ namespace BladeControl.UI.Screenshots;
 /// Finds words and buttons that are cut off although there was room for them, and locked choices that
 /// look as if they could be chosen.
 /// </summary>
-internal static class LayoutCheck
+internal static partial class LayoutCheck
 {
     private static readonly SortedSet<string> Found = new(StringComparer.Ordinal);
 
@@ -78,6 +83,9 @@ internal static class LayoutCheck
             }
         }
 
+        InspectWhyNot(window, root, place, scenario);
+        InspectNoRawReason(window, root, place, panel);
+
         if (scenario.HasMessage is { } wanted && wanted != panel.HasOperationMessage)
         {
             Found.Add($"{place}: has {(wanted ? "no" : "a")} message");
@@ -124,6 +132,93 @@ internal static class LayoutCheck
         Console.WriteLine($"room    {place}: " + (scrollers.Length > 0
             ? $"{scrollers[0].ScrollableHeight:0.#} too little"
             : $"{Empty(root):0.#} left"));
+    }
+
+    /// <summary>
+    /// What keeps Dynamic from starting is whole and in view, what to do comes right after it, also for
+    /// a screen reader, and the locked button says both.
+    /// </summary>
+    private static void InspectWhyNot(
+        Window window,
+        FrameworkElement root,
+        string place,
+        Scenario scenario)
+    {
+        if (scenario.SaysWhyNot is not ({ } missing, { } toDo))
+        {
+            return;
+        }
+
+        foreach (string words in new[] { missing, toDo })
+        {
+            if (!root.Descendants().OfType<TextBlock>().Any(text =>
+                text.Text == words && IsAlwaysInView(window, text) && WhatCovers(window, text) is null))
+            {
+                Found.Add($"{place}: \"{words}\" is not whole and in view");
+            }
+        }
+
+        string[] read = [.. ReadOut(UIElementAutomationPeer.CreatePeerForElement(root))];
+        int at = Array.IndexOf(read, missing);
+        if (at < 0 || at + 1 >= read.Length || read[at + 1] != toDo)
+        {
+            Found.Add($"{place}: a screen reader does not read \"{toDo}\" right after \"{missing}\"");
+        }
+
+        Button? start = root.Descendants().OfType<Button>().FirstOrDefault(button =>
+            button is { IsVisible: true, Content: "Start Dynamic Cooling" });
+        if (start is null || start.IsEnabled ||
+            UIElementAutomationPeer.CreatePeerForElement(start).GetHelpText() != $"{missing} {toDo}")
+        {
+            Found.Add($"{place}: the button to start Dynamic is not locked, or does not say why");
+        }
+    }
+
+    /// <summary>
+    /// While Dynamic cannot start, the service's own reasons are on Diagnostics only. A message about
+    /// something that was pressed may have the service's words.
+    /// </summary>
+    private static void InspectNoRawReason(
+        Window window,
+        FrameworkElement root,
+        string place,
+        CompactControlViewModel panel)
+    {
+        if (panel.HasOperationMessage ||
+            panel.Connection is not { RuntimeStateName: "Stopped", Doctor.ThermalOwnershipReady: false } connection)
+        {
+            return;
+        }
+
+        string[] raw =
+        [
+            "provenance", "Provenance", "qualif", "Qualif", "NVML", "HID",
+            .. connection.Doctor?.Reasons ?? []
+        ];
+        foreach (TextBlock text in window.Descendants().OfType<TextBlock>()
+            .Where(text => text.IsVisible && !IsIn<DiagnosticsView>(text)))
+        {
+            foreach (string word in raw.Concat(text.IsDescendantOf(root) ? ["Runtime Core"] : [])
+                .Where(word => text.Text.Contains(word, StringComparison.Ordinal)))
+            {
+                Found.Add($"{place}: \"{text.Text}\" has the service's own \"{word}\"");
+            }
+        }
+    }
+
+    /// <summary>The names a screen reader finds, one after the other.</summary>
+    private static IEnumerable<string> ReadOut(AutomationPeer peer)
+    {
+        peer.ResetChildrenCache();
+        if (peer.IsControlElement() && peer.GetName() is { Length: > 0 } name)
+        {
+            yield return name;
+        }
+
+        foreach (string below in (peer.GetChildren() ?? []).SelectMany(ReadOut))
+        {
+            yield return below;
+        }
     }
 
     /// <summary>
@@ -495,7 +590,248 @@ internal static class LayoutCheck
         {
             InspectNobodyIsNamed(window, place);
         }
+
+        InspectHonesty(window, place, shell);
     }
+
+    /// <summary>
+    /// No window looks calmer than the state is. Without an answer, in an emergency or a fault, on old
+    /// readings or while nobody knows who has the fans, nothing says healthy, live, verified or
+    /// applied. The header never says "Stopped", and a first line that does not know is yellow.
+    /// </summary>
+    private static void InspectHonesty(Window window, string place, ShellViewModel shell)
+    {
+        RuntimeConnection connection = shell.Connection;
+        FirstLineViewModel line = shell.FirstLine;
+        TextBlock[] seen = [.. window.Descendants().OfType<TextBlock>()
+            .Where(text => text.IsVisible && !Rests(text))];
+        foreach (TextBlock header in seen.Where(text =>
+            IsBoundTo(text, nameof(ShellViewModel.StateText), nameof(CompactControlViewModel.FooterText)) &&
+            text.Text.StartsWith("Stopped", StringComparison.OrdinalIgnoreCase)))
+        {
+            Found.Add($"{place}: the header says \"{header.Text}\"");
+        }
+
+        bool isNotKnown =
+            line.Title.StartsWith("Not known who controls the fans.", StringComparison.Ordinal);
+        if (isNotKnown && line.Tone != StatusTone.Warning)
+        {
+            Found.Add($"{place}: \"{line.Title}\" is {line.Tone}, not yellow");
+        }
+
+        if (connection.ServiceAnswers &&
+            !connection.IsLocked &&
+            !connection.IsTelemetryStale &&
+            !isNotKnown)
+        {
+            return;
+        }
+
+        foreach (string words in seen
+            .Where(text => !IsHistoryOrRefusal(text))
+            .Select(text => text.Text)
+            .Where(shown => CalmWord().IsMatch(TrueWords().Replace(shown, string.Empty)) ||
+                ((connection.IsLocked || !connection.ServiceAnswers) &&
+                    shown.Contains("has qualified", StringComparison.OrdinalIgnoreCase))))
+        {
+            Found.Add($"{place}: \"{words}\" is calmer than the state is");
+        }
+    }
+
+    /// <summary>
+    /// The texts of a window say the same as its first line: nothing is offline while the service is
+    /// only starting, two Fixed speeds are named wherever one would be, no row says that the
+    /// watchdog sees the fans in Auto, or shows bad news of it, while Dynamic runs, and how Dynamic
+    /// ended is the same everywhere.
+    /// </summary>
+    public static void InspectAgreement(Window window, string place, ShellViewModel shell)
+    {
+        RuntimeConnection connection = shell.Connection;
+        TextBlock[] seen = [.. window.Descendants().OfType<TextBlock>()
+            .Where(text => text.IsVisible && !Rests(text))];
+        InspectEndOfDynamic(window, place, shell, seen);
+        string[] offline = [.. seen.Select(text => text.Text)
+            .Where(words => words.Contains("offline", StringComparison.OrdinalIgnoreCase))];
+        if (connection.IsAwaitingRuntimeStartup)
+        {
+            foreach (string words in offline)
+            {
+                Found.Add($"{place}: the service is starting, but this is shown: \"{words}\"");
+            }
+        }
+        else if (!connection.IsOnline && offline.Length == 0)
+        {
+            Found.Add($"{place}: nothing says that the service is offline");
+        }
+
+        if (InUse.NamesFixed(connection) &&
+            connection.FixedTargetsInForce is { } speeds &&
+            speeds.Fan1 != speeds.Fan2)
+        {
+            InspectWholeTexts(window, place);
+            foreach (TextBlock text in seen.Where(text =>
+                IsBoundTo(
+                    text,
+                    nameof(CompactControlViewModel.FanValue),
+                    nameof(FansThermalViewModel.CurveNote)) ||
+                text.DataContext is DiagnosticItem { Label: "Fan target" } item && text.Text == item.Value ||
+                IsBoundTo(text, nameof(ChartSeriesViewModel.LatestText)) &&
+                    text.DataContext is ChartSeriesViewModel { Line: ChartLine.FanTarget }))
+            {
+                if (!text.Text.Contains($"{speeds.Fan1:N0}", StringComparison.Ordinal) ||
+                    !text.Text.Contains($"{speeds.Fan2:N0}", StringComparison.Ordinal))
+                {
+                    Found.Add($"{place}: \"{text.Text}\" does not name both speeds");
+                }
+            }
+        }
+
+        if (connection is not { ServiceAnswers: true, RuntimeStateName: "Running" })
+        {
+            return;
+        }
+
+        foreach (DiagnosticItem row in seen.Select(text => text.DataContext).OfType<DiagnosticItem>()
+            .Where(row => row.Label.StartsWith("Watchdog", StringComparison.Ordinal))
+            .Distinct())
+        {
+            if (row.Tone == StatusTone.Danger || row.Value.Contains("Auto", StringComparison.Ordinal))
+            {
+                Found.Add($"{place}: Dynamic runs, but \"{row.Label}\" is a {row.Tone} \"{row.Value}\"");
+            }
+        }
+    }
+
+    /// <summary>
+    /// While the service says "Nothing is locked", or a Stop can end its fault, no text says "locked".
+    /// A green success never stands beside an end of Dynamic that nobody asked for.
+    /// </summary>
+    private static void InspectEndOfDynamic(
+        Window window,
+        string place,
+        ShellViewModel shell,
+        IEnumerable<TextBlock> seen)
+    {
+        const string NothingIsLocked = "Nothing is locked";
+        RuntimeConnection connection = shell.Connection;
+        RuntimeEventViewModel? last = shell.Diagnostics.Events.FirstOrDefault(item =>
+            item.Kind is "SessionStarted" or "SessionStopped" or "EmergencyHandoff");
+        bool endedFree = connection.RuntimeStateName is "Stopped" or "Faulted" &&
+            last?.Message.Contains(NothingIsLocked, StringComparison.Ordinal) == true;
+
+        // By the service's own rule, not by the app's.
+        bool stopCanEndIt = connection is { ServiceAnswers: true, RuntimeStateName: "Faulted" } &&
+            connection.Status is { StopWouldHandOver: true, EmergencyStatus: null };
+        if (endedFree || stopCanEndIt)
+        {
+            foreach (string words in window.Descendants().OfType<FrameworkElement>()
+                .Where(part => part.IsVisible && !Rests(part))
+                .SelectMany(part => new[]
+                {
+                    (part as TextBlock)?.Text,
+                    part.ToolTip as string,
+                    AutomationProperties.GetHelpText(part)
+                })
+                .OfType<string>()
+                .Where(words => words
+                    .Replace(NothingIsLocked, string.Empty, StringComparison.Ordinal)
+                    .Contains("locked", StringComparison.OrdinalIgnoreCase)))
+            {
+                Found.Add($"{place}: nothing is locked, but this is shown: \"{words}\"");
+            }
+        }
+
+        if (endedFree || connection.IsLocked)
+        {
+            foreach (TextBlock text in seen.Where(text =>
+                IsBoundTo(
+                    text,
+                    nameof(CompactControlViewModel.OperationBrief),
+                    nameof(CompactControlViewModel.OperationMessage)) &&
+                text.DataContext is CompactControlViewModel { OperationTone: StatusTone.Good }))
+            {
+                Found.Add($"{place}: Dynamic ended, but \"{text.Text}\" is green");
+            }
+        }
+    }
+
+    /// <summary>The small panel shows the temperature that its first line speaks of.</summary>
+    public static void InspectCpuTile(Window window, string place, Scenario scenario)
+    {
+        if (scenario.ShowsCpu is not { } degrees)
+        {
+            return;
+        }
+
+        TextBlock tile = window.Descendants().OfType<TextBlock>().First(text =>
+            text.IsVisible && IsBoundTo(text, nameof(CompactControlViewModel.CpuTemperature)));
+        if (tile.Text != $"{degrees:0.0} °C")
+        {
+            Found.Add($"{place}: the CPU is at {degrees:0.0} °C, but its tile says \"{tile.Text}\"");
+        }
+    }
+
+    /// <summary>An opened row of the event list has everything about the event, whole and in view.</summary>
+    public static void InspectOpenedEvent(Window window, string place, RuntimeEventViewModel item)
+    {
+        if (item.Detail is not { Length: > 0 } detail ||
+            !window.Descendants().OfType<TextBlock>().Any(text =>
+                text.IsVisible && text.Text == detail && IsWholeRow(text) && WhatCovers(window, text) is null))
+        {
+            Found.Add($"{place}: what the service said of \"{item.Message}\" is not whole and in view");
+        }
+
+        InspectWholeTexts(window, place);
+        InspectEdges(window, place);
+    }
+
+    /// <summary>A long list counts what it shows in rows, so its own height is what matters.</summary>
+    private static bool IsWholeRow(FrameworkElement part)
+    {
+        if (ScrollerAround(part) is not { } list)
+        {
+            return false;
+        }
+
+        double top = part.TranslatePoint(new Point(0, 0), list).Y;
+        return top >= 0 && top + part.ActualHeight <= list.ActualHeight;
+    }
+
+    /// <summary>An event has a time of its own, and a red message says what did not work.</summary>
+    private static bool IsHistoryOrRefusal(TextBlock text)
+    {
+        if (IsBoundTo(
+                text,
+                nameof(CompactControlViewModel.OperationBrief),
+                nameof(CompactControlViewModel.OperationMessage)) &&
+            text.DataContext is CompactControlViewModel { OperationIsError: true })
+        {
+            return true;
+        }
+
+        for (DependencyObject? item = text; item is not null; item = VisualTreeHelper.GetParent(item))
+        {
+            if (item is FrameworkElement { DataContext: RuntimeEventViewModel })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsBoundTo(TextBlock text, params string[] names) =>
+        BindingOperations.GetBinding(text, TextBlock.TextProperty)?.Path?.Path is { } path &&
+        names.Contains(path, StringComparer.Ordinal);
+
+    [GeneratedRegex(@"\b(healthy|live|verified|applied)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex CalmWord();
+
+    /// <summary>These deny it, or say that it is not so yet.</summary>
+    [GeneratedRegex(
+        @"\b(not live\b|not a live\b|a live fan reading\b|not applied\b|still being applied\b)",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex TrueWords();
 
     /// <summary>What speaks about an emergency also knows which one, or it says it twice.</summary>
     private static void InspectSubject(Window window, string place, ShellViewModel shell)
@@ -741,7 +1077,8 @@ internal static class LayoutCheck
 
     /// <summary>
     /// After an emergency or a fault, and without the service, no choice can be made. Each looks and
-    /// is locked: written thin, unless it is the one in use. A single level can be locked as well.
+    /// is locked: written thin, unless it is the one in use. A single level can be locked as well. The
+    /// modes are also locked while the service would refuse a change of them, and it says why.
     /// </summary>
     public static void InspectLocked(Window window, string place, RuntimeConnection connection)
     {
@@ -754,6 +1091,15 @@ internal static class LayoutCheck
             IsCommandInFlight: false,
             RuntimeStateName: "Stopped" or "Running"
         };
+        PerformanceChangeVerdict? change = connection.Status?.PerformanceChange;
+        bool isRefused = modesAreOpen &&
+            (change is not null || connection.RuntimeStateName == "Running") &&
+            change?.Verdict != PerformanceChangeVerdict.AllowedVerdict;
+        if (isRefused)
+        {
+            InspectWhyRefused(window, place, change);
+        }
+
         foreach (Control choice in window.Descendants().OfType<Control>().Where(item => item.IsVisible))
         {
             (string Name, ChoiceMark Mark)? shown = choice switch
@@ -773,9 +1119,14 @@ internal static class LayoutCheck
                 Found.Add($"{place}: \"{item.Name}\" can be used, but nothing can be applied");
             }
 
-            if (modesAreOpen && !choice.IsEnabled && item.Name is "Balanced" or "Silent" or "Custom")
+            if (modesAreOpen &&
+                choice.IsEnabled == isRefused &&
+                item.Name is "Balanced" or "Silent" or "Custom")
             {
-                Found.Add($"{place}: \"{item.Name}\" is locked, but the service would take it");
+                Found.Add($"{place}: \"{item.Name}\" is " +
+                    (isRefused
+                        ? "open, but the service would refuse it"
+                        : "locked, but the service would take it"));
             }
 
             FontWeight weight = choice.Descendants().OfType<TextBlock>().First().FontWeight;
@@ -784,6 +1135,43 @@ internal static class LayoutCheck
             {
                 Found.Add($"{place}: locked \"{item.Name}\" is as heavy as one that can be chosen");
             }
+        }
+    }
+
+    /// <summary>
+    /// The whole reason is in view without scrolling, with what the service said of each chip, and
+    /// what would apply the levels is locked too.
+    /// </summary>
+    private static void InspectWhyRefused(
+        Window window,
+        string place,
+        PerformanceChangeVerdict? change)
+    {
+        WarmChip[] warm = [.. (change?.TooWarm ?? []).Where(chip =>
+            chip.TemperatureCelsius >= chip.WorksBelowCelsius)];
+        string[] words = change?.Verdict == PerformanceChangeVerdict.TooWarmVerdict
+            ? warm.Length == 0
+                ? ["It was too warm a moment ago. This works again in a few seconds."]
+                : ["Too warm to change this now", "stop Dynamic", .. warm.Select(chip => string.Create(
+                    CultureInfo.CurrentCulture,
+
+                    // The number and its unit stay on one line.
+                    $"{chip.Chip} {chip.TemperatureCelsius:0.#}\u00A0°C, " +
+                        $"works below {chip.WorksBelowCelsius:0.#}\u00A0°C"))]
+            : ["BladeControl can't tell right now if a change is safe. Stop Dynamic first."];
+        if (!window.Descendants().OfType<TextBlock>().Any(text =>
+            text.IsVisible &&
+            words.All(part => text.Text.Contains(part, StringComparison.Ordinal)) &&
+            IsWhole(text) &&
+            CutOff(text) < SmallestCut))
+        {
+            Found.Add($"{place}: does not show \"{string.Join(" … ", words)}\"");
+        }
+
+        if (window.Descendants().OfType<Button>().Any(button =>
+            button is { IsVisible: true, IsEnabled: true, Content: "Apply" }))
+        {
+            Found.Add($"{place}: \"Apply\" is open, but the service would refuse it");
         }
     }
 

@@ -409,7 +409,7 @@ public sealed class OutsidePerformanceChangeTests
         await RunAsync(shell.Performance.ApplyCommand);
         StringAssert.Contains(
             compact.OperationMessage!,
-            refused ? "The laptop is still on Custom · CPU Low" : "Applied");
+            refused ? "The laptop is still on Custom · CPU Low" : "was applied.");
         Assert.IsTrue(shell.FansThermal.HasStatusMessage);
 
         client.Status = Faulted(afterAnEmergency: true);

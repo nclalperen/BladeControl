@@ -75,6 +75,8 @@ The UI is usable when Runtime Core is absent:
 - A transport failure changes the UI to Offline, disables state-changing actions, and
   retains last-known values only with stale/offline presentation. Telemetry more than
   three seconds old is marked stale.
+- Until the service has answered for the first time, and for at most 90 seconds, it counts as starting: every
+  text says so, and none says offline.
 - Offline mode performs one conservative read-only reconnect probe every five seconds.
   Reconnect also permits an immediate manual probe. The single poll gate prevents
   duplicate loops and overlapping status requests.
@@ -91,7 +93,7 @@ The GUI applies these preconditions before sending a request:
 
 | Action | Required Runtime Core state and health |
 | --- | --- |
-| Apply Balanced, Silent, or Custom | Online, no command pending, state `Stopped`, or `Running` while the service answers |
+| Apply Balanced, Silent, or Custom | Online, no command pending, state `Stopped`, or `Running` while the service answers and its status says that it would take a change. Custom also needs another level than the ones known to be on, and one the service lists as allowed |
 | Apply Firmware or Fixed fan targets | Online, no command pending, state exactly `Stopped` |
 | Start Dynamic Cooling | Online, no command pending, state exactly `Stopped`, no Fixed profile in force, and the latest doctor report says `ThermalOwnershipReady` |
 | Stop Dynamic Cooling | Online, no command pending, state `Running`, `Faulted`, or `EmergencyHandoff` |
@@ -100,8 +102,45 @@ The GUI applies these preconditions before sending a request:
 
 Runtime Core rejects fan-profile applies unless its state is `Stopped`, and performance applies
 unless it is `Stopped` or `Running`. The UI offers each in the same states, so the mode and the
-levels can be changed while Dynamic runs, and the fans only once it is stopped. Thermal readiness
-in the GUI is only an early gate;
+levels can be changed while Dynamic runs, and the fans only once it is stopped.
+
+While Dynamic runs, a change of the mode can end it and lock fan control. So Runtime Core refuses one
+when the laptop is too warm for it, and says in every status (`PerformanceChange`) whether it would.
+The UI follows that answer and has no limit of its own:
+
+- **Too warm:** the three modes and Apply are locked, and a sentence names the chip, its temperature,
+  from when on it works, and the way out. It stands under the modes, or beside Apply while the levels
+  are open, and is the help text of what it locks. Levels that are open stay as chosen.
+- **Cannot tell:** they are locked too when the service cannot tell, when it is one that does not say,
+  when it says something this version does not know, and when the UI's own readings are older than
+  three seconds or missing.
+- **Levels that the service does not list** can be chosen but not applied. Today it lists every pair.
+
+Without an answer nothing is locked while Dynamic does not run. The last answer counts until the next
+one, half a second later. If the service refuses after all, the message says that the mode was not
+applied and why.
+
+While Dynamic is chosen and the doctor report keeps it from starting, two sentences above the locked
+button say what is missing and what to do, in both windows, and the button reads both out. The first
+line that fits counts:
+
+| Doctor report | What is said |
+| --- | --- |
+| None yet | It is still being checked |
+| `RazerHidAvailable` is no | The laptop's fan control can't be reached; restart Windows |
+| PawnIO is not installed | Dynamic needs it; install it from its maker, then restart Windows |
+| PawnIO is not safe for thermal ownership | Windows does not confirm that it is genuine; install it again |
+| A reason says that a chip's temperature "reached" a number | Too warm now, with the chip and its temperature; start once the laptop is cooler |
+| CPU temperature is not healthy | It can't be read right now; wait, then restart Windows |
+| GPU is not chosen, or its temperature is not healthy | The same for the graphics card |
+| `GpuThermalLimitsKnown` is no | The heat limits are not known; choose Firmware |
+| Anything else | Dynamic can't start right now; Diagnostics has the reason |
+
+"Firmware is on" is added to the advice for a laptop that is too warm only when the service confirmed
+it. Runtime Core's own reasons are on Diagnostics only. A start that Runtime Core refuses after it was
+pressed shows its reason as it is.
+
+Thermal readiness in the GUI is only an early gate;
 Runtime Core performs the authoritative qualification again before entering Manual mode.
 Fault and emergency status, stale sensors, blocked reasons, and backend errors remain
 visible rather than being hidden.
@@ -120,18 +159,40 @@ visible rather than being hidden.
   the full window, in the same color and height, with the steps to take. It names Stop Dynamic only
   after a fault in which the service would try the handover again. It does not scroll away.
 - **After an emergency, the only advice is to restart Windows.** The runtime refuses fan and
-  performance changes until its service restarts. The message says "Too hot" only when the runtime
+  performance changes until then, also after a new start of its service. The message says "Too hot" only when the runtime
   reported heat; lost readings and other safety stops are named as such. When the runtime could not
   verify the return to firmware Auto, the message says BladeControl cannot confirm who controls the
   fans.
+- **A fault that Stop can end is not called a lock.** A fault without an emergency lasts until a Stop
+  that works or a new start of the service. While the service would try the handover again, both
+  windows say "Press Stop Dynamic first", and "Thermal ownership ready" on Diagnostics says "Not now",
+  in red. Every other fault, and every emergency, is called "Locked".
+- **While the service does not answer, or nobody knows who controls the fans, nothing looks calm.** The
+  first line and the header are yellow then, and nothing on Diagnostics is called healthy. After a
+  fault the header keeps the fault's words and its red dot, also while the service does not answer.
+  While the fans are being read again they only say so, without yellow.
+- **A change says whether it changed anything.** "Silent was applied." stands for a change, and "Silent
+  was already on. Nothing was changed." for none. The same goes for Firmware and Fixed. These are the
+  app's own words, the same in both windows and for a screen reader.
+- **Stop does not claim to have stopped what was over.** After an emergency it says "Dynamic had
+  already ended. Nothing was changed.", and when the laptop takes the fans after a fault it says that.
+  Such news is neither a success nor an error, and goes away like a success.
 - **A failed command says what did not happen, what the laptop is on, and the runtime's reason word
   for word.** It is red, and stays above the sheet. The cooling choice returns to what the runtime reports. The
   small panel leaves the reason out; its "Why?" opens the full window, which has it.
-- **A change that ends Dynamic is an error too, although it was applied.** The new mode has to
-  qualify like a new session, so on a laptop that is too warm the service takes the change, hands the
-  fans back and locks. That can also come a second later, when the laptop is above the new mode's
+- **A change that ends Dynamic is an error too, although it was applied.** The service refuses one
+  that it knows to be too warm. But the new mode has to qualify like a new session, so if the laptop
+  does not qualify in it after all, the service has taken the change, hands the fans back and locks. That can also come a second later, when the laptop is above the new mode's
   limits. The message then says that Dynamic ended, with the service's reason, and the mode shown is
   the one the service says it left. This holds for as long as the message of the change stands.
+  After a change that changed nothing, a later end of Dynamic is not put down to it.
+- **Dynamic can also end without a lock.** If the laptop has just been paused, by a sleep for example,
+  the service ends Dynamic and locks nothing. If the laptop has the fans, the message of the change
+  says "Silent was applied, but Dynamic ended.", that nothing is locked, that Dynamic can be started
+  again, and that Diagnostics has the reason in its event list. The advice to start it goes once it
+  starts. If it is not confirmed that the laptop has the fans, that is a fault that Stop can end. When
+  a change failed and Dynamic ended without a lock, its message says "Dynamic ended." too. A Stop
+  pressed in either window is never put down to a change.
 - **An emergency or a fault leaves no older success on the panel.** Any other message that something
   worked goes with it.
 - **A message that only says something worked goes away by itself** after about eight seconds, in
@@ -186,9 +247,12 @@ Overclock is not listed. If Runtime Core reports it, or the two zones disagree, 
 is shown without substituting Balanced and Apply remains blocked until the user deliberately
 chooses a listed mode and levels. Apply is available while Runtime Core is `Stopped` or `Running`.
 
-While Dynamic runs, a change leaves it running. From the request until the app has read the laptop
+While Dynamic runs, a change leaves it running, and is locked while the service would refuse it (see
+Safety gating). From the request until the app has read the laptop
 again, no mode has a tick and the GPU's limit is "not known". After it the mark is the limit Runtime
-Core uses, which is the stricter of old and new until it has confirmed higher ones.
+Core uses. After a change made here to Balanced, or to Custom with the GPU on Medium or High, the limits
+the driver reports count at once. After any other change, and one from outside, it is the stricter of
+old and new until higher ones are confirmed (see [safety-model.md](safety-model.md)).
 
 ### Cooling
 
@@ -208,7 +272,9 @@ whether they are in use. While Dynamic runs the lines are thick, two rows say fr
 run at full speed and where the laptop takes over, and a dot marks what is asked for now. The speed,
 the dot and the sentence come from the service's latest `ThermalDecision` event; without one that is
 less than three seconds old there is no dot. In every other state the lines are thin and the rows are
-gone. With Fixed in use a flat line shows the speed that ignores the temperature.
+gone. With Fixed in use a flat line shows the speed that ignores the temperature, or two lines when the
+fans have two speeds. The sentence above it, the fan target in the panel, the chart of the fan target and
+Diagnostics then name both.
 
 **Curve points** opens the table, also after an emergency and without the service. The editor in it
 loads Runtime Core's immutable `default` CPU/GPU document as soon as the service answers, whatever
@@ -273,11 +339,22 @@ expanded. **Refresh diagnostics** explicitly runs fresh provider qualification a
 full firmware diagnostic snapshot; ordinary monitoring never runs that heavyweight read.
 **Copy diagnostics** creates a text snapshot. There is no hardware-write console.
 
+The service's watchdog looks when the service starts and every five seconds while Dynamic runs, and at no
+other time. While Dynamic runs it has to see both fans in Manual, so "Known Auto: No" is no bad news then.
+What it saw before the session, or before the service fell silent, is called "Last watchdog fan mode" and
+says when that was.
+
 While Runtime State is Stopped, the watchdog, telemetry, and scheduler rows describe the finished
 session rather than a current fault: they are called "Last watchdog fan mode", "Last session
 telemetry", and "Last session scheduler" and shown muted, so a Balanced+Manual watchdog reading,
 stale thermal telemetry, or a degraded scheduler count left over from a successful stop is not
-mistaken for a live problem. Provider-only GUI monitoring telemetry is a separate, genuinely live
+mistaken for a live problem. The telemetry row says "Healthy" only while Dynamic starts, runs or
+stops, the service answers and the readings are at most three seconds old. Otherwise it says "Old
+readings", "Not known" (the service does not answer) or "Session over". Scheduler health says
+"Healthy" only while Dynamic runs, under the same conditions, and otherwise keeps what was counted
+without the word. Any other word of the service, such as "Stale", stays. In an emergency or a fault
+"Thermal ownership ready" says "Locked", whatever the sensors allow, "Not now" in a fault that Stop can
+end, and "Not known" while the service does not answer. Provider-only GUI monitoring telemetry is a separate, genuinely live
 reading and is called "Monitoring".
 
 ## Compact control panel
@@ -289,6 +366,12 @@ scrolls; the first line, the row that applies something and the bottom line stay
 Placement is computed in physical pixels from the per-monitor effective DPI, so
 it is DPI- and multi-monitor-aware. It is hidden from the taskbar, Escape hides it, and the
 header is drag-movable.
+
+Under the name, as at the top right of the full window, stands who controls the fans: "Firmware · the
+laptop decides", "Fixed · 3,500 RPM" (or both speeds), "Fixed may still be on", "Reading who controls the
+fans", or "Not known who controls the fans". The last is also said
+whenever the service does not answer. While Dynamic runs, starts or stops, and after an emergency or a
+fault, the panel names the state in a few words and the full window by its name.
 
 It shows the BladeControl identity, Runtime Online/Offline, temperature, power and load of CPU
 and GPU, and the fan target that was asked for. Readings that are too old are grey, with the time
@@ -313,7 +396,7 @@ place below the part that scrolls, so nothing can cover them.
 
 Performance offers Balanced, Silent, and Custom. Balanced and Silent apply immediately
 through one typed request; Custom shows the CPU and GPU levels that
-[Runtime Core accepts](#performance) and requires an explicit Apply. Undo takes back a Custom that was not applied. Every apply is single-flight,
+[Runtime Core accepts](#performance) and requires an explicit Apply, which is locked while these levels are already on. Undo takes back a Custom that was not applied. Every apply is single-flight,
 permitted while Runtime State is Stopped or Running, never retried automatically, followed by an authoritative refresh, and — on failure — reverted to the
 state Runtime Core actually reports.
 

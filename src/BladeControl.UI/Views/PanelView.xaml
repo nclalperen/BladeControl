@@ -71,8 +71,20 @@
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="Fan target" Style="{StaticResource CompactCaptionTextStyle}" />
                         </StackPanel>
-                        <TextBlock Text="{Binding FanValue}" Style="{StaticResource CompactMetricTextStyle}"
-                                   Foreground="{Binding FanTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
+                        <TextBlock Text="{Binding FanValue}"
+                                   Foreground="{Binding FanTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}">
+                            <TextBlock.Style>
+                                <!-- Two speeds have to fit where one does, at the same height. -->
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource CompactMetricTextStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasTwoFanValues}" Value="True">
+                                            <Setter Property="FontSize" Value="14" />
+                                            <Setter Property="Margin" Value="0,5,0,0" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </StackPanel>
                     <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding FanCaption}"
                                Style="{StaticResource CompactCaptionTextStyle}" />
@@ -148,16 +160,19 @@
                                                Style="{StaticResource SegmentToggleStyle}"
                                                IsChecked="{Binding IsBalancedSelected, Mode=OneWay}"
                                                controls:Choice.Mark="{Binding BalancedMark}"
+                                               controls:Choice.LockedHelp="{Binding ModeLockedHelp}"
                                                Command="{Binding SelectBalancedCommand}" />
                         <controls:ChoiceButton Content="Silent" GroupName="PerformanceMode"
                                                Style="{StaticResource SegmentToggleStyle}"
                                                IsChecked="{Binding IsSilentSelected, Mode=OneWay}"
                                                controls:Choice.Mark="{Binding SilentMark}"
+                                               controls:Choice.LockedHelp="{Binding ModeLockedHelp}"
                                                Command="{Binding SelectSilentCommand}" />
                         <controls:ChoiceButton x:Name="CustomChoice" Content="Custom" GroupName="PerformanceMode"
                                                Style="{StaticResource SegmentToggleStyle}"
                                                IsChecked="{Binding IsCustomSelected, Mode=OneWay}"
                                                controls:Choice.Mark="{Binding CustomMark}"
+                                               controls:Choice.LockedHelp="{Binding ModeLockedHelp}"
                                                Command="{Binding SelectCustomCommand}" />
                     </UniformGrid>
                 </Border>
@@ -423,6 +438,18 @@
                 </StackPanel>
             </Border>
 
+            <!-- What Dynamic is missing, and what to do. Read out in this order. -->
+            <StackPanel Margin="0,6,0,0"
+                        Visibility="{Binding HasWhyNotDynamic, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock Text="{Binding WhyNotDynamic.Sentence}"
+                           Style="{StaticResource CompactCaptionTextStyle}"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="{Binding WhyNotDynamic.WhatToDo}"
+                           Margin="{StaticResource ValueCaptionMargin}"
+                           Style="{StaticResource CompactCaptionTextStyle}"
+                           Visibility="{Binding HasWhatToDoForDynamic, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            </StackPanel>
+
             <Grid Margin="0,6,0,0"
                   Visibility="{Binding HasApplyRow, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <Grid.ColumnDefinitions>
@@ -440,6 +467,7 @@
                 <Button Grid.Column="2" Content="Apply" VerticalAlignment="Center"
                         controls:FocusKeeper.Home="{Binding ElementName=CustomChoice}"
                         Command="{Binding ApplyCustomCommand}"
+                        AutomationProperties.HelpText="{Binding ApplyNote, TargetNullValue=''}"
                         Style="{StaticResource CompactPrimaryButtonStyle}"
                         Visibility="{Binding IsLevelsOpen, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <Button Grid.Column="2" Content="Apply Fixed" VerticalAlignment="Center"
@@ -450,6 +478,7 @@
                 <Button x:Name="StartDynamic" Grid.Column="2" Content="Start Dynamic Cooling" VerticalAlignment="Center"
                         controls:FocusKeeper.Home="{Binding ElementName=DynamicChoice}"
                         Command="{Binding StartDynamicCommand}"
+                        AutomationProperties.HelpText="{Binding DynamicBlockedReason, TargetNullValue=''}"
                         Style="{StaticResource CompactPrimaryButtonStyle}"
                         Visibility="{Binding IsDynamicOpen, Converter={StaticResource BooleanToVisibilityConverter}}" />
             </Grid>

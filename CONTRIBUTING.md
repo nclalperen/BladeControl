@@ -4,9 +4,27 @@ BladeControl drives cooling hardware on a laptop. A bug here can mean sustained 
 temperatures, not a wrong pixel. That single fact shapes every rule below.
 
 BladeControl is licensed under the **GNU General Public License, version 3 or later**
-([LICENSE](LICENSE)). There is no contributor agreement today. Under
-[GitHub's terms](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#6-contributions-under-repository-license),
-what you contribute to this repository is licensed under the same terms as the repository.
+([LICENSE](LICENSE)), with an
+[additional permission](THIRD-PARTY-NOTICES.md#additional-permission-under-gnu-gpl-version-3-section-7)
+to ship it together with six of Microsoft's .NET runtime files.
+
+## Licence of contributions and sign-off
+
+What you contribute comes under the same terms: GPL-3.0-or-later, with the same additional
+permission. You keep the copyright in your work, and there is no contributor agreement to sign.
+
+Instead, every commit you contribute needs a sign-off. With it you certify the
+[Developer Certificate of Origin 1.1](https://developercertificate.org/): in short, that you wrote
+the change or otherwise have the right to submit it under this licence. Please read the full text;
+it is short. `git commit -s` adds the line, from the name and e-mail address in your git settings:
+
+```
+Signed-off-by: Your Name <you@example.com>
+```
+
+The sign-off stays public in the project's history, with the name and address in it. If you forgot
+it, `git commit --amend -s` adds it to your last commit, and `git rebase --signoff <base>` to all
+commits of your branch since `<base>`.
 
 ## Ground rules
 
@@ -80,6 +98,8 @@ duplicate.
 
 ## Pull requests
 
+- Sign off every commit (`git commit -s`), as described
+  [above](#licence-of-contributions-and-sign-off).
 - One concern per pull request. A packaging change and a protocol change do not belong together.
 - Say what you verified and how. If you tested on hardware, say which model and what you
   observed. If you did not, say that — it is useful information, not an admission.

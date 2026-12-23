@@ -120,10 +120,9 @@ public sealed class SmallPanelTests
         using var panel = new CompactControlViewModel(shell);
         panel.SelectDynamicCommand.Execute(null);
 
-        Assert.AreEqual(LongReason, panel.DynamicBlockedReason);
         Assert.AreEqual(
-            "Dynamic can't start here. Diagnostics has the reason.",
-            panel.ApplyNote);
+            "Dynamic can't start right now. Diagnostics has the reason.",
+            panel.DynamicBlockedReason);
     }
 
     [TestMethod]

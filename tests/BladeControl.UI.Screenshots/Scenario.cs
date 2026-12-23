@@ -65,6 +65,9 @@ internal sealed record Scenario(
     /// <summary>The button that must be there to apply what is open in the small panel.</summary>
     public string? Applies { get; init; }
 
+    /// <summary>What keeps Dynamic from starting and what to do, below each other in both windows.</summary>
+    public (string Missing, string ToDo)? SaysWhyNot { get; init; }
+
     /// <summary>The height of the small panel on a screen that has no room for all of it.</summary>
     public double? PanelHeight { get; init; }
 
@@ -73,6 +76,25 @@ internal sealed record Scenario(
 
     /// <summary>The temperatures the service reads. Null for one it cannot read.</summary>
     public (double? Cpu, double? Gpu) Temperatures { get; init; } = (61.5, 52.0);
+
+    /// <summary>What it reads after <see cref="Panel"/>. Null for the same as before.</summary>
+    public (double? Cpu, double? Gpu)? HeatsUpTo { get; init; }
+
+    /// <summary>The CPU temperature that the small panel must show, or null for any.</summary>
+    public double? ShowsCpu { get; init; }
+
+    /// <summary>
+    /// What the service says of a change of the mode, or null for what follows from the temperatures.
+    /// </summary>
+    public PerformanceChangeVerdict? Verdict { get; init; }
+
+    /// <summary>
+    /// Pictures one opened row of the event list, and Diagnostics at 150 and at 200 % as well.
+    /// </summary>
+    public bool OpensAnEvent { get; init; }
+
+    /// <summary>A service from before it said whether it would take a change of the mode.</summary>
+    public bool IsOldService { get; init; }
 
     /// <summary>Whether the last two minutes must be in the small panel, or must not. Null for either.</summary>
     public bool? HasGraph { get; init; }
@@ -138,7 +160,8 @@ internal sealed record Scenario(
             AlsoSmallest = true,
             AlsoBetween = true,
             AlsoScaled = true,
-            AlsoKeyboard = true
+            AlsoKeyboard = true,
+            OpensAnEvent = true
         },
         new(
             "dynamic-silent",
@@ -210,6 +233,7 @@ internal sealed record Scenario(
             null,
             [])
         {
+            IsOldService = true,
             HasGraph = true
         },
         new(
@@ -280,10 +304,17 @@ internal sealed record Scenario(
         },
         new("dynamic-ended-by-change", SetDynamic, null, ["Fans"])
         {
-            Temperatures = (91.0, 74.0),
+            Temperatures = (84.0, 74.0),
+            HeatsUpTo = (91.0, 74.0),
+            ShowsCpu = 91.0,
             Panel = (fake, panel) => ChangeToSilent(fake, panel, () =>
             {
-                SetEmergency(fake, "EmergencyHandoff", TooWarm);
+                // The app sees the reading that ends Dynamic before it hears of the end.
+                ToolClock.Advance(TimeSpan.FromSeconds(0.5));
+                fake.TelemetrySample = RuntimeUiSampleData.Telemetry(91.0, 74.0, timestamp: fake.Now);
+                fake.Status = fake.Status with { LatestAuthoritativeTelemetry = fake.TelemetrySample };
+                Pump.Wait(panel.Connection.PollOnceAsync(CancellationToken.None));
+                SetEmergency(fake, "EmergencyHandoff", TooWarm, secondsAgo: 0);
                 fake.Status = fake.Status with
                 {
                     GpuLimits = null,
@@ -295,6 +326,109 @@ internal sealed record Scenario(
                 fake.RejectReadsWith = "Runtime read rejected during the EmergencyHandoff transition.";
             }),
             HasMessage = true
+        },
+
+        // After a pause of the laptop Dynamic can end without a lock: with a change that was taken,
+        // with one that was refused, and in a fault that Stop can end, with a change and without.
+        new("dynamic-ended-without-lock", SetDynamic, null, ["Fans", "Diagnostics"])
+        {
+            Panel = (fake, panel) => ChangeToSilent(fake, panel, () =>
+                fake.EndWithoutLock(laptopHasTheFans: true, NoLimits)),
+            HasMessage = true,
+            AlsoSmallest = true
+        },
+        new("dynamic-ended-by-refused-change", SetDynamic, null, ["Fans"])
+        {
+            Panel = (fake, panel) =>
+            {
+                fake.RejectCommandsWith = "The firmware did not confirm the change.";
+                ChangeToSilent(fake, panel, () =>
+                    fake.EndWithoutLock(laptopHasTheFans: true, NoLimits));
+                fake.RejectCommandsWith = null;
+            },
+            HasMessage = true
+        },
+        new("fault-nothing-locked-by-change", SetDynamic, null, ["Monitoring"])
+        {
+            Panel = (fake, panel) => ChangeToSilent(fake, panel, () =>
+                fake.EndWithoutLock(laptopHasTheFans: false, NoLimits)),
+            HasMessage = true
+        },
+        new(
+            "fault-nothing-locked",
+            SetDynamic,
+            (fake, _) => fake.EndWithoutLock(laptopHasTheFans: false, NoLimits),
+            ["Fans", "Diagnostics"])
+        {
+            HasMessage = false,
+            AlsoSmallest = true
+        },
+
+        // The service would not take a change of the mode now: too warm, no reading to go by, too
+        // warm with a level already chosen, and too warm only by the time it was asked.
+        new("change-too-warm", fake => SetDynamic(fake, 5000), null, ["Fans"])
+        {
+            Temperatures = (70.0, 78.0),
+            Decision = RuntimeUiSampleData.Decision(3800, 5000, 5000, 5000, "Gpu"),
+            AlsoSmallest = true
+        },
+        new("change-too-warm-both", fake => SetDynamic(fake, 5000), null, ["Fans"])
+        {
+            Temperatures = (92.3, 88.4),
+            Decision = RuntimeUiSampleData.Decision(5000, 5000, 5000, 5000, "Equal"),
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+
+        // It cooled down a moment ago, and the service waits some seconds before it says yes.
+        new("change-too-warm-a-moment-ago", fake => SetDynamic(fake, 4400), null, ["Fans"])
+        {
+            Temperatures = (66.0, 74.2),
+            Decision = RuntimeUiSampleData.Decision(3800, 4400, 4400, 4400, "Gpu"),
+            Verdict = RuntimeUiSampleData.ChangeTooWarm(new WarmChip("GPU", 74.2, 75)),
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+        new("change-cannot-tell", SetDynamic, null, ["Fans"])
+        {
+            Temperatures = (null, 52.0),
+            Decision = NoDemand with
+            {
+                Reason = "Required telemetry failure 1/2: CPU Package temperature is unavailable: " +
+                    "no sample."
+            },
+            AlsoSmallest = true
+        },
+        new(
+            "change-too-warm-custom-open",
+            fake =>
+            {
+                SetDynamicInCustom(fake);
+                fake.Status = fake.Status with { CurrentEffectiveFanTargetRpm = 5000 };
+            },
+            null,
+            ["Fans"])
+        {
+            Temperatures = (92.0, 76.0),
+            Decision = RuntimeUiSampleData.Decision(5000, 5000, 5000, 5000, "Equal"),
+            Panel = (_, panel) => panel.Performance.SelectedCpuLevel = "High",
+            Applies = "Apply",
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+        new("change-refused-too-warm", fake => SetDynamic(fake, 4400), null, ["Fans"])
+        {
+            Temperatures = (66.0, 74.0),
+            HeatsUpTo = (66.0, 75.4),
+            Decision = RuntimeUiSampleData.Decision(3800, 4400, 4400, 4400, "Gpu"),
+            Panel = (fake, panel) => ChangeToSilent(fake, panel, () =>
+                fake.Status = fake.Status with
+                {
+                    PerformanceChange =
+                        RuntimeUiSampleData.ChangeTooWarm(new WarmChip("GPU", 75.4, 75))
+                }),
+            HasMessage = true,
+            AlsoSmallest = true
         },
         new(
             "emergency-no-readings",
@@ -347,6 +481,38 @@ internal sealed record Scenario(
                 fake.Status = fake.Status with { StopWouldHandOver = true };
             },
             ["Monitoring"]),
+
+        // Stop pressed when Dynamic is over already, and when the laptop takes the fans after all.
+        new(
+            "emergency-stop-pressed",
+            SetDynamic,
+            (fake, _) =>
+            {
+                SetEmergency(fake, "EmergencyHandoff", Heat);
+                fake.Status = fake.Status with { PerformanceAfterEmergency = fake.PerformanceState };
+            },
+            [])
+        {
+            Panel = (_, panel) => Press(panel.StopDynamicCommand),
+            HasMessage = true
+        },
+        new(
+            "emergency-unconfirmed-stopped",
+            SetDynamic,
+            (fake, _) =>
+            {
+                SetEmergency(
+                    fake,
+                    "Faulted",
+                    "Emergency handoff to firmware Auto failed: the watchdog could not confirm Auto.");
+                fake.Status = fake.Status with { StopWouldHandOver = true };
+                fake.RejectReadsWith = "Runtime host initialization failed.";
+            },
+            [])
+        {
+            Panel = (_, panel) => Press(panel.StopDynamicCommand),
+            HasMessage = true
+        },
         new(
             "performance-failed",
             fake => SetPerformance(fake, "Balanced"),
@@ -422,9 +588,10 @@ internal sealed record Scenario(
             AlsoSmallest = true
         },
         new("never-connected", fake => fake.IsOnline = false, null, ["Fans", "Diagnostics"]),
-        new("service-starting", fake => fake.IsOnline = false, null, ["Fans", "Diagnostics"])
+        new("service-starting", fake => fake.IsOnline = false, null, AllPages)
         {
-            JustStarted = true
+            JustStarted = true,
+            AlsoSmallest = true
         },
         new("fans-not-known", null, RejectReads, ["Fans", "Diagnostics"]) { Later = TooOld },
         new("fixed-not-known", SetFixed, RejectReads, ["Fans", "Diagnostics"]) { Later = TooOld },
@@ -504,6 +671,15 @@ internal sealed record Scenario(
             HasMessage = true,
             HasGraph = true
         },
+        new("silent-pressed-again", fake => SetPerformance(fake, "Silent"), null, [])
+        {
+            Panel = (_, panel) =>
+            {
+                panel.SelectSilentCommand.Execute(null);
+                WaitFor(panel.ApplyCustomCommand);
+            },
+            HasMessage = true
+        },
         new("fixed-applied", null, null, []) { Panel = ApplyFixed, HasMessage = true, HasGraph = false },
         new("fixed-applied-message-over", null, null, [])
         {
@@ -581,7 +757,7 @@ internal sealed record Scenario(
             },
             Applies = "Apply"
         },
-        new("mix-two-speeds-refused", SetTwoSpeeds, null, ["Fans"])
+        new("mix-two-speeds-refused", SetTwoSpeeds, null, ["Fans", "Monitoring", "Diagnostics"])
         {
             Panel = RefuseFixed,
             Applies = "Apply Fixed"
@@ -629,6 +805,54 @@ internal sealed record Scenario(
             },
             Applies = "Start Dynamic Cooling"
         },
+        // Dynamic was chosen, but something is missing.
+        new("dynamic-no-pawnio", fake => fake.Doctor = RuntimeUiSampleData.DoctorWithoutPawnIo, null, ["Fans"])
+        {
+            Temperatures = (null, 52.0),
+            Panel = ChooseDynamic,
+            Applies = "Start Dynamic Cooling",
+            SaysWhyNot = (
+                "Dynamic needs the driver PawnIO to read the processor's temperature. It is not installed.",
+                "Install PawnIO from its maker, then restart Windows."),
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+        new(
+            "dynamic-pawnio-not-trusted",
+            fake => fake.Doctor = RuntimeUiSampleData.DoctorWithUntrustedPawnIo,
+            null,
+            ["Fans"])
+        {
+            Temperatures = (null, 52.0),
+            Panel = ChooseDynamic,
+            Applies = "Start Dynamic Cooling",
+            SaysWhyNot = (
+                "Windows does not confirm that the installed PawnIO driver is genuine.",
+                "Install PawnIO again from its maker. Diagnostics has the details."),
+            AlsoSmallest = true
+        },
+        new(
+            "dynamic-limits-not-known",
+            fake => fake.Doctor = RuntimeUiSampleData.DoctorWithoutLimits,
+            null,
+            ["Fans"])
+        {
+            Panel = ChooseDynamic,
+            Applies = "Start Dynamic Cooling",
+            SaysWhyNot = (
+                "BladeControl does not know this graphics card's heat limits, so it can't protect it.",
+                "Choose Firmware. It works without them."),
+            AlsoSmallest = true
+        },
+        new("dynamic-too-warm-to-start", fake => fake.Doctor = RuntimeUiSampleData.DoctorTooWarm, null, [])
+        {
+            Temperatures = (92.3, 88.4),
+            Panel = ChooseDynamic,
+            Applies = "Start Dynamic Cooling",
+            SaysWhyNot = (
+                $"It is too warm to start Dynamic now: CPU {92.3:0.#} °C, GPU {88.4:0.#} °C.",
+                "Firmware is on. Start Dynamic once the laptop is cooler.")
+        },
         new("low-fixed-refused-again", null, null, [])
         {
             Panel = (fake, panel) =>
@@ -674,6 +898,9 @@ internal sealed record Scenario(
         panel.SelectDynamicCommand.Execute(null);
         Press(panel.StartDynamicCommand);
     }
+
+    private static void ChooseDynamic(FakeRuntimeUiClient fake, CompactControlViewModel panel) =>
+        panel.SelectDynamicCommand.Execute(null);
 
     private static void ApplyFixed(FakeRuntimeUiClient fake, CompactControlViewModel panel)
     {
@@ -749,6 +976,11 @@ internal sealed record Scenario(
         "Emergency handoff to Silent + Auto completed: Performance mode changed from Balanced to " +
             "Silent, and the new state does not qualify for thermal ownership: CPU Package " +
             "temperature reached 91.0 C.";
+
+    private const string NoLimits =
+        "Performance mode changed from Balanced to Silent, and the new state does not qualify for " +
+            "thermal ownership: GPU thermal limits could not be established, so no GPU safety " +
+            "thresholds exist: the driver reported no limits.";
 
     private const string NoReadings =
         "Emergency firmware handoff required: CPU Package temperature is stale (age 3.2 s, " +
@@ -828,6 +1060,8 @@ internal sealed record Scenario(
             CurrentProfile = null,
             CurrentEffectiveFanTargetRpm = null,
             LastFailureReason = "The watchdog could not confirm that the laptop has the fans.",
+            PerformanceChange = null,
+            TelemetryHealth = RuntimeUiSampleData.StaleTelemetry,
             StopWouldHandOver = stopWouldHandOver
         };
         fake.RejectReadsWith = "Runtime host initialization failed.";
@@ -835,20 +1069,39 @@ internal sealed record Scenario(
 
     private static void SetDynamic(FakeRuntimeUiClient fake) => SetDynamic(fake, 3400);
 
-    private static void SetDynamic(FakeRuntimeUiClient fake, int target) =>
+    private static void SetDynamic(FakeRuntimeUiClient fake, int target)
+    {
+        SchedulerMetrics cycles =
+            RuntimeUiSampleData.Scheduler(360, 0, 500, 370, 390, recentWindowSize: 120);
         fake.Status = fake.Status with
         {
             State = "Running",
             SessionId = Guid.Parse("00000000-0000-0000-0000-000000000001"),
-            StartTimestamp = DateTimeOffset.UtcNow.AddMinutes(-3),
+            StartTimestamp = fake.Now.AddMinutes(-3),
+            LastRazerWatchdogState =
+                RuntimeUiSampleData.Watchdog(isAuto: false, fake.PerformanceState.Mode.Zone1PerformanceMode),
+            LastRazerWatchdogObservedAt = fake.Now,
             CurrentProfile = "Thermal/default",
             CurrentEffectiveFanTargetRpm = target,
-            Scheduler = RuntimeUiSampleData.Scheduler(360, 0, 500, 370, 390),
+            Scheduler = cycles,
+            SchedulerHealth = RuntimeUiSampleData.SchedulerHealth(cycles),
             GpuLimits = RuntimeUiSampleData.GpuLimits,
+            PerformanceChange = RuntimeUiSampleData.ChangeAllowed,
             StopWouldHandOver = true
         };
+    }
 
-    private static void SetEmergency(FakeRuntimeUiClient fake, string state, string reason)
+    /// <param name="fake">The service.</param>
+    /// <param name="state">The state it ends in.</param>
+    /// <param name="reason">What the service says of it.</param>
+    /// <param name="secondsAgo">
+    /// Half a minute, so that the charts show what came before and after.
+    /// </param>
+    private static void SetEmergency(
+        FakeRuntimeUiClient fake,
+        string state,
+        string reason,
+        double secondsAgo = 30)
     {
         fake.Status = fake.Status with
         {
@@ -857,10 +1110,10 @@ internal sealed record Scenario(
             CurrentEffectiveFanTargetRpm = null,
             EmergencyStatus = reason,
             LastFailureReason = reason,
+            PerformanceChange = null,
+            TelemetryHealth = RuntimeUiSampleData.StaleTelemetry,
             StopWouldHandOver = false
         };
-
-        // Half a minute ago, so that the charts show what came before and after.
-        fake.Append("EmergencyHandoff", reason, DateTimeOffset.UtcNow.AddSeconds(-30));
+        fake.Append("EmergencyHandoff", reason, fake.Now.AddSeconds(-secondsAgo));
     }
 }

@@ -348,7 +348,6 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// Why the runtime is locked, so that a later handover can still name the cause.
     /// </summary>
     private string? _emergencyReason;
-    private long _eventSequence;
     private int? _currentTarget;
     private string? _currentProfile;
     private ThermalMachineState? _standaloneManualOriginal;
@@ -1027,6 +1026,10 @@ public sealed class BladeRuntime : IAsyncDisposable
         {
             lock (_sync)
             {
+                // Some events are added without waiting for the operation gate, so the count and
+                // the list have to come from one moment.
+                (long totalEventCount, IReadOnlyList<RuntimeEvent> recentEvents) =
+                    _events.Snapshot();
                 return new RuntimeStatus(
                     _state,
                     _sessionId,
@@ -1054,10 +1057,10 @@ public sealed class BladeRuntime : IAsyncDisposable
                     DurationStatistics.From(_cpuAcquisitionWindow),
                     DurationStatistics.From(_gpuAcquisitionWindow),
                     _watchdogCoalescedCount,
-                    _events.TotalCount,
+                    totalEventCount,
                     _controller?.Decisions.Count ?? 0,
                     _controller?.Trace.Count ?? 0,
-                    _events.Snapshot())
+                    recentEvents)
                 {
                     PerformanceApplyCount = _performanceApplyCount,
                     StateAfterEmergency = _state == RuntimeState.EmergencyHandoff
@@ -2291,8 +2294,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </summary>
     /// <remarks>
     /// A discovery that does not qualify hands off like any other. One that finds limits while the
-    /// machine is too hot to <i>start</i> a session does not: the running ladder is already
-    /// answering that heat, under the stricter limits, and confirmation simply waits. If the
+    /// machine is too hot to <i>start</i> a session does not, and it counts: the running ladder is
+    /// already answering that heat, and it says nothing against the limits. Without two sound
+    /// temperatures nothing relaxes, and confirmation waits for the next look. If the
     /// ladder already uses the limits that were found, there is nothing to wait for. One that
     /// finds none, but is forgiven by <see cref="JudgeLook"/>, changes nothing: the limits in
     /// force stay, which are no higher than those reported, and the report still waits for one
@@ -2351,7 +2355,8 @@ public sealed class BladeRuntime : IAsyncDisposable
             return true;
         }
 
-        bool mayAdopt = look.ThermalOwnershipReady || discovered == _sessionGpuLimits;
+        bool mayAdopt = (OnlyReadingsFail(look) && HasSoundTemperatures(look)) ||
+            discovered == _sessionGpuLimits;
         if (!mayAdopt || discovered != _unconfirmedGpuLimits)
         {
             TightenGpuLimits(discovered);
@@ -3202,9 +3207,7 @@ public sealed class BladeRuntime : IAsyncDisposable
 
     private void AddEvent(Func<long, DateTimeOffset, RuntimeEvent> factory)
     {
-        long sequence = Interlocked.Increment(ref _eventSequence);
-        RuntimeEvent item = factory(sequence, _clock.UtcNow);
-        _events.Add(item);
+        RuntimeEvent item = _events.Add(sequence => factory(sequence, _clock.UtcNow));
         Action<RuntimeEvent>? handlers = EventPublished;
         if (handlers is null)
         {

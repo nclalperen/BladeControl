@@ -139,6 +139,9 @@ public sealed class TelemetryHistory
     public const string CpuTemperatureKey = "cpu-temperature";
     public const string GpuTemperatureKey = "gpu-temperature";
     public const string FanTargetKey = "fan-target";
+
+    /// <summary>The lower one of two Fixed speeds. Without two there are only gaps in it.</summary>
+    public const string LowerFanTargetKey = "lower-fan-target";
     public const string CpuPowerKey = "cpu-power";
     public const string GpuPowerKey = "gpu-power";
     public const string CpuLoadKey = "cpu-load";
@@ -159,6 +162,7 @@ public sealed class TelemetryHistory
             [CpuTemperatureKey] = new(CpuTemperatureKey, "CPU package", "°C", capacity),
             [GpuTemperatureKey] = new(GpuTemperatureKey, "GPU", "°C", capacity),
             [FanTargetKey] = new(FanTargetKey, "Fan target", "RPM", capacity),
+            [LowerFanTargetKey] = new(LowerFanTargetKey, "Lower fan target", "RPM", capacity),
             [CpuPowerKey] = new(CpuPowerKey, "CPU package power", "W", capacity),
             [GpuPowerKey] = new(GpuPowerKey, "GPU power", "W", capacity),
             [CpuLoadKey] = new(CpuLoadKey, "CPU utilization", "%", capacity),
@@ -189,7 +193,13 @@ public sealed class TelemetryHistory
     /// Records one telemetry sample plus the fan target the runtime reported alongside it.
     /// Duplicate timestamps are ignored so a repeated status poll cannot inflate history.
     /// </summary>
-    public bool Append(ThermalTelemetrySampleDto sample, int? effectiveFanTargetRpm)
+    /// <param name="sample">What was measured.</param>
+    /// <param name="effectiveFanTargetRpm">The target, and the higher one of two.</param>
+    /// <param name="lowerFanTargetRpm">The other fan's target, only when it is a lower one.</param>
+    public bool Append(
+        ThermalTelemetrySampleDto sample,
+        int? effectiveFanTargetRpm,
+        int? lowerFanTargetRpm = null)
     {
         ArgumentNullException.ThrowIfNull(sample);
         // A restarted or delayed producer can briefly deliver a sample older than the
@@ -207,6 +217,7 @@ public sealed class TelemetryHistory
             sample.Timestamp,
             Reading(sample.GpuTemperatureCelsius));
         _series[FanTargetKey].Append(sample.Timestamp, effectiveFanTargetRpm);
+        _series[LowerFanTargetKey].Append(sample.Timestamp, lowerFanTargetRpm);
         _series[CpuPowerKey].Append(sample.Timestamp, Reading(sample.CpuPackagePowerWatts));
         _series[GpuPowerKey].Append(sample.Timestamp, Reading(sample.GpuPowerWatts));
         _series[CpuLoadKey].Append(sample.Timestamp, Reading(sample.CpuTotalLoadPercent));

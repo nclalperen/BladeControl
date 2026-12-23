@@ -71,8 +71,9 @@ and already-shipped installers start warning.
   service with OIDC federation so no long-lived secret exists at all.
 - **Gate on a protected environment.** Release signing should require an environment with
   required reviewers, so a compromised workflow file cannot sign on its own.
-- **Signing runs only on tag builds.** Pull-request workflows must never have access to signing
-  credentials — a fork's pull request must not be able to reach them.
+- **Signing belongs in the release build that is started by hand**, before its files are checked and
+  tested. A tag builds nothing; it takes the files of that build. Pull-request workflows must never
+  have access to signing credentials — a fork's pull request must not be able to reach them.
 - **Log nothing.** No `/v`-style verbose signtool output into public build logs, no echoing of
   environment variables.
 

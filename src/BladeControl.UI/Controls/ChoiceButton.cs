@@ -55,6 +55,15 @@ public sealed class ChoiceButton : RadioButton
             ? owner.IsChecked == true
             : Choice.GetMark(owner) is ChoiceMark.InUse;
 
+        // The style says there whether it is in use. A lock comes after that, and does not replace it.
+        protected override string GetHelpTextCore()
+        {
+            string help = base.GetHelpTextCore();
+            return Choice.GetLockedHelp(owner) is not { Length: > 0 } locked ? help
+                : help.Length == 0 ? locked
+                : $"{help}. {locked}";
+        }
+
         IRawElementProviderSimple? ISelectionItemProvider.SelectionContainer => null;
 
         void ISelectionItemProvider.Select()

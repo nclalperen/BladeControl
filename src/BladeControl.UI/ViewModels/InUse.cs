@@ -71,11 +71,36 @@ public static class InUse
         (connection.IsFixedInForce && connection.IsReadingFans && !IsFixedDoubtful(connection));
 
     /// <summary>
+    /// The app has just changed something and read the fans, but not yet the status that says what
+    /// was asked of them. That the two do not fit is no reason for alarm then.
+    /// </summary>
+    /// <param name="connection">What is known.</param>
+    /// <param name="isChanging">A change of the app is not over yet, reading the laptop included.</param>
+    public static bool IsSettling(RuntimeConnection connection, bool isChanging)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return isChanging && connection.ServiceAnswers && connection.KnownState is not null;
+    }
+
+    /// <summary>
     /// Whether the fan target the service reported may be shown as the one in force. Never while
     /// the first line says that nobody knows who controls the fans.
     /// </summary>
     public static bool HasCurrentTarget(RuntimeConnection connection) =>
         Cooling(connection) == CoolingMode.DynamicCurve || NamesFixed(connection);
+
+    /// <summary>
+    /// The fan target in force, or both when the fans have two, and an em dash without one. The
+    /// service's status has the higher one only.
+    /// </summary>
+    public static string Target(RuntimeConnection connection) =>
+        !HasCurrentTarget(connection) ? Display.Unavailable
+        : connection.FixedTargetsInForce is { } fixedAt ? Display.Rpm(fixedAt.Fan1, fixedAt.Fan2)
+        : Display.Rpm(connection.Status?.CurrentEffectiveFanTargetRpm);
+
+    /// <summary>A Fixed is in force that holds the two fans at different speeds.</summary>
+    public static bool IsFixedAtTwoSpeeds(RuntimeConnection connection) =>
+        connection.FixedTargetsInForce is { } speeds && speeds.Fan1 != speeds.Fan2;
 
     private static bool AreBoth(RuntimeModeDto mode, string fans) =>
         mode.Zone1FanMode == fans && mode.Zone2FanMode == fans;
@@ -104,21 +129,12 @@ public static class StateNote
     {
         ArgumentNullException.ThrowIfNull(connection);
         return isKnown || !connection.IsLocked ? null
-            : StopCouldEndIt(connection) ? "Not known while this lasts"
+            : connection.StopCouldEndFault ? "Not known while this lasts"
             : "Not known until you restart Windows";
     }
 
     private static string? Lock(RuntimeConnection connection) =>
         !connection.IsLocked ? null
-        : StopCouldEndIt(connection) ? "Locked by a fault"
+        : connection.StopCouldEndFault ? "Press Stop Dynamic first"
         : "Locked, restart Windows";
-
-    /// <summary>
-    /// Without an emergency a new Stop that succeeds ends the fault. Restarting would be the wrong
-    /// advice there.
-    /// </summary>
-    private static bool StopCouldEndIt(RuntimeConnection connection) =>
-        connection.RuntimeStateName is "Faulted" &&
-        string.IsNullOrWhiteSpace(connection.Status?.EmergencyStatus) &&
-        connection.StopWouldHandOver;
 }

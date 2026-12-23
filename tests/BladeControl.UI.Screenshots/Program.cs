@@ -5,6 +5,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
@@ -74,6 +75,12 @@ internal static class Program
         {
             failures++;
             Console.Error.WriteLine($"FAILED  place: {problem}");
+        }
+
+        foreach (string problem in ClockCheck.Run().Concat(ClockCheck.Problems))
+        {
+            failures++;
+            Console.Error.WriteLine($"FAILED  clock: {problem}");
         }
 
         foreach (string problem in ContrastCheck.Problems)
@@ -155,16 +162,17 @@ internal static class Program
 
     private static void Capture(Scenario scenario, Camera camera, NameCheck names)
     {
-        var fake = new FakeRuntimeUiClient();
+        ToolClock.Restart();
+        var fake = new FakeRuntimeUiClient(() => ToolClock.Now);
         scenario.Arrange?.Invoke(fake);
-
-        // Stands still between two steps: a slow machine must not end a message or make a reading old.
-        DateTimeOffset now = DateTimeOffset.UtcNow;
+        fake.Doctor = fake.Doctor with { QualificationTimestamp = ToolClock.Now };
         bool isSilent = false;
+        (double? Cpu, double? Gpu) temperatures = scenario.Temperatures;
         var connection = new RuntimeConnection(
             fake,
             new WpfUiDispatcher(Dispatcher.CurrentDispatcher),
-            now: () => now);
+            now: () => ToolClock.Now);
+        connection.EventsReceived += (events, _) => ClockCheck.InspectEvents(scenario.Name, events);
         connection.SetWindowOnScreen(true);
         var settings = new UiSettings { MinimizeToTray = false };
         using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { });
@@ -179,7 +187,7 @@ internal static class Program
         // Before the first poll: the history ignores a sample older than the last one it holds.
         if (fake.IsOnline)
         {
-            SeedHistory(shell, scenario, now);
+            SeedHistory(shell, scenario, ToolClock.Now);
         }
 
         Poll();
@@ -193,16 +201,17 @@ internal static class Program
         {
             change(fake, shell);
             Pump.UntilIdle();
-            now += scenario.Later;
+            ToolClock.Advance(scenario.Later);
             Poll();
         }
 
         scenario.Panel?.Invoke(fake, compactModel);
+        temperatures = scenario.HeatsUpTo ?? temperatures;
         Pump.UntilIdle();
         PollFor(scenario.PanelLater);
         if (scenario.FallsSilent)
         {
-            now += TimeSpan.FromSeconds(26);
+            ToolClock.Advance(TimeSpan.FromSeconds(26));
             isSilent = true;
             fake.RejectReadsWith = "The service did not answer.";
             connection.SetWindowOnScreen(false);
@@ -245,6 +254,9 @@ internal static class Program
             Settle();
             LayoutCheck.InspectFirstLine(compact, $"small panel, {scenario.Name}", shell);
             LayoutCheck.InspectEdges(compact, $"small panel, {scenario.Name}");
+            LayoutCheck.InspectCpuTile(compact, $"small panel, {scenario.Name}", scenario);
+            LayoutCheck.InspectAgreement(compact, $"small panel, {scenario.Name}", shell);
+            ClockCheck.InspectStandsStill(scenario.Name, connection);
             ContrastCheck.Inspect(compact, "Compact");
             SaveFocused(compact, "Compact");
             foreach (double scale in scenario.AlsoScaled ? Scales : [])
@@ -291,6 +303,12 @@ internal static class Program
                 LayoutCheck.InspectStop(full, $"{key}, {scenario.Name}", connection);
                 Settle();
                 LayoutCheck.InspectFirstLine(full, $"{key}, {scenario.Name}", shell);
+                LayoutCheck.InspectAgreement(full, $"{key}, {scenario.Name}", shell);
+                if (key == "Diagnostics" && scenario.OpensAnEvent)
+                {
+                    SaveOpenedEvent("full");
+                }
+
                 if (key == "Fans")
                 {
                     LayoutCheck.InspectRestartAdvice(full, $"{key}, {scenario.Name}", connection);
@@ -346,8 +364,15 @@ internal static class Program
                 string place = $"{page.Key} in the smallest window, {scenario.Name}";
                 Settle();
                 InspectFull(place);
+                LayoutCheck.InspectLocked(full, place, connection);
                 LayoutCheck.InspectFirstLine(full, place, shell);
                 LayoutCheck.InspectStop(full, place, connection);
+                LayoutCheck.InspectAgreement(full, place, shell);
+                if (page == shell.Diagnostics && scenario.OpensAnEvent)
+                {
+                    SaveOpenedEvent("smallest");
+                }
+
                 if (page == shell.Diagnostics)
                 {
                     LayoutCheck.InspectScrolledRows(full, place);
@@ -376,6 +401,12 @@ internal static class Program
                     }
 
                     SavePlace(first, $"{size}-at-{scale * 100:0}");
+                    if (scenario.OpensAnEvent)
+                    {
+                        SavePlace(shell.Diagnostics, $"{size}-at-{scale * 100:0}");
+                        SaveOpenedEvent($"{size}-at-{scale * 100:0}");
+                    }
+
                     Scaling.Set(full, 1);
                 }
             }
@@ -418,6 +449,29 @@ internal static class Program
             Pump.UntilIdle();
         }
 
+        // A row of the event list with everything the service said of it.
+        void SaveOpenedEvent(string size)
+        {
+            string name = $"{size}-{scenario.Name}-diagnostics-event-open";
+            shell.Show(shell.Diagnostics);
+            Pump.UntilIdle();
+            RuntimeEventViewModel item = shell.Diagnostics.FilteredEvents
+                .First(row => row.Kind == "ThermalDecision");
+            ListBox list = full.Descendants().OfType<ListBox>()
+                .Single(box => box.IsVisible && box.Items.Contains(item));
+            item.IsExpanded = true;
+            list.ScrollIntoView(item);
+            Pump.UntilIdle();
+            list.BringIntoView();
+            Pump.UntilIdle();
+            LayoutCheck.InspectOpenedEvent(full, name, item);
+            camera.SaveAsIs(full, name);
+            item.IsExpanded = false;
+            Pump.UntilIdle();
+            shell.Show(shell.Diagnostics);
+            Pump.UntilIdle();
+        }
+
         void InspectFull(string place)
         {
             PanelView panel = full.Descendants().OfType<PanelView>().Single();
@@ -451,16 +505,16 @@ internal static class Program
         // The next reading, half a second later.
         void Settle()
         {
-            now += TimeSpan.FromSeconds(0.5);
+            ToolClock.Advance(TimeSpan.FromSeconds(0.5));
             Poll();
             Pump.UntilIdle();
         }
 
         void PollFor(TimeSpan time)
         {
-            for (DateTimeOffset end = now + time; now < end;)
+            for (DateTimeOffset end = ToolClock.Now + time; ToolClock.Now < end;)
             {
-                now += TimeSpan.FromSeconds(0.5);
+                ToolClock.Advance(TimeSpan.FromSeconds(0.5));
                 Poll();
             }
         }
@@ -473,10 +527,10 @@ internal static class Program
             }
 
             fake.TelemetrySample = RuntimeUiSampleData.Telemetry(
-                cpuTemperature: scenario.Temperatures.Cpu ?? 0,
-                gpuTemperature: scenario.Temperatures.Gpu ?? 0,
-                timestamp: now + AgeOf(scenario));
-            if (scenario.Temperatures.Cpu is null)
+                cpuTemperature: temperatures.Cpu ?? 0,
+                gpuTemperature: temperatures.Gpu ?? 0,
+                timestamp: ToolClock.Now + AgeOf(scenario));
+            if (temperatures.Cpu is null)
             {
                 fake.TelemetrySample = fake.TelemetrySample with
                 {
@@ -484,7 +538,7 @@ internal static class Program
                 };
             }
 
-            if (scenario.Temperatures.Gpu is null)
+            if (temperatures.Gpu is null)
             {
                 fake.TelemetrySample = fake.TelemetrySample with
                 {
@@ -492,16 +546,46 @@ internal static class Program
                 };
             }
 
-            fake.Status = fake.Status with { LatestAuthoritativeTelemetry = fake.TelemetrySample };
+            fake.Status = fake.Status with
+            {
+                LatestAuthoritativeTelemetry = fake.TelemetrySample,
+                TelemetryHealth = scenario.HasOldReadings
+                    ? RuntimeUiSampleData.StaleTelemetry
+                    : fake.Status.TelemetryHealth,
+                PerformanceChange = fake.Status.State == "Running" && !scenario.IsOldService
+                    ? scenario.Verdict ?? ChangeAt(scenario.HasOldReadings ? (null, null) : temperatures)
+                    : null
+            };
             if (fake.Status.State == "Running" && fake.IsOnline)
             {
                 fake.AppendDecision(
-                    scenario.Decision with { Timestamp = now + AgeOf(scenario) },
+                    scenario.Decision with { Timestamp = ToolClock.Now + AgeOf(scenario) },
                     fake.TelemetrySample);
             }
 
             Pump.Wait(connection.PollOnceAsync(CancellationToken.None));
+            ClockCheck.InspectTimes(scenario.Name, fake);
         }
+    }
+
+    /// <summary>
+    /// What the service says of a change of the mode at these temperatures (PerformanceChangeJudge).
+    /// </summary>
+    private static PerformanceChangeVerdict ChangeAt((double? Cpu, double? Gpu) temperatures)
+    {
+        if (temperatures is not ({ } cpu, { } gpu))
+        {
+            return RuntimeUiSampleData.ChangeCannotTell;
+        }
+
+        WarmChip[] warm =
+        [
+            .. new[] { new WarmChip("CPU", cpu, 90), new WarmChip("GPU", gpu, 75) }
+                .Where(chip => chip.TemperatureCelsius >= chip.WorksBelowCelsius)
+        ];
+        return warm.Length == 0
+            ? RuntimeUiSampleData.ChangeAllowed
+            : RuntimeUiSampleData.ChangeTooWarm(warm);
     }
 
     /// <summary>Puts the keyboard focus on the control a screen reader calls this.</summary>

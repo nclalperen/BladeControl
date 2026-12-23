@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using BladeControl.Runtime;
 
 namespace BladeControl.UI.Ipc;
@@ -11,19 +12,31 @@ namespace BladeControl.UI.Ipc;
 /// </summary>
 public sealed class FakeRuntimeUiClient : IRuntimeUiClient
 {
+    /// <summary>
+    /// After a start and between two checks of the watchdog (BladeRuntime.DefaultWatchdogInterval,
+    /// StartThermalControl and RunScheduledCycleAsync).
+    /// </summary>
+    private static readonly TimeSpan WatchdogPeriod = TimeSpan.FromSeconds(5);
+
     private readonly object _sync = new();
+    private readonly Func<DateTimeOffset> _now;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly List<RuntimeEventDto> _events = [];
     private long _sequence;
 
-    public FakeRuntimeUiClient()
+    /// <param name="now">The clock of the service. Null for the real one.</param>
+    public FakeRuntimeUiClient(Func<DateTimeOffset>? now = null)
     {
+        _now = now ?? (() => DateTimeOffset.UtcNow);
         Status = RuntimeUiSampleData.Status(
-            telemetry: RuntimeUiSampleData.Telemetry(),
-            health: new TelemetryHealthDto("Healthy", "Telemetry is live.", true),
-            watchdog: RuntimeUiSampleData.Watchdog());
-        Doctor = RuntimeUiSampleData.Doctor();
-        TelemetrySample = RuntimeUiSampleData.Telemetry();
+            telemetry: RuntimeUiSampleData.Telemetry(timestamp: Now),
+            health: RuntimeUiSampleData.HealthyTelemetry,
+            watchdog: RuntimeUiSampleData.Watchdog()) with
+        {
+            LastRazerWatchdogObservedAt = Now
+        };
+        Doctor = RuntimeUiSampleData.Doctor() with { QualificationTimestamp = Now };
+        TelemetrySample = RuntimeUiSampleData.Telemetry(timestamp: Now);
         PerformanceState = new PerformanceStateDto(
             new RuntimeModeDto("Balanced", "Auto", "Balanced", "Auto"),
             "Medium",
@@ -38,6 +51,9 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     }
 
     public bool IsLiveRuntimeChannel => false;
+
+    /// <summary>The time by the clock of this service.</summary>
+    public DateTimeOffset Now => _now();
 
     /// <summary>When false every operation fails as a transport error.</summary>
     public bool IsOnline { get; set; } = true;
@@ -130,7 +146,9 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                     State = "EmergencyHandoff",
                     CurrentProfile = null,
                     EmergencyStatus = "Emergency handoff to Balanced + Auto completed: CPU " +
-                        "Package temperature reached 100.0 C, at or above the 100 C immediate limit."
+                        "Package temperature reached 100.0 C, at or above the 100 C immediate limit.",
+                    PerformanceChange = null,
+                    TelemetryHealth = RuntimeUiSampleData.StaleTelemetry
                 };
                 Append("EmergencyHandoff", Status.EmergencyStatus);
             }
@@ -140,6 +158,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 Status = Status with { LatestAuthoritativeTelemetry = Drift() };
             }
 
+            LookAsTheWatchdogDoes();
             return Status;
         }
     }
@@ -283,6 +302,18 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         await BeginCommandAsync(cancellationToken).ConfigureAwait(false);
         lock (_sync)
         {
+            // As the service compares it (PerformanceControl.BuildPerformanceApplyPlan): the levels
+            // count only in Custom.
+            PerformanceStateDto before = PerformanceState;
+            bool changes = before.Mode.Zone1PerformanceMode != request.Mode ||
+                before.Mode.Zone2PerformanceMode != request.Mode ||
+                (request.Mode == "Custom" &&
+                    (before.CpuLevel != request.CpuLevel || before.GpuLevel != request.GpuLevel));
+            if (changes && Refuse(request) is { } refusal)
+            {
+                return new RuntimeCommandResultDto(false, "Refused", refusal);
+            }
+
             PerformanceState = new PerformanceStateDto(
                 PerformanceState.Mode with
                 {
@@ -294,12 +325,15 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 PerformanceState.Fan1Rpm,
                 PerformanceState.Fan2Rpm);
             Status = Status with { PerformanceApplyCount = Status.PerformanceApplyCount + 1 };
-            if (Status.State == "Running")
+            if (changes && Status.State == "Running")
             {
                 Append("RecoveryResult", $"Performance state changed to {request.Mode}.");
             }
 
-            return new RuntimeCommandResultDto(true, "Applied", "Verified against firmware.");
+            return new RuntimeCommandResultDto(
+                true,
+                changes ? "Applied" : "NoChangesRequired",
+                "Target state verified.");
         }
     }
 
@@ -316,12 +350,18 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         await BeginCommandAsync(cancellationToken).ConfigureAwait(false);
         lock (_sync)
         {
+            // As the service compares it (FanControl.BuildFanControlPlan).
+            string fans = request.Mode == "Auto" ? "Auto" : "Manual";
+            bool changes = !AreBoth(FanState.Mode, fans) ||
+                !AreBoth(PerformanceState.Mode, fans) ||
+                (request.Mode != "Auto" &&
+                    (FanState.Fan1Rpm != request.Fan1Rpm || FanState.Fan2Rpm != request.Fan2Rpm));
             FanState = new FanStateDto(
                 new RuntimeModeDto(
                     FanState.Mode.Zone1PerformanceMode,
-                    request.Mode == "Auto" ? "Auto" : "Manual",
+                    fans,
                     FanState.Mode.Zone2PerformanceMode,
-                    request.Mode == "Auto" ? "Auto" : "Manual"),
+                    fans),
                 request.Fan1Rpm ?? 0,
                 request.Fan2Rpm ?? 0);
 
@@ -345,7 +385,13 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 StopWouldHandOver = request.Mode != "Auto"
             };
             Append("FanTargetChanged", $"Fan profile applied: {request.Mode}.");
-            return new RuntimeCommandResultDto(true, "Applied", "Verified against firmware.");
+            string mode = PerformanceState.Mode.Zone1PerformanceMode;
+            return new RuntimeCommandResultDto(
+                true,
+                changes ? "Applied" : "NoChangesRequired",
+                request.Mode == "Auto"
+                    ? $"{mode} + Auto verified; firmware fan control is active."
+                    : $"{mode} + Manual verified; RPM targets verified.");
         }
     }
 
@@ -378,14 +424,16 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
             {
                 State = "Running",
                 SessionId = Guid.NewGuid(),
-                StartTimestamp = DateTimeOffset.UtcNow,
+                StartTimestamp = Now,
                 CurrentProfile = curve,
                 CurrentEffectiveFanTargetRpm = 3300,
                 GpuLimits = Doctor.GpuLimits,
+                PerformanceChange = RuntimeUiSampleData.ChangeAllowed,
                 StopWouldHandOver = true,
                 LatestAuthoritativeTelemetry =
-                    Status.LatestAuthoritativeTelemetry ?? RuntimeUiSampleData.Telemetry(),
-                TelemetryHealth = new TelemetryHealthDto("Healthy", "Telemetry is live.", true)
+                    Status.LatestAuthoritativeTelemetry ??
+                        RuntimeUiSampleData.Telemetry(timestamp: Now),
+                TelemetryHealth = RuntimeUiSampleData.HealthyTelemetry
             };
             Append("SessionStarted", $"Thermal session started on curve '{curve}'.");
             return Status;
@@ -403,31 +451,199 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         await BeginCommandAsync(cancellationToken).ConfigureAwait(false);
         lock (_sync)
         {
-            bool wasActive = Status.SessionId.HasValue;
-            Status = Status with
+            // What the service does in each state (BladeRuntime.StopAsync): an emergency stays one,
+            // and a fault ends only if the laptop takes the fans now.
+            RuntimeStatusDto before = Status;
+            bool wasEmergency = !string.IsNullOrWhiteSpace(before.EmergencyStatus);
+            if (before is { State: "Faulted", StopWouldHandOver: false })
             {
-                State = "Stopped",
-                SessionId = null,
-                StartTimestamp = null,
+                const string Failure = "FAN AUTO RESTORATION FAILED";
+                Status = before with
+                {
+                    CurrentProfile = null,
+                    CurrentEffectiveFanTargetRpm = null,
+                    LastFailureReason = Failure
+                };
+                Append("SessionStopped", Failure);
+                return new StopThermalControlResultDto(true, false, Failure, Status);
+            }
+
+            string state = before.State == "EmergencyHandoff" ||
+                (before.State == "Faulted" && wasEmergency)
+                    ? "EmergencyHandoff"
+                    : "Stopped";
+            string mode = PerformanceState.Mode.Zone1PerformanceMode;
+            if (before.State != "EmergencyHandoff")
+            {
+                HandOver();
+            }
+
+            // The session keeps its name after it ended.
+            Status = before with
+            {
+                State = state,
                 CurrentProfile = null,
                 CurrentEffectiveFanTargetRpm = null,
                 GpuLimits = null,
+                PerformanceChange = null,
+                LastFailureReason = before.State == "Faulted" ? null : before.LastFailureReason,
                 StopWouldHandOver = false
             };
-            Append("SessionStopped", "Thermal session stopped; cooling returned to firmware Auto.");
+            if (before.State == "Faulted" && state == "EmergencyHandoff")
+            {
+                Status = Status with
+                {
+                    EmergencyStatus =
+                        $"Emergency handoff to {mode} + Auto completed: {before.EmergencyStatus}",
+                    PerformanceAfterEmergency = PerformanceState
+                };
+            }
+            else if (before.State == "Faulted")
+            {
+                // The service reads the laptop again.
+                RejectReadsWith = null;
+            }
+
+            bool hadSession = before.SessionId.HasValue ||
+                before.State is "Running" or "EmergencyHandoff";
+            bool hadFixed = before.CurrentProfile == "Fan/Fixed" || before.State == "Faulted";
+            string message = hadSession
+                ? "Thermal session stopped; firmware Auto was established before the performance " +
+                    $"state was restored to {mode}."
+                : hadFixed
+                    ? "Standalone Manual fan profile stopped; Auto was verified before performance " +
+                        "restoration."
+                    : "No thermal-control session was active.";
+            Append("SessionStopped", message);
             return new StopThermalControlResultDto(
-                wasActive,
+                hadSession || hadFixed,
                 true,
-                wasActive
-                    ? "Thermal session stopped and cooling handed back to firmware Auto."
-                    : "No thermal-control session was active.",
+                message,
                 Status);
         }
     }
 
+    /// <summary>
+    /// Ends Dynamic after a pause of the laptop, without a lock and in the service's own words
+    /// (BladeRuntime.EndWithoutLock).
+    /// </summary>
+    /// <param name="laptopHasTheFans">
+    /// False when that is not confirmed. Then it is a fault, and a Stop tries again.
+    /// </param>
+    /// <param name="reason">The technical reason, which comes last.</param>
+    /// <returns>What the event list says of it.</returns>
+    public string EndWithoutLock(bool laptopHasTheFans, string reason)
+    {
+        lock (_sync)
+        {
+            string message = "BladeControl was interrupted for 2 min. Dynamic ended" +
+                (laptopHasTheFans
+                    ? " and the laptop has the fans. "
+                    : ", but it is not confirmed that the laptop has the fans. Stop tries again. ") +
+                $"Nothing is locked. {reason}";
+            if (laptopHasTheFans)
+            {
+                HandOver();
+            }
+            else
+            {
+                // A faulted service refuses every reading with its last failure.
+                RejectReadsWith = message;
+            }
+
+            Status = Status with
+            {
+                State = laptopHasTheFans ? "Stopped" : "Faulted",
+                CurrentProfile = null,
+                CurrentEffectiveFanTargetRpm = null,
+                GpuLimits = null,
+                PerformanceChange = null,
+                EmergencyStatus = null,
+                LastFailureReason = laptopHasTheFans ? null : message,
+                StopWouldHandOver = !laptopHasTheFans
+            };
+            Append("SessionStopped", message);
+            return message;
+        }
+    }
+
+    /// <summary>
+    /// Why the service would not take this change now, by the verdict in its status, or null.
+    /// </summary>
+    private string? Refuse(ApplyPerformanceProfileRequest request)
+    {
+        if (Status.PerformanceChange is not { } change)
+        {
+            return null;
+        }
+
+        if (change.Verdict == PerformanceChangeVerdict.TooWarmVerdict)
+        {
+            string warm = string.Join("; ", change.TooWarm.Select(chip => string.Create(
+                CultureInfo.InvariantCulture,
+                $"{chip.Chip} {chip.TemperatureCelsius:0.#} \u00B0C, " +
+                    $"works below {chip.WorksBelowCelsius:0.#} \u00B0C")));
+            return $"Too warm to change this now: {warm}. Nothing was changed.";
+        }
+
+        if (change.Verdict != PerformanceChangeVerdict.AllowedVerdict)
+        {
+            return "The temperatures cannot be read right now, so it is not known whether this " +
+                "change is safe. Nothing was changed.";
+        }
+
+        return request is { Mode: "Custom", CpuLevel: { } cpu, GpuLevel: { } gpu } &&
+            !change.CustomLevelsAllowed.Contains(new CustomLevels(cpu, gpu))
+                ? "These levels have not been measured. Nothing was changed."
+                : null;
+    }
+
+    /// <summary>
+    /// Five seconds after a start, every five from then on, and soon after a change of the mode the
+    /// service sees both fans in Manual, in the mode that is on.
+    /// </summary>
+    private void LookAsTheWatchdogDoes()
+    {
+        if (Status.State != "Running" ||
+            Status.StartTimestamp is not { } start ||
+            Status.LastRazerWatchdogState is not { } last ||
+            Status.LastRazerWatchdogObservedAt is not { } seen)
+        {
+            return;
+        }
+
+        string mode = PerformanceState.Mode.Zone1PerformanceMode;
+        bool isOfThisSession = seen >= start;
+        if (Now - (isOfThisSession ? seen : start) < WatchdogPeriod &&
+            (!isOfThisSession || last.Zone1PerformanceMode == mode))
+        {
+            return;
+        }
+
+        Status = Status with
+        {
+            LastRazerWatchdogState = RuntimeUiSampleData.Watchdog(isAuto: false, mode),
+            LastRazerWatchdogObservedAt = Now
+        };
+    }
+
+    private void HandOver()
+    {
+        PerformanceState = PerformanceState with
+        {
+            Mode = PerformanceState.Mode with { Zone1FanMode = "Auto", Zone2FanMode = "Auto" },
+            Fan1Rpm = 0,
+            Fan2Rpm = 0
+        };
+        FanState = new FanStateDto(PerformanceState.Mode, 0, 0);
+    }
+
+    private static bool AreBoth(RuntimeModeDto mode, string fans) =>
+        mode.Zone1FanMode == fans && mode.Zone2FanMode == fans;
+
     /// <summary>Appends a runtime event, mirroring the bounded server-side log.</summary>
     public void Append(string kind, string message, DateTimeOffset? timestamp = null) =>
-        Append(sequence => RuntimeUiSampleData.Event(kind, sequence, message, timestamp));
+        Append(sequence => RuntimeUiSampleData.Event(kind, sequence, message, timestamp ?? Now));
 
     /// <summary>Appends one decision, and before it the readings it was made from.</summary>
     public void AppendDecision(ThermalDecisionDto decision, ThermalTelemetrySampleDto readings)
@@ -504,6 +720,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
             cpuPower: 32 + (18 * Math.Abs(Math.Sin(seconds / 6))),
             cpuLoad: 14 + (30 * Math.Abs(Math.Sin(seconds / 4.5))),
             gpuPower: 20 + (26 * Math.Abs(Math.Sin((seconds / 7) + 0.6))),
-            gpuUtilization: 6 + (40 * Math.Abs(Math.Sin((seconds / 5) + 2.1))));
+            gpuUtilization: 6 + (40 * Math.Abs(Math.Sin((seconds / 5) + 2.1))),
+            timestamp: Now);
     }
 }

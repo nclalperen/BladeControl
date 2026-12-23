@@ -179,6 +179,9 @@ public sealed class NamedPipeRuntimeUiClient : IRuntimeUiClient, IDisposable
         object? payload,
         CancellationToken cancellationToken)
     {
+        // First, because a command that is still under way when the app closes can ask again after
+        // the client is gone. That is a cancelled request and no mistake.
+        cancellationToken.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(_disposed, this);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try

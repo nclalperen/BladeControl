@@ -83,7 +83,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         FirstLine = new FirstLineViewModel(
             connection,
             FansThermal.StopDynamicCommand,
-            ReconnectCommand);
+            ReconnectCommand,
+            () => IsChanging);
         ReconnectCommand.CanExecuteChanged += (_, _) => FirstLine.Refresh();
         Connection.Updated += OnConnectionUpdated;
         Connection.TimePassed += EndOldSuccesses;
@@ -278,10 +279,23 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         set => Set(ref _asksForLevels, value);
     }
 
-    /// <summary>The state at the top of the full window, or the connection while none is known.</summary>
+    /// <summary>
+    /// The state at the top of the full window, or the connection while none is known. While Dynamic
+    /// does not run it is who controls the fans, as in the small panel.
+    /// </summary>
     public string StateText => string.IsNullOrWhiteSpace(Connection.RuntimeStateName)
         ? ConnectionLabel
-        : RuntimeStateLabel;
+        : HeaderState.For(Connection, IsChanging)?.Text ?? RuntimeStateLabel;
+
+    /// <summary>The colour of the dot beside <see cref="StateText"/>.</summary>
+    public StatusTone StateTone =>
+        !Connection.IsOnline || string.IsNullOrWhiteSpace(Connection.RuntimeStateName)
+            ? ConnectionTone
+            : HeaderState.For(Connection, IsChanging)?.Tone ??
+                Display.RuntimeStateTone(Connection.RuntimeStateName);
+
+    /// <summary>A change of the app is not over yet, reading the laptop included.</summary>
+    internal bool IsChanging => Performance.IsCommandRunning || FansThermal.IsCommandRunning;
 
     /// <summary>
     /// What a screen reader has to say without being asked: a current emergency or fault, or that
@@ -483,6 +497,10 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             _latestResult = (PageViewModel?)sender;
             _serviceNews = null;
             Raise(nameof(ResultAnnouncement));
+
+            // Also raised once a change is over, which the line and the header wait for.
+            FirstLine.Refresh();
+            RaiseAll(nameof(StateText), nameof(StateTone));
         }
     }
 
@@ -559,12 +577,14 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         FollowService();
         FirstLine.Refresh();
         WhatToDo = ViewModels.WhatToDo.For(Connection);
+        Performance.FollowClaim();
         FansThermal.FollowClaim();
         RaiseAll(
             nameof(ConnectionLabel),
             nameof(ConnectionTone),
             nameof(RuntimeStateLabel),
             nameof(StateText),
+            nameof(StateTone),
             nameof(EmergencySubject),
             nameof(EmergencyAnnouncement),
             nameof(HasConnectionNotice),

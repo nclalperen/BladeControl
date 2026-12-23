@@ -13,11 +13,12 @@ public abstract class PageViewModel : ObservableObject
     private string? _briefMessage;
     private Claim? _claim;
     private bool _claimHolds = true;
-    private Func<string?>? _describeEnd;
+    private ChangeDuringDynamic? _change;
     private string? _spokenResult;
     private long _statusMessageRevision;
     private DateTimeOffset _reportedAt;
     private bool _statusIsError;
+    private bool _statusIsNews;
     private int _commandsRunning;
     private bool _lockedDuringCommand;
     private bool _isInView;
@@ -70,11 +71,13 @@ public abstract class PageViewModel : ObservableObject
     public string? BriefStatusMessage =>
         _claim is { } claim && !_claimHolds ? claim.BriefWithoutIt : _briefMessage ?? _statusMessage;
 
-    private void Report(string? message, string? brief, Claim? claim = null)
+    private void Report(string? message, string? brief, Claim? claim = null, bool isNews = false)
     {
+        // Before the message, as with an error: whoever reacts to it asks for its colour.
+        StatusIsNews = isNews;
         _claim = claim;
         _claimHolds = true;
-        _describeEnd = null;
+        _change = null;
         _briefMessage = brief;
         _reportedAt = Connection.Now;
         if (!string.Equals(_statusMessage, message, StringComparison.Ordinal))
@@ -110,6 +113,16 @@ public abstract class PageViewModel : ObservableObject
         protected set => Set(ref _statusIsError, value);
     }
 
+    /// <summary>
+    /// The message is neither a success nor an error: it worked, but changed nothing, or something
+    /// else than was asked for.
+    /// </summary>
+    public bool StatusIsNews
+    {
+        get => _statusIsNews;
+        private set => Set(ref _statusIsNews, value);
+    }
+
     public bool HasStatusMessage => !string.IsNullOrEmpty(_statusMessage);
 
     protected CancellationToken Lifetime { get; }
@@ -134,7 +147,7 @@ public abstract class PageViewModel : ObservableObject
         bool hadResult = hadMessage || _spokenResult is not null;
         _statusMessage = null;
         _claim = null;
-        _describeEnd = null;
+        _change = null;
         _spokenResult = null;
         if (!keepsOrder)
         {
@@ -154,6 +167,7 @@ public abstract class PageViewModel : ObservableObject
         }
 
         StatusIsError = false;
+        StatusIsNews = false;
     }
 
     /// <summary>
@@ -207,11 +221,12 @@ public abstract class PageViewModel : ObservableObject
             // compact panel prefer this page over the one whose message is kept.
             _statusMessage = null;
             _claim = null;
-            _describeEnd = null;
+            _change = null;
             Raise(nameof(StatusMessage));
             Raise(nameof(BriefStatusMessage));
             Raise(nameof(HasStatusMessage));
             StatusIsError = false;
+            StatusIsNews = false;
         }
 
         if (dropsResult)
@@ -226,17 +241,79 @@ public abstract class PageViewModel : ObservableObject
     /// </summary>
     private bool TellEnd()
     {
-        if (_describeEnd is not { } describe || describe() is not { } ended)
+        if (_change is not { } change)
         {
             return false;
         }
 
+        if (!Connection.IsLocked)
+        {
+            return TellEndWithoutLock(change);
+        }
+
+        if (change.AddToFailure is not null)
+        {
+            // The first line says what happened, and nothing that worked stands beside it.
+            _change = null;
+            return false;
+        }
+
+        string ended = change.Ended();
         string? reason = Connection.Status?.EmergencyStatus ?? Connection.Status?.LastFailureReason;
         StatusIsError = true;
-        Report($"{ended} {reason}".TrimEnd(), ended);
-        _describeEnd = describe;
+        Report(
+            $"{ended} {reason}".TrimEnd(),
+            ended,
+
+            // The reason can say that Stop tries again, which is over with the fault.
+            Connection.StopCouldEndFault
+                ? new Claim(() => Connection.RuntimeStateName is "Faulted", ended, ended)
+                : null);
+        _change = change with { IsTold = true };
         return true;
     }
+
+    /// <summary>
+    /// The service can end Dynamic after a pause of the laptop without locking anything. Its status
+    /// then looks as after a Stop, and only its event list has the reason.
+    /// </summary>
+    private bool TellEndWithoutLock(ChangeDuringDynamic change)
+    {
+        if (change.IsTold || !HasEndedWithoutLock(change))
+        {
+            return false;
+        }
+
+        _change = null;
+        if (change.AddToFailure is { } addToFailure)
+        {
+            addToFailure();
+            return true;
+        }
+
+        const string Reason = "Diagnostics has the reason in its event list.";
+        string ended = change.Ended();
+        Guid? session = Connection.Status?.SessionId;
+        StatusIsError = true;
+        Report(
+            $"{ended} Nothing is locked. Start Dynamic again when you want it. {Reason}",
+            ended,
+
+            // By the session too: Dynamic can have run and stopped again since.
+            new Claim(
+                () => Connection.IsOnline &&
+                    Connection.RuntimeStateName is "Stopped" &&
+                    Connection.Status?.SessionId == session,
+                $"{ended} {Reason}",
+                ended));
+        return true;
+    }
+
+    /// <summary>Never after a Stop in either window: that is an ordinary end.</summary>
+    private bool HasEndedWithoutLock(ChangeDuringDynamic change) =>
+        Connection.IsOnline &&
+        Connection.RuntimeStateName is "Stopped" &&
+        Connection.StopsAsked == change.StopsBefore;
 
     /// <summary>
     /// Takes a message that only says something worked off the screen once it was there long
@@ -248,15 +325,29 @@ public abstract class PageViewModel : ObservableObject
     /// </returns>
     internal bool EndOldSuccess()
     {
-        if (Connection.RuntimeStateName is "Stopped")
+        bool isOld = RuntimeConnection.Elapsed(_reportedAt, Connection.Now) >= SuccessMessageTime;
+        if (_change is { } change)
         {
-            // Dynamic was stopped in the ordinary way, so no later trouble ends it.
-            _describeEnd = null;
+            if (!change.IsTold && HasEndedWithoutLock(change))
+            {
+                // The mode is being read again after the end, and the message names it.
+                if (!Connection.IsReadingFans || isOld)
+                {
+                    _ = TellEnd();
+                }
+
+                return false;
+            }
+
+            // Stopped in the ordinary way, so no later trouble ends Dynamic. And a refusal stays on
+            // screen, but what comes long after it does not belong to it.
+            if (Connection.RuntimeStateName is "Stopped" || (change.AddToFailure is not null && isOld))
+            {
+                _change = null;
+            }
         }
 
-        if (_statusMessage is null ||
-            _statusIsError ||
-            RuntimeConnection.Elapsed(_reportedAt, Connection.Now) < SuccessMessageTime)
+        if (_statusMessage is null || _statusIsError || !isOld)
         {
             return false;
         }
@@ -270,7 +361,7 @@ public abstract class PageViewModel : ObservableObject
         // The revision stays, or the compact panel would prefer this page over a newer message.
         _briefMessage = null;
         _statusMessage = null;
-        _describeEnd = null;
+        _change = null;
         Raise(nameof(StatusMessage));
         Raise(nameof(BriefStatusMessage));
         Raise(nameof(HasStatusMessage));
@@ -296,6 +387,18 @@ public abstract class PageViewModel : ObservableObject
     /// <summary>The part of a message that can stop being true, and the message without it.</summary>
     private sealed record Claim(Func<bool> Holds, string WithoutIt, string BriefWithoutIt);
 
+    /// <summary>A change made while Dynamic ran, for as long as an end of Dynamic is put down to it.</summary>
+    /// <param name="Ended">Says that Dynamic ended, with the mode if that is known to be on.</param>
+    /// <param name="StopsBefore">How often Stop had been pressed when the change was sent.</param>
+    private sealed record ChangeDuringDynamic(Func<string> Ended, long StopsBefore)
+    {
+        /// <summary>Says the refusal again with the end in it. Null when the change was taken.</summary>
+        public Action? AddToFailure { get; init; }
+
+        /// <summary>The end is on screen. Only a new lock has more to say.</summary>
+        public bool IsTold { get; init; }
+    }
+
     private void AdvanceStatusRevision()
     {
         _statusMessageRevision = Interlocked.Increment(ref s_statusRevision);
@@ -308,7 +411,8 @@ public abstract class PageViewModel : ObservableObject
     /// <remarks>
     /// The service can take a change and end Dynamic with it, when the laptop does not qualify in
     /// the new state, or shortly after it, when the laptop is too warm for the new limits. It
-    /// answers that the change was applied, but that is no success.
+    /// answers that the change was applied, but that is no success. It locks itself with it, unless
+    /// the laptop has just been paused.
     /// </remarks>
     protected Task RunPerformanceCommandAsync(
         string mode,
@@ -320,7 +424,6 @@ public abstract class PageViewModel : ObservableObject
         bool ranDynamic = Connection.RuntimeStateName is "Running";
         return RunCommandAsync(
             command,
-            $"{mode} was applied.",
             $"{mode} was not applied.",
             () => CurrentStateMessage.Performance(Connection) is { } now
                 ? ($"The laptop is {(now == before ? "still" : "now")} on {now}.",
@@ -330,8 +433,8 @@ public abstract class PageViewModel : ObservableObject
             changesPerformance: true,
             describeEnd: !ranDynamic
                 ? null
-                : () => !Connection.IsLocked ? null
-                    : IsInUse() ? $"{mode} was applied, but Dynamic ended."
+                : () => IsInUse()
+                    ? $"{mode} was applied, but Dynamic ended."
                     : "Dynamic ended after the change.");
 
         bool IsInUse() => InUse.Performance(Connection) is { } state &&
@@ -345,18 +448,43 @@ public abstract class PageViewModel : ObservableObject
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command) =>
         RunCommandAsync(
             command,
-            change.Done,
             change.Failure,
             () => CurrentStateMessage.Cooling(Connection) is { } now ? (now, now) : null,
             () => change.IsInUse(Connection) ? change.WorkedAnyway : null,
             namesWhoHasTheFans: true);
 
     /// <summary>
+    /// What came of a change of the mode or the fans. A success is said in the app's own words,
+    /// because the service names its outcome; the reason of a refusal is the service's.
+    /// </summary>
+    protected static RuntimeCommandOutcome Describe(RuntimeCommandResultDto result, string what)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        if (!result.Succeeded)
+        {
+            if (result is { Outcome: "Refused", Message: { } reason } &&
+                !string.IsNullOrWhiteSpace(reason))
+            {
+                // The service said no before it did anything, in a whole sentence.
+                return RuntimeCommandOutcome.Fail(reason);
+            }
+
+            string outcome = result.Outcome ?? "Applied";
+            return RuntimeCommandOutcome.Fail(string.IsNullOrWhiteSpace(result.Message)
+                ? $"{outcome}."
+                : $"{outcome} — {result.Message}");
+        }
+
+        return result.Outcome is "NoChangesRequired"
+            ? RuntimeCommandOutcome.Ok($"{what} was already on. Nothing was changed.") with { ChangedNothing = true }
+            : RuntimeCommandOutcome.Ok($"{what} was applied.");
+    }
+
+    /// <summary>
     /// Issues one state-changing runtime command, surfaces its result, and re-reads the
     /// resulting hardware state. A failure is reported and never retried automatically.
     /// </summary>
     /// <param name="command">The one request to send.</param>
-    /// <param name="done">What to say in a few words when it worked.</param>
     /// <param name="failure">What did not happen, such as "Silent was not applied."</param>
     /// <param name="describeCurrent">
     /// What the laptop is on instead, read after the failure, in a sentence and in a few words, or
@@ -371,18 +499,17 @@ public abstract class PageViewModel : ObservableObject
     /// </param>
     /// <param name="changesPerformance">Whether it changes the mode or the levels.</param>
     /// <param name="describeEnd">
-    /// What to say, as an error, when the command worked but the service locked itself with it or
-    /// while its success still stands, or null when it did not.
+    /// What to say, as an error, when the command worked but the service ended Dynamic with it or
+    /// while its success still stands. Null when Dynamic did not run before it.
     /// </param>
     protected async Task RunCommandAsync(
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
-        string done,
         string failure,
         Func<(string Full, string Brief)?> describeCurrent,
         Func<string?> describeWorkedAnyway,
         bool namesWhoHasTheFans = false,
         bool changesPerformance = false,
-        Func<string?>? describeEnd = null)
+        Func<string>? describeEnd = null)
     {
         _commandsRunning++;
         _lockedDuringCommand = false;
@@ -390,7 +517,6 @@ public abstract class PageViewModel : ObservableObject
         {
             await RunAndReportAsync(
                 command,
-                done,
                 failure,
                 describeCurrent,
                 describeWorkedAnyway,
@@ -407,15 +533,17 @@ public abstract class PageViewModel : ObservableObject
 
     private async Task RunAndReportAsync(
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
-        string done,
         string failure,
         Func<(string Full, string Brief)?> describeCurrent,
         Func<string?> describeWorkedAnyway,
         bool namesWhoHasTheFans,
         bool changesPerformance,
-        Func<string?>? describeEnd)
+        Func<string>? describeEnd)
     {
         ClearStatus();
+        ChangeDuringDynamic? change = describeEnd is null
+            ? null
+            : new ChangeDuringDynamic(describeEnd, Connection.StopsAsked);
         RuntimeCommandOutcome outcome = await Connection
             .ExecuteAsync(command, Lifetime, changesPerformance).ConfigureAwait(true);
         // Publish severity before making the message visible. CompactControlViewModel listens to
@@ -426,11 +554,14 @@ public abstract class PageViewModel : ObservableObject
         {
             Report($"{failure} {outcome.Message}", failure);
         }
+        else if (_lockedDuringCommand && !outcome.IsNews)
+        {
+            // The first line says what happened.
+            Report(null, null);
+        }
         else
         {
-            Report(
-                _lockedDuringCommand ? null : outcome.Message,
-                _lockedDuringCommand ? null : done);
+            Report(outcome.Message, outcome.Brief, isNews: outcome.IsNews);
         }
 
         if (Connection.IsOnline)
@@ -442,47 +573,64 @@ public abstract class PageViewModel : ObservableObject
             await Connection.PollOnceAsync(Lifetime).ConfigureAwait(true);
             if (outcome.Succeeded)
             {
-                _describeEnd = describeEnd;
+                // What changed nothing cannot have ended Dynamic either.
+                _change = outcome.ChangedNothing ? null : change;
                 if (!TellEnd() && _statusMessage is null)
                 {
                     // The success is over already, so what comes later is not put down to it.
-                    _describeEnd = null;
+                    _change = null;
                 }
             }
             else
             {
-                // The error is marked again below: Refresh or another change on this page
-                // can have cleared it since, and a refusal without it would look like a success.
-                if (describeWorkedAnyway() is { } worked)
-                {
-                    StatusIsError = true;
-                    const string Error = "The change reported an error.";
-                    Report(
-                        $"{worked} {outcome.Message}",
-                        worked,
-                        namesWhoHasTheFans
-                            ? new Claim(
-                                () => describeWorkedAnyway() is not null,
-                                $"{Error} {outcome.Message}",
-                                Error)
-                            : null);
-                }
-                else if (known && describeCurrent() is { } current)
-                {
-                    StatusIsError = true;
-                    Report(
-                        $"{failure} {current.Full} {outcome.Message}",
-                        $"{failure} {current.Brief}",
-                        namesWhoHasTheFans
-                            ? new Claim(
-                                () => describeCurrent() == current,
-                                $"{failure} {outcome.Message}",
-                                failure)
-                            : null);
-                }
+                ReportFailure(known, ended: null);
+                _change = change is null || _statusMessage is null
+                    ? null
+                    : change with { AddToFailure = () => ReportFailure(known: true, "Dynamic ended.") };
+                _ = TellEnd();
             }
         }
 
         Refresh();
+
+        // The error is marked again here: Refresh or another change on this page can have cleared it
+        // since, and a refusal without it would look like a success.
+        void ReportFailure(bool known, string? ended)
+        {
+            if (describeWorkedAnyway() is { } worked)
+            {
+                StatusIsError = true;
+                const string Error = "The change reported an error.";
+                Report(
+                    FirstLineMessage.Join(worked, ended, outcome.Message),
+                    FirstLineMessage.Join(worked, ended),
+                    namesWhoHasTheFans
+                        ? new Claim(
+                            () => describeWorkedAnyway() is not null,
+                            $"{Error} {outcome.Message}",
+                            Error)
+                        : null);
+            }
+            else if (known && describeCurrent() is { } current)
+            {
+                StatusIsError = true;
+                Report(
+                    FirstLineMessage.Join(failure, current.Full, ended, outcome.Message),
+                    FirstLineMessage.Join(failure, current.Brief, ended),
+                    namesWhoHasTheFans
+                        ? new Claim(
+                            () => describeCurrent() == current,
+                            $"{failure} {outcome.Message}",
+                            failure)
+                        : null);
+            }
+            else if (ended is not null)
+            {
+                StatusIsError = true;
+                Report(
+                    FirstLineMessage.Join(failure, ended, outcome.Message),
+                    FirstLineMessage.Join(failure, ended));
+            }
+        }
     }
 }
