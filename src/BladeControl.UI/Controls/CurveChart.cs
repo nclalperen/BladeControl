@@ -184,6 +184,7 @@ public sealed class CurveChart : FrameworkElement
             // As near to the middle of the curve as there is room between the other lines, on the side
             // away from the other curve.
             const int Steps = 12;
+            const double Room = 2;
             double middle = (places[0].Y + places[^1].Y) / 2;
             Rect[] spots = [.. places.Zip(places.Skip(1))
                 .SelectMany(part => Enumerable.Range(0, Steps + 1).Select(step =>
@@ -196,7 +197,8 @@ public sealed class CurveChart : FrameworkElement
                     name.Width,
                     name.Height))];
             Rect spot = spots.FirstOrDefault(
-                spot => plot.Contains(spot) && !lines.Any(line => line.IntersectsWith(spot)),
+                spot => plot.Contains(spot) &&
+                    !lines.Any(line => Rect.Inflate(line, Room, Room).IntersectsWith(spot)),
                 spots[0]);
             drawingContext.DrawText(name, spot.TopLeft);
         }
@@ -204,7 +206,7 @@ public sealed class CurveChart : FrameworkElement
         void DrawFlat(int rpm)
         {
             double y = LevelOf(rpm);
-            lines.Add(new Rect(plot.Left, y - 2, plot.Width, 4));
+            lines.Add(new Rect(plot.Left, y, plot.Width, 0));
             drawingContext.DrawLine(
                 Line("TextPrimaryBrush", 2.5),
                 new Point(plot.Left, y),
