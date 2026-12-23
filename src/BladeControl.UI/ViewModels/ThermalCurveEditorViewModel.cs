@@ -282,6 +282,9 @@ public sealed class ThermalCurveEditorViewModel : ObservableObject
         Raise(nameof(SourceLabel));
     }
 
+    /// <summary>The curve could be read after all, but what was typed here stays.</summary>
+    public void EndLoadFailure() => LoadError = null;
+
     public void ReportLoadFailure(string message)
     {
         LoadError = message;

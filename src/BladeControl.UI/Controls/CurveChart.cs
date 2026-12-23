@@ -55,6 +55,8 @@ public sealed class CurveChart : FrameworkElement
             return;
         }
 
+        // What must not go through the name of a curve.
+        List<Rect> lines = [];
         (double lowest, double highest) = SpeedsOf(picture);
         DrawGrid();
 
@@ -80,6 +82,9 @@ public sealed class CurveChart : FrameworkElement
         {
             DrawNow(new Point(PlaceOf(temperature), LevelOf(now.Rpm)));
         }
+
+        DrawName(picture.Gpu, ChartLine.Gpu);
+        DrawName(picture.Cpu, ChartLine.Cpu);
 
         double PlaceOf(double value) => plot.Left + LimitBar.PlaceOf(value, plot.Width);
 
@@ -122,6 +127,7 @@ public sealed class CurveChart : FrameworkElement
             }
 
             double x = Math.Round(PlaceOf(from)) + 0.5;
+            lines.Add(new Rect(new Point(x, plot.Top), new Point(x, plot.Bottom)));
             drawingContext.DrawLine(
                 Line("WarningBrush", 1.5, chip == ChartLine.Gpu),
                 new Point(x, plot.Top),
@@ -142,8 +148,7 @@ public sealed class CurveChart : FrameworkElement
             }
 
             // The service keeps the first speed below the first point, and the last above the last.
-            Point[] places = [.. points.Select(point =>
-                new Point(PlaceOf(point.TemperatureCelsius), LevelOf(point.Rpm)))];
+            Point[] places = PlacesOf(points);
             var path = new StreamGeometry();
             using (StreamGeometryContext context = path.Open())
             {
@@ -160,23 +165,46 @@ public sealed class CurveChart : FrameworkElement
                 null,
                 Line($"{chip}Brush", picture.IsInUse ? 2.5 : 1.25, chip == ChartLine.Gpu),
                 path);
+        }
 
-            // In the middle of the curve, on the side away from the other one.
-            Point upper = places[Math.Min((places.Length / 2) + 1, places.Length - 1)];
-            Point lower = places[places.Length / 2];
+        Point[] PlacesOf(IReadOnlyList<StoredThermalCurvePoint> points) => [.. points.Select(point =>
+            new Point(PlaceOf(point.TemperatureCelsius), LevelOf(point.Rpm)))];
+
+        void DrawName(IReadOnlyList<StoredThermalCurvePoint> points, ChartLine chip)
+        {
+            Point[] places = PlacesOf(points);
+            if (places.Length == 0)
+            {
+                return;
+            }
+
             FormattedText name = SmallText.Create(this, chip == ChartLine.Cpu ? "CPU" : "GPU");
             name.SetForegroundBrush(Find($"{chip}Brush"));
-            bool isLeft = chip == ChartLine.Gpu;
-            drawingContext.DrawText(
-                name,
-                new Point(
-                    ((upper.X + lower.X) / 2) + (isLeft ? -8 - name.Width : 8),
-                    ((upper.Y + lower.Y) / 2) - (isLeft ? name.Height : 0)));
+
+            // As near to the middle of the curve as there is room between the other lines, on the side
+            // away from the other curve.
+            const int Steps = 12;
+            double middle = (places[0].Y + places[^1].Y) / 2;
+            Rect[] spots = [.. places.Zip(places.Skip(1))
+                .SelectMany(part => Enumerable.Range(0, Steps + 1).Select(step =>
+                    part.First + ((part.Second - part.First) * step / Steps)))
+                .DefaultIfEmpty(places[0])
+                .OrderBy(at => Math.Abs(at.Y - middle))
+                .Select(at => new Rect(
+                    chip == ChartLine.Gpu ? at.X - 8 - name.Width : at.X + 8,
+                    chip == ChartLine.Gpu ? at.Y - name.Height : at.Y,
+                    name.Width,
+                    name.Height))];
+            Rect spot = spots.FirstOrDefault(
+                spot => plot.Contains(spot) && !lines.Any(line => line.IntersectsWith(spot)),
+                spots[0]);
+            drawingContext.DrawText(name, spot.TopLeft);
         }
 
         void DrawFlat(int rpm)
         {
             double y = LevelOf(rpm);
+            lines.Add(new Rect(plot.Left, y - 2, plot.Width, 4));
             drawingContext.DrawLine(
                 Line("TextPrimaryBrush", 2.5),
                 new Point(plot.Left, y),
@@ -185,6 +213,9 @@ public sealed class CurveChart : FrameworkElement
 
         void DrawNow(Point at)
         {
+            lines.Add(new Rect(new Point(plot.Left, at.Y), at));
+            lines.Add(new Rect(at, new Point(at.X, plot.Bottom)));
+            lines.Add(new Rect(at.X - 8, at.Y - 8, 16, 16));
             Pen guide = Line("TextMutedBrush", 1);
             drawingContext.DrawLine(guide, new Point(plot.Left, at.Y), at);
             drawingContext.DrawLine(guide, at, new Point(at.X, plot.Bottom));

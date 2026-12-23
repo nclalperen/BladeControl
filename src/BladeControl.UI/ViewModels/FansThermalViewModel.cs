@@ -332,6 +332,10 @@ public sealed class FansThermalViewModel : PageViewModel
             {
                 CurveEditor.Load(document);
             }
+            else
+            {
+                CurveEditor.EndLoadFailure();
+            }
 
             _curveLoaded = true;
             _curve = document;

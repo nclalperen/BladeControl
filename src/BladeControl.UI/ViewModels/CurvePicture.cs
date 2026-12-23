@@ -19,6 +19,12 @@ public sealed record AskedFor(int Rpm, double? Temperature, string Words)
     /// </summary>
     private const string FullFans = "Critical cooling override:";
 
+    /// <summary>The same for a speed that stays because it is not cool enough to lower it.</summary>
+    private const string Holding = "Lower request held by 3 C cooling hysteresis.";
+
+    /// <summary>The same for one step down.</summary>
+    private const string SteppingDown = "Lower request qualified;";
+
     public static AskedFor? From(ReportedDecision? reported)
     {
         if (reported is not { Decision: { EmergencyAuto: false } decision })
@@ -32,7 +38,7 @@ public sealed record AskedFor(int Rpm, double? Temperature, string Words)
             return new AskedFor(
                 decision.EffectiveTargetRpm,
                 null,
-                "A temperature is missing or too old. The speed stays for now.");
+                "A temperature is missing. The speed stays for now.");
         }
 
         if (decision.Reason.StartsWith(FullFans, StringComparison.Ordinal))
@@ -57,11 +63,22 @@ public sealed record AskedFor(int Rpm, double? Temperature, string Words)
         bool isOne = decision.DemandSource is "Cpu" or "Gpu";
         string words = requested < decision.EffectiveTargetRpm
             ? $"{who} {(isOne ? "asks" : "ask")} for {Display.Rpm(requested)}. " +
-                "The fans wait, then slow down step by step."
+                SlowingDown(decision.Reason)
             : isOne ? $"{who} asks for more, so it wins."
             : $"{who} ask for the same.";
         return new AskedFor(decision.EffectiveTargetRpm, at, words);
     }
+
+    /// <summary>
+    /// The last one is for a speed that stays although it is cool enough, because it has not been for
+    /// long enough. It is true of the other two as well, so it is also for a reason not known here.
+    /// </summary>
+    private static string SlowingDown(string reason) =>
+        reason.StartsWith(Holding, StringComparison.Ordinal)
+            ? "The fans hold this speed until it is cooler."
+        : reason.StartsWith(SteppingDown, StringComparison.Ordinal)
+            ? "The fans slow down step by step."
+        : "The fans slow down only once it is cooler, and then step by step.";
 
     private static string Name(string chip, double? temperature) => temperature is { } value
         ? $"{chip} {value.ToString("0.0", CultureInfo.CurrentCulture)} °C"

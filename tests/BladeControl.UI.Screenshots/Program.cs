@@ -386,7 +386,9 @@ internal static class Program
             fake.Status = fake.Status with { LatestAuthoritativeTelemetry = fake.TelemetrySample };
             if (fake.Status.State == "Running" && fake.IsOnline)
             {
-                fake.AppendDecision(scenario.Decision with { Timestamp = now }, fake.TelemetrySample);
+                fake.AppendDecision(
+                    scenario.Decision with { Timestamp = now + AgeOf(scenario) },
+                    fake.TelemetrySample);
             }
 
             Pump.Wait(connection.PollOnceAsync(CancellationToken.None));

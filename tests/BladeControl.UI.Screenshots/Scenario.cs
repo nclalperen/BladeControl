@@ -65,7 +65,10 @@ internal sealed record Scenario(
     /// <summary>Whether the last two minutes must be in the small panel, or must not. Null for either.</summary>
     public bool? HasGraph { get; init; }
 
-    /// <summary>What the service decides with every reading while Dynamic runs.</summary>
+    /// <summary>
+    /// What the service decides with every reading while Dynamic runs. It is as old as the reading:
+    /// on one that is too old the service decides nothing but to hand over.
+    /// </summary>
     public ThermalDecisionDto Decision { get; init; } = RuntimeUiSampleData.Decision();
 
     /// <summary>The table with the points of the curve is open.</summary>
@@ -368,7 +371,6 @@ internal sealed record Scenario(
         new("old-readings", SetDynamic, null, ["Fans", "Diagnostics"])
         {
             HasOldReadings = true,
-            Decision = NoDemand,
             HasGraph = true
         },
         new(
@@ -573,7 +575,7 @@ internal sealed record Scenario(
         null,
         3400,
         null,
-        "GPU core temperature is unavailable. Holding the last target.");
+        "Required telemetry failure 1/2: GPU core temperature is unavailable: no sample.");
 
     private static TimeSpan MessageTime => TimeSpan.FromSeconds(8);
 
