@@ -27,8 +27,9 @@ public sealed class WarmBlockTests
     private static readonly WarmChip Cpu = new("CPU", 92, 90);
     private static readonly WarmChip Gpu = new("GPU", 78, 75);
 
+    /// <summary>The number and its unit stay on one line.</summary>
     private static string Sentence(string chips) =>
-        $"Too warm to change this now: {chips}. Or stop Dynamic, and start it again once the laptop is " +
+        $"Too warm to change this now: {chips.Replace(" °C", "\u00A0°C", StringComparison.Ordinal)}. Or stop Dynamic, and start it again once the laptop is " +
         "cooler.";
 
     [DataTestMethod]

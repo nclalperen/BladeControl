@@ -10,7 +10,7 @@ namespace BladeControl.UI.Tests;
 /// a change that changed nothing may not say that it did.
 /// </summary>
 [TestClass]
-public sealed class HonestStatesTests
+public sealed partial class HonestStatesTests
 {
     private const string Heat =
         "Emergency firmware handoff required: CPU Package temperature reached 100.0 C, at or above " +
@@ -45,6 +45,12 @@ public sealed class HonestStatesTests
         StatusTone.Muted)]
     [DataRow(
         "emergency, no answer", "Last session telemetry", "Not known", Silence, StatusTone.Warning)]
+    [DataRow(
+        "starting", "Session telemetry · session starting", "Healthy",
+        "Required telemetry is healthy.", StatusTone.Muted)]
+    [DataRow(
+        "stopping", "Session telemetry · session stopping", "Healthy",
+        "Required telemetry is healthy.", StatusTone.Muted)]
     public async Task SessionTelemetrySaysHealthyOnlyWhileThatIsKnown(
         string state,
         string label,
@@ -123,6 +129,11 @@ public sealed class HonestStatesTests
 
     [DataTestMethod]
     [DataRow("dynamic", "Yes", "Runtime Core has qualified thermal ownership.", StatusTone.Good)]
+    [DataRow("dynamic, no answer", "Not known", Silence, StatusTone.Warning)]
+    [DataRow("firmware, no answer", "Not known", Silence, StatusTone.Warning)]
+    [DataRow(
+        "emergency, no answer", "Locked", "Fan control is locked after an emergency.",
+        StatusTone.Warning)]
     [DataRow(
         "emergency", "Locked", "Fan control is locked after an emergency.", StatusTone.Warning)]
     [DataRow(

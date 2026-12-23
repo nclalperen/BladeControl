@@ -77,6 +77,12 @@ internal static class Program
             Console.Error.WriteLine($"FAILED  place: {problem}");
         }
 
+        foreach (string problem in ClockCheck.Run().Concat(ClockCheck.Problems))
+        {
+            failures++;
+            Console.Error.WriteLine($"FAILED  clock: {problem}");
+        }
+
         foreach (string problem in ContrastCheck.Problems)
         {
             failures++;
@@ -156,17 +162,16 @@ internal static class Program
 
     private static void Capture(Scenario scenario, Camera camera, NameCheck names)
     {
+        ToolClock.Restart();
         var fake = new FakeRuntimeUiClient();
         scenario.Arrange?.Invoke(fake);
-
-        // Stands still between two steps: a slow machine must not end a message or make a reading old.
-        DateTimeOffset now = DateTimeOffset.UtcNow;
         bool isSilent = false;
         (double? Cpu, double? Gpu) temperatures = scenario.Temperatures;
         var connection = new RuntimeConnection(
             fake,
             new WpfUiDispatcher(Dispatcher.CurrentDispatcher),
-            now: () => now);
+            now: () => ToolClock.Now);
+        connection.EventsReceived += (events, _) => ClockCheck.InspectEvents(scenario.Name, events);
         connection.SetWindowOnScreen(true);
         var settings = new UiSettings { MinimizeToTray = false };
         using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { });
@@ -181,7 +186,7 @@ internal static class Program
         // Before the first poll: the history ignores a sample older than the last one it holds.
         if (fake.IsOnline)
         {
-            SeedHistory(shell, scenario, now);
+            SeedHistory(shell, scenario, ToolClock.Now);
         }
 
         Poll();
@@ -195,7 +200,7 @@ internal static class Program
         {
             change(fake, shell);
             Pump.UntilIdle();
-            now += scenario.Later;
+            ToolClock.Advance(scenario.Later);
             Poll();
         }
 
@@ -205,7 +210,7 @@ internal static class Program
         PollFor(scenario.PanelLater);
         if (scenario.FallsSilent)
         {
-            now += TimeSpan.FromSeconds(26);
+            ToolClock.Advance(TimeSpan.FromSeconds(26));
             isSilent = true;
             fake.RejectReadsWith = "The service did not answer.";
             connection.SetWindowOnScreen(false);
@@ -248,6 +253,9 @@ internal static class Program
             Settle();
             LayoutCheck.InspectFirstLine(compact, $"small panel, {scenario.Name}", shell);
             LayoutCheck.InspectEdges(compact, $"small panel, {scenario.Name}");
+            LayoutCheck.InspectCpuTile(compact, $"small panel, {scenario.Name}", scenario);
+            LayoutCheck.InspectAgreement(compact, $"small panel, {scenario.Name}", shell);
+            ClockCheck.InspectStandsStill(scenario.Name, connection);
             ContrastCheck.Inspect(compact, "Compact");
             SaveFocused(compact, "Compact");
             foreach (double scale in scenario.AlsoScaled ? Scales : [])
@@ -294,6 +302,12 @@ internal static class Program
                 LayoutCheck.InspectStop(full, $"{key}, {scenario.Name}", connection);
                 Settle();
                 LayoutCheck.InspectFirstLine(full, $"{key}, {scenario.Name}", shell);
+                LayoutCheck.InspectAgreement(full, $"{key}, {scenario.Name}", shell);
+                if (key == "Diagnostics" && scenario.OpensAnEvent)
+                {
+                    SaveOpenedEvent("full");
+                }
+
                 if (key == "Fans")
                 {
                     LayoutCheck.InspectRestartAdvice(full, $"{key}, {scenario.Name}", connection);
@@ -352,6 +366,12 @@ internal static class Program
                 LayoutCheck.InspectLocked(full, place, connection);
                 LayoutCheck.InspectFirstLine(full, place, shell);
                 LayoutCheck.InspectStop(full, place, connection);
+                LayoutCheck.InspectAgreement(full, place, shell);
+                if (page == shell.Diagnostics && scenario.OpensAnEvent)
+                {
+                    SaveOpenedEvent("smallest");
+                }
+
                 if (page == shell.Diagnostics)
                 {
                     LayoutCheck.InspectScrolledRows(full, place);
@@ -380,6 +400,12 @@ internal static class Program
                     }
 
                     SavePlace(first, $"{size}-at-{scale * 100:0}");
+                    if (scenario.OpensAnEvent)
+                    {
+                        SavePlace(shell.Diagnostics, $"{size}-at-{scale * 100:0}");
+                        SaveOpenedEvent($"{size}-at-{scale * 100:0}");
+                    }
+
                     Scaling.Set(full, 1);
                 }
             }
@@ -422,6 +448,29 @@ internal static class Program
             Pump.UntilIdle();
         }
 
+        // A row of the event list with everything the service said of it.
+        void SaveOpenedEvent(string size)
+        {
+            string name = $"{size}-{scenario.Name}-diagnostics-event-open";
+            shell.Show(shell.Diagnostics);
+            Pump.UntilIdle();
+            RuntimeEventViewModel item = shell.Diagnostics.FilteredEvents
+                .First(row => row.Kind == "ThermalDecision");
+            ListBox list = full.Descendants().OfType<ListBox>()
+                .Single(box => box.IsVisible && box.Items.Contains(item));
+            item.IsExpanded = true;
+            list.ScrollIntoView(item);
+            Pump.UntilIdle();
+            list.BringIntoView();
+            Pump.UntilIdle();
+            LayoutCheck.InspectOpenedEvent(full, name, item);
+            camera.SaveAsIs(full, name);
+            item.IsExpanded = false;
+            Pump.UntilIdle();
+            shell.Show(shell.Diagnostics);
+            Pump.UntilIdle();
+        }
+
         void InspectFull(string place)
         {
             PanelView panel = full.Descendants().OfType<PanelView>().Single();
@@ -455,16 +504,16 @@ internal static class Program
         // The next reading, half a second later.
         void Settle()
         {
-            now += TimeSpan.FromSeconds(0.5);
+            ToolClock.Advance(TimeSpan.FromSeconds(0.5));
             Poll();
             Pump.UntilIdle();
         }
 
         void PollFor(TimeSpan time)
         {
-            for (DateTimeOffset end = now + time; now < end;)
+            for (DateTimeOffset end = ToolClock.Now + time; ToolClock.Now < end;)
             {
-                now += TimeSpan.FromSeconds(0.5);
+                ToolClock.Advance(TimeSpan.FromSeconds(0.5));
                 Poll();
             }
         }
@@ -479,7 +528,7 @@ internal static class Program
             fake.TelemetrySample = RuntimeUiSampleData.Telemetry(
                 cpuTemperature: temperatures.Cpu ?? 0,
                 gpuTemperature: temperatures.Gpu ?? 0,
-                timestamp: now + AgeOf(scenario));
+                timestamp: ToolClock.Now + AgeOf(scenario));
             if (temperatures.Cpu is null)
             {
                 fake.TelemetrySample = fake.TelemetrySample with
@@ -503,17 +552,18 @@ internal static class Program
                     ? RuntimeUiSampleData.StaleTelemetry
                     : fake.Status.TelemetryHealth,
                 PerformanceChange = fake.Status.State == "Running" && !scenario.IsOldService
-                    ? ChangeAt(scenario.HasOldReadings ? (null, null) : temperatures)
+                    ? scenario.Verdict ?? ChangeAt(scenario.HasOldReadings ? (null, null) : temperatures)
                     : null
             };
             if (fake.Status.State == "Running" && fake.IsOnline)
             {
                 fake.AppendDecision(
-                    scenario.Decision with { Timestamp = now + AgeOf(scenario) },
+                    scenario.Decision with { Timestamp = ToolClock.Now + AgeOf(scenario) },
                     fake.TelemetrySample);
             }
 
             Pump.Wait(connection.PollOnceAsync(CancellationToken.None));
+            ClockCheck.InspectTimes(scenario.Name, fake);
         }
     }
 

@@ -80,6 +80,19 @@ internal sealed record Scenario(
     /// <summary>What it reads after <see cref="Panel"/>. Null for the same as before.</summary>
     public (double? Cpu, double? Gpu)? HeatsUpTo { get; init; }
 
+    /// <summary>The CPU temperature that the small panel must show, or null for any.</summary>
+    public double? ShowsCpu { get; init; }
+
+    /// <summary>
+    /// What the service says of a change of the mode, or null for what follows from the temperatures.
+    /// </summary>
+    public PerformanceChangeVerdict? Verdict { get; init; }
+
+    /// <summary>
+    /// Pictures one opened row of the event list, and Diagnostics at 150 and at 200 % as well.
+    /// </summary>
+    public bool OpensAnEvent { get; init; }
+
     /// <summary>A service from before it said whether it would take a change of the mode.</summary>
     public bool IsOldService { get; init; }
 
@@ -147,7 +160,8 @@ internal sealed record Scenario(
             AlsoSmallest = true,
             AlsoBetween = true,
             AlsoScaled = true,
-            AlsoKeyboard = true
+            AlsoKeyboard = true,
+            OpensAnEvent = true
         },
         new(
             "dynamic-silent",
@@ -292,6 +306,7 @@ internal sealed record Scenario(
         {
             Temperatures = (84.0, 74.0),
             HeatsUpTo = (91.0, 74.0),
+            ShowsCpu = 91.0,
             Panel = (fake, panel) => ChangeToSilent(fake, panel, () =>
             {
                 SetEmergency(fake, "EmergencyHandoff", TooWarm);
@@ -320,6 +335,16 @@ internal sealed record Scenario(
         {
             Temperatures = (92.3, 88.4),
             Decision = RuntimeUiSampleData.Decision(5000, 5000, 5000, 5000, "Equal"),
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+
+        // It cooled down a moment ago, and the service waits some seconds before it says yes.
+        new("change-too-warm-a-moment-ago", fake => SetDynamic(fake, 4400), null, ["Fans"])
+        {
+            Temperatures = (66.0, 74.2),
+            Decision = RuntimeUiSampleData.Decision(3800, 4400, 4400, 4400, "Gpu"),
+            Verdict = RuntimeUiSampleData.ChangeTooWarm(new WarmChip("GPU", 74.2, 75)),
             AlsoSmallest = true,
             AlsoScaled = true
         },
@@ -522,9 +547,10 @@ internal sealed record Scenario(
             AlsoSmallest = true
         },
         new("never-connected", fake => fake.IsOnline = false, null, ["Fans", "Diagnostics"]),
-        new("service-starting", fake => fake.IsOnline = false, null, ["Fans", "Diagnostics"])
+        new("service-starting", fake => fake.IsOnline = false, null, AllPages)
         {
-            JustStarted = true
+            JustStarted = true,
+            AlsoSmallest = true
         },
         new("fans-not-known", null, RejectReads, ["Fans", "Diagnostics"]) { Later = TooOld },
         new("fixed-not-known", SetFixed, RejectReads, ["Fans", "Diagnostics"]) { Later = TooOld },
@@ -690,7 +716,7 @@ internal sealed record Scenario(
             },
             Applies = "Apply"
         },
-        new("mix-two-speeds-refused", SetTwoSpeeds, null, ["Fans"])
+        new("mix-two-speeds-refused", SetTwoSpeeds, null, ["Fans", "Monitoring", "Diagnostics"])
         {
             Panel = RefuseFixed,
             Applies = "Apply Fixed"
