@@ -88,7 +88,7 @@ public sealed record AskedFor(int Rpm, double? Temperature, string Words)
         one is { } first && other is { } second ? Math.Max(first, second) : null;
 }
 
-/// <summary>What the picture on the Curve page shows. Every number in it is the service's.</summary>
+/// <summary>What the picture in the place "Curve" shows. Every number in it is the service's.</summary>
 /// <param name="Cpu">The CPU's points, as the service gave them. Not what was typed into the table.</param>
 /// <param name="Gpu">The same for the GPU.</param>
 /// <param name="IsInUse">Dynamic runs. The limits and what is asked for are there only then.</param>

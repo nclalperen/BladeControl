@@ -41,9 +41,10 @@ polling loop — see [Compact control panel](#compact-control-panel).
 The full window is one long sheet that scrolls, with four places under each other: Curve, Charts,
 Diagnostics, and Settings. Their names are at the top; each brings its place into view. On the right
 side is the same control panel as in the small window. The names, the first line and the panel never
-scroll away. Every control for the fans, the modes and the levels is there and nowhere else. Its
-near-black/charcoal theme uses restrained green accents, rounded cards, and distinct good, warning, danger, selected, pending, and disabled
-states. The window opens at 1400 x 940 the first time, or as large as the
+scroll away. Every control for the fans, the modes and the levels is there and nowhere else. The
+theme is a very dark teal with rounded cards in a lighter one. What is in use is filled in warm white
+with a tick, what is chosen and not applied yet has a dashed edge, and good, warning, danger and
+disabled states are distinct. The window opens at 1400 x 940 the first time, or as large as the
 free part of its screen, and after that at the size and place it had last. It resizes down to
 1000 x 692, or to the free part of a screen with less room. If its place is on no screen any more, it
 opens in the middle of the main one. `FullWindowPlacement` works this out.

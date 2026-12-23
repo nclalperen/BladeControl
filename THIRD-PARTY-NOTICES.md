@@ -134,8 +134,8 @@ interfaces.
 **What the installer does instead.** It searches the PawnIO service registry key — the same
 location the runtime's provenance reader uses, so the two cannot disagree — records the
 result in the `PAWNIOSTATE` property, and installs regardless. It never downloads or
-installs anything. The Diagnostics page reports the full provenance, and the thermal Start
-path reports the specific reason when the dependency is missing.
+installs anything. Diagnostics in the full window reports the full provenance, and the thermal
+Start path reports the specific reason when the dependency is missing.
 
 **If bundling is revisited.** The prerequisites are: written clarification from the PawnIO
 author (the project offers alternative licensing at the address above) or a legal review

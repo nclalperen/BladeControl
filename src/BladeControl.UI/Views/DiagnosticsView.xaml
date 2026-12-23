@@ -53,7 +53,7 @@
                                                 <ColumnDefinition Width="1.05*" />
                                                 <ColumnDefinition Width="1.2*" />
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{Binding Label}" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Top" />
+                                            <TextBlock Text="{Binding Label}" Style="{StaticResource CaptionTextStyle}" Margin="0,0,8,0" VerticalAlignment="Top" />
                                             <StackPanel Grid.Column="1">
                                                 <TextBlock Text="{Binding Value}"
                                                            FontSize="11.5"
@@ -132,49 +132,51 @@
                     </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <Border Padding="12,9"
-                                    CornerRadius="{StaticResource PanelCornerRadius}"
-                                    Background="{StaticResource WindowBackgroundBrush}"
-                                    BorderBrush="{StaticResource BorderBrush}"
-                                    BorderThickness="1">
-                                <Expander IsExpanded="{Binding IsExpanded, Mode=TwoWay}"
-                                          AutomationProperties.Name="{Binding Message}"
-                                          Foreground="{StaticResource TextPrimaryBrush}">
-                                    <Expander.Header>
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="92" />
-                                                <ColumnDefinition Width="125" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{Binding Timestamp}" Style="{StaticResource CaptionTextStyle}" />
-                                            <TextBlock Grid.Column="1"
-                                                       Text="{Binding Kind}"
-                                                       FontSize="11.5"
-                                                       FontWeight="SemiBold">
-                                                <TextBlock.Style>
-                                                    <!-- Red is too faint on what lies under the mouse. -->
-                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-                                                        <Setter Property="Foreground" Value="{Binding Tone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ToggleButton}}" Value="True">
-                                                                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
-                                            <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="11.5" TextWrapping="Wrap" />
-                                        </Grid>
-                                    </Expander.Header>
-                                    <TextBlock Text="{Binding Detail}"
-                                               Margin="217,9,0,1"
-                                               Padding="0,8,0,0"
-                                               Style="{StaticResource CaptionTextStyle}"
-                                               TextWrapping="Wrap"
-                                               Visibility="{Binding HasDetail, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                </Expander>
-                            </Border>
+                            <controls:ListWidth>
+                                <Border Padding="12,9"
+                                        CornerRadius="{StaticResource PanelCornerRadius}"
+                                        Background="{StaticResource WindowBackgroundBrush}"
+                                        BorderBrush="{StaticResource BorderBrush}"
+                                        BorderThickness="1">
+                                    <Expander IsExpanded="{Binding IsExpanded, Mode=TwoWay}"
+                                              AutomationProperties.Name="{Binding Message}"
+                                              Foreground="{StaticResource TextPrimaryBrush}">
+                                        <Expander.Header>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="125" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Timestamp}" Style="{StaticResource CaptionTextStyle}" />
+                                                <TextBlock Grid.Column="1"
+                                                           Text="{Binding Kind}"
+                                                           FontSize="11.5"
+                                                           FontWeight="SemiBold">
+                                                    <TextBlock.Style>
+                                                        <!-- Red is too faint on what lies under the mouse. -->
+                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                                            <Setter Property="Foreground" Value="{Binding Tone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ToggleButton}}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="11.5" TextWrapping="Wrap" />
+                                            </Grid>
+                                        </Expander.Header>
+                                        <TextBlock Text="{Binding Detail}"
+                                                   Margin="217,9,0,1"
+                                                   Padding="0,8,0,0"
+                                                   Style="{StaticResource CaptionTextStyle}"
+                                                   TextWrapping="Wrap"
+                                                   Visibility="{Binding HasDetail, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    </Expander>
+                                </Border>
+                            </controls:ListWidth>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>

@@ -602,7 +602,8 @@ internal static class LayoutCheck
 
     /// <summary>
     /// What scrolls up and down only is no wider than what is seen of it. A list can lay its rows out
-    /// wider than itself: each row is whole then, and still loses its right edge.
+    /// wider than itself: each row is whole then, and still loses its right edge. What scrolls inside
+    /// of it is looked at by itself.
     /// </summary>
     private static void InspectRowsKeepToTheirList(Window window, string place)
     {
@@ -617,7 +618,8 @@ internal static class LayoutCheck
             }
 
             (FrameworkElement Part, double Over)[] over = [.. seen.Descendants().OfType<FrameworkElement>()
-                .Where(part => part is Panel or Border or Control && part.IsVisible && !IsInScrollBar(part))
+                .Where(part => part is Panel or Border or Control && part.IsVisible &&
+                    ScrollerAround(part) == scroller)
                 .Select(part => (part, part.TransformToAncestor(seen)
                     .TransformBounds(new Rect(part.RenderSize)).Right - seen.ActualWidth))
                 .Where(item => item.Item2 >= SmallestCut)];
@@ -629,6 +631,17 @@ internal static class LayoutCheck
                     $"{seen.ActualWidth:0.#} and says it is {scroller.ExtentWidth:0.#} wide");
             }
         }
+    }
+
+    private static ScrollViewer? ScrollerAround(DependencyObject part)
+    {
+        DependencyObject? parent = VisualTreeHelper.GetParent(part);
+        while (parent is not (null or ScrollViewer))
+        {
+            parent = VisualTreeHelper.GetParent(parent);
+        }
+
+        return parent as ScrollViewer;
     }
 
     /// <summary>Between a label of Diagnostics and its value there is a gap.</summary>
