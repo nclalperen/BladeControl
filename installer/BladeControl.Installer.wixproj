@@ -10,6 +10,7 @@
   -->
   <PropertyGroup>
     <OutputName>BladeControl-$(BladeControlVersionPrefix)-win-x64</OutputName>
+    <OutputName Condition="'$(BladeControlVersionSuffix)' != ''">BladeControl-$(BladeControlVersionPrefix)-$(BladeControlVersionSuffix)-win-x64</OutputName>
     <OutputType>Package</OutputType>
     <InstallerPlatform>x64</InstallerPlatform>
 

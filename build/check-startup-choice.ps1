@@ -12,6 +12,9 @@
 
     Two updates are checked: from the released 0.1.6 to this version, and from this version to a
     later one. The later one is this MSI with another product code and version number.
+
+    It also checks that this version leaves the same files behind over 0.1.6, and over a package
+    of its own number, as in a plain first install.
 #>
 [CmdletBinding()]
 param(
@@ -29,7 +32,8 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 }
 
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$app = Join-Path $env:ProgramFiles 'BladeControl\BladeControl.UI.exe'
+$folder = Join-Path $env:ProgramFiles 'BladeControl'
+$app = Join-Path $folder 'BladeControl.UI.exe'
 $problems = [System.Collections.Generic.List[string]]::new()
 
 function Write-Step { param([string]$Message) Write-Host "`n=== $Message ===" -ForegroundColor Cyan }
@@ -85,7 +89,9 @@ function Install-Package {
     param([string]$Msi)
     if ((Invoke-Setup '/i' $Msi) -ne 0) { Get-Content $log -Tail 80 | Out-Host; throw "Installing $Msi failed." }
     $products = @(Get-InstalledVersions)
-    Write-Host "  installed now: $($products -join ', ')"
+    # The text Diagnostics shows. It tells test builds of one number apart.
+    $build = (Get-Item (Join-Path $folder 'Runtime\BladeControl.Runtime.dll')).VersionInfo.ProductVersion
+    Write-Host "  installed now: $($products -join ', '), build $build"
     if ($products.Count -ne 1) { throw "Expected one installed BladeControl, found $($products.Count)." }
 }
 
@@ -99,6 +105,24 @@ function Get-InstalledVersions {
     Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' |
         Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'BladeControl' } |
         ForEach-Object { $_.DisplayVersion }
+}
+
+# --- The files ------------------------------------------------------------------------------
+function Get-InstalledFiles {
+    Get-ChildItem -LiteralPath $folder -Recurse -File -Force |
+        ForEach-Object { [IO.Path]::GetRelativePath($folder, $_.FullName) }
+}
+
+function Assert-Files {
+    param([string[]]$Expected, [string]$When)
+    $found = @(Get-InstalledFiles)
+    $missing = @($Expected | Where-Object { $_ -notin $found })
+    $extra = @($found | Where-Object { $_ -notin $Expected })
+    $right = -not ($missing.Count + $extra.Count)
+    Write-Host "  $(if ($right) { 'ok   ' } else { 'WRONG' }) $When -> $($found.Count) files, a first install has $($Expected.Count)"
+    if (-not $right) {
+        $problems.Add("$When, the files differ from a first install. Missing: $($missing -join ', '). Extra: $($extra -join ', ').")
+    }
 }
 
 # --- The choice -----------------------------------------------------------------------------
@@ -130,6 +154,9 @@ Write-Step 'First install'
 Assert-Startup $false 'Before a first install'
 Install-Package $new
 Assert-Startup $true 'After a first install'
+$number = Get-InstalledVersions
+$files = @(Get-InstalledFiles)
+Write-Host "  $($files.Count) files"
 
 Write-Step 'On, then an update to a later version'
 Install-Package $later
@@ -153,7 +180,13 @@ Install-Package $released
 Assert-Startup $true 'After a first install of 0.1.6'
 Install-Package $new
 Assert-Startup $true 'On before an update from 0.1.6, after it'
-Uninstall-Package $new
+Assert-Files $files 'After an update from 0.1.6'
+
+Write-Step 'Another package of the same number over it'
+$same = New-Package $NewMsi 'same' $number
+Install-Package $same
+Assert-Files $files 'After a package of the same number'
+Uninstall-Package $same
 
 Write-Step 'Off in 0.1.6, then an update to this version'
 Install-Package $released
@@ -168,4 +201,5 @@ if ($problems.Count) {
     exit 1
 }
 Write-Host 'A first install switches it on. An update keeps the choice. Removing BladeControl removes it.'
+Write-Host 'Over 0.1.6 and over its own number, this version leaves the files of a first install.'
 exit 0

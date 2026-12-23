@@ -7,10 +7,17 @@
 
     To cut a new version, edit BladeControlVersionPrefix (and the suffix when the
     build is a prerelease) here and nowhere else.
+
+    Between two releases the next number stands here, with the suffix "test".
+    A release sets the number it gets, this one or a higher one, and empties the suffix.
+    When a release is cut, the work branch takes its number too, but with "test", unless it is
+    already higher. When the release is out, whoever publishes it gives the work branch the next
+    number: the release's, last place one up, with "test". After merging a release into the work
+    branch, check that the number here is higher than every release that is out.
   -->
   <PropertyGroup>
-    <BladeControlVersionPrefix>0.1.6</BladeControlVersionPrefix>
-    <BladeControlVersionSuffix></BladeControlVersionSuffix>
+    <BladeControlVersionPrefix>0.1.8</BladeControlVersionPrefix>
+    <BladeControlVersionSuffix>test</BladeControlVersionSuffix>
   </PropertyGroup>
 
   <PropertyGroup>
