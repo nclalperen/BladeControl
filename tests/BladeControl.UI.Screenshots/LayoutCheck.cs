@@ -417,7 +417,7 @@ internal static partial class LayoutCheck
         [
             "CPU level", "GPU level", "Fan target in RPM", "Fan 1 target in RPM",
             "Fan 2 target in RPM", "Link fans", "Apply", "Apply Fixed", "Undo", "Start Dynamic Cooling",
-            "Stop Dynamic", "Reconnect"
+            "Stop Dynamic", "Stop Fixed", "Reconnect"
         ];
         Control[] shown = [.. window.Descendants().OfType<Control>().Where(item => item.IsVisible)];
         foreach (string name in always.Concat(sometimes))
@@ -575,7 +575,7 @@ internal static partial class LayoutCheck
         }
 
         string? button = line.ShowsStop ? "Stop"
-            : line.ShowsFilledStop ? "Stop Dynamic"
+            : line.ShowsFilledStop ? line.StopName
             : line.ShowsReconnect ? "Reconnect"
             : null;
         if (button is not null &&

@@ -354,6 +354,40 @@ internal sealed record Scenario(
             HasMessage = true
         },
 
+        // The service asks three times for the GPU's limits before it gives up, and the message of the
+        // change has been gone for a while then.
+        new("dynamic-ended-late-by-change", SetDynamic, null, ["Fans", "Diagnostics"])
+        {
+            Panel = (fake, panel) =>
+            {
+                ChangeToSilent(fake, panel, () => { });
+                for (int poll = 0; poll < 20; poll++)
+                {
+                    ToolClock.Advance(TimeSpan.FromSeconds(0.5));
+                    fake.TelemetrySample = RuntimeUiSampleData.Telemetry(timestamp: fake.Now);
+                    fake.Status = fake.Status with { LatestAuthoritativeTelemetry = fake.TelemetrySample };
+                    Pump.Wait(panel.Connection.PollOnceAsync(CancellationToken.None));
+                }
+
+                SetEmergency(
+                    fake,
+                    "EmergencyHandoff",
+                    "Emergency handoff to Silent + Auto completed: " + NoLimits,
+                    secondsAgo: 0);
+                fake.Status = fake.Status with
+                {
+                    GpuLimits = null,
+                    PerformanceAfterEmergency = fake.PerformanceState with
+                    {
+                        Mode = new RuntimeModeDto("Silent", "Auto", "Silent", "Auto")
+                    }
+                };
+                fake.RejectReadsWith = "Runtime read rejected during the EmergencyHandoff transition.";
+            },
+            HasMessage = true,
+            AlsoSmallest = true
+        },
+
         // After a pause of the laptop Dynamic can end without a lock: with a change that was taken,
         // with one that was refused, and in a fault that Stop can end, with a change and without.
         new("dynamic-ended-without-lock", SetDynamic, null, ["Fans", "Diagnostics"])
@@ -608,6 +642,19 @@ internal sealed record Scenario(
         {
             AlsoSmallest = true,
             AlsoScaled = true
+        },
+
+        // Firmware was pressed, and a pause of the laptop came while the service gave the fans back.
+        new("firmware-cut-after-fixed", SetFixed, null, ["Fans", "Diagnostics"])
+        {
+            Panel = (fake, panel) =>
+            {
+                fake.CutsEndOfFixed =
+                    "Both fans were read in Auto, but a later read did not confirm it.";
+                Press(panel.Fans.ApplyFirmwareAutoCommand);
+            },
+            HasMessage = true,
+            AlsoSmallest = true
         },
         new("one-fan-manual", fake => SetFans(fake, "Auto", "Manual", 0), null, ["Fans"]),
         new("fixed-unconfirmed", SetFixedUnconfirmed, null, ["Fans", "Diagnostics"]),
