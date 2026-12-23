@@ -2012,7 +2012,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </summary>
     private bool EmergencyHandoff(ThermalTroubleKind kind, string reason)
     {
-        LockExcuse? excuse = ExcuseFor(kind);
+        LockExcuse? excuse = ExcuseFor(kind, foundByALook: true);
         _controller!.EmergencyHandoff(reason);
         if (excuse is not null)
         {
@@ -2055,14 +2055,21 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// Every place where trouble ends a session asks here, before the fans are handed over, and
     /// names its kind. The answer is kept until the handover is done.
     /// </remarks>
-    private LockExcuse? ExcuseFor(ThermalTroubleKind kind)
+    /// <param name="foundByALook">
+    /// Whether a bad reading comes from a look at the GPU limits and not from the control loop.
+    /// Only then can an earlier look be the first of two that failed.
+    /// </param>
+    private LockExcuse? ExcuseFor(ThermalTroubleKind kind, bool foundByALook = false)
     {
         // When a reading fails twice, the trouble began with the first of the two.
         TimeSpan began = _workBegan;
         if (kind == ThermalTroubleKind.Reading)
         {
             began = Earlier(began, _readingsFailSince);
-            began = Earlier(began, _lastLookMissedTheGpuTemperature ? _looksFailSince : null);
+            if (foundByALook && _lastLookMissedTheGpuTemperature)
+            {
+                began = Earlier(began, _looksFailSince);
+            }
         }
 
         return _lockJudge.Excuse(
