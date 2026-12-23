@@ -61,8 +61,8 @@ public sealed partial class WpfViewSmokeTests
                 ChoiceButton choice = Mode(mode);
                 Assert.IsFalse(choice.IsEnabled, mode);
                 StringAssert.Contains(PeerOf(choice).GetHelpText(), TooWarmNow, mode);
-                Press(choice, Key.Enter);
-                Press(choice, Key.Space);
+                PressAndLetGo(choice, Key.Enter);
+                PressAndLetGo(choice, Key.Space);
                 Assert.ThrowsException<ElementNotEnabledException>(() => Select(choice), mode);
                 Settle(window);
             }
@@ -74,9 +74,9 @@ public sealed partial class WpfViewSmokeTests
             Assert.IsFalse(ShowsAnywhere(window, TooWarmNow));
             Assert.AreEqual("In use", PeerOf(Mode("Balanced")).GetHelpText());
             Assert.AreEqual(string.Empty, PeerOf(Mode("Silent")).GetHelpText());
-            Press(Mode("Silent"), Key.Enter);
+            PressAndLetGo(Mode("Silent"), Key.Enter);
             Settle(window);
-            Press(Mode("Balanced"), Key.Space);
+            PressAndLetGo(Mode("Balanced"), Key.Space);
             Settle(window);
             Select(Mode("Silent"));
             Settle(window);
@@ -85,7 +85,7 @@ public sealed partial class WpfViewSmokeTests
                 fake.PerformanceRequests.Select(request => request.Mode).ToArray());
 
             // Levels that are open stay as chosen. Only what would send them is locked.
-            Press(Mode("Custom"), Key.Enter);
+            PressAndLetGo(Mode("Custom"), Key.Enter);
             Assert.IsTrue(shell.Performance.TrySelectCpuLevel("High"));
             Settle(window);
             Assert.IsTrue(ButtonCalled("Apply").IsEnabled);
@@ -141,7 +141,7 @@ public sealed partial class WpfViewSmokeTests
     private static void Invoke(Button button) =>
         ((IInvokeProvider)PeerOf(button).GetPattern(PatternInterface.Invoke)).Invoke();
 
-    private static void Press(UIElement element, Key key)
+    private static void PressAndLetGo(UIElement element, Key key)
     {
         foreach (RoutedEvent routed in new[] { Keyboard.KeyDownEvent, Keyboard.KeyUpEvent })
         {
