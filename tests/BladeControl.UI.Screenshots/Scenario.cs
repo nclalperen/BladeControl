@@ -65,6 +65,9 @@ internal sealed record Scenario(
     /// <summary>The button that must be there to apply what is open in the small panel.</summary>
     public string? Applies { get; init; }
 
+    /// <summary>What keeps Dynamic from starting and what to do, below each other in both windows.</summary>
+    public (string Missing, string ToDo)? SaysWhyNot { get; init; }
+
     /// <summary>The height of the small panel on a screen that has no room for all of it.</summary>
     public double? PanelHeight { get; init; }
 
@@ -735,6 +738,54 @@ internal sealed record Scenario(
             },
             Applies = "Start Dynamic Cooling"
         },
+        // Dynamic was chosen, but something is missing.
+        new("dynamic-no-pawnio", fake => fake.Doctor = RuntimeUiSampleData.DoctorWithoutPawnIo, null, ["Fans"])
+        {
+            Temperatures = (null, 52.0),
+            Panel = ChooseDynamic,
+            Applies = "Start Dynamic Cooling",
+            SaysWhyNot = (
+                "Dynamic needs the driver PawnIO to read the processor's temperature. It is not installed.",
+                "Install PawnIO from its maker, then restart Windows."),
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+        new(
+            "dynamic-pawnio-not-trusted",
+            fake => fake.Doctor = RuntimeUiSampleData.DoctorWithUntrustedPawnIo,
+            null,
+            ["Fans"])
+        {
+            Temperatures = (null, 52.0),
+            Panel = ChooseDynamic,
+            Applies = "Start Dynamic Cooling",
+            SaysWhyNot = (
+                "Windows does not confirm that the installed PawnIO driver is genuine.",
+                "Install PawnIO again from its maker. Diagnostics has the details."),
+            AlsoSmallest = true
+        },
+        new(
+            "dynamic-limits-not-known",
+            fake => fake.Doctor = RuntimeUiSampleData.DoctorWithoutLimits,
+            null,
+            ["Fans"])
+        {
+            Panel = ChooseDynamic,
+            Applies = "Start Dynamic Cooling",
+            SaysWhyNot = (
+                "BladeControl does not know this graphics card's heat limits, so it can't protect it.",
+                "Choose Firmware. It works without them."),
+            AlsoSmallest = true
+        },
+        new("dynamic-too-warm-to-start", fake => fake.Doctor = RuntimeUiSampleData.DoctorTooWarm, null, [])
+        {
+            Temperatures = (92.3, 88.4),
+            Panel = ChooseDynamic,
+            Applies = "Start Dynamic Cooling",
+            SaysWhyNot = (
+                $"It is too warm to start Dynamic now: CPU {92.3:0.#} °C, GPU {88.4:0.#} °C.",
+                "Firmware is on. Start Dynamic once the laptop is cooler.")
+        },
         new("low-fixed-refused-again", null, null, [])
         {
             Panel = (fake, panel) =>
@@ -780,6 +831,9 @@ internal sealed record Scenario(
         panel.SelectDynamicCommand.Execute(null);
         Press(panel.StartDynamicCommand);
     }
+
+    private static void ChooseDynamic(FakeRuntimeUiClient fake, CompactControlViewModel panel) =>
+        panel.SelectDynamicCommand.Execute(null);
 
     private static void ApplyFixed(FakeRuntimeUiClient fake, CompactControlViewModel panel)
     {

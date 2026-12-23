@@ -311,6 +311,82 @@ public static class RuntimeUiSampleData
         };
     }
 
+    /// <summary>
+    /// Reports that keep Dynamic from starting, with the reasons as the service words them
+    /// (ThermalOwnershipQualifier): no PawnIO, a PawnIO that is not trusted, no heat limits, too warm.
+    /// </summary>
+    public static IReadOnlyList<RuntimeDoctorReportDto> DoctorsNotReady =>
+        [DoctorWithoutPawnIo, DoctorWithUntrustedPawnIo, DoctorWithoutLimits, DoctorTooWarm];
+
+    public static RuntimeDoctorReportDto DoctorWithoutPawnIo => WithoutCpuTemperature(
+        _ => new RuntimePawnIoProvenanceDto(
+            false,
+            "unavailable",
+            "unavailable",
+            "unavailable",
+            "unavailable",
+            "Unavailable",
+            "unavailable",
+            "unavailable",
+            "unavailable",
+            "Unavailable",
+            "unavailable",
+            false,
+            []));
+
+    public static RuntimeDoctorReportDto DoctorWithUntrustedPawnIo => WithoutCpuTemperature(
+        pawnIo => pawnIo with
+        {
+            AuthenticodeStatus = "Invalid",
+            WindowsTrustedSignerSubject = "unavailable",
+            IsSafeForThermalOwnership = false,
+            Diagnostics =
+            [
+                "PawnIO Authenticode validation did not succeed; authoritative CPU telemetry is " +
+                    "disabled for thermal ownership."
+            ]
+        });
+
+    public static RuntimeDoctorReportDto DoctorWithoutLimits => Doctor(
+        thermalOwnershipReady: false,
+        [
+            "GPU thermal limits could not be established, so no GPU safety thresholds exist: NVML " +
+                "reported no thresholds that qualify."
+        ],
+        gpuThermalLimitsKnown: false);
+
+    public static RuntimeDoctorReportDto DoctorTooWarm => Doctor(
+        thermalOwnershipReady: false,
+        ["CPU Package temperature reached 92.3 C.", "GPU core temperature reached 88.4 C."]) with
+    {
+        CpuPackageTemperatureHealthy = false,
+        GpuTemperatureHealthy = false
+    };
+
+    /// <summary>The service does not open the CPU's sensors without a PawnIO that it trusts.</summary>
+    private static RuntimeDoctorReportDto WithoutCpuTemperature(
+        Func<RuntimePawnIoProvenanceDto, RuntimePawnIoProvenanceDto> pawnIo)
+    {
+        RuntimeDoctorReportDto report = Doctor(
+            thermalOwnershipReady: false,
+            [
+                "PawnIO/CPU provider provenance policy did not pass.",
+                "CPU Package temperature is unavailable: no sample."
+            ]);
+        return report with
+        {
+            Capabilities = report.Capabilities! with
+            {
+                PawnIoAvailable = false,
+                CpuPackageTemperatureAvailable = false,
+                CpuPackagePowerAvailable = false
+            },
+            PawnIoProvenance = pawnIo(report.PawnIoProvenance!),
+            CpuProviderProvenanceSafe = false,
+            CpuPackageTemperatureHealthy = false
+        };
+    }
+
     public static StoredThermalCurveDocument DefaultCurve() => new(
         1,
         "default",

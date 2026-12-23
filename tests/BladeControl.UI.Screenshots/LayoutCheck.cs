@@ -82,6 +82,9 @@ internal static partial class LayoutCheck
             }
         }
 
+        InspectWhyNot(window, root, place, scenario);
+        InspectNoRawReason(window, root, place, panel);
+
         if (scenario.HasMessage is { } wanted && wanted != panel.HasOperationMessage)
         {
             Found.Add($"{place}: has {(wanted ? "no" : "a")} message");
@@ -128,6 +131,93 @@ internal static partial class LayoutCheck
         Console.WriteLine($"room    {place}: " + (scrollers.Length > 0
             ? $"{scrollers[0].ScrollableHeight:0.#} too little"
             : $"{Empty(root):0.#} left"));
+    }
+
+    /// <summary>
+    /// What keeps Dynamic from starting is whole and in view, what to do comes right after it, also for
+    /// a screen reader, and the locked button says both.
+    /// </summary>
+    private static void InspectWhyNot(
+        Window window,
+        FrameworkElement root,
+        string place,
+        Scenario scenario)
+    {
+        if (scenario.SaysWhyNot is not ({ } missing, { } toDo))
+        {
+            return;
+        }
+
+        foreach (string words in new[] { missing, toDo })
+        {
+            if (!root.Descendants().OfType<TextBlock>().Any(text =>
+                text.Text == words && IsAlwaysInView(window, text) && WhatCovers(window, text) is null))
+            {
+                Found.Add($"{place}: \"{words}\" is not whole and in view");
+            }
+        }
+
+        string[] read = [.. ReadOut(UIElementAutomationPeer.CreatePeerForElement(root))];
+        int at = Array.IndexOf(read, missing);
+        if (at < 0 || at + 1 >= read.Length || read[at + 1] != toDo)
+        {
+            Found.Add($"{place}: a screen reader does not read \"{toDo}\" right after \"{missing}\"");
+        }
+
+        Button? start = root.Descendants().OfType<Button>().FirstOrDefault(button =>
+            button is { IsVisible: true, Content: "Start Dynamic Cooling" });
+        if (start is null || start.IsEnabled ||
+            UIElementAutomationPeer.CreatePeerForElement(start).GetHelpText() != $"{missing} {toDo}")
+        {
+            Found.Add($"{place}: the button to start Dynamic is not locked, or does not say why");
+        }
+    }
+
+    /// <summary>
+    /// While Dynamic cannot start, the service's own reasons are on Diagnostics only. A message about
+    /// something that was pressed may have the service's words.
+    /// </summary>
+    private static void InspectNoRawReason(
+        Window window,
+        FrameworkElement root,
+        string place,
+        CompactControlViewModel panel)
+    {
+        if (panel.HasOperationMessage ||
+            panel.Connection is not { RuntimeStateName: "Stopped", Doctor.ThermalOwnershipReady: false } connection)
+        {
+            return;
+        }
+
+        string[] raw =
+        [
+            "provenance", "Provenance", "qualif", "Qualif", "NVML", "HID",
+            .. connection.Doctor?.Reasons ?? []
+        ];
+        foreach (TextBlock text in window.Descendants().OfType<TextBlock>()
+            .Where(text => text.IsVisible && !IsIn<DiagnosticsView>(text)))
+        {
+            foreach (string word in raw.Concat(text.IsDescendantOf(root) ? ["Runtime Core"] : [])
+                .Where(word => text.Text.Contains(word, StringComparison.Ordinal)))
+            {
+                Found.Add($"{place}: \"{text.Text}\" has the service's own \"{word}\"");
+            }
+        }
+    }
+
+    /// <summary>The names a screen reader finds, one after the other.</summary>
+    private static IEnumerable<string> ReadOut(AutomationPeer peer)
+    {
+        peer.ResetChildrenCache();
+        if (peer.IsControlElement() && peer.GetName() is { Length: > 0 } name)
+        {
+            yield return name;
+        }
+
+        foreach (string name in (peer.GetChildren() ?? []).SelectMany(ReadOut))
+        {
+            yield return name;
+        }
     }
 
     /// <summary>
