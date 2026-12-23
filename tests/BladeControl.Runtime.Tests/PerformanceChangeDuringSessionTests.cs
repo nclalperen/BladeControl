@@ -623,12 +623,12 @@ public sealed class PerformanceChangeDuringSessionTests
         rig.Change(toSilent: false, throughRuntime: true, limits);
         rig.Heat(cpu);
         rig.Telemetry.GpuThermalLimits = null;
-        await rig.RunUntilLooks(3 + slips);
+        await rig.RunUntilLooks(5 + slips);
         Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
 
         rig.Telemetry.GpuThermalLimits = limits;
         await rig.RunFor(20);
-        Assert.AreEqual(4 + slips, rig.Telemetry.QualificationReads);
+        Assert.AreEqual(6 + slips, rig.Telemetry.QualificationReads);
         await rig.AssertLimitsInForceAre(Balanced);
     }
 
@@ -690,7 +690,7 @@ public sealed class PerformanceChangeDuringSessionTests
         rig.Telemetry.FixedGpuTemperature = 78;
 
         rig.Change(toSilent: false, throughRuntime, limits: null);
-        await rig.RunUntilLooks(2 + slips);
+        await rig.RunUntilLooks(4 + slips);
 
         // Three readings from 77 C end a session under the strictest limits.
         await rig.RunFor(3);
@@ -698,7 +698,7 @@ public sealed class PerformanceChangeDuringSessionTests
 
         rig.Telemetry.GpuThermalLimits = Known(silent: false).Limits;
         await rig.RunFor(20);
-        Assert.AreEqual(3 + slips, rig.Telemetry.QualificationReads, "Confirmed, and only then.");
+        Assert.AreEqual(5 + slips, rig.Telemetry.QualificationReads, "The next good one confirms.");
         await rig.AssertLimitsInForceAre(Balanced);
     }
 
@@ -730,7 +730,7 @@ public sealed class PerformanceChangeDuringSessionTests
         {
             _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Custom(
                 RazerCpuPerformanceLevel.Low,
-                RazerGpuPerformanceLevel.High));
+                RazerGpuPerformanceLevel.Low));
         }
         else
         {
@@ -879,14 +879,17 @@ public sealed class PerformanceChangeDuringSessionTests
         return rig;
     }
 
-    /// <summary>Custom under Balanced's limits, confirmed: two looks so far.</summary>
+    /// <summary>
+    /// Custom with GPU High under Balanced's limits, confirmed: four looks so far. This build
+    /// neither writes that level nor starts in it, so something else set it during the session.
+    /// </summary>
     private static async Task<Rig> ConfirmedInCustomWithGpuHigh()
     {
-        Rig rig = new(RazerPerformanceMode.Custom, Known(silent: false).Limits);
+        Rig rig = await ConfirmedIn(silent: false);
         rig.Transport.GpuLevel = RazerGpuPerformanceLevel.High;
-        rig.Runtime.StartThermalControl();
-        await rig.RunFor(6);
-        Assert.AreEqual(2, rig.Telemetry.QualificationReads);
+        rig.SetMode(RazerPerformanceMode.Custom);
+        await rig.RunUntilLooks(4);
+        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
         return rig;
     }
 
