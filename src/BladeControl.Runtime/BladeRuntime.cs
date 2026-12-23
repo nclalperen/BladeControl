@@ -1205,8 +1205,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// one the driver is enforcing. Ladder counters and hysteresis are preserved: a GPU sitting
     /// at its slowdown limit a moment ago is still there under a different ceiling.</para>
     /// <para>A look that finds no limits is repeated, see <see cref="IsGpuLimitSlip"/>. Nothing is
-    /// known about the new mode until then, so the strictest limits known for the part
-    /// apply.</para>
+    /// known about the new mode until then, so the strictest limits known for the part apply. Not in
+    /// Balanced, whose limits are the highest of any mode: the ones in force are already the
+    /// stricter ones there, and the strictest would end the session of a GPU at 78 C.</para>
     /// <para>It still fails closed. If the new mode does not qualify — an anchor nobody has
     /// validated, telemetry gone — there are no thresholds to run against and the fans go back to
     /// firmware, which is the one case that genuinely warrants a handoff.</para>
@@ -1232,9 +1233,13 @@ public sealed class BladeRuntime : IAsyncDisposable
             return false;
         }
 
-        if (IsGpuLimitSlip(look, out GpuThermalLimits? strictest))
+        if (IsGpuLimitSlip(
+                look,
+                look.CpuPackageTemperatureHealthy && look.GpuTemperatureHealthy,
+                out GpuThermalLimits? strictest))
         {
-            TightenGpuLimits(strictest);
+            TightenGpuLimits(
+                current == RazerPerformanceMode.Balanced ? _sessionGpuLimits! : strictest);
             AddGpuLimitSlipEvent(look, $"{change}. ", $" {restoration}");
             return true;
         }
@@ -1275,7 +1280,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             return false;
         }
 
-        if (IsGpuLimitSlip(look, out _))
+        if (IsGpuLimitSlip(look, HasSoundTemperatures(look), out _))
         {
             // Nothing was reported, so the wait since the last report goes on. It is already long
             // enough, which makes the very next check ask again.
@@ -1329,16 +1334,21 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <summary>
     /// True for a look with good temperatures and no GPU limits, unless it is the third in a row.
     /// </summary>
+    /// <param name="goodTemperatures">
+    /// Right after a change that means good enough for a start. At a confirmation heat does not
+    /// matter, see <see cref="HasSoundTemperatures"/>.
+    /// </param>
     /// <param name="strictest">The strictest limits known for the part.</param>
     /// <remarks>
     /// <para>The limits are worked out from two driver readings that can be a degree apart. Such
     /// an answer is never used, but it says nothing against the laptop either, so the session goes
     /// on under limits it already trusts and asks again.</para>
-    /// <para>Good limits start the count anew. A part with no known limits, a temperature that
-    /// does not qualify or an unsafe driver is not a slip.</para>
+    /// <para>Good limits start the count anew. A part with no known limits, a temperature that is
+    /// not good or an unsafe driver is not a slip.</para>
     /// </remarks>
     private bool IsGpuLimitSlip(
         ThermalOwnershipQualification look,
+        bool goodTemperatures,
         [NotNullWhen(true)] out GpuThermalLimits? strictest)
     {
         strictest = null;
@@ -1350,13 +1360,30 @@ public sealed class BladeRuntime : IAsyncDisposable
 
         strictest = ValidatedGpuThermalSignatures.StrictestFor(look.Capabilities.SelectedGpu?.Name);
         return strictest is not null &&
+            goodTemperatures &&
             look.CpuProviderProvenanceSafe &&
-            look.CpuPackageTemperatureHealthy &&
-            look.GpuTemperatureHealthy &&
             look.GpuSelectionDeterministic &&
             look.RazerHidAvailable &&
             ++_gpuLimitSlips <= GpuLimitSlipsAllowed;
     }
+
+    /// <summary>
+    /// True when both temperatures are present, plausible, fresh and from the right source,
+    /// however hot.
+    /// </summary>
+    /// <remarks>
+    /// The control loop judges its own readings the same way. It answers heat by itself.
+    /// </remarks>
+    private bool HasSoundTemperatures(ThermalOwnershipQualification look) =>
+        look.Sample is { } sample &&
+        sample.CpuPackageTemperatureCelsius.Source == TelemetrySources.CpuPackageTemperature &&
+        sample.GpuTemperatureCelsius.Source == TelemetrySources.GpuTemperature &&
+        TelemetryHealthEvaluator.EvaluateCpuTemperatureIntegrity(
+            sample.CpuPackageTemperatureCelsius,
+            _clock.UtcNow).IsHealthy &&
+        TelemetryHealthEvaluator.EvaluateGpuTemperatureIntegrity(
+            sample.GpuTemperatureCelsius,
+            _clock.UtcNow).IsHealthy;
 
     private void AddGpuLimitSlipEvent(
         ThermalOwnershipQualification look,
