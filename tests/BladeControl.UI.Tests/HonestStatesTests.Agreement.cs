@@ -120,8 +120,8 @@ public sealed partial class HonestStatesTests
     // --- What the watchdog saw ----------------------------------------------------------
 
     /// <summary>
-    /// While Dynamic runs the service's check passes only with both fans in Manual (BladeRuntime.cs
-    /// 1438-1472), so "No" to Auto is as it should be.
+    /// While Dynamic runs the service's check passes only with both fans in Manual
+    /// (BladeRuntime.RunWatchdog), so "No" to Auto is as it should be.
     /// </summary>
     [TestMethod]
     public async Task WhileDynamicRunsTheWatchdogSeesManualAndThatIsNoBadNews()
@@ -141,8 +141,8 @@ public sealed partial class HonestStatesTests
     }
 
     /// <summary>
-    /// The first check comes five seconds after a start (BladeRuntime.cs 118 and 620). Until then the
-    /// service still reports what it saw before the session.
+    /// The first check comes five seconds after a start (BladeRuntime.StartThermalControl). Until then
+    /// the service still reports what it saw before the session.
     /// </summary>
     [TestMethod]
     public async Task WhatTheWatchdogSawBeforeTheSessionIsCalledLast()
@@ -162,8 +162,9 @@ public sealed partial class HonestStatesTests
     }
 
     /// <summary>
-    /// Nothing looks while Fixed is on, so "Auto" from the service's start (BladeRuntime.cs 378) stays
-    /// beside it, and Manual stays after Dynamic. Each says when that was.
+    /// Nothing looks while Fixed is on, so "Auto" from the service's start
+    /// (BladeRuntime.GiveBackFansLeftInManual) stays beside it, and Manual stays after Dynamic. Each says
+    /// when that was.
     /// </summary>
     [DataTestMethod]
     [DataRow("fixed", true, "Auto")]
@@ -188,8 +189,8 @@ public sealed partial class HonestStatesTests
     }
 
     /// <summary>
-    /// BladeRuntime.RunWatchdog (BladeRuntime.cs 1404-1433): Manual, in the mode that is on. Balanced
-    /// Manual is only that (RuntimeHardware.cs 13-43).
+    /// BladeRuntime.RunWatchdog: Manual, in the mode that is on. Only that in Balanced is Balanced Manual
+    /// (RuntimeRazerModeState).
     /// </summary>
     [DataTestMethod]
     [DataRow("Balanced", true)]

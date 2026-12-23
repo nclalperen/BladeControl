@@ -149,11 +149,11 @@ public static class RuntimeUiSampleData
     }
 
     /// <summary>
-    /// What the service's watchdog reports. It looks when the service starts (BladeRuntime.cs 378-379),
-    /// where the laptop has the fans, and while Dynamic runs (1404-1433), where anything but Manual in
-    /// both zones ends the session (1438-1484). Nothing changes it after that, and Fixed is not looked
-    /// at. The flags are those of RuntimeHardware.cs 13-43: Manual counts as Balanced Manual only in
-    /// Balanced.
+    /// What the service's watchdog reports. It looks when the service starts
+    /// (BladeRuntime.GiveBackFansLeftInManual), where the laptop has the fans, and while Dynamic runs
+    /// (RunWatchdog), where anything but Manual in both zones ends the session. Nothing changes it after
+    /// that, and Fixed is not looked at. The flags are those of RuntimeRazerModeState: Manual counts as
+    /// Balanced Manual only in Balanced.
     /// </summary>
     public static RuntimeRazerModeStateDto Watchdog(bool isAuto = true, string mode = "Balanced") => new(
         mode,

@@ -13,7 +13,8 @@ namespace BladeControl.UI.Ipc;
 public sealed class FakeRuntimeUiClient : IRuntimeUiClient
 {
     /// <summary>
-    /// After a start and between two checks of the watchdog (BladeRuntime.cs 118, 620 and 1292-1306).
+    /// After a start and between two checks of the watchdog (BladeRuntime.DefaultWatchdogInterval,
+    /// StartThermalControl and RunScheduledCycleAsync).
     /// </summary>
     private static readonly TimeSpan WatchdogPeriod = TimeSpan.FromSeconds(5);
 
