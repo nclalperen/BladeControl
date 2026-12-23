@@ -316,13 +316,15 @@ public sealed class RuntimeLifecycleTests
 
         internal BladeRuntime CreateRuntime(
             int eventCapacity = 2048,
-            TimeSpan? watchdogInterval = null) => new(
+            TimeSpan? watchdogInterval = null,
+            IEmergencyLock? emergencyLock = null) => new(
             Telemetry,
             Telemetry,
             Hardware,
             _gate,
             Clock,
             watchdogInterval: watchdogInterval,
-            eventCapacity: eventCapacity);
+            eventCapacity: eventCapacity,
+            emergencyLock: emergencyLock);
     }
 }

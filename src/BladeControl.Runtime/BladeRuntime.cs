@@ -89,6 +89,21 @@ public sealed class RuntimeOwnershipException : Exception
     }
 }
 
+/// <summary>
+/// Remembers an emergency beyond the end of the service, and no longer than until Windows
+/// restarts.
+/// </summary>
+public interface IEmergencyLock
+{
+    /// <summary>
+    /// The cause of the emergency, empty if it cannot be told any more, or null when there was
+    /// none since Windows started.
+    /// </summary>
+    string? Read();
+
+    void Save(string reason);
+}
+
 public sealed class BladeRuntime : IAsyncDisposable
 {
     public static readonly TimeSpan DefaultControlPeriod = TimeSpan.FromMilliseconds(500);
@@ -251,7 +266,8 @@ public sealed class BladeRuntime : IAsyncDisposable
         ThermalProfile? profile = null,
         TimeSpan? controlPeriod = null,
         TimeSpan? watchdogInterval = null,
-        int eventCapacity = 2048)
+        int eventCapacity = 2048,
+        IEmergencyLock? emergencyLock = null)
     {
         _controlTelemetry = controlTelemetry ??
             throw new ArgumentNullException(nameof(controlTelemetry));
