@@ -301,6 +301,22 @@ public sealed class HonestStatesTests
         Assert.AreEqual(tone, bench.Panel.FooterTone);
     }
 
+    /// <summary>Red is not calmer than yellow, and a fault never said who has the fans.</summary>
+    [TestMethod]
+    public async Task AFaultKeepsItsWordsAndItsRedWhileTheServiceIsSilent()
+    {
+        using Bench bench = await Bench.InAsync("fault, no answer");
+
+        Assert.IsTrue(bench.Shell.Connection.IsOnline);
+        Assert.IsFalse(bench.Shell.Connection.ServiceAnswers);
+        Assert.AreEqual("Last reported · Faulted", bench.Shell.StateText);
+        Assert.AreEqual(StatusTone.Danger, bench.Shell.StateTone);
+        Assert.AreEqual(
+            "Runtime fault · The fans could not be read back.",
+            bench.Panel.FooterText);
+        Assert.AreEqual(StatusTone.Danger, bench.Panel.FooterTone);
+    }
+
     [TestMethod]
     public async Task DynamicKeepsItsWordsInBothHeaders()
     {
@@ -585,6 +601,84 @@ public sealed class HonestStatesTests
         Assert.AreEqual("These levels are already on.", bench.Panel.ApplyNote);
     }
 
+    /// <summary>
+    /// From the press until the laptop has been read again, however long that takes and also when
+    /// the first readings are refused.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("custom", false)]
+    [DataRow("custom", true)]
+    [DataRow("custom, dynamic", false)]
+    [DataRow("custom, dynamic", true)]
+    public async Task ApplyStaysLockedForTheLevelsJustApplied(string state, bool refusesReadings)
+    {
+        using Bench bench = await Bench.InAsync(state);
+        Assert.IsTrue(bench.Shell.Performance.TrySelectCpuLevel("High"));
+        AsyncRelayCommand apply = bench.Panel.ApplyCustomCommand;
+        Assert.IsTrue(apply.CanExecute(null));
+
+        TaskCompletionSource answer = Gate();
+        TaskCompletionSource reading = Gate();
+        bench.Client.CommandGate = answer;
+        bench.Service.ReadingGate = reading;
+        apply.Execute(null);
+        int opened = 0;
+        apply.CanExecuteChanged += (_, _) => Look();
+        bench.Panel.PropertyChanged += (_, _) => Look();
+        bench.Full.PropertyChanged += (_, _) => Look();
+        Look();
+        bench.Client.CommandGate = null;
+        answer.SetResult();
+        await UiTestWait.UntilAsync(() => bench.Service.IsReadingHeld);
+        Look();
+        bench.Client.RejectReadsWith = refusesReadings ? "The laptop did not answer." : null;
+        bench.Service.ReadingGate = null;
+        reading.SetResult();
+        await UiTestWait.UntilAsync(() => !apply.IsRunning);
+        Look();
+        await bench.PollFor(2);
+        Assert.AreEqual(refusesReadings, InUse.Performance(bench.Shell.Connection) is null);
+        bench.Client.RejectReadsWith = null;
+        await bench.PollFor(2);
+
+        Assert.AreEqual(0, opened);
+        Assert.AreEqual("High", InUse.Performance(bench.Shell.Connection)?.CpuLevel);
+        Assert.IsFalse(apply.CanExecute(null));
+        Assert.AreEqual("These levels are already on.", bench.Panel.ApplyNote);
+        Assert.AreEqual("These levels are already on.", bench.Full.ApplyNote);
+        Assert.AreEqual(1, bench.Client.PerformanceRequests.Count);
+
+        void Look()
+        {
+            if (bench.Panel.ApplyCustomCommand.CanExecute(null) ||
+                bench.Full.ApplyCustomCommand.CanExecute(null))
+            {
+                Interlocked.Increment(ref opened);
+            }
+        }
+    }
+
+    /// <summary>Other levels can be applied meanwhile, and the same ones once it is long ago.</summary>
+    [DataTestMethod]
+    [DataRow("custom")]
+    [DataRow("custom, dynamic")]
+    public async Task WhatWasAppliedDoesNotLockApplyForGood(string state)
+    {
+        using Bench bench = await Bench.InAsync(state);
+        Assert.IsTrue(bench.Shell.Performance.TrySelectCpuLevel("High"));
+        bench.Client.RejectReadsWith = "The laptop did not answer.";
+        await RunAsync(bench.Panel.ApplyCustomCommand);
+
+        Assert.IsTrue(bench.Shell.Performance.TrySelectCpuLevel("Medium"));
+        Assert.IsTrue(bench.Panel.ApplyCustomCommand.CanExecute(null));
+        Assert.IsTrue(bench.Shell.Performance.TrySelectCpuLevel("High"));
+        await bench.PollFor(26);
+
+        Assert.IsNull(InUse.Performance(bench.Shell.Connection));
+        Assert.IsTrue(bench.Panel.ApplyCustomCommand.CanExecute(null));
+        Assert.IsNull(bench.Panel.ApplyNote);
+    }
+
     [DataTestMethod]
     [DataRow("firmware", "Silent", "Silent was applied.")]
     [DataRow("silent", "Balanced", "Balanced was applied.")]
@@ -824,8 +918,10 @@ public sealed class HonestStatesTests
             // A test that fails while something is held must not end the whole run with it.
             _ = Client.CommandGate?.TrySetResult();
             _ = Client.StatusGate?.TrySetResult();
+            _ = Service.ReadingGate?.TrySetResult();
             _ = SpinWait.SpinUntil(
-                () => !Shell.FansThermal.StopDynamicCommand.IsRunning &&
+                () => !Shell.Performance.ApplyCommand.IsRunning &&
+                    !Shell.FansThermal.StopDynamicCommand.IsRunning &&
                     !Shell.FansThermal.ApplyFirmwareAutoCommand.IsRunning,
                 TimeSpan.FromSeconds(3));
             Full.Dispose();
@@ -848,10 +944,19 @@ public sealed class HonestStatesTests
         private DateTimeOffset Now() => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
     }
 
-    /// <summary>The sample service, which can be told in which state a Stop that works ends.</summary>
+    /// <summary>
+    /// The sample service, which can be told in which state a Stop that works ends, and to be slow to
+    /// read the laptop.
+    /// </summary>
     private sealed class StoppingClient(FakeRuntimeUiClient sample) : IRuntimeUiClient
     {
         internal string? StopEndsIn { get; set; }
+
+        /// <summary>When set, reading the laptop awaits this.</summary>
+        internal TaskCompletionSource? ReadingGate { get; set; }
+
+        /// <summary>True once a reading has reached <see cref="ReadingGate"/>.</summary>
+        internal bool IsReadingHeld { get; private set; }
 
         public bool IsLiveRuntimeChannel => false;
 
@@ -864,8 +969,17 @@ public sealed class HonestStatesTests
         public Task<TelemetrySnapshotDto> GetTelemetrySnapshotAsync(
             CancellationToken cancellationToken) => sample.GetTelemetrySnapshotAsync(cancellationToken);
 
-        public Task<PerformanceStateDto> GetPerformanceStateAsync(
-            CancellationToken cancellationToken) => sample.GetPerformanceStateAsync(cancellationToken);
+        public async Task<PerformanceStateDto> GetPerformanceStateAsync(
+            CancellationToken cancellationToken)
+        {
+            if (ReadingGate is { } gate)
+            {
+                IsReadingHeld = true;
+                await gate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return await sample.GetPerformanceStateAsync(cancellationToken).ConfigureAwait(false);
+        }
 
         public Task<PerformanceStateDto> LookAtPerformanceStateAsync(
             CancellationToken cancellationToken) =>
