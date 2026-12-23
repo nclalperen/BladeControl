@@ -105,12 +105,13 @@ function New-Zip {
     $path
 }
 function Get-Picture {
+    Set-StrictMode -Off
     # Every installed file with its checksum, and how the service is registered.
     $files = Get-ChildItem -LiteralPath $folder -Recurse -File -Force | Sort-Object FullName | ForEach-Object { "$($_.FullName) $((Get-FileHash -LiteralPath $_.FullName).Hash)" }
     $service = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\BladeControl.Runtime' -ErrorAction SilentlyContinue
     [pscustomobject]@{ Count = @($files).Count; Text = ($files -join "`n"); Service = "$($service.ImagePath) start $($service.Start) as $($service.ObjectName)" }
 }
-function Get-Products { @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -eq 'BladeControl' } | ForEach-Object { "$($_.DisplayVersion) $($_.PSChildName)" }) }
+function Get-Products { Set-StrictMode -Off; @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -eq 'BladeControl' } | ForEach-Object { "$($_.DisplayVersion) $($_.PSChildName)" }) }
 
 # --- What the tester does ---------------------------------------------------------------------
 function Get-Status { param([string]$Name) $line = @(Get-Content "$place\log\status.txt" | Where-Object { $_.StartsWith("${Name}: ") }) | Select-Object -First 1; if ($line) { $line.Substring($Name.Length + 2) } else { '' } }

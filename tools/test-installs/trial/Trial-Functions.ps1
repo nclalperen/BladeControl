@@ -274,7 +274,7 @@ $clock = [Diagnostics.Stopwatch]::StartNew(); Invoke-Window $opening
 Case 'the window ends by itself at its time' 'after about 5 seconds, state closed' "$([int]$clock.Elapsed.TotalSeconds) s, state $(Get-Status state)" ($clock.Elapsed.TotalSeconds -lt 12 -and (Get-Status state) -eq 'closed')
 
 # An issuer that only the user trusts. It is made in the computer's list and moved, because Windows asks before it adds one for the user.
-$root = New-Object Security.Cryptography.X509Certificates.CertificateRequest 'CN=Trial issuer', ([Security.Cryptography.RSA]::Create()), ([Security.Cryptography.HashAlgorithmName]::SHA256), ([Security.Cryptography.RSASignaturePadding]::Pkcs1)
+$root = New-Object Security.Cryptography.X509Certificates.CertificateRequest 'CN=Trial issuer', (New-Object Security.Cryptography.RSACng 2048), ([Security.Cryptography.HashAlgorithmName]::SHA256), ([Security.Cryptography.RSASignaturePadding]::Pkcs1)
 $root.CertificateExtensions.Add((New-Object Security.Cryptography.X509Certificates.X509BasicConstraintsExtension $true, $false, 0, $true))
 $certificate = $root.CreateSelfSigned([DateTimeOffset]::UtcNow.AddDays(-1), [DateTimeOffset]::UtcNow.AddDays(1))
 $plain = New-Object Security.Cryptography.X509Certificates.X509Certificate2 (, $certificate.Export('Cert'))
