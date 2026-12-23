@@ -51,7 +51,7 @@ public sealed class FirstLineViewModel : ObservableObject
     /// <summary>What the person has to know beside who controls the fans.</summary>
     public string? Note => FirstLineMessage.Join(Change, OldReadings);
 
-    public StatusTone NoteTone => HasOldReadings ? StatusTone.Warning : StatusTone.Neutral;
+    public StatusTone NoteTone => OldReadings is not null ? StatusTone.Warning : StatusTone.Neutral;
 
     public bool HasOldReadings => _connection.IsOnline && _connection.IsTelemetryStale;
 
@@ -71,7 +71,12 @@ public sealed class FirstLineViewModel : ObservableObject
         : ShowsReconnect && ReconnectCommand.IsRunning ? "Trying to connect again."
         : null;
 
-    private string? OldReadings => HasOldReadings ? Display.ReadingsTooOld : null;
+    /// <summary>
+    /// Not while a filled line carries the long warning about Fixed: there is no room for both, and
+    /// the panel of the same window says from when the readings are.
+    /// </summary>
+    private string? OldReadings =>
+        HasOldReadings && !(IsFilled && FixedWarning is not null) ? Display.ReadingsTooOld : null;
 
     public void Refresh()
     {

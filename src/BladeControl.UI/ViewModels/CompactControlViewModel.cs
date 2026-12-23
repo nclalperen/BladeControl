@@ -470,10 +470,15 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// In a fault after Fixed the first line and both headings say all of <see cref="ApplyNote"/>. With
-    /// a message as well, the small panel has no room to say it again.
+    /// a message as well, the small panel has no room to say it again. Nothing above says that the
+    /// service does not answer, or that an emergency locks the choices.
     /// </summary>
     private bool IsApplyNoteSaidAbove =>
-        Connection.StopCouldEndFault && Connection.MayFixedBeOn && HasOperationMessage;
+        Connection.IsLocked &&
+        Connection.ServiceAnswers &&
+        Connection.MayFixedBeOn &&
+        string.IsNullOrWhiteSpace(Connection.Status?.EmergencyStatus) &&
+        HasOperationMessage;
 
     /// <summary>Why no mode can be applied, where <see cref="ApplyNote"/> speaks of something else.</summary>
     public string? ModeBlockedReason =>

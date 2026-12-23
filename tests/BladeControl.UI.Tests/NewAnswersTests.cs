@@ -209,6 +209,7 @@ public sealed class NewAnswersTests
             bench.AssertNoMessage();
             foreach (CompactControlViewModel window in new[] { bench.Small, bench.Full })
             {
+                Assert.IsNull(window.OperationBrief);
                 StringAssert.StartsWith(window.ReadingsNote, "Old readings, from ");
                 Assert.IsTrue(window.HasApplyRow);
             }
@@ -226,9 +227,15 @@ public sealed class NewAnswersTests
     {
         using Bench bench = await Bench.OpenAsync();
         await bench.ApplyFixedAsync();
-        bench.Client.RejectCommandsWith = Refusal;
-        await bench.PressFirmwareAsync();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bench.Client.CommandGate = gate;
+        Task firmware = bench.PressFirmwareAsync();
+
+        // Only the refusal of a command that was under way stays beside an emergency.
         bench.End("Faulted", null);
+        bench.Client.RejectCommandsWith = Refusal;
+        gate.SetResult();
+        await firmware;
         await bench.PollFor(1);
 
         Assert.IsTrue(bench.Shell.Connection.MayFixedBeOn);

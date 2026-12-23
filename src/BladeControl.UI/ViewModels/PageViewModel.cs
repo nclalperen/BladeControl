@@ -154,6 +154,7 @@ public abstract class PageViewModel : ObservableObject
     {
         bool hadMessage = _statusMessage is not null;
         bool hadResult = hadMessage || _spokenResult is not null;
+        _briefMessage = null;
         _statusMessage = null;
         _claim = null;
         _change = null;
@@ -234,6 +235,7 @@ public abstract class PageViewModel : ObservableObject
         {
             // The revision stays: nothing new happened here, and a newer one would make the
             // compact panel prefer this page over the one whose message is kept.
+            _briefMessage = null;
             _statusMessage = null;
             _claim = null;
             _change = null;
