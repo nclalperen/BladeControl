@@ -6,6 +6,10 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 ## [Unreleased]
 
+## [0.1.7] — 2026-12-23
+
+Fixes to cooling, to handing the fans back and to what the app says.
+
 ### Added
 
 - **The app says that Fixed does not watch temperature**, while you are choosing it and for as
@@ -18,7 +22,10 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   the old and new GPU limits applies at once. Higher limits apply only after a second reading, at
   least five seconds later, confirms them. A session that has just started waits for the same
   confirmation. This covers changes made with a keyboard shortcut, other software or
-  `BladeControl.Cli`; the app itself still asks you to stop Dynamic first.
+  `BladeControl.Cli`; the app itself still asks you to stop Dynamic first. A mode changed outside
+  BladeControl is noticed within about five seconds; a level changed there inside Custom is not
+  noticed. If the new mode does not qualify, the fans go back to firmware Auto and the emergency
+  lock is set.
 - **The README says which Custom levels can be applied**: CPU Low or Medium, with GPU Low.
 - The third-party list is corrected: four `System.*` libraries it had listed as build-only are
   shipped, and it names files of .NET that are not under the MIT licence. SECURITY, CONTRIBUTING
@@ -69,6 +76,11 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 - The Fixed sliders start from the speed in force.
 - The CPU and GPU levels stay readable when Custom is not selected.
 - Without a connection to the service, the app says it cannot tell who controls the fans.
+
+### Known
+
+- **Custom still does not accept every level.** The app lists CPU High and Boost and GPU Medium and
+  High, but the service refuses them; only CPU Low or Medium with GPU Low can be applied.
 
 ## [0.1.6] — 2026-08-25
 
@@ -406,7 +418,8 @@ work; everything below is packaging, hosting and distribution.
 - **The GPU thermal ladders have never run live.** The GPU stayed at or below 48 C throughout,
   and manufacturing a thermal emergency to reach them is deliberately out of scope.
 
-[Unreleased]: https://github.com/nclalperen/BladeControl/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/nclalperen/BladeControl/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/nclalperen/BladeControl/releases/tag/v0.1.7
 [0.1.6]: https://github.com/nclalperen/BladeControl/releases/tag/v0.1.6
 [0.1.5]: https://github.com/nclalperen/BladeControl/releases/tag/v0.1.5
 [0.1.4]: https://github.com/nclalperen/BladeControl/releases/tag/v0.1.4

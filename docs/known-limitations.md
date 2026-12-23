@@ -87,7 +87,7 @@ Consequences, measured rather than assumed:
   BladeControl's to defeat. They are the backstop; the ladder above is the first line, not the
   only one.
 
-**This is accepted for v0.1.6 and documented rather than fixed.** What follows is the
+**This is accepted for v0.1.7 and documented rather than fixed.** What follows is the
 distribution data this paragraph used to promise and could not deliver: the per-provider split
 was measured inside the Windows session from the start and discarded every cycle, so only the
 aggregate was ever visible. It is now recorded and surfaced. Over 86 consecutive control cycles
