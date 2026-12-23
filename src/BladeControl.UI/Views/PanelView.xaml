@@ -455,7 +455,8 @@
             </Grid>
         </StackPanel>
 
-        <Border Grid.Row="2" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="18,8,10,9">
+        <!-- Above and below together an even number: at 150 % half a pixel would cut the button's lower edge off. -->
+        <Border Grid.Row="2" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="18,8,10,8">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />

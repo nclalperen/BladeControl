@@ -9,7 +9,8 @@ namespace BladeControl.UI.Screenshots;
 /// <summary>Saves what a window draws as PNG files, one for each screenful it scrolls through.</summary>
 internal sealed class Camera(string output)
 {
-    private const double Scale = 2;
+    /// <summary>What is laid out for a screen at 100 % is drawn twice as large, to read it better.</summary>
+    private const double Larger = 2;
 
     /// <summary>A window that drew nothing is one flat colour; any real one has hundreds.</summary>
     private const int FewestColours = 16;
@@ -73,8 +74,10 @@ internal sealed class Camera(string output)
     private void SavePicture(Window window, string name)
     {
         var content = (FrameworkElement)VisualTreeHelper.GetChild(window, 0);
-        int width = (int)Math.Ceiling(content.ActualWidth * Scale);
-        int height = (int)Math.Ceiling(content.ActualHeight * Scale);
+        double laidOutFor = VisualTreeHelper.GetDpi(content).DpiScaleX;
+        double scale = laidOutFor > 1 ? laidOutFor : Larger;
+        int width = (int)Math.Ceiling(content.ActualWidth * scale);
+        int height = (int)Math.Ceiling(content.ActualHeight * scale);
         if (width == 0 || height == 0)
         {
             throw new InvalidOperationException($"{name} has no size, so it did not render.");
@@ -83,8 +86,8 @@ internal sealed class Camera(string output)
         var bitmap = new RenderTargetBitmap(
             width,
             height,
-            96 * Scale,
-            96 * Scale,
+            96 * scale,
+            96 * scale,
             PixelFormats.Pbgra32);
         bitmap.Render(content);
         int[] pixels = new int[width * height];

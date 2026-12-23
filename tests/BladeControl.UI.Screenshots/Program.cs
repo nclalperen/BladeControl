@@ -244,6 +244,7 @@ internal static class Program
             LayoutCheck.InspectStop(compact, $"small panel, {scenario.Name}", connection);
             Settle();
             LayoutCheck.InspectFirstLine(compact, $"small panel, {scenario.Name}", shell);
+            LayoutCheck.InspectEdges(compact, $"small panel, {scenario.Name}");
             ContrastCheck.Inspect(compact, "Compact");
             SaveFocused(compact, "Compact");
             foreach (double scale in scenario.AlsoScaled ? Scales : [])
@@ -253,6 +254,7 @@ internal static class Program
                 camera.Save(compact, $"compact-{scenario.Name}-at-{scale * 100:0}");
                 LayoutCheck.InspectSmallPanel(compact, scenario, compactModel);
                 LayoutCheck.InspectWholeTexts(compact, $"small panel at {scale * 100:0} %, {scenario.Name}");
+                LayoutCheck.InspectEdges(compact, $"small panel at {scale * 100:0} %, {scenario.Name}");
                 Scaling.Set(compact, 1);
             }
         }
@@ -308,6 +310,7 @@ internal static class Program
                 }
             }
 
+            SaveScaled("full");
             if (scenario.AlsoBetween)
             {
                 // Here the charts and the rows of Diagnostics get their second column.
@@ -333,7 +336,6 @@ internal static class Program
                 }
             }
 
-            SaveScaled("full");
             RoomForWindows.Resize(
                 full,
                 FullWindowPlacement.SmallestWidth,
@@ -424,6 +426,7 @@ internal static class Program
             LayoutCheck.InspectLimits(panel, place, scenario, connection, isSmallPanel: false);
             LayoutCheck.InspectOnce(full, place);
             LayoutCheck.InspectWholeTexts(full, place);
+            LayoutCheck.InspectEdges(full, place);
         }
 
         void SaveFocused(Window window, string place)

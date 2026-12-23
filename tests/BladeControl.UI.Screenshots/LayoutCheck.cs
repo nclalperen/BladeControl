@@ -545,7 +545,7 @@ internal static class LayoutCheck
         return element is UserControl { DataContext: PageViewModel { IsInView: false } };
     }
 
-    /// <summary>Half of what an edge is thick.</summary>
+    /// <summary>Half of what an edge is thick. Less is only what WPF rounds.</summary>
     private const double SmallestCut = 0.5;
 
     private static bool IsAlwaysInView(Window window, FrameworkElement element)
@@ -575,9 +575,28 @@ internal static class LayoutCheck
     }
 
     /// <summary>
-    /// How much of an element its place takes away. At 150 % WPF rounds an odd size up to the next
-    /// pixel of the screen, and then says that it cut the element off by that part of one.
+    /// No edge is cut off by the place it is in. At 150 % half a pixel too many costs a button its
+    /// lower edge.
     /// </summary>
+    public static void InspectEdges(Window window, string place)
+    {
+        foreach (FrameworkElement part in window.Descendants().OfType<FrameworkElement>())
+        {
+            if (part is Panel or Border or Control &&
+                part.IsVisible &&
+                !Rests(part) &&
+                CutOff(part) is double cut and >= SmallestCut)
+            {
+                string inside = string.Join(", ", part.Descendants().OfType<TextBlock>()
+                    .Where(text => text.IsVisible)
+                    .Take(3)
+                    .Select(text => $"\"{text.Text}\""));
+                Found.Add($"{place}: {cut:0.##} of a {part.GetType().Name} with {inside} is cut off");
+            }
+        }
+    }
+
+    /// <summary>How much of an element its place takes away.</summary>
     private static double CutOff(FrameworkElement part)
     {
         if (LayoutInformation.GetLayoutClip(part)?.Bounds is not { } seen)
@@ -585,15 +604,9 @@ internal static class LayoutCheck
             return 0;
         }
 
-        double cut = Math.Max(
+        return Math.Max(
             Math.Max(seen.X, seen.Y),
             Math.Max(part.ActualWidth - seen.Right, part.ActualHeight - seen.Bottom));
-        if (cut > 0)
-        {
-            Console.WriteLine($"cut     {part.GetType().Name} \"{part.Name}\" by {cut:0.##}");
-        }
-
-        return cut;
     }
 
     private static bool IsWhole(FrameworkElement element)
