@@ -438,7 +438,7 @@ public sealed class FansThermalViewModel : PageViewModel
             RuntimeCommandResultDto result = await client.ApplyFanProfileAsync(
                 new ApplyFanProfileRequest("Auto", null, null),
                 token).ConfigureAwait(false);
-            return Describe(result, "Cooling returned to firmware Auto");
+            return Describe(result, "Firmware");
         }).ConfigureAwait(true);
 
     private async Task ApplyFixedAsync()
@@ -450,7 +450,7 @@ public sealed class FansThermalViewModel : PageViewModel
             RuntimeCommandResultDto result = await client.ApplyFanProfileAsync(
                 new ApplyFanProfileRequest("Fixed", fan1, fan2),
                 token).ConfigureAwait(false);
-            return Describe(result, $"Fixed target applied ({fan1:N0} / {fan2:N0} RPM)");
+            return Describe(result, "Fixed");
         }).ConfigureAwait(true);
     }
 
@@ -460,32 +460,46 @@ public sealed class FansThermalViewModel : PageViewModel
             RuntimeStatusDto status = await client
                 .StartThermalControlAsync("default", token).ConfigureAwait(false);
             Connection.AcceptCommandStatus(status);
+            var started = RuntimeCommandOutcome.Ok("Dynamic cooling started on the built-in curve.");
             return Display.IsLiveSession(status.State)
-                ? RuntimeCommandOutcome.Ok("Dynamic cooling started on the built-in curve.")
+                ? started with { Brief = "Dynamic was started." }
                 : RuntimeCommandOutcome.Fail(
                     status.LastFailureReason ??
                     $"Runtime Core reported {status.State} instead of Running.");
         }).ConfigureAwait(true);
 
-    private async Task StopDynamicAsync() =>
+    private async Task StopDynamicAsync()
+    {
+        string? before = Connection.RuntimeStateName;
         await RunAndFollowAsync(CoolingChange.Stop, async (client, token) =>
         {
             StopThermalControlResultDto result = await client
                 .StopThermalControlAsync(token).ConfigureAwait(false);
             Connection.AcceptCommandStatus(result.FinalStatus);
             return result.Succeeded
-                ? RuntimeCommandOutcome.Ok(result.Message)
+                ? DescribeStop(before, result.FinalStatus.State)
                 : RuntimeCommandOutcome.Fail(result.Message);
         }).ConfigureAwait(true);
+    }
 
-    private static RuntimeCommandOutcome Describe(RuntimeCommandResultDto result, string success)
+    /// <summary>
+    /// What a Stop did that the service calls a success. After an emergency there was nothing left to
+    /// stop, and in a fault it is the laptop taking the fans that counts.
+    /// </summary>
+    private static RuntimeCommandOutcome DescribeStop(string? before, string after)
     {
-        string message = string.IsNullOrWhiteSpace(result.Message)
-            ? $"{result.Outcome ?? "Applied"}."
-            : $"{result.Outcome ?? "Applied"} — {result.Message}";
-        return result.Succeeded
-            ? RuntimeCommandOutcome.Ok($"{success}. {message}")
-            : RuntimeCommandOutcome.Fail(message);
+        string? news = (before, after) switch
+        {
+            ("EmergencyHandoff", "EmergencyHandoff") =>
+                "Dynamic had already ended. Nothing was changed.",
+            ("Faulted", "EmergencyHandoff") =>
+                "The laptop has taken the fans. Fan control stays locked.",
+            ("Faulted", "Stopped") => "The laptop has taken the fans.",
+            ("Faulted", "Faulted") => "Nothing was changed. The fault is still there.",
+            _ => null
+        };
+        var outcome = RuntimeCommandOutcome.Ok(news ?? "Dynamic was stopped.");
+        return outcome with { IsNews = news is not null };
     }
 
     private ChoiceMark MarkOf(CoolingMode mode) =>

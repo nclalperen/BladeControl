@@ -21,9 +21,6 @@ public enum PanelPart
 /// </summary>
 public sealed class CompactControlViewModel : ObservableObject, IDisposable
 {
-    /// <summary>Two lines beside the button. The service can give reasons of any length.</summary>
-    private const int LongestNote = 90;
-
     private readonly ShellViewModel _shell;
 
     /// <summary>One of the two sliders was moved to the speed of the other.</summary>
@@ -444,20 +441,39 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     /// <summary>
     /// What stands beside the button that applies something: why it is locked, or what it sends.
     /// </summary>
+    /// <remarks>
+    /// Without a button there, that the service would refuse a change stands under the modes, which
+    /// are what it locks.
+    /// </remarks>
     public string? ApplyNote =>
         IsFixedOpen ? Fans.ProfileBlockedReason ?? "Asked for, not a measured speed."
-        : !IsDynamicOpen ? Performance.ApplyBlockedReason
-        : DynamicBlockedReason is { Length: > LongestNote }
-            ? "Dynamic can't start here. Diagnostics has the reason."
-            : DynamicBlockedReason;
+        : !IsDynamicOpen
+            ? IsLevelsOpen || ModeLockedHelp is null ? Performance.ApplyBlockedReason : null
+        : WhyNotDynamic is null ? DynamicBlockedReason : null;
+
+    /// <summary>
+    /// What Dynamic is missing and what to do. It stands above the button, over the whole width:
+    /// beside it there is room for two short lines.
+    /// </summary>
+    public MissingForDynamic? WhyNotDynamic => IsDynamicOpen ? Connection.WhyNotDynamic : null;
+
+    public bool HasWhyNotDynamic => WhyNotDynamic is not null;
+
+    public bool HasWhatToDoForDynamic => WhyNotDynamic?.WhatToDo is not null;
 
     public bool HasApplyRow => OpenPart != PanelPart.None || ApplyNote is not null;
 
     /// <summary>Why no mode can be applied, where <see cref="ApplyNote"/> speaks of something else.</summary>
     public string? ModeBlockedReason =>
-        Performance.ApplyBlockedReason is { } reason && reason != ApplyNote ? reason : null;
+        Performance.ModeBlockedReason is { } reason && reason != ApplyNote ? reason : null;
 
     public bool HasModeBlockedReason => ModeBlockedReason is not null;
+
+    /// <summary>
+    /// The help text of the modes while the service would refuse a change of them, wherever the
+    /// sentence stands. Nothing announces it: its numbers change twice a second.
+    /// </summary>
+    public string? ModeLockedHelp => Connection.PerformanceChangeBlockedReason;
 
     private PanelPart CoolingPart => Fans.Mode switch
     {
@@ -486,7 +502,9 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public bool OperationIsError => OperationPresentation.IsError;
 
-    public StatusTone OperationTone => OperationIsError ? StatusTone.Danger : StatusTone.Good;
+    public StatusTone OperationTone => OperationIsError ? StatusTone.Danger
+        : LatestPage.StatusIsNews ? StatusTone.Neutral
+        : StatusTone.Good;
 
     public bool HasOperationMessage => OperationPresentation.Message is not null;
 
@@ -541,6 +559,8 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
                 return ("Auto", "the laptop decides", StatusTone.Neutral);
             }
 
+            bool isRead = Connection.IsReadingFans ||
+                InUse.IsSettling(Connection, _shell.IsChanging);
             if (!Display.HasCurrentFanTarget(
                     Connection.IsOnline,
                     Connection.RuntimeStateName,
@@ -555,12 +575,19 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
                     _ => "target unavailable"
                 };
                 return (Display.Unavailable, caption,
-                    Display.RuntimeStateTone(Connection.RuntimeStateName));
+                    Connection.RuntimeStateName is "Stopped" && !isRead
+                        ? StatusTone.Warning
+                        : Display.RuntimeStateTone(Connection.RuntimeStateName));
             }
 
             if (authoritativeFixed)
             {
                 bool doubtful = !InUse.NamesFixed(Connection);
+                if (doubtful && isRead && Connection.FixedTargetsInForce is not null)
+                {
+                    return (Display.Unavailable, "not known", StatusTone.Neutral);
+                }
+
                 return Connection.Status?.CurrentEffectiveFanTargetRpm is { } target
                     ? (target.ToString("N0", CultureInfo.CurrentCulture),
                         doubtful ? "target · not confirmed" : AskedFor,
@@ -599,14 +626,9 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             }
 
             string? state = Connection.RuntimeStateName;
-            if (Connection.IsFixedInForce && !InUse.NamesFixed(Connection))
+            if (HeaderState.For(Connection, _shell.IsChanging) is { } header)
             {
-                return ("Fixed may still be on", StatusTone.Warning);
-            }
-
-            if (IsSilent)
-            {
-                return ("Not known who controls the fans", StatusTone.Warning);
+                return (header.Text, header.Tone);
             }
 
             if (state is "Running" && Fans.EffectiveFanTarget == Display.Unavailable)
@@ -624,15 +646,6 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
                 "Running" => $"Dynamic · {Fans.EffectiveFanTarget}",
                 "Starting" => "Dynamic · Starting",
                 "Stopping" => "Dynamic · Stopping",
-                "Stopped" when
-                    string.Equals(
-                        Connection.Status?.CurrentProfile,
-                        "Fan/Fixed",
-                        StringComparison.Ordinal) =>
-                    Fans.EffectiveFanTarget == Display.Unavailable
-                        ? "Fixed fan target"
-                        : $"Fixed · {Fans.EffectiveFanTarget}",
-                "Stopped" => "Stopped · no Dynamic session",
                 _ => $"Runtime {Display.Text(state)}"
             };
             return (text, Display.RuntimeStateTone(state));
@@ -690,7 +703,8 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             nameof(IsLevelsFolded), nameof(IsCoolingFolded), nameof(LevelsLine),
             nameof(CoolingLine), nameof(ShowCoolingText), nameof(ShowsUndo),
             nameof(ApplyNote), nameof(HasApplyRow),
-            nameof(ModeBlockedReason), nameof(HasModeBlockedReason),
+            nameof(WhyNotDynamic), nameof(HasWhyNotDynamic), nameof(HasWhatToDoForDynamic),
+            nameof(ModeBlockedReason), nameof(HasModeBlockedReason), nameof(ModeLockedHelp),
             nameof(OperationBrief), nameof(HasOperationReason),
             nameof(ShowsWhy), nameof(HasWholeMessage), nameof(LinkFans), nameof(RefreshNote),
             nameof(FirmwareDetail), nameof(HasFirmwareDetail),

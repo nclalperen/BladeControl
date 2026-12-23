@@ -112,7 +112,7 @@ public sealed class RuntimeConnectionTests
         Assert.IsFalse(connection.CanStartThermalControl);
         StringAssert.Contains(connection.ThermalReadinessReason, "PawnIO provenance");
         Assert.IsFalse(panel.StartDynamicCommand.CanExecute(null));
-        StringAssert.Contains(panel.ApplyNote!, "PawnIO provenance");
+        StringAssert.StartsWith(panel.DynamicBlockedReason!, "Dynamic can't start right now.");
         StringAssert.Contains(shell.Row("Thermal ownership ready").Detail!, "PawnIO provenance");
     }
 

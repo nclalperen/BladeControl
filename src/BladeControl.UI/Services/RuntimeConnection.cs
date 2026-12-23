@@ -30,6 +30,18 @@ public enum TelemetryOrigin
 
 public sealed record RuntimeCommandOutcome(bool Succeeded, string Message)
 {
+    /// <summary>The same in fewer words, or null when the message is short enough itself.</summary>
+    public string? Brief { get; init; }
+
+    /// <summary>It worked, and the laptop was in the state asked for already.</summary>
+    public bool ChangedNothing { get; init; }
+
+    /// <summary>
+    /// It worked, but not as someone who asked for it would expect. So it is no success, and it is
+    /// said also when the service locked itself meanwhile.
+    /// </summary>
+    public bool IsNews { get; init; }
+
     public static RuntimeCommandOutcome Ok(string message) => new(true, message);
 
     public static RuntimeCommandOutcome Fail(string message) => new(false, message);
@@ -412,7 +424,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     /// <summary>
     /// The mode and the levels can also be changed while Dynamic runs: the service keeps it running
-    /// (BladeRuntime.EnsurePerformanceOperationAllowed).
+    /// (BladeRuntime.EnsurePerformanceOperationAllowed), unless it says that it would refuse.
     /// </summary>
     public bool CanApplyPerformance => CanIssueCommand && PerformanceBlockedReason is null;
 
@@ -420,9 +432,34 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// A change sent to a service that hangs would lock Stop for as long as it hangs.
     /// </remarks>
     public string? PerformanceBlockedReason =>
-        !CanIssueCommand || RuntimeStateName is not "Running" ? StaticProfileBlockedReason
-        : ServiceAnswers ? null
-        : "The service does not answer right now.";
+        !CanIssueCommand || RuntimeStateName is not ("Running" or "Stopped") ? StaticProfileBlockedReason
+        : RuntimeStateName is "Running" && !ServiceAnswers ? "The service does not answer right now."
+        : WhyChangeIsLocked;
+
+    /// <summary>
+    /// <see cref="PerformanceBlockedReason"/> when it is that the service would refuse a change now,
+    /// or that nobody can tell. Null when something else locks the mode, or nothing does.
+    /// </summary>
+    public string? PerformanceChangeBlockedReason =>
+        CanIssueCommand &&
+        (RuntimeStateName is "Stopped" || (RuntimeStateName is "Running" && ServiceAnswers))
+            ? WhyChangeIsLocked
+            : null;
+
+    /// <summary>Why these Custom levels cannot be applied, where every other change can be.</summary>
+    public string? LevelsBlockedReason(string cpuLevel, string gpuLevel) =>
+        _status?.PerformanceChange is { } change
+            ? PerformanceChangeWords.WhyLevelsLocked(change, cpuLevel, gpuLevel)
+            : null;
+
+    /// <remarks>
+    /// The service's verdict counts in whatever state it sends one. Without one, a change while
+    /// Dynamic runs could end it, and nobody would have said so.
+    /// </remarks>
+    private string? WhyChangeIsLocked =>
+        _status?.PerformanceChange is null && RuntimeStateName is not "Running" ? null
+        : _telemetry is null || IsTelemetryStale ? PerformanceChangeWords.CannotTell
+        : PerformanceChangeWords.WhyLocked(_status?.PerformanceChange);
 
     private const string LockedByEmergency =
         "Locked after an emergency. Restart Windows. Choose Restart, not Shut down.";
@@ -472,10 +509,19 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         : ServiceAnswers && RuntimeStateName is "Running"
             ? "Dynamic is already running."
             : StaticProfileBlockedReason ??
-                (!IsFixedInForce ? ThermalReadinessReason
+                (!IsFixedInForce ? WhyNotDynamic?.ToString()
                 : InUse.NamesFixed(this)
                     ? "Fixed is on. Return to Firmware first, then start Dynamic."
                     : "A Fixed speed may still be on. Return to Firmware first, then start Dynamic.");
+
+    /// <summary>
+    /// What the service's report says is missing, or that there is no report yet. Null while something
+    /// else keeps Dynamic from starting, or nothing does.
+    /// </summary>
+    public MissingForDynamic? WhyNotDynamic =>
+        StaticProfileBlockedReason is null && !IsFixedInForce && !IsThermalOwnershipReady
+            ? MissingForDynamic.For(_doctor, InUse.Cooling(this) == CoolingMode.FirmwareAuto)
+            : null;
 
     public bool CanStopThermalControl =>
         CanIssueCommand &&
@@ -521,6 +567,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </summary>
     public bool IsThermalOwnershipReady => _doctor?.ThermalOwnershipReady == true;
 
+    /// <summary>The service's own reasons, for Diagnostics. See <see cref="WhyNotDynamic"/>.</summary>
     public string ThermalReadinessReason
     {
         get
@@ -1191,7 +1238,14 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             bool readingsAreStale = IsTelemetryStale;
             if (readingsAreStale && !readingsWereStale)
             {
-                Publish(() => Raise(nameof(IsTelemetryStale)));
+                Publish(() =>
+                {
+                    Raise(nameof(IsTelemetryStale));
+
+                    // Whether a change of the mode is safe cannot be told from old readings.
+                    RaiseGating();
+                    Updated?.Invoke();
+                });
             }
 
             Publish(() => TimePassed?.Invoke());
@@ -1353,9 +1407,11 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(StaticProfileBlockedReason));
         Raise(nameof(CanApplyPerformance));
         Raise(nameof(PerformanceBlockedReason));
+        Raise(nameof(PerformanceChangeBlockedReason));
         Raise(nameof(IsFixedInForce));
         Raise(nameof(CanStartThermalControl));
         Raise(nameof(ThermalStartBlockedReason));
+        Raise(nameof(WhyNotDynamic));
         Raise(nameof(CanStopThermalControl));
         Raise(nameof(MayFixedBeOn));
         Raise(nameof(IsLocked));

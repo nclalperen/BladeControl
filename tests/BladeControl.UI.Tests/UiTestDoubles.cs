@@ -14,7 +14,7 @@ internal sealed class ScriptedRuntimeUiClient : IRuntimeUiClient
         Telemetry = RuntimeUiSampleData.Telemetry();
         Status = RuntimeUiSampleData.Status(
             telemetry: Telemetry,
-            health: new TelemetryHealthDto("Healthy", "Telemetry is live.", true),
+            health: RuntimeUiSampleData.HealthyTelemetry,
             watchdog: RuntimeUiSampleData.Watchdog());
         Doctor = RuntimeUiSampleData.Doctor();
         Performance = new PerformanceStateDto(

@@ -23,6 +23,25 @@ public static class Choice
         typeof(Choice),
         new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
 
+    /// <summary>Why a choice is locked, for a screen reader. Null when there is nothing to say.</summary>
+    public static readonly DependencyProperty LockedHelpProperty = DependencyProperty.RegisterAttached(
+        "LockedHelp",
+        typeof(string),
+        typeof(Choice),
+        new PropertyMetadata(null));
+
+    public static string? GetLockedHelp(DependencyObject element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        return (string?)element.GetValue(LockedHelpProperty);
+    }
+
+    public static void SetLockedHelp(DependencyObject element, string? value)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        element.SetValue(LockedHelpProperty, value);
+    }
+
     public static ChoiceMark GetMark(DependencyObject element)
     {
         ArgumentNullException.ThrowIfNull(element);

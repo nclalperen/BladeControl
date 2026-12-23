@@ -15,7 +15,7 @@ public sealed class SuccessMessageTests
     private const string Refusal = "The firmware did not confirm the change.";
 
     [DataTestMethod]
-    [DataRow("Firmware", "Firmware was applied.")]
+    [DataRow("Firmware", "Firmware was already on. Nothing was changed.")]
     [DataRow("Fixed", "Fixed was applied.")]
     [DataRow("Start", "Dynamic was started.")]
     [DataRow("Stop", "Dynamic was stopped.")]
@@ -209,7 +209,8 @@ public sealed class SuccessMessageTests
                 default:
                     firmware.Execute(null);
                     await UiTestWait.UntilAsync(
-                        () => bench.Panel.OperationBrief == "Firmware was applied.");
+                        () => bench.Panel.OperationBrief ==
+                            "Firmware was already on. Nothing was changed.");
                     break;
             }
 
