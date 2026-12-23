@@ -5,9 +5,11 @@ Set-StrictMode -Version Latest
 
 # The only function that is replaced: it reads the answers that the workflow saved before.
 $answers = @{}
+$whileAsked = $null   # what happens on the computer while the script asks GitHub
 function Get-GitHubAnswer {
     param([string]$Path)
     $script:asked++
+    if ($whileAsked) { & $whileAsked }
     foreach ($key in $answers.Keys) { if ($Path -like $key) { return $answers[$key] } }
     throw "No saved answer for $Path"
 }
@@ -94,6 +96,8 @@ Use-Saved $design { $about.head_branch = 'design/one-screen-2' }
 Refused 'a branch that only begins like an allowed one' 'The branch of the run is not one of the allowed ones' "$design #" $good
 Use-Saved $design { $compared.status = 'diverged' }
 Refused 'a commit that is not in the branch today' 'not in the history of its branch' "$design #" $good
+Use-Saved $design; $answers['compare/*'] = New-Answer '' 404
+Refused 'a run whose branch is gone' 'GitHub no longer finds the branch of the run' "$design #" $good
 Use-Saved $design { $files.artifacts = @() }
 Refused 'a run without an installer' 'GitHub names no checksum' "$design #" $good
 $answers.Clear(); $answers['*'] = New-Answer '' 404
@@ -211,6 +215,41 @@ $line = Put (New-Package $genuine 'copy0' '0.90.0') '900'
 Case 'a new build before the installed one is kept' 'refused, 0 starts' "$line; $($now.Count) starts" ($line -like '*is not kept yet. Ask for its run first*' -and $now.Count -eq 0)
 $line = Put (Get-Installer $installed) $installed
 Case 'the installed build is kept' 'Kept, 0 starts' "$line; $($now.Count) starts" ($line -like '*Kept: this very build is installed*' -and $now.Count -eq 0)
+# The kept file becomes the copy without the start step, as everywhere in this part.
+$state = Read-State
+Copy-Item $old "$place\kept\$onNow.msi" -Force
+($state.builds | Where-Object { $_.product -eq $onNow }).fileSha256 = Get-Sha256 "$place\kept\$onNow.msi"; Write-State $state
+
+$until = $opening.Until
+$whileAsked = { $opening.Until = [DateTime]::UtcNow.AddSeconds(-1) }
+Refused 'the time ends while the checks go on' 'The time for new builds is over' "$design #" $good
+$whileAsked = $null; $opening.Until = $until
+$kept = @([IO.Directory]::GetFiles("$place\kept", '*.msi'))
+Case 'the build on the computer and the kept ones after that' "$onNow, 1 kept" "$(Get-InstalledProduct), $($kept.Count) kept" ((Get-InstalledProduct) -eq $onNow -and $kept.Count -eq 1)
+if ((Get-InstalledProduct) -ne $onNow) {
+    # Only without the check above: the same beginning again for what follows.
+    if (Get-InstalledProduct) { Start-Process "$system\msiexec.exe" -Wait -ArgumentList '/x', (Get-InstalledProduct), '/qn', '/norestart' }
+    Start-Process "$system\msiexec.exe" -Wait -ArgumentList '/i', "`"$old`"", '/qn', '/norestart'
+    $state = Read-State; $state.on = ''; $state.before = ''; Write-State $state
+    Put $old $installed | Out-Null
+}
+$opening.Installs = 0
+
+function Test-MissingAfterInstall {
+    # Windows' own rule "no undo" stands in for an undo that fails: the older build is removed, then
+    # the new one stops. "back" must put on the one that was there last.
+    param([string]$Name, [string]$Version, [string]$Last)
+    $rule = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer'
+    New-Item $rule -Force | Out-Null; Set-ItemProperty $rule DisableRollback 1 -Type DWord
+    $line = Put (New-Package $genuine "stops$Version" $Version -Stops) '700'
+    Remove-ItemProperty $rule DisableRollback
+    Case "$Name, a new build fails and the old one does not come back" 'Not installed (1603), missing' "$line; [$(Get-InstalledProduct)]" ($line -like '*Not installed (1603*BladeControl is missing.*' -and -not (Get-InstalledProduct))
+    $line = Ask 'back #'
+    Case "$Name, the way back after that" "Back (0), the last good one $Last, no use counted" "$line; $(Get-Products); counted $($opening.Backs)" ($line -like '*Back: the kept build is installed (0)*' -and (Get-InstalledProduct) -eq $Last -and $opening.Backs -eq 0)
+    $opening.Backs = 0
+    if (-not (Get-InstalledProduct)) { Start-Process "$system\msiexec.exe" -Wait -ArgumentList '/i', "`"$old`"", '/qn', '/norestart' }
+}
+Test-MissingAfterInstall 'nothing kept before' '0.90.0' $onNow
 $codes = @{}
 foreach ($n in 1..5) {
     $msi = New-Package $genuine "copy$n" "0.90.$n"
@@ -226,6 +265,7 @@ foreach ($n in 1..5) {
         Case 'the version before is there again' "$($before.Count) files the same, the service registered the same" "$($after.Count) files, same: $($after.Text -ceq $before.Text), $($after.Service), $(Get-Products)" ($before.Count -gt 100 -and $after.Text -ceq $before.Text -and $after.Service -ceq $before.Service -and (Get-InstalledProduct) -eq $codes[2])
         $line = Put (New-Package $genuine 'lower' '0.80.0') '800'
         Case 'a lower number as a new build' 'refused, 0 starts' "$line; $($now.Count) starts" ($line -like '*lower than that of the installed one*' -and $now.Count -eq 0)
+        Test-MissingAfterInstall 'an older one kept before' '0.90.3' $codes[2]
     }
 }
 $watch.Kill()
@@ -248,13 +288,15 @@ $goodCopy = "$In\made\good.msi"; Copy-Item $file $goodCopy
 Copy-Item (New-Package $genuine 'fails' '0.90.5' $entry.product -Fails) $file -Force
 Refused 'a kept installer that was changed' 'No installer of a build before is kept' 'back #'
 $entry.fileSha256 = Get-Sha256 $file; Write-State $state
+$opening.Backs = 2
 $line = Ask 'back #'
-Case 'back whose second half fails' 'removed, 1603, Error 1920, missing' "$line; $(Get-Products)" ($line -like '*Removed, but the kept build was not installed (1603, Error 1920). BladeControl is missing. Ask for back again.*' -and -not (Get-InstalledProduct))
+Case 'the third back, whose second half fails' 'removed, 1603, Error 1920, missing' "$line; $(Get-Products)" ($line -like '*Removed, but the kept build was not installed (1603, Error 1920). BladeControl is missing. Ask for back again.*' -and -not (Get-InstalledProduct))
 $state = Read-State
 Copy-Item $goodCopy $file -Force
-($state.builds | Where-Object { $_.product -eq $state.before }).fileSha256 = Get-Sha256 $file; Write-State $state
+($state.builds | Where-Object { $_.product -eq $entry.product }).fileSha256 = Get-Sha256 $file; Write-State $state
 $line = Ask 'back #'
-Case 'asked for back again' 'the kept build is on, 1 start with /i, none with /x' "$line; $(Get-Products)" ($line -like '*Back: the kept build is installed (0)*' -and (Get-InstalledProduct) -eq $codes[5] -and -not @($now | Where-Object { $_ -match ' /x ' }).Count)
+Case 'asked for back again after the third' 'not refused: the kept build is on, no start with /x, still 3 uses' "$line; $(Get-Products); counted $($opening.Backs)" ($opening.Backs -eq 3 -and $line -like '*Back: the kept build is installed (0)*' -and (Get-InstalledProduct) -eq $codes[5] -and -not @($now | Where-Object { $_ -match ' /x ' }).Count)
+if (-not (Get-InstalledProduct)) { $opening.Backs = 0; Ask 'back #' | Out-Null; $opening.Backs = 3 }
 Refused 'back a fourth time' 'The way back was used 3 times' 'back #'
 
 Step 'Work for the next start of Windows'
@@ -272,6 +314,37 @@ Refused 'back after 3010 while Windows has work in the folder' 'Windows still ha
 Set-Pending $pending
 $line = Ask 'back #'
 Case 'back after 3010 without such work' 'Back (0)' "$line; $(Get-Products)" ($line -like '*Back: the kept build is installed (0)*' -and (Get-InstalledProduct) -eq $codes[5])
+
+Step 'What happens between the two halves of back'
+function Start-WhileRemoving {
+    # A program of its own that waits for the removal and then does this.
+    param([string]$Do)
+    $code = "while (-not (Get-CimInstance Win32_Process -Filter `"Name='msiexec.exe'`" | Where-Object { `$_.CommandLine -like '* /x *' })) { Start-Sleep -Milliseconds 100 }; $Do"
+    Start-Process $ps -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code)))
+    Start-Sleep 5
+}
+$sentence = 'BladeControl is missing. The owner must restart Windows and open the window again; then ask for back.'
+$opening.Backs = 0
+$helper = Start-WhileRemoving "`$key = Get-Item '$session'; Set-ItemProperty '$session' PendingFileRenameOperations ([string[]](@(`$key.GetValue('PendingFileRenameOperations', [string[]]@())) + '\??\C:\Program Files\BladeControl\Runtime\x.dll' + '')) -Type MultiString"
+$line = Ask 'back #'
+Case 'Windows gets work in the folder during the removal' 'removed, nothing installed, says what the owner must do' "$line; $($now -join ' ; '); work: $(Test-WorkForNextStart)" ($line -like "*Removed, but Windows has work for its next start in the folder. $sentence*" -and -not (Get-InstalledProduct) -and (Test-WorkForNextStart) -and -not @($now | Where-Object { $_ -match ' /i ' }).Count)
+if (-not $helper.HasExited) { $helper.Kill() }
+Set-Pending $pending
+# What a restart and a new window change: the list is empty and the opening is new.
+$opening = New-Opening 1
+$line = Ask 'back #'
+Case 'back in a new opening after that' 'the kept build is on' "$line; $(Get-Products)" ($line -like '*Back: the kept build is installed (*' -and (Get-InstalledProduct))
+
+$opening = New-Opening 1
+$helper = Start-WhileRemoving "[Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SOFTWARE\BladeControl.EmergencyLock', [Microsoft.Win32.RegistryKeyPermissionCheck]::Default, [Microsoft.Win32.RegistryOptions]::Volatile).Dispose()"
+$line = Ask 'back #'
+Case 'an emergency locks fan control during the removal' 'removed, nothing installed, says what the owner must do' "$line; $($now -join ' ; '); locked: $(Test-EmergencyLock)" ($line -like "*Removed, but an emergency has locked fan control meanwhile. $sentence*" -and -not (Get-InstalledProduct) -and (Test-EmergencyLock) -and -not @($now | Where-Object { $_ -match ' /i ' }).Count)
+if (-not $helper.HasExited) { $helper.Kill() }
+Refused 'back again under that lock' 'Fan control is locked by an emergency' 'back #'
+if (Test-EmergencyLock) { [Microsoft.Win32.Registry]::LocalMachine.DeleteSubKey('SOFTWARE\BladeControl.EmergencyLock') }
+$opening = New-Opening 1
+$line = Ask 'back #'
+Case 'back in a new opening after that lock' 'the kept build is on' "$line; $(Get-Products)" ($line -like '*Back: the kept build is installed (*' -and (Get-InstalledProduct))
 
 Step 'The rest'
 $opening.Until = [DateTime]::UtcNow.AddSeconds(-1); $opening.BackUntil = [DateTime]::UtcNow.AddSeconds(5)
@@ -310,6 +383,25 @@ Case 'a file that belongs to the user' 'the start is refused' ($fault -replace [
 $fault = Get-OwnFolderFault; & "$system\icacls.exe" "$place\Start.cmd" /remove:g '*S-1-5-32-545' | Out-Null
 Case 'a file that users may change' 'the start is refused' ($fault -replace [regex]::Escape($place), '...') ($fault -like '*may be changed by somebody else*')
 & "$system\icacls.exe" "$place\log" "$place\work" "$place\kept"
+
+Step 'The way back in the real window'
+[IO.File]::Delete("$request\request.txt"); Remove-Item "$place\log\status.txt"
+Start-Process -FilePath "$place\Allow test installs.lnk"
+Wait-For { Get-WindowProcess } 30 | Out-Null
+Start-Sleep 8
+$window = Get-WindowProcess
+if (-not $window) { throw 'The window did not open.' }
+Use-Console $window.ProcessId '1' | Out-Null
+Wait-For { Test-Path "$place\log\status.txt" } 30 | Out-Null
+Start-Sleep 5
+$line = Ask-Window 'back' ''
+Case 'live: back' 'Back: the kept build is installed' "$line; $(Get-Products)" ($line -like '*Back: the kept build is installed (*')
+foreach ($half in 'removing', 'installing') {
+    $look = "$($during[$half])"
+    Case "live: the window during back, $half" 'its text and its title say INSTALLING' $look ($look -clike '*INSTALLING the kept build*|title: *INSTALLING*Do not close this window*')
+}
+Use-Console $window.ProcessId 'CLOSE' | Out-Null
+Wait-For { -not (Get-WindowProcess) } 30 | Out-Null
 Set-StrictMode -Off
 Step 'installs.txt'
 Get-Lines

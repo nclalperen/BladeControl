@@ -66,7 +66,7 @@ function Invoke-Com {
     $Target.GetType().InvokeMember($Name, $Kind, $null, $Target, $plain)
 }
 function New-Package {
-    param([string]$Source, [string]$Name, [string]$Version, [string]$Product, [string]$Upgrade, [switch]$Fails, [switch]$WantsRestart)
+    param([string]$Source, [string]$Name, [string]$Version, [string]$Product, [string]$Upgrade, [switch]$Fails, [switch]$WantsRestart, [switch]$Stops)
     $copy = "$In\made\$Name.msi"
     New-Item -ItemType Directory -Force "$In\made" | Out-Null
     Copy-Item -LiteralPath $Source -Destination $copy -Force
@@ -80,6 +80,11 @@ function New-Package {
     else { $changes += "DELETE FROM ``InstallExecuteSequence`` WHERE ``Action`` = 'StartServices'" }
     # Windows Installer's own step for a package that needs a restart.
     if ($WantsRestart) { $changes += "INSERT INTO ``InstallExecuteSequence`` (``Action``, ``Sequence``) VALUES ('ScheduleReboot', 6550)" }
+    # Stops with an error right after the older version was removed (step 1501).
+    if ($Stops) {
+        $changes += "INSERT INTO ``CustomAction`` (``Action``, ``Type``, ``Target``) VALUES ('TrialStops', 19, 'The trial stops this install.')"
+        $changes += "INSERT INTO ``InstallExecuteSequence`` (``Action``, ``Sequence``) VALUES ('TrialStops', 1502)"
+    }
     if ($Version -and -not $Product) { $Product = [guid]::NewGuid().ToString('B').ToUpperInvariant() }
     foreach ($pair in @('ProductCode', $Product), @('ProductVersion', $Version), @('UpgradeCode', $Upgrade)) {
         if ($pair[1]) { $changes += "UPDATE ``Property`` SET ``Value`` = '$($pair[1])' WHERE ``Property`` = '$($pair[0])'" }
@@ -256,12 +261,21 @@ $starts = Get-Starts $start (Get-LastRecord)
 Case 'msiexec after that' '0 starts' "$($starts.Count) starts" ($starts.Count -eq 0)
 
 function Ask-Window {
+    # Looks at the window once while its own msiexec removes, and once while it installs.
     param([string]$Run, [string]$Zip)
+    $script:during = @{}
     $number = Get-Status 'next number'
     $count = @(Get-Lines).Count
     $script:mark = Get-LastRecord
     Send-Request "$Run $number" $Zip
-    Wait-For { @(Get-Lines).Count -gt $count } 400 | Out-Null
+    Wait-For {
+        $busy = Get-CimInstance Win32_Process -Filter "Name='msiexec.exe'" | Where-Object { $_.CommandLine -like '*BladeControl test installs*' } | Select-Object -First 1
+        if ($busy) {
+            $kind = if ($busy.CommandLine -like '* /x *') { 'removing' } else { 'installing' }
+            if (-not $during.ContainsKey($kind)) { $during[$kind] = Use-Console $window.ProcessId }
+        }
+        @(Get-Lines).Count -gt $count
+    } 400 | Out-Null
     $script:now = Get-Starts $mark (Get-LastRecord)
     $new = @(Get-Lines | Select-Object -Skip $count)
     if ($new.Count -ne 1) { return "($($new.Count) new lines) $($new -join ' // ')" }
@@ -274,6 +288,8 @@ Case 'live: a new build before the installed one is kept' 'refused, 0 starts of 
 $hash = (Get-FileHash "$In\zips\$installed.zip").Hash.ToLower()
 $line = Ask-Window $installed "$In\zips\$installed.zip"
 Case 'live: the run of the installed build' 'kept, 0 starts of msiexec' "$line; $($now.Count) starts" ($line -like "*run $installed*checksum $hash*Kept: this very build is installed*" -and $now.Count -eq 0)
+Start-Sleep 8
+Case 'live: status.txt some seconds after an answer, request.txt unchanged' 'no note' "[$(Get-Status note)]" ((Get-Status 'next number') -eq '4' -and (Get-Status note) -eq '')
 $hash = (Get-FileHash "$In\zips\$design.zip").Hash.ToLower()
 $line = Ask-Window $design "$In\zips\$design.zip"
 # The genuine file, unchanged. Whether its service lives long enough here for the install to go on is
@@ -282,6 +298,11 @@ $accepted = $line -like "*run $design | branch design/one-screen | commit a2ce90
 $right = ($line -like '*| Installed (0).*| installed now: 0.1.8-test+a2ce9056c08f |*' -and @(Get-Products).Count -eq 1) -or
     ($line -like '*| Not installed (1603, Error 1920). The build before is there again.*' -and (Get-Picture).Text -ceq $before.Text)
 Case 'live: a green run of design/one-screen' 'accepted with run, commit and checksum, 1 start with /i; Installed (0), or 1603 with Error 1920' "$line; $($now -join ' ; '); $(Get-Products)" ($accepted -and $right -and @($now | Where-Object { $_ -match ' /i ' }).Count -eq 1)
+$look = "$($during['installing'])"
+Case 'live: the window while it installs' 'its text and its title say INSTALLING' $look ($look -clike '*INSTALLING run*|title: *INSTALLING*Do not close this window*')
+Start-Sleep 8
+$look = Use-Console $window.ProcessId
+Case 'live: the window after that' 'its title shows the times again' $look ($look -clike '*|title: *New test builds until*')
 
 $window = Get-WindowProcess
 Use-Console $window.ProcessId 'CLOSE' | Out-Null
