@@ -40,9 +40,11 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 ### Changed in the new design
 
 - **The small panel is new.** Temperatures, performance and cooling are in one column, and one part
-  opens at a time. One slider sets both fans, or two if you do not link them. "Why?" opens the full
-  window with the whole reason. "Start with Windows", the launch mode and what closing the panel
-  does are now in Settings.
+  opens at a time. One slider sets both fans; two appear when their speeds differ. "Link fans" is in
+  the full window. "Why?" opens the full window with the whole reason. "Start with Windows", the
+  launch mode and what closing the panel does are now in Settings.
+- **Both windows have new colours and a new font for headings.** The background is a dark blue-green,
+  and the CPU is drawn in green and the GPU in violet.
 - **The full window is one sheet to scroll**: Curve, Charts, Diagnostics and Settings, with the
   small panel's controls always on the right. It opens at 1400 × 940, or smaller on a small screen,
   and comes back at its last size and place. A size saved by an earlier version is dropped once.
@@ -77,14 +79,16 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 - **Firmware can be applied when only one fan is still in Manual.** This was refused, and that fan
   could keep its speed. It does not work while fan control is locked.
 - **Firmware ends Fixed once both fans were read in Auto**, also when BladeControl cannot set the
-  mode from before again. That used to be a fault. The mode then stays as it is, and Diagnostics
-  says so. A write that goes wrong is still a fault.
+  mode from before again. That used to be a fault. If something else changed the mode or levels while
+  Fixed was on and they cannot be put back, they stay as they are now, and Diagnostics says what was
+  not put back. A write that goes wrong is still a fault.
 - **A second Fixed speed that fails is no longer shown as on** when the fans were given back to the
   laptop.
 - **Start Dynamic comes back by itself when what blocked it is over**, for example a hot CPU. The
   app asks again about every ten seconds. Before, a refresh was often needed.
 - **`runtime perf` says what the laptop is on after the change.** It reports a failure when the
-  change was refused, when something else was read back, or when the change ended Dynamic.
+  change was refused, when something else was read back, or when Dynamic had already ended when the
+  command looked, right after the change.
 
 ### Removed in the new design
 
