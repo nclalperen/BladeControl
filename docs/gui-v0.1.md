@@ -147,7 +147,7 @@ few words is above the sheet.
 
 A name at the top, or Diagnostics or Settings in the panel, brings its place into view, with the
 mouse and the keyboard. The marked name follows the scrolling. At 1400 x 940 the curve and all four
-charts are in view without scrolling. In an emergency, a fault or with the service lost, the charts
+charts are in view without scrolling, unless a message is above them. In an emergency, a fault or with the service lost, the charts
 come first and the curve after them.
 
 A chart out of view does not draw, and shows the newest readings once it is back. Diagnostics is shown
@@ -381,7 +381,8 @@ CI runs it on every push and keeps the result for 14 days as the `interface-pict
 Nothing compares the pictures. The job fails if a window does not draw, if the small panel is not
 692 high, if its middle part has to scroll at that height, or if a warning, a message or the button
 that applies something is not whole and in view, also in 13 mixes of choices and refusals. It also fails
-if the panel says anything about a limit that the state does not allow. In nine states it goes through
+if the panel says anything about a limit that the state does not allow. It fails too
+if an edge of a button or a frame is cut off, which half a pixel can do at 150 %. In nine states it goes through
 both windows with the Tab and arrow keys, and fails if a control is not reached, if the mark around it
 is missing or out of view, or if a key alone sends Runtime Core anything. The same artifact has
 `names.md`, which lists every control a screen reader would announce with no name, a bare symbol,

@@ -576,7 +576,7 @@ internal static class LayoutCheck
 
     /// <summary>
     /// No edge is cut off by the place it is in. At 150 % half a pixel too many costs a button its
-    /// lower edge.
+    /// lower edge. The parts of a scroll bar are meant to be larger than what is seen of them.
     /// </summary>
     public static void InspectEdges(Window window, string place)
     {
@@ -585,6 +585,7 @@ internal static class LayoutCheck
             if (part is Panel or Border or Control &&
                 part.IsVisible &&
                 !Rests(part) &&
+                !IsInScrollBar(part) &&
                 CutOff(part) is double cut and >= SmallestCut)
             {
                 string inside = string.Join(", ", part.Descendants().OfType<TextBlock>()
@@ -594,6 +595,16 @@ internal static class LayoutCheck
                 Found.Add($"{place}: {cut:0.##} of a {part.GetType().Name} with {inside} is cut off");
             }
         }
+    }
+
+    private static bool IsInScrollBar(DependencyObject? element)
+    {
+        while (element is not (null or ScrollBar))
+        {
+            element = VisualTreeHelper.GetParent(element);
+        }
+
+        return element is not null;
     }
 
     /// <summary>How much of an element its place takes away.</summary>
