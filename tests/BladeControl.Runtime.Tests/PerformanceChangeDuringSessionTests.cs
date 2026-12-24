@@ -298,6 +298,34 @@ public abstract class PerformanceChangeDuringSessionCases
         await rig.AssertLimitsInForceAre(Silent);
     }
 
+    /// <summary>
+    /// Something gives a fan back to the laptop in the middle of a change. The undoing of such a
+    /// change takes the fan mode from fan 1, because the session holds the fans.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true, DisplayName = "fan 1, and the session ends")]
+    [DataRow(false, DisplayName = "fan 2, and the session goes on")]
+    public async Task AFanFoundInAutoInAFailedChangeIsTreatedAsEver(bool fan1)
+    {
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
+        await rig.RunFor(1);
+        int writes = rig.Transport.WriteCount;
+        rig.Transport.DisturbTheChangeTo(
+            RazerPerformanceMode.Silent,
+            RazerFanMode.Auto,
+            fan1,
+            fan2: !fan1);
+
+        Assert.IsFalse(rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Silent).Succeeded);
+        await rig.RunFor(1);
+
+        Assert.AreEqual(writes + 4, rig.Transport.WriteCount);
+        Assert.AreEqual(fan1 ? RuntimeState.Faulted : RuntimeState.Running, rig.State);
+        rig.AssertMachineIs(
+            RazerPerformanceMode.Balanced,
+            fan1 ? RazerFanMode.Auto : RazerFanMode.Manual);
+    }
+
     // --- Higher limits after a change made through BladeControl ---------------------------------
 
     /// <summary>

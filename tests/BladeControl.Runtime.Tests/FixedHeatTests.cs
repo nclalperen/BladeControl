@@ -419,6 +419,40 @@ public sealed class FixedHeatTests
         await rig.AssertAStopWritesNothing();
     }
 
+    /// <summary>
+    /// The same end, but another program takes fan 1 while the mode is put back. That is undone,
+    /// with Auto for both fans.
+    /// </summary>
+    [TestMethod]
+    public async Task AnEndByHeatNeverPutsAFanIntoManual()
+    {
+        await using Rig rig = Rig.Fixed(OnSilent, 2000, 2600);
+        await rig.RunFor(20);
+        await rig.GetHotAndCoolAgain();
+        await rig.GetHotAndCoolAgain();
+        rig.Cpu = 91;
+        await rig.RunFor(5);
+        Assert.IsTrue(rig.Protection.IsWatching);
+        rig.ChangeOutside(RazerPerformanceMode.Balanced);
+        rig.Transport.DisturbTheChangeTo(
+            RazerPerformanceMode.Silent,
+            RazerFanMode.Manual,
+            fan1: true,
+            fan2: false);
+
+        await rig.RunFor(0.5);
+
+        rig.AssertMachineIs(RazerPerformanceMode.Balanced, RazerFanMode.Auto);
+        Assert.AreEqual(RuntimeState.Stopped, rig.Runtime.State);
+        Assert.AreEqual("Heat", rig.Protection.EndedBecause);
+        rig.AssertNothingIsLocked();
+        StringAssert.Contains(
+            rig.Events.OfType<SessionStoppedEvent>().Single().Message,
+            "Not put back: zone 1 Silent, zone 2 Silent, CPU Low, GPU Low. " +
+                "Now: zone 1 Balanced, zone 2 Balanced, CPU Low, GPU Low.");
+        await rig.AssertAStopWritesNothing();
+    }
+
     // --- When Fixed is refused -----------------------------------------------------------------
 
     [DataTestMethod]

@@ -289,6 +289,51 @@ public sealed class FixedWayOutTests
         Assert.IsFalse(rig.Events.OfType<RecoveryResultEvent>().Any(), "It is said once.");
     }
 
+    /// <summary>
+    /// Another program takes fan 1 while Firmware puts the mode back. Firmware undoes its own
+    /// write then, with Auto for both fans.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(false, DisplayName = "without a pause")]
+    [DataRow(true, DisplayName = "in a pause")]
+    public async Task FirmwareNeverPutsAFanIntoManual(bool inAPause)
+    {
+        await using Rig rig = Rig.InFixed(modeChanged: true);
+        int writes = rig.Transport.WriteCount;
+        if (inAPause)
+        {
+            // Six reads, two writes, and six reads that confirm it.
+            rig.AtCall(12, () => rig.Clock.Pause(TwoMinutes));
+        }
+
+        rig.Transport.DisturbTheChangeTo(
+            RazerPerformanceMode.Silent,
+            RazerFanMode.Manual,
+            fan1: true,
+            fan2: false);
+
+        await rig.GiveBack(firmware: true);
+
+        rig.AssertMachineIs(RazerPerformanceMode.Balanced, RazerFanMode.Auto);
+        Assert.AreEqual(writes + 6, rig.Transport.WriteCount);
+        if (inAPause)
+        {
+            rig.AssertEndedAs(End.Over, Interrupted2Min);
+            rig.AssertALostModeIsNamed();
+            rig.LetEverythingWork();
+            rig.AssertOverAndFree();
+            return;
+        }
+
+        rig.AssertNothingIsLocked();
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual(RuntimeState.Faulted, status.State, rig.Describe());
+        StringAssert.StartsWith(
+            status.LastFailureReason,
+            "Standalone fan-profile performance restoration failed: ");
+        Assert.IsFalse(status.StopWouldHandOver);
+    }
+
     // --- Without a pause it ends as ever -------------------------------------------------------
 
     /// <summary>

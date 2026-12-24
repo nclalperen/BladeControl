@@ -1031,6 +1031,108 @@ public abstract class InterruptionCases
         await rig.AssertOverAndFree();
     }
 
+    // --- Another program takes a fan while the mode is put back --------------------------------
+
+    /// <summary>
+    /// Two writes give the fans back, two put the mode back, and because another program has taken
+    /// fan 1 meanwhile, two undo that. The last two carry Auto for both fans.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("a Stop")]
+    [DataRow("a Stop in a pause")]
+    [DataRow("the end of the service")]
+    public async Task AnEndNeverPutsAFanIntoManual(string end)
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2, OnSilent);
+        rig.ChangeOutside(OnBalanced);
+        int writes = rig.Transport.WriteCount;
+        if (end == "a Stop in a pause")
+        {
+            // Eight calls give the fans back, and the next six confirm it.
+            rig.AtCall(12, () => rig.Clock.Pause(TwoMinutes));
+        }
+
+        rig.Transport.DisturbTheChangeTo(
+            OnSilent,
+            RazerFanMode.Manual,
+            fan1: true,
+            fan2: false);
+        if (end == "the end of the service")
+        {
+            await rig.DisposeAsync();
+        }
+        else
+        {
+            ThermalSessionResult? result = await rig.Runtime.StopThermalControlAsync();
+            Assert.AreEqual(end == "a Stop in a pause", result!.Succeeded, result.Message);
+        }
+
+        rig.AssertMachineIs(OnBalanced, RazerFanMode.Auto);
+        Assert.AreEqual(writes + 6, rig.Transport.WriteCount);
+        rig.AssertNothingSaved();
+        if (end == "a Stop")
+        {
+            await AssertFaultedAndAStopWritesNothing(
+                rig,
+                Kind.IsFixed
+                    ? "Standalone Manual fan profile reached Auto, but performance restoration failed."
+                    : "Thermal session stopped in Auto, but performance restoration was incomplete.");
+        }
+        else if (end == "a Stop in a pause")
+        {
+            StringAssert.Contains(
+                rig.Events.OfType<SessionStoppedEvent>().Single().Message,
+                "Not put back: zone 1 Silent, zone 2 Silent, CPU Low, GPU Low. " +
+                "Now: zone 1 Balanced, zone 2 Balanced, CPU Low, GPU Low.");
+            await rig.AssertOverAndFree();
+        }
+    }
+
+    /// <summary>
+    /// The other program takes fan 1 once more after the undoing. That is not answered: nothing
+    /// more is written, and the last read shows it.
+    /// </summary>
+    [TestMethod]
+    public async Task AFanThatIsTakenAgainAfterTheUndoingIsLeftAlone()
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2, OnSilent);
+        rig.ChangeOutside(OnBalanced);
+        int writes = rig.Transport.WriteCount;
+        rig.Transport.DisturbTheChangeTo(
+            OnSilent,
+            RazerFanMode.Manual,
+            fan1: true,
+            fan2: false,
+            againAfterwards: true);
+
+        ThermalSessionResult? result = await rig.Runtime.StopThermalControlAsync();
+
+        Assert.IsFalse(result!.Succeeded, result.Message);
+        Assert.AreEqual(RazerFanMode.Manual, rig.Transport.Zone1FanMode);
+        Assert.AreEqual(writes + 6, rig.Transport.WriteCount);
+        rig.AssertNothingSaved();
+        await AssertFaultedAndAStopWritesNothing(
+            rig,
+            Kind.IsFixed
+                ? "Standalone Manual fan profile reached Auto, but performance restoration failed."
+                : "FAN AUTO RESTORATION FAILED");
+    }
+
+    private static async Task AssertFaultedAndAStopWritesNothing(Rig rig, string reason)
+    {
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual(RuntimeState.Faulted, status.State, rig.Describe());
+        Assert.AreEqual(reason, status.LastFailureReason);
+        Assert.IsNull(status.EmergencyStatus);
+        Assert.IsFalse(status.StopWouldHandOver);
+        int writes = rig.Transport.WriteCount;
+
+        _ = await rig.Runtime.StopThermalControlAsync();
+
+        Assert.AreEqual(writes, rig.Transport.WriteCount);
+        Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State, rig.Describe());
+    }
+
     // --- The end of the service ----------------------------------------------------------------
 
     [TestMethod]
@@ -1775,6 +1877,35 @@ public sealed class InterruptionTests : InterruptionCases
         Assert.ThrowsException<InvalidOperationException>(rig.Runtime.StartThermalControl);
 
         await rig.AssertStopTriesUntilTheLaptopHasTheFans(OnSilent);
+    }
+
+    /// <summary>
+    /// A fan write of Dynamic that fails hands over in Balanced, so Silent really has to be written
+    /// back. Fixed keeps the mode there. On a laptop that may be hot, another program takes fan 1
+    /// in that moment.
+    /// </summary>
+    [TestMethod]
+    public async Task AnEmergencyLeavesTheFansWithTheLaptop()
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2, OnSilent);
+        rig.Cpu = Kind.CpuForAFanWrite;
+
+        // Two reads come before the write.
+        rig.AtCall(3, rig.FailThisCall);
+        rig.Transport.DisturbTheChangeTo(
+            OnSilent,
+            RazerFanMode.Manual,
+            fan1: true,
+            fan2: false);
+        int writes = rig.Transport.WriteCount;
+
+        await rig.RunFor(0.5);
+
+        // The one that failed, two of the handover, two of Silent and two that undo it.
+        Assert.AreEqual(writes + 7, rig.Transport.WriteCount);
+        rig.AssertMachineIs(OnBalanced, RazerFanMode.Auto);
+        rig.AssertLocked("Fan target operation");
+        Assert.IsFalse(rig.Runtime.GetStatus().StopWouldHandOver);
     }
 
     [TestMethod]
