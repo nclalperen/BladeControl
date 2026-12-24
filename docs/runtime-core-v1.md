@@ -59,7 +59,11 @@ exchange reports. Ctrl+C sends exactly one typed `StopThermalControl` request an
 for the runtime's safe Auto handoff and performance restoration. After that response,
 the client drains bounded 16-event batches for up to five seconds, stopping only when
 the target `SessionStopped` event (or stopped Runtime state) is observed and the cursor
-has caught the retained log. It never sends a second stop request. Retention gaps,
+has caught the retained log. When the service is too busy to take a connection, nothing was
+sent, and the client tries again: for up to 30 seconds while it asks for events or sends the
+stop, and within the five seconds for the last events. It gives up at once after every other
+error, because the request may have arrived. It never sends a second stop request. When it
+gives up on the events or the stop, it says that Dynamic may still be running. Retention gaps,
 cursor resets, session transitions, timeouts, and disconnects are reported explicitly;
 the client does not accumulate an unbounded event history.
 
