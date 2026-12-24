@@ -643,6 +643,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             ? MissingForDynamic.For(_doctor, InUse.Cooling(this) == CoolingMode.FirmwareAuto)
             : null;
 
+    /// <summary>What the service's report says is missing for Fixed. Not said yet.</summary>
+    public MissingForDynamic? WhyNotFixed => null;
+
     public bool CanStopThermalControl =>
         CanIssueCommand &&
         RuntimeStateName is "Running" or "Faulted" or "EmergencyHandoff";

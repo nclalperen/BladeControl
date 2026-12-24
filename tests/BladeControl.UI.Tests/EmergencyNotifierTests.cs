@@ -333,6 +333,34 @@ public sealed class EmergencyNotifierTests
         }
     });
 
+    /// <summary>After an emergency too, and it names nobody that the app did not see.</summary>
+    [TestMethod]
+    public void TheMenuNamesWhoWasSeenBeforeAnEmergency() => WithTheIcon(() =>
+    {
+        foreach ((string seen, string entry) in new[]
+        {
+            ("Fixed", "Stop Fixed"), ("Dynamic", "Stop Dynamic Cooling"), ("nobody", "Stop fan control")
+        })
+        {
+            using var desk = new Desk();
+            using var area = new NotificationAreaService(desk.Connection);
+            desk.Client.Status = seen switch
+            {
+                "Fixed" => RuntimeUiSampleData.Status(
+                    currentProfile: "Fan/Fixed",
+                    effectiveFanTargetRpm: 3500),
+                "Dynamic" => RuntimeUiSampleData.Status(state: "Running", sessionId: Guid.NewGuid()),
+                _ => desk.Client.Status
+            };
+            desk.PollAsync().GetAwaiter().GetResult();
+            desk.ReportAsync("EmergencyHandoff", Heat).GetAwaiter().GetResult();
+            desk.PollAsync().GetAwaiter().GetResult();
+            Assert.AreEqual(entry, ((System.Windows.Forms.ToolStripMenuItem)typeof(NotificationAreaService)
+                .GetField("_dynamicItem", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(area)!).Text);
+        }
+    });
+
     /// <summary>Looks at the real icon, on a thread that can have one.</summary>
     private static void WithTheIcon(Action look)
     {

@@ -153,9 +153,9 @@ public static class RuntimeUiSampleData
 
     /// <summary>
     /// What the service's watchdog reports. It looks when the service starts
-    /// (BladeRuntime.GiveBackFansLeftInManual), where the laptop has the fans, and while Dynamic runs
-    /// (RunWatchdog), where anything but Manual in both zones ends the session. Nothing changes it after
-    /// that, and Fixed is not looked at. The flags are those of RuntimeRazerModeState: Manual counts as
+    /// (BladeRuntime.GiveBackFansLeftInManual), where the laptop has the fans, and while Dynamic runs or
+    /// a Fixed is watched (RunWatchdog), where anything but Manual in both zones ends that. Nothing
+    /// changes it after that. The flags are those of RuntimeRazerModeState: Manual counts as
     /// Balanced Manual only in Balanced.
     /// </summary>
     public static RuntimeRazerModeStateDto Watchdog(bool isAuto = true, string mode = "Balanced") => new(
@@ -371,6 +371,14 @@ public static class RuntimeUiSampleData
     {
         CpuPackageTemperatureHealthy = false,
         GpuTemperatureHealthy = false
+    };
+
+    /// <summary>Only one chip, and only just: warm from use, with everything readable.</summary>
+    public static RuntimeDoctorReportDto DoctorJustWarm => Doctor(
+        thermalOwnershipReady: false,
+        ["CPU Package temperature reached 90.4 C."]) with
+    {
+        CpuPackageTemperatureHealthy = false
     };
 
     /// <summary>The service does not open the CPU's sensors without a PawnIO that it trusts.</summary>

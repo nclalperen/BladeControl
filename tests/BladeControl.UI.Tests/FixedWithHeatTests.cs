@@ -1162,6 +1162,38 @@ public sealed partial class FixedWithHeatTests
             Assert.IsFalse(Shell.Connection.ServiceAnswers);
         }
 
+        /// <summary>The service answers, but no newer reading comes.</summary>
+        internal async Task PollWithOldReadingsFor(double seconds)
+        {
+            for (double passed = 0; passed < seconds; passed += 0.5)
+            {
+                Interlocked.Add(ref _ticks, TimeSpan.FromSeconds(0.5).Ticks);
+                await Shell.Connection.PollOnceAsync(CancellationToken.None);
+            }
+        }
+
+        internal DiagnosticItem Row(string label)
+        {
+            Shell.Diagnostics.Refresh();
+            return Shell.Row(label);
+        }
+
+        /// <summary>With Fixed open and not on. Null when nothing is missing.</summary>
+        internal void AssertMissingForFixed(string? sentence, string? what)
+        {
+            string? both = sentence is null ? null : $"{sentence} {what}";
+            Assert.AreEqual(both, Shell.FansThermal.FixedBlockedReason, "What a screen reader says.");
+            foreach (CompactControlViewModel window in Windows)
+            {
+                Assert.IsTrue(window.IsFixedOpen);
+                Assert.AreEqual(sentence, window.WhyNotFixed?.Sentence);
+                Assert.AreEqual(what, window.WhyNotFixed?.WhatToDo);
+                Assert.AreEqual(sentence is null, window.ApplyFixedCommand.CanExecute(null));
+                Assert.AreEqual(sentence is null, window.Fans.HasFixedNotice, "One of the two is there.");
+                Assert.AreEqual(sentence is null, window.ApplyNote is not null);
+            }
+        }
+
         internal void Refresh()
         {
             Shell.FirstLine.Refresh();

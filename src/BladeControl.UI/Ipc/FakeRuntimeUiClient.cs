@@ -40,6 +40,9 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     /// <summary>A fault that a Fixed left behind: the next Stop is about it, not about a session.</summary>
     private bool _isEndOfFixedOpen;
 
+    /// <summary>Since when the Fixed that is on is watched, or null while none is.</summary>
+    private DateTimeOffset? _fixedSince;
+
     /// <param name="now">The clock of the service. Null for the real one.</param>
     public FakeRuntimeUiClient(Func<DateTimeOffset>? now = null)
     {
@@ -97,6 +100,12 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     /// warm (BladeRuntime.WhyFixedCannotStart). A new speed for a Fixed that is on is never refused so.
     /// </summary>
     public string? RefusesFixedWith { get; set; }
+
+    /// <summary>Its watchdog hangs: what it saw last gets older.</summary>
+    public bool WatchdogRests { get; set; }
+
+    /// <summary>It never says whether it would take a change of the mode, also not while Fixed is watched.</summary>
+    public bool GivesNoVerdict { get; set; }
 
     public RuntimeDoctorReportDto Doctor { get; set; }
 
@@ -202,7 +211,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 Status = Status with { LatestAuthoritativeTelemetry = Drift() };
             }
 
-            LookAsTheWatchdogDoes();
+            RunAsTheServiceDoes();
             return Complete(Status);
         }
     }
@@ -474,6 +483,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                     ? null
                     : Math.Max(request.Fan1Rpm ?? 0, request.Fan2Rpm ?? 0),
                 StopWouldHandOver = request.Mode != "Auto",
+                PerformanceChange = request.Mode == "Auto" ? null : Status.PerformanceChange,
                 FixedProtection = null
             };
             Append("FanTargetChanged", $"Fan profile applied: {request.Mode}.");
@@ -736,7 +746,8 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
 
     /// <summary>
     /// What the service always says beside the rest: whether Fixed is watched, and while it is, where
-    /// the graphics card is too warm. What was set about Fixed counts only while the rest fits it.
+    /// the graphics card is too warm and whether the mode can be changed. What was set about Fixed
+    /// counts only while the rest fits it.
     /// </summary>
     public RuntimeStatusDto Complete(RuntimeStatusDto status)
     {
@@ -757,7 +768,10 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         return status with
         {
             FixedProtection = protection,
-            GpuLimits = protection.IsWatching ? status.GpuLimits ?? Doctor.GpuLimits : status.GpuLimits
+            GpuLimits = protection.IsWatching ? status.GpuLimits ?? Doctor.GpuLimits : status.GpuLimits,
+            PerformanceChange = protection.IsWatching && !GivesNoVerdict
+                ? status.PerformanceChange ?? RuntimeUiSampleData.ChangeAllowed
+                : status.PerformanceChange
         };
 
         // The status names the higher speed only.
@@ -831,7 +845,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     /// </summary>
     private string? Refuse(ApplyPerformanceProfileRequest request)
     {
-        if (Status.PerformanceChange is not { } change)
+        if (Complete(Status).PerformanceChange is not { } change)
         {
             return null;
         }
@@ -858,13 +872,44 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     }
 
     /// <summary>
+    /// The one loop of the service, for Dynamic and for a watched Fixed. Its cycles are counted here
+    /// only for Fixed, which has no other start than the first status that says it is watched.
+    /// </summary>
+    private void RunAsTheServiceDoes()
+    {
+        if (Complete(Status).FixedProtection?.IsWatching != true)
+        {
+            _fixedSince = null;
+            LookAsTheWatchdogDoes(Status.State == "Running" ? Status.StartTimestamp : null);
+            return;
+        }
+
+        DateTimeOffset since = _fixedSince ??= Now;
+        long cycles = 1 + (long)((Now - since) / TimeSpan.FromMilliseconds(500));
+        SchedulerMetrics metrics = RuntimeUiSampleData.Scheduler(
+            cycles,
+            0,
+            500,
+            370,
+            390,
+            recentWindowSize: (int)Math.Min(cycles, 120));
+        Status = Status with
+        {
+            TelemetryHealth = Status.TelemetryHealth ?? RuntimeUiSampleData.HealthyTelemetry,
+            Scheduler = metrics,
+            SchedulerHealth = RuntimeUiSampleData.SchedulerHealth(metrics)
+        };
+        LookAsTheWatchdogDoes(since);
+    }
+
+    /// <summary>
     /// Five seconds after a start, every five from then on, and soon after a change of the mode the
     /// service sees both fans in Manual, in the mode that is on.
     /// </summary>
-    private void LookAsTheWatchdogDoes()
+    private void LookAsTheWatchdogDoes(DateTimeOffset? started)
     {
-        if (Status.State != "Running" ||
-            Status.StartTimestamp is not { } start ||
+        if (WatchdogRests ||
+            started is not { } start ||
             Status.LastRazerWatchdogState is not { } last ||
             Status.LastRazerWatchdogObservedAt is not { } seen)
         {

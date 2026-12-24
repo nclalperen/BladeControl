@@ -258,6 +258,9 @@ public sealed class FansThermalViewModel : PageViewModel
 
     public string? ProfileBlockedReason => Connection.StaticProfileBlockedReason;
 
+    /// <summary>What a screen reader says of the locked button for Fixed.</summary>
+    public string? FixedBlockedReason => Connection.WhyNotFixed?.ToString();
+
     public string? StartBlockedReason => Connection.ThermalStartBlockedReason;
 
     public override void Refresh()

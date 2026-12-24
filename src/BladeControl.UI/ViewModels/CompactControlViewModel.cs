@@ -466,6 +466,9 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     /// </summary>
     public MissingForDynamic? WhyNotDynamic => IsDynamicOpen ? Connection.WhyNotDynamic : null;
 
+    /// <summary>The same for Fixed. Not said yet.</summary>
+    public MissingForDynamic? WhyNotFixed => IsFixedOpen ? Connection.WhyNotFixed : null;
+
     public bool HasWhyNotDynamic => WhyNotDynamic is not null;
 
     public bool HasWhatToDoForDynamic => WhyNotDynamic?.WhatToDo is not null;
