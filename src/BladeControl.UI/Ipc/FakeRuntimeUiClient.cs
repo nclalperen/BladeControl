@@ -31,6 +31,9 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     /// </summary>
     public const string NothingToHandOver = ServiceSentence.NothingToHandOver;
 
+    /// <summary>How the service's sentence about a pause begins (LockExcuse.Describe).</summary>
+    private const string Interrupted = "BladeControl was interrupted for 2 min.";
+
     private readonly object _sync = new();
     private readonly Func<DateTimeOffset> _now;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -484,7 +487,10 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                     : Math.Max(request.Fan1Rpm ?? 0, request.Fan2Rpm ?? 0),
                 StopWouldHandOver = request.Mode != "Auto",
                 PerformanceChange = request.Mode == "Auto" ? null : Status.PerformanceChange,
-                FixedProtection = null
+
+                // The service forgets both endings together (BladeRuntime.ForgetWhatEnded).
+                FixedProtection = null,
+                DynamicEnding = null
             };
             Append("FanTargetChanged", $"Fan profile applied: {request.Mode}.");
             string mode = PerformanceState.Mode.Zone1PerformanceMode;
@@ -533,6 +539,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 PerformanceChange = RuntimeUiSampleData.ChangeAllowed,
                 StopWouldHandOver = true,
                 FixedProtection = null,
+                DynamicEnding = null,
                 LatestAuthoritativeTelemetry =
                     Status.LatestAuthoritativeTelemetry ??
                         RuntimeUiSampleData.Telemetry(timestamp: Now),
@@ -642,19 +649,52 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     }
 
     /// <summary>
-    /// Ends Dynamic after a pause of the laptop, without a lock and in the service's own words
-    /// (BladeRuntime.EndWithoutLock).
+    /// The service ends Dynamic by itself, without a lock and in its own words
+    /// (BladeRuntime.EndWithoutLock). Its status names when and why.
     /// </summary>
     /// <param name="laptopHasTheFans">
     /// False when that is not confirmed. Then it is a fault, and a Stop tries again.
     /// </param>
     /// <param name="reason">The technical reason, which comes last.</param>
+    /// <param name="because"><see cref="DynamicEnding.EndedBecause"/>.</param>
+    /// <param name="at">When. Null for now.</param>
     /// <returns>What the event list says of it.</returns>
-    public string EndWithoutLock(bool laptopHasTheFans, string reason) =>
-        EndWithoutLock("Dynamic ended", laptopHasTheFans, reason);
+    public string EndWithoutLock(
+        bool laptopHasTheFans,
+        string reason,
+        string because = DynamicEnding.Pause,
+        DateTimeOffset? at = null)
+    {
+        lock (_sync)
+        {
+            string cause = because switch
+            {
+                DynamicEnding.Pause => Interrupted,
+                DynamicEnding.OutsideChange =>
+                    "The mode or a level was changed outside BladeControl.",
+                _ => "The service had another reason."
+            };
+            string message = EndWithoutLock($"{cause} Dynamic ended", laptopHasTheFans, reason);
+            Status = Status with { DynamicEnding = new DynamicEnding(at ?? Now, because) };
+            return message;
+        }
+    }
 
     /// <summary>
-    /// Ends Fixed as <see cref="EndWithoutLock(bool, string)"/> ends Dynamic
+    /// A Stop of the user is cut by a pause while it ends Dynamic, so that it is not confirmed who has
+    /// the fans. The service did not end it by itself, so it notes no ending.
+    /// </summary>
+    /// <returns>What the event list says of it.</returns>
+    public string CutStopOfDynamic(string reason)
+    {
+        lock (_sync)
+        {
+            return EndWithoutLock($"{Interrupted} Dynamic ended", laptopHasTheFans: false, reason);
+        }
+    }
+
+    /// <summary>
+    /// Ends Fixed as <see cref="EndWithoutLock(bool, string, string, DateTimeOffset?)"/> ends Dynamic
     /// (BladeRuntime.EndFixedWithoutLock), while a Firmware or a Stop was ending it. The service names
     /// no reason for the app then. When it ends Fixed by itself: <see cref="EndFixedBecause"/>.
     /// </summary>
@@ -664,7 +704,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         lock (_sync)
         {
             _isEndOfFixedOpen = !laptopHasTheFans;
-            return EndWithoutLock("Fixed ended", laptopHasTheFans, reason);
+            return EndWithoutLock($"{Interrupted} Fixed ended", laptopHasTheFans, reason);
         }
     }
 
@@ -682,7 +722,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
             {
                 FixedProtection.Heat =>
                     "Fixed ended, because it got too hot three times within 10 minutes.",
-                FixedProtection.Pause => "BladeControl was interrupted for 2 min. Fixed ended.",
+                FixedProtection.Pause => $"{Interrupted} Fixed ended.",
                 _ => "The mode or a level was changed outside BladeControl. Fixed ended."
             };
             _isEndOfFixedOpen = !laptopHasTheFans;
@@ -704,7 +744,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
 
     /// <summary>
     /// The service's own next try after a pause works (BladeRuntime tries for about 15 seconds): the
-    /// laptop has the fans, and nobody pressed anything.
+    /// laptop has the fans, and nobody pressed anything. What ended stays in the status.
     /// </summary>
     public void GiveBackByItself()
     {
@@ -754,7 +794,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         ArgumentNullException.ThrowIfNull(status);
         if (IsOldService)
         {
-            return status with { FixedProtection = null };
+            return status with { FixedProtection = null, DynamicEnding = null };
         }
 
         bool isFixed = status is { State: "Stopped", CurrentProfile: "Fan/Fixed" };
@@ -803,7 +843,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     }
 
     private string EndWithoutLock(string what, bool laptopHasTheFans, string reason) => End(
-        $"BladeControl was interrupted for 2 min. {what}" +
+        what +
             (laptopHasTheFans
                 ? " and the laptop has the fans. "
                 : ", but it is not confirmed that the laptop has the fans. Stop tries again. ") +

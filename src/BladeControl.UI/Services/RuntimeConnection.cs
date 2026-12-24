@@ -200,8 +200,11 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         TimeSpan? reconnectInterval = null,
         Func<DateTimeOffset>? now = null,
         TimeSpan? startupGracePeriod = null,
-        TimeSpan? ageCheckInterval = null)
+        TimeSpan? ageCheckInterval = null,
+        Func<TimeSpan>? steadyClock = null)
     {
+        // Nothing asks it yet. The tests about a sleep hand it in.
+        _ = steadyClock;
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _now = now ?? (() => DateTimeOffset.UtcNow);
