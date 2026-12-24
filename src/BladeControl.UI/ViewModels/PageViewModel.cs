@@ -1,3 +1,4 @@
+using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
 
@@ -215,6 +216,12 @@ public abstract class PageViewModel : ObservableObject
             return;
         }
 
+        if (_change is { WasGivingBack: true, AddToFailure: not null })
+        {
+            // No fault yet. The refusal stays, and what became of Dynamic is added to it.
+            return;
+        }
+
         if (_statusMessage is null)
         {
             // It is for a command that is under way to tell.
@@ -269,13 +276,26 @@ public abstract class PageViewModel : ObservableObject
             return false;
         }
 
-        if (!change.IsTold && (Connection.IsLocked || HasEndedWithoutLock(change)))
+        bool isGivingBack = Connection.IsGivingBack;
+        if (isGivingBack && change.AddToFailure is not null)
+        {
+            // Once the laptop has the fans it can be said what mode it is on.
+            if (HasEndedWithoutLock(change))
+            {
+                _change = change with { WasGivingBack = true };
+            }
+
+            return false;
+        }
+
+        if (!change.IsTold &&
+            ((Connection.IsLocked && !isGivingBack) || HasEndedWithoutLock(change)))
         {
             // Before the message, so that this page has the last word.
             EndClaimed?.Invoke();
         }
 
-        if (!Connection.IsLocked)
+        if (!Connection.IsLocked || isGivingBack)
         {
             return TellEndWithoutLock(change);
         }
@@ -298,7 +318,7 @@ public abstract class PageViewModel : ObservableObject
             Connection.StopCouldEndFault
                 ? new Claim(() => Connection.RuntimeStateName is "Faulted", ended, ended)
                 : null);
-        _change = change with { IsTold = true };
+        _change = change with { IsTold = true, WasGivingBack = false };
         return true;
     }
 
@@ -324,8 +344,8 @@ public abstract class PageViewModel : ObservableObject
     }
 
     /// <summary>
-    /// The service can end Dynamic after a pause of the laptop without locking anything. Its status
-    /// then looks as after a Stop, and only its event list has the reason.
+    /// The service can end Dynamic without locking anything. Its status then says why, and the words are
+    /// those of the first line. An older one has the reason in its event list only.
     /// </summary>
     private bool TellEndWithoutLock(ChangeDuringDynamic change)
     {
@@ -335,9 +355,28 @@ public abstract class PageViewModel : ObservableObject
         }
 
         _change = null;
+        EndingWithoutLock? ending = Connection.LastEnding;
+        if (ending?.Because == DynamicEnding.OutsideChange)
+        {
+            // That did not come from the change here, and the first line says what it was. A refusal
+            // stays as it is.
+            if (change.AddToFailure is null)
+            {
+                ClearStatus(keepsOrder: true);
+            }
+
+            return true;
+        }
+
         if (change.AddToFailure is { } addToFailure)
         {
             addToFailure();
+            return true;
+        }
+
+        if (ending is not null)
+        {
+            TellEnding(change, ending);
             return true;
         }
 
@@ -360,11 +399,50 @@ public abstract class PageViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Why Dynamic ended, in the words of the first line. The advice to start it again is there only
+    /// while that is the last thing that happened: not before the laptop has the fans, and not once
+    /// something is on again.
+    /// </summary>
+    private void TellEnding(ChangeDuringDynamic change, EndingWithoutLock ending)
+    {
+        bool isGivingBack = Connection.IsGivingBack;
+        string ended = change.Ended();
+        (string cause, string? advice, _) = FixedMessage.WhyEnded(ending.Who, ending.Because);
+        string without = $"{ended} {cause}";
+        string with = FirstLineMessage.Join(ended, cause, advice);
+        StatusIsError = true;
+        if (advice is null)
+        {
+            Report(without, ended);
+        }
+        else if (isGivingBack)
+        {
+            Report(without, ended, new Claim(() => !IsLastThing(), with, ended));
+        }
+        else
+        {
+            Report(with, ended, new Claim(IsLastThing, without, ended));
+        }
+
+        if (isGivingBack)
+        {
+            // It can still turn into a fault, which has more to say.
+            _change = change with { IsTold = true, WasGivingBack = true };
+        }
+
+        bool IsLastThing() => Connection.IsOnline &&
+            Connection.RuntimeStateName is "Stopped" &&
+            !Connection.IsFixedInForce &&
+            Connection.LastEnding == ending;
+    }
+
+    /// <summary>
     /// Whether what ends Dynamic now can no longer belong to the change: that was too long ago, or its
     /// message is gone and there was a Stop or another command since, or the end is no lock.
     /// </summary>
     private bool IsPast(ChangeDuringDynamic change) =>
         !change.IsTold &&
+        !change.WasGivingBack &&
         (RuntimeConnection.Elapsed(_reportedAt, Connection.Now) >= LateEndTime ||
             (change.IsMessageGone &&
                 (Connection.StopsAsked != change.StopsBefore ||
@@ -372,12 +450,27 @@ public abstract class PageViewModel : ObservableObject
                     Connection.RuntimeStateName is "Stopped" ||
                     Connection.StopCouldEndFault)));
 
-    /// <summary>Never after a Stop in either window: that is an ordinary end.</summary>
+    /// <summary>
+    /// Never after a Stop, in either window or by the command line: that is an ordinary end. Also while
+    /// the fans are still on their way back to the laptop.
+    /// </summary>
     private bool HasEndedWithoutLock(ChangeDuringDynamic change) =>
         !change.IsMessageGone &&
         Connection.IsOnline &&
-        Connection.RuntimeStateName is "Stopped" &&
-        Connection.StopsAsked == change.StopsBefore;
+        Connection.StopsAsked == change.StopsBefore &&
+        (Connection.IsGivingBack
+            ? Connection.LastEnding is { Who: "Dynamic" }
+            : Connection.RuntimeStateName is "Stopped" && !WasStoppedElsewhere(change));
+
+    /// <summary>
+    /// The service would say so if it had ended this Dynamic by itself. An older one never says it, and
+    /// one that has started anew does not know.
+    /// </summary>
+    private bool WasStoppedElsewhere(ChangeDuringDynamic change) =>
+        Connection.CanWatchFixed &&
+        Connection.Status?.DynamicEnding is null &&
+        Connection.Status?.SessionId is { } session &&
+        session == change.SessionId;
 
     /// <summary>
     /// Takes a message that only says something worked off the screen once it was there long
@@ -395,6 +488,25 @@ public abstract class PageViewModel : ObservableObject
         bool isOld = RuntimeConnection.Elapsed(_reportedAt, Connection.Now) >= SuccessMessageTime;
         if (_change is { } change)
         {
+            if (change.WasGivingBack && Connection.StopCouldEndFault && !Connection.IsGivingBack)
+            {
+                // The service has given up, and it is a fault now. Not over a newer command.
+                _change = change with { WasGivingBack = false };
+                if (change.AddToFailure is not null)
+                {
+                    // As if the fault had come at once.
+                    _change = null;
+                    FollowLock(isOtherCommandRunning);
+                }
+                else if (Connection.StopsAsked == change.StopsBefore &&
+                    Connection.CommandsSent == change.CommandsSent)
+                {
+                    _ = TellEnd();
+                }
+
+                return false;
+            }
+
             if (change.IsMessageGone)
             {
                 if (IsPast(change))
@@ -485,8 +597,16 @@ public abstract class PageViewModel : ObservableObject
         /// <summary>Its success is off the screen, so only an end with a lock is still told.</summary>
         public bool IsMessageGone { get; init; }
 
+        /// <summary>The Dynamic that ran. The service keeps the name after it ended.</summary>
+        public Guid? SessionId { get; init; }
+
         /// <summary>The end is on screen. Only a new lock has more to say.</summary>
         public bool IsTold { get; init; }
+
+        /// <summary>
+        /// The end came while the service was still giving the fans back, which can yet fail.
+        /// </summary>
+        public bool WasGivingBack { get; init; }
     }
 
     private void AdvanceStatusRevision()
@@ -502,7 +622,8 @@ public abstract class PageViewModel : ObservableObject
     /// The service can take a change and end Dynamic with it, when the laptop does not qualify in
     /// the new state, or shortly after it, when the laptop is too warm for the new limits. It
     /// answers that the change was applied, but that is no success. It locks itself with it, unless
-    /// the laptop has just been paused.
+    /// the laptop has just been paused. While the fans are on their way back then, no mode can be read,
+    /// but nothing speaks against the one that was just confirmed.
     /// </remarks>
     protected Task RunPerformanceCommandAsync(
         string mode,
@@ -523,7 +644,7 @@ public abstract class PageViewModel : ObservableObject
             changesPerformance: true,
             describeEnd: !ranDynamic
                 ? null
-                : () => IsInUse()
+                : () => IsInUse() || Connection.IsGivingBack
                     ? $"{mode} was applied, but Dynamic ended."
                     : "Dynamic ended after the change.");
 
@@ -650,7 +771,11 @@ public abstract class PageViewModel : ObservableObject
             .ExecuteAsync(command, Lifetime, changesPerformance).ConfigureAwait(true);
         if (change is not null)
         {
-            change = change with { CommandsSent = Connection.CommandsSent };
+            change = change with
+            {
+                CommandsSent = Connection.CommandsSent,
+                SessionId = Connection.Status?.SessionId
+            };
         }
 
         failure = outcome.Failure ?? failure;

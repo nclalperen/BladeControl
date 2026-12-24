@@ -165,6 +165,17 @@ public sealed record FirstLineMessage(
 
     private const string PressFirmware = "Press Firmware to give them back to the laptop.";
 
+    /// <summary>
+    /// The service tries again by itself for some seconds, so this is no fault yet. It says what the
+    /// service does, not that the laptop will answer.
+    /// </summary>
+    private static readonly FirstLineMessage GivingBack = new(
+        "Giving the fans back to the laptop.",
+        $"{FixedMessage.WasInterrupted} The laptop has not confirmed yet that it has the fans. " +
+            "Wait a few seconds.",
+        Tone: StatusTone.Warning,
+        Button: FirstLineButton.Stop);
+
     /// <summary>A Fixed speed that this line does not name may still hold the fans.</summary>
     public bool MayFixedBeOn { get; private init; }
 
@@ -178,7 +189,8 @@ public sealed record FirstLineMessage(
         FirstLineMessage line = connection.IsOnline
             ? Online(connection, isChanging)
             : Offline(connection);
-        return !connection.MayFixedBeOn || connection.IsFixedInForce
+        return !connection.MayFixedBeOn || connection.IsFixedInForce ||
+            connection.IsGivingBack || connection.IsAfterWaking
             ? line
             : line with
             {
@@ -216,7 +228,10 @@ public sealed record FirstLineMessage(
         connection.RuntimeStateName switch
         {
             "EmergencyHandoff" => Emergency(connection),
-            "Faulted" => Fault(connection),
+            "Faulted" => connection.IsGivingBack ? GivingBack : Fault(connection),
+            "Running" when connection.IsAfterWaking =>
+                new FirstLineMessage(Reading, Button: FirstLineButton.Stop),
+            _ when connection.IsAfterWaking => new FirstLineMessage(Reading),
             "Starting" when connection.ServiceAnswers =>
                 new FirstLineMessage("Dynamic is starting.", "Wait a moment."),
             "Stopping" when connection.ServiceAnswers =>
@@ -387,6 +402,12 @@ public sealed record WhatToDo(IReadOnlyList<WhatToDoStep> Steps, string? Note, S
 /// </summary>
 public static class ServiceSentence
 {
+    /// <summary>
+    /// How the reason begins when a pause of the laptop ended something (LockExcuse.Describe). While a
+    /// fault has it, no press has failed since.
+    /// </summary>
+    public const string WasInterrupted = "BladeControl was interrupted for ";
+
     /// <summary>A new speed of a Fixed was taken, but heat holds the fans up.</summary>
     public const string SpeedCountsLater = "The new speed counts as soon as the laptop is cooler.";
 
@@ -412,6 +433,9 @@ public static class FixedMessage
     /// <summary>The service watched it, but is silent or gone.</summary>
     internal const string NobodyKnows =
         $"{MayStillBeOn} Not known if anything watches the temperature.";
+
+    /// <summary>Not that the laptop slept: a very busy moment looks the same.</summary>
+    internal const string WasInterrupted = "BladeControl was interrupted, for example by a sleep.";
 
     /// <summary>What comes after the laptop itself had to take over.</summary>
     internal const string Locks = "fan control normally locks";
@@ -468,12 +492,14 @@ public static class FixedMessage
             StatusTone.Neutral);
     }
 
-    /// <summary>Fixed has ended without a lock, and nothing was started since. Null otherwise.</summary>
+    /// <summary>
+    /// Dynamic or Fixed has ended without a lock, and nothing was started since. Null otherwise.
+    /// </summary>
     public static CoolingWords? Ended(RuntimeConnection connection)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        return connection.Status?.FixedProtection is { EndedBecause: { } because } protection
-            ? Ended("Fixed", because, protection.EndedAt, connection.Now)
+        return connection.LastEnding is { } ending
+            ? Ended(ending.Who, ending.Because, ending.At, connection.Now)
             : null;
     }
 
@@ -492,27 +518,42 @@ public static class FixedMessage
         DateTimeOffset now,
         TimeZoneInfo? zone = null)
     {
+        string when = at is { } time ? $" {Display.At(time, now, zone)}" : string.Empty;
+        (string cause, string? advice, StatusTone tone) = WhyEnded(who, because);
+        return new CoolingWords(
+            $"{who} ended{when}. The laptop controls the fans.",
+            FirstLineMessage.Join(cause, advice),
+            tone);
+    }
+
+    /// <summary>
+    /// Why something ended without a lock, and apart from it how to go on, which holds only while
+    /// nothing is on. Null where the cause says it all.
+    /// </summary>
+    internal static (string Cause, string? Advice, StatusTone Tone) WhyEnded(string who, string because)
+    {
         string again = who is "Dynamic"
             ? "Start Dynamic again when you want it."
             : "Choose Fixed again if you want it.";
-        string when = at is { } time ? $" {Display.At(time, now, zone)}" : string.Empty;
-        (string detail, StatusTone tone) = because switch
+        return because switch
         {
             FixedProtection.Heat when who is "Fixed" => (
                 "It got too hot for this speed again and again. Choose a higher speed or Dynamic once " +
                     "it is cooler.",
+                null,
                 StatusTone.Warning),
-            FixedProtection.Pause => (
-                $"BladeControl was interrupted, for example by a sleep. {again}",
-                StatusTone.Neutral),
+            FixedProtection.Pause => (WasInterrupted, again, StatusTone.Neutral),
 
             // Not which mode is on now, and not that the laptop was warm: neither is always true.
-            "OutsideChange" => (
-                $"The mode or a level was changed outside BladeControl. Nothing is locked. {again}",
+            FixedProtection.OutsideChange => (
+                "The mode or a level was changed outside BladeControl. Nothing is locked.",
+                again,
                 StatusTone.Warning),
-            _ => ("Nothing is locked. Diagnostics has the reason in its event list.", StatusTone.Warning)
+            _ => (
+                "Nothing is locked. Diagnostics has the reason in its event list.",
+                null,
+                StatusTone.Warning)
         };
-        return new CoolingWords($"{who} ended{when}. The laptop controls the fans.", detail, tone);
     }
 
     /// <summary>

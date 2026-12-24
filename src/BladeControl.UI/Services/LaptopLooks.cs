@@ -269,6 +269,21 @@ internal sealed class LaptopLooks
     }
 
     /// <summary>
+    /// The app itself stood still for a while, and the last look is too old now. That nobody looked
+    /// since is no failure, so the fans are only being read again.
+    /// </summary>
+    public void ForgetOldState()
+    {
+        lock (_sync)
+        {
+            if (_state is not null && KnownLocked is null)
+            {
+                ForgetStateLocked();
+            }
+        }
+    }
+
+    /// <summary>
     /// The mode may have changed unseen. The next look counts as a change, whatever it shows.
     /// </summary>
     public void ForgetMode()

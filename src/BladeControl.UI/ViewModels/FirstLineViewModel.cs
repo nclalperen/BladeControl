@@ -73,10 +73,11 @@ public sealed class FirstLineViewModel : ObservableObject
 
     /// <summary>
     /// Not while a filled line carries the long warning about Fixed: there is no room for both, and
-    /// the panel of the same window says from when the readings are.
+    /// the panel of the same window says from when the readings are. After a sleep everything is old, and
+    /// new readings come with the service's first answer.
     /// </summary>
     private string? OldReadings =>
-        HasOldReadings && !(IsFilled && FixedWarning is not null) ? Display.ReadingsTooOld : null;
+        HasOldReadings && !_connection.IsAfterWaking && !(IsFilled && FixedWarning is not null) ? Display.ReadingsTooOld : null;
 
     public void Refresh()
     {

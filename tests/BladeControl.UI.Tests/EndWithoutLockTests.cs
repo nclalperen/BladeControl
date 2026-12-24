@@ -22,10 +22,12 @@ public sealed class EndWithoutLockTests
 
     private const string StartEnded = "Dynamic was started, but ended again.";
 
-    private const string Free =
-        "Nothing is locked. Start Dynamic again when you want it. " + SeeEvents;
+    private const string Free = Interrupted + " Start Dynamic again when you want it.";
 
-    private const string SeeEvents = "Diagnostics has the reason in its event list.";
+    private const string Interrupted = "BladeControl was interrupted, for example by a sleep.";
+
+    /// <summary>The service tries for 15 seconds by itself. Only after them it is a fault.</summary>
+    private const double AfterItsTries = 16;
 
     // --- A change that was taken ---------------------------------------------------------
 
@@ -146,7 +148,7 @@ public sealed class EndWithoutLockTests
         void AssertWithoutAdvice()
         {
             Assert.AreEqual(Ended, bench.Small.OperationBrief);
-            Assert.AreEqual($"{Ended} {SeeEvents}", bench.Small.OperationMessage);
+            Assert.AreEqual($"{Ended} {Interrupted}", bench.Small.OperationMessage);
             Assert.IsTrue(bench.Small.OperationIsError);
         }
     }
@@ -225,7 +227,8 @@ public sealed class EndWithoutLockTests
         bench.AssertError(StartEnded, $"{StartEnded} {Free}");
         await bench.PollFor(60);
         bench.AssertError(StartEnded, $"{StartEnded} {Free}");
-        Assert.AreEqual("The laptop controls the fans.", bench.Shell.FirstLine.Title);
+        StringAssert.StartsWith(bench.Shell.FirstLine.Title, "Dynamic ended at ");
+        StringAssert.EndsWith(bench.Shell.FirstLine.Title, "The laptop controls the fans.");
         Assert.IsTrue(bench.Small.StartDynamicCommand.CanExecute(null));
     }
 
@@ -237,7 +240,9 @@ public sealed class EndWithoutLockTests
         await bench.PollFor(2);
         string reason = bench.Client.EndWithoutLock(laptopHasTheFans: false, NoLimits);
         await bench.PollFor(0.5);
+        bench.AssertError(StartEnded, $"{StartEnded} {Interrupted}");
 
+        await bench.PollFor(AfterItsTries);
         bench.AssertError(StartEnded, $"{StartEnded} {reason}");
     }
 
@@ -379,7 +384,7 @@ public sealed class EndWithoutLockTests
             bench.Client.EndWithoutLock(laptopHasTheFans: false, NoLimits);
         }
 
-        await bench.PollFor(1);
+        await bench.PollFor(AfterItsTries);
 
         Assert.AreEqual("Fault", bench.Shell.FirstLine.Sign);
         Assert.AreEqual("Press Stop Dynamic first", bench.Shell.Performance.Note);
@@ -437,7 +442,7 @@ public sealed class EndWithoutLockTests
     {
         using Bench bench = await Bench.OpenAsync();
         bench.Client.EndWithoutLock(laptopHasTheFans: false, NoLimits);
-        await bench.PollFor(1);
+        await bench.PollFor(AfterItsTries);
         bench.FallSilent();
 
         Assert.AreEqual("Not known", bench.Shell.Performance.Note);
@@ -496,7 +501,7 @@ public sealed class EndWithoutLockTests
         using Bench bench = await Bench.OpenAsync();
         await bench.ChangeAsync("Silent");
         string reason = bench.Client.EndWithoutLock(laptopHasTheFans: false, NoLimits);
-        await bench.PollFor(1);
+        await bench.PollFor(AfterItsTries);
         const string Brief = "Dynamic ended after the change.";
         bench.AssertError(Brief, $"{Brief} {reason}");
 
@@ -526,6 +531,7 @@ public sealed class EndWithoutLockTests
 
         private Bench()
         {
+            Client = new FakeRuntimeUiClient(Now);
             var fans = new RuntimeModeDto("Balanced", "Manual", "Balanced", "Manual");
             Client.PerformanceState = new PerformanceStateDto(fans, "Medium", "Low", 3400, 3400);
             Client.FanState = new FanStateDto(fans, 3400, 3400);
@@ -538,7 +544,7 @@ public sealed class EndWithoutLockTests
             Full = new CompactControlViewModel(Shell, isInFullWindow: true);
         }
 
-        internal FakeRuntimeUiClient Client { get; } = new();
+        internal FakeRuntimeUiClient Client { get; }
 
         internal ShellViewModel Shell { get; }
 

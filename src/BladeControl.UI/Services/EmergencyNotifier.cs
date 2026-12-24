@@ -15,8 +15,8 @@ public sealed record TroubleNotice(string Title, string Text, StatusTone Tone)
     public static TroubleNotice? For(RuntimeConnection connection)
     {
         // A fault without an emergency waits while a change is being applied: that change can be a
-        // Stop that ends it.
-        if (!connection.IsLocked ||
+        // Stop that ends it. While the service still gives the fans back by itself it is none yet.
+        if (!connection.IsLocked || connection.IsGivingBack ||
             (EmergencyMessage.For(connection) is null && connection.IsCommandInFlight))
         {
             return null;

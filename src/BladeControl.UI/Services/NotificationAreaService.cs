@@ -168,7 +168,9 @@ public sealed class NotificationAreaService : IDisposable
             _connection.CanStartThermalControl;
         _autoItem.Enabled = _connection.CanApplyStaticProfile;
         string text = _connection.IsOnline
-            ? $"BladeControl · {(_connection.WasFixedWatched ? "Fixed" : runtimeState)}"
+            ? "BladeControl · " + (_connection.IsGivingBack ? "Giving the fans back"
+                : _connection.WasFixedWatched ? "Fixed"
+                : runtimeState)
             : _connection.IsStillConnecting ? "BladeControl · Runtime starting"
             : "BladeControl · Runtime offline";
         _icon.Text = text.Length <= 63 ? text : text[..63];
@@ -178,7 +180,9 @@ public sealed class NotificationAreaService : IDisposable
         // the time that state is reported the handoff already succeeded and the machine is
         // safe. Only a genuine Faulted runtime gets the emergency-red icon; offline reads as
         // idle rather than alarming, since a closed connection is not itself a hazard.
-        _icon.Icon = _connection.IsOnline
+        // While the service still gives the fans back by itself nothing is wrong yet.
+        _icon.Icon = _connection.IsGivingBack ? _iconWarning
+            : _connection.IsOnline
             ? Display.RuntimeStateTone(runtimeState) switch
             {
                 StatusTone.Danger => _iconEmergency,

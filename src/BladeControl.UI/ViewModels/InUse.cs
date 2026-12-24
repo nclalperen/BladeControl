@@ -141,6 +141,7 @@ public static class StateNote
 
     private static string? Lock(RuntimeConnection connection) =>
         !connection.IsLocked ? null
+        : connection.IsGivingBack ? "Wait a moment"
         : connection.StopCouldEndFault ? $"Press {connection.StopName} first"
         : connection.StopCouldHaveEndedFault ? "Not known"
         : "Locked, restart Windows";

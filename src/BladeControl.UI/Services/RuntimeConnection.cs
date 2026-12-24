@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
@@ -53,6 +54,15 @@ public sealed record RuntimeCommandOutcome(bool Succeeded, string Message)
     public static RuntimeCommandOutcome Fail(string message) => new(false, message);
 }
 
+/// <summary>Something that the service ended by itself, and locked nothing with it.</summary>
+/// <param name="Who">"Dynamic" or "Fixed".</param>
+/// <param name="Because">The service's one word for it. It may know more of them than the app.</param>
+/// <param name="At">
+/// When the service noticed it, or null when it does not say. After a sleep that is when the laptop
+/// woke, so nothing here tells when it fell asleep.
+/// </param>
+public sealed record EndingWithoutLock(string Who, string Because, DateTimeOffset? At);
+
 /// <summary>
 /// Owns the single conversation with Runtime Core: a bounded sequential poll loop while
 /// connected, a conservative read-only reconnect probe while offline, and a one-at-a-time
@@ -98,6 +108,12 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     public static readonly TimeSpan OldestKnownAnswer = TimeSpan.FromSeconds(25);
 
     /// <summary>
+    /// For how long the service tries by itself to give the fans back after a pause
+    /// (StandstillWatch.CountsFor). After that only a press does.
+    /// </summary>
+    public static readonly TimeSpan OwnTriesOfTheService = TimeSpan.FromSeconds(15);
+
+    /// <summary>
     /// How long after a performance change the driver may still name the limits from before.
     /// </summary>
     /// <remarks>The service waits as long. Nobody has measured it.</remarks>
@@ -126,6 +142,18 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private readonly TimeSpan _startupGracePeriod;
     private readonly TimeSpan _ageCheckInterval;
     private readonly LaptopLooks _looks;
+
+    /// <summary>
+    /// Null when a clock of the day was handed in without a steady one: then nobody can tell a jump of
+    /// that clock from a pause.
+    /// </summary>
+    private readonly OwnStandstill? _standstill;
+
+    /// <summary>
+    /// The real clock counts only while the app's own loops run. Without them nothing beats, and the
+    /// time between two polls means nothing.
+    /// </summary>
+    private volatile bool _beats;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _pollGate = new(1, 1);
     private readonly object _startSync = new();
@@ -139,7 +167,13 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private DateTimeOffset? _lastTelemetryTimestamp;
     private RuntimeConnectionState _state = RuntimeConnectionState.Connecting;
     private RuntimeStatusDto? _status;
-    private long _statusAnsweredAtTicks;
+
+    /// <summary>
+    /// When the question was asked whose answer <see cref="Status"/> is. An answer can come hours later,
+    /// when the laptop slept in between, and says how things were when it was asked for.
+    /// </summary>
+    private long _statusAskedAtTicks;
+    private long _commandSentAtTicks;
     private ThermalTelemetrySampleDto? _telemetry;
     private TelemetryOrigin _telemetryOrigin;
     private PerformanceStateDto? _performance;
@@ -186,6 +220,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private string? _lastPolledState;
     private bool _wasFixedWatched;
     private DateTimeOffset? _lastFixedEndedAt;
+    private DateTimeOffset? _lastDynamicEndedAt;
     private LastOn _lastOn;
     private long _lastPerformanceApplyCount;
     private DateTimeOffset _doctorAskedAt;
@@ -193,6 +228,17 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private DateTimeOffset? _startedAt;
     private bool _disposed;
 
+    /// <param name="client">The service.</param>
+    /// <param name="dispatcher">Gets to the UI thread.</param>
+    /// <param name="pollInterval">Between two polls while online.</param>
+    /// <param name="reconnectInterval">Between two polls while offline.</param>
+    /// <param name="now">The clock of the day. Every age is judged by it.</param>
+    /// <param name="startupGracePeriod"><see cref="StartupGracePeriod"/>.</param>
+    /// <param name="ageCheckInterval">Between two looks at what has become too old.</param>
+    /// <param name="steadyClock">
+    /// A clock that nobody can set, to notice that the app itself stood still. Null for the real one, or
+    /// for none when <paramref name="now"/> is not the real one either.
+    /// </param>
     public RuntimeConnection(
         IRuntimeUiClient client,
         IUiDispatcher dispatcher,
@@ -203,8 +249,6 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         TimeSpan? ageCheckInterval = null,
         Func<TimeSpan>? steadyClock = null)
     {
-        // Nothing asks it yet. The tests about a sleep hand it in.
-        _ = steadyClock;
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _now = now ?? (() => DateTimeOffset.UtcNow);
@@ -213,6 +257,12 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         _startupGracePeriod = startupGracePeriod ?? StartupGracePeriod;
         _ageCheckInterval = ageCheckInterval ?? DefaultAgeCheckInterval;
         _looks = new LaptopLooks(_now);
+        _beats = steadyClock is not null;
+        if (steadyClock is not null || now is null)
+        {
+            _standstill = new OwnStandstill(
+                steadyClock ?? (() => Stopwatch.GetElapsedTime(0)));
+        }
     }
 
     /// <summary>
@@ -377,6 +427,45 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         string.IsNullOrWhiteSpace(_status?.EmergencyStatus);
 
     /// <summary>
+    /// The service is still giving the fans back by itself after a pause, and nothing is wrong yet. It
+    /// says "Faulted" meanwhile, because the laptop has not confirmed it.
+    /// </summary>
+    /// <remarks>
+    /// Only what makes that certain counts. After a changed clock, a change from outside or a press that
+    /// was cut it does not try, or does not say so. A press that failed has another reason.
+    /// </remarks>
+    public bool IsGivingBack =>
+        StopCouldEndFault &&
+        LastEnding is { Because: DynamicEnding.Pause, At: { } at } &&
+        Elapsed(at, _now()) <= OwnTriesOfTheService &&
+        _status?.LastFailureReason?.StartsWith(
+            ServiceSentence.WasInterrupted,
+            StringComparison.Ordinal) == true;
+
+    /// <summary>
+    /// What the service has ended last by itself without a lock, when nothing was started since. Null
+    /// also with a service that is too old to say it.
+    /// </summary>
+    public EndingWithoutLock? LastEnding
+    {
+        get
+        {
+            if (_status is not { FixedProtection: { } protection } status)
+            {
+                return null;
+            }
+
+            EndingWithoutLock? ofFixed = protection.EndedBecause is { } because
+                ? new EndingWithoutLock("Fixed", because, protection.EndedAt)
+                : null;
+            return status.DynamicEnding is { } ending &&
+                (ofFixed is null || ofFixed.At is not { } at || ending.EndedAt >= at)
+                    ? new EndingWithoutLock("Dynamic", ending.EndedBecause, ending.EndedAt)
+                    : ofFixed;
+        }
+    }
+
+    /// <summary>
     /// <see cref="StopCouldEndFault"/> by the last word of a service that does not answer now. It was
     /// no lock then, and nobody knows whether that still holds.
     /// </summary>
@@ -440,8 +529,24 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     public bool ServiceAnswers =>
         IsOnline &&
         Elapsed(
-            new DateTimeOffset(Interlocked.Read(ref _statusAnsweredAtTicks), TimeSpan.Zero),
+            new DateTimeOffset(Interlocked.Read(ref _statusAskedAtTicks), TimeSpan.Zero),
             _now()) <= OldestKnownAnswer;
+
+    /// <summary>
+    /// The app has just stood still for a while, for example in a sleep, and what the service said
+    /// before is too old to count. Its new answer is a moment away, so nothing is called unknown yet.
+    /// </summary>
+    /// <remarks>
+    /// Not in an emergency or a fault, whose words stay, and not with an older service. It is a question
+    /// of its own beside <see cref="IsReadingFans"/>, which asks about the laptop and not the service.
+    /// </remarks>
+    public bool IsAfterWaking =>
+        IsWaitingAfterWaking &&
+        !ServiceAnswers &&
+        !IsLocked;
+
+    /// <summary><see cref="IsAfterWaking"/>, also in an emergency and while the last answer counts.</summary>
+    internal bool IsWaitingAfterWaking => IsOnline && CanWatchFixed && _standstill?.IsWaiting == true;
 
     /// <summary>
     /// Mode and levels while Dynamic runs, or null when not known. The service reports every change
@@ -521,6 +626,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 "EmergencyHandoff" => LockedByEmergency,
                 "Faulted" when !string.IsNullOrWhiteSpace(_status?.EmergencyStatus) =>
                     LockedByEmergency,
+                "Faulted" when IsGivingBack =>
+                    "BladeControl is giving the fans back to the laptop. Wait a moment.",
                 "Faulted" when StopCouldEndFault =>
                     $"Press {StopName} first. Diagnostics has the reason.",
                 "Faulted" when StopCouldHaveEndedFault => "The service does not answer right now.",
@@ -760,6 +867,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         lock (_startSync)
         {
+            _beats = true;
             _startedAt ??= _now();
             _loop ??= Task.Run(() => RunLoopAsync(_lifetime.Token), CancellationToken.None);
             _ageLoop ??= Task.Run(() => WatchAgeAsync(_lifetime.Token), CancellationToken.None);
@@ -850,6 +958,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         }
 
         Interlocked.Increment(ref _commandsSent);
+        Interlocked.Exchange(ref _commandSentAtTicks, _now().UtcTicks);
         _looks.ForgetState();
         _isPerformanceChanging = changesPerformance;
         Publish(NotifyCommandStateChanged);
@@ -865,7 +974,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         {
             if (exception.IsDisconnect)
             {
-                GoOffline(exception.Message);
+                NoticeDisconnect(exception.Message);
             }
 
             return RuntimeCommandOutcome.Fail(exception.Message);
@@ -886,13 +995,17 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>Publishes the authoritative state returned by a successful start/stop command.</summary>
+    /// <remarks>It counts from when the command was sent.</remarks>
     public void AcceptCommandStatus(RuntimeStatusDto status)
     {
         ArgumentNullException.ThrowIfNull(status);
         long commands = Interlocked.Read(ref _performanceCommandsEnded);
+        DateTimeOffset askedAt = IsCommandInFlight
+            ? new DateTimeOffset(Interlocked.Read(ref _commandSentAtTicks), TimeSpan.Zero)
+            : _now();
         Publish(() =>
         {
-            ShowStatus(status, commands);
+            ShowStatus(status, commands, askedAt);
         });
     }
 
@@ -902,7 +1015,11 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </remarks>
     /// <param name="status">What the service answered.</param>
     /// <param name="performanceCommands">How many had ended when it was asked.</param>
-    private void ShowStatus(RuntimeStatusDto status, long performanceCommands)
+    /// <param name="askedAt">When it was asked. The answer counts from then on.</param>
+    private void ShowStatus(
+        RuntimeStatusDto status,
+        long performanceCommands,
+        DateTimeOffset askedAt)
     {
         bool justLocked = status.State is "Faulted" or "EmergencyHandoff" &&
             RuntimeStateName != status.State;
@@ -923,7 +1040,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 ? status.StopWouldHandOver && WasFixedLast(status)
                 : status.CurrentProfile is "Fan/Fixed" ||
                     (status.State is not "Stopped" && MayFixedBeOn));
-        Interlocked.Exchange(ref _statusAnsweredAtTicks, _now().UtcTicks);
+        Interlocked.Exchange(ref _statusAskedAtTicks, askedAt.UtcTicks);
         Interlocked.Exchange(ref _statusAskedAfterCommands, performanceCommands);
         Status = status;
         LastReadError = null;
@@ -1002,7 +1119,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         }
         catch (RuntimeUiException exception) when (exception.IsDisconnect)
         {
-            GoOffline(exception.Message);
+            NoticeDisconnect(exception.Message);
             return false;
         }
         catch (RuntimeUiException exception)
@@ -1123,7 +1240,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         }
         catch (RuntimeUiException exception) when (exception.IsDisconnect)
         {
-            GoOffline(exception.Message);
+            NoticeDisconnect(exception.Message);
             return false;
         }
         catch (RuntimeUiException exception)
@@ -1256,10 +1373,12 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         try
         {
             long cursor = Interlocked.Read(ref _eventCursor);
+            ServiceLines lines = _lines;
             RuntimeEventBatchDto batch = await _client.GetEventsAsync(
                 cursor,
                 RuntimeIpcDispatcher.MaximumEventBatchSize,
                 cancellationToken).ConfigureAwait(false);
+            bool isOfTheSameService = _lines == lines;
             NoticeNewestLine(batch.LatestAvailableSequence);
 
             if (cursor > 0 && batch.LatestAvailableSequence < cursor)
@@ -1284,7 +1403,12 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             }
 
             Interlocked.Exchange(ref _eventCursor, fresh[^1].Sequence);
-            _ = FindChange(_lines, fresh);
+            if (isOfTheSameService)
+            {
+                // Otherwise the laptop is read again anyway, and that covers these lines.
+                _ = FindChange(_lines, fresh);
+            }
+
             Publish(() => EventsReceived?.Invoke(fresh, batch.GapDetected));
         }
         catch (RuntimeUiException exception) when (!exception.IsDisconnect)
@@ -1523,13 +1647,39 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             new DateTimeOffset(Interlocked.Read(ref _performanceReadAtTicks), TimeSpan.Zero),
             _now()) <= OldestKnownAnswer;
 
-    private void GoOffline(string reason)
+    /// <summary>
+    /// A question found no service. Right after the app itself stood still that says little: what was
+    /// under way was cut. So the service has some seconds to answer the next one, half a second later.
+    /// </summary>
+    private void NoticeDisconnect(string reason)
+    {
+        _ = Beat();
+        if (!IsWaitingAfterWaking)
+        {
+            GoOffline(reason);
+            return;
+        }
+
+        // It may have started anew meanwhile, so nothing that was read before holds.
+        ForgetWhatWasRead();
+    }
+
+    private void ForgetWhatWasRead()
     {
         _statusConnected = false;
         _lines = new ServiceLines();
         _looks.ForgetMode();
         _doctorRefreshRequired = true;
         ReadAgainAfterChange();
+    }
+
+    private TimeSpan Beat() => _beats && _standstill is { } standstill
+        ? standstill.Beat()
+        : TimeSpan.Zero;
+
+    private void GoOffline(string reason)
+    {
+        ForgetWhatWasRead();
         Publish(() =>
         {
             State = RuntimeConnectionState.Offline;
@@ -1553,6 +1703,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         bool stateWasKnown = false;
         bool serviceAnswered = false;
         bool readingsWereStale = false;
+        bool wasAfterWaking = false;
+        bool wasGivingBack = false;
         while (true)
         {
             try
@@ -1564,9 +1716,16 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 return;
             }
 
+            // First of all, so that whatever is found too old below is not called unknown.
+            _ = Beat();
             bool stateIsKnown = KnownState is not null;
             bool serviceAnswers = ServiceAnswers;
-            if ((stateWasKnown && !stateIsKnown) || (serviceAnswered && !serviceAnswers))
+            bool isAfterWaking = IsAfterWaking;
+            bool isGivingBack = IsGivingBack;
+            if ((stateWasKnown && !stateIsKnown) ||
+                (serviceAnswered && !serviceAnswers) ||
+                wasAfterWaking != isAfterWaking ||
+                wasGivingBack != isGivingBack)
             {
                 Publish(() =>
                 {
@@ -1592,6 +1751,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             readingsWereStale = readingsAreStale;
             stateWasKnown = stateIsKnown;
             serviceAnswered = serviceAnswers;
+            wasAfterWaking = isAfterWaking;
+            wasGivingBack = isGivingBack;
         }
     }
 
@@ -1630,8 +1791,17 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         try
         {
             long performanceCommands = Interlocked.Read(ref _performanceCommandsEnded);
+            TimeSpan askedAtBeat = Beat();
+            DateTimeOffset askedAt = _now();
             RuntimeStatusDto status = await _client.GetStatusAsync(cancellationToken)
                 .ConfigureAwait(false);
+            _ = Beat();
+            if (status.FixedProtection is not null && _standstill?.IsUnanswered == true)
+            {
+                // The last look is from before. Its age alone would call the fans unknown.
+                _looks.ForgetOldState();
+            }
+
             bool reconnected = !_statusConnected;
             _statusConnected = true;
             _hasEverConnected = true;
@@ -1675,15 +1845,25 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             _wasFixedWatched = isWatched;
             _lastFixedEndedAt = status.FixedProtection?.EndedAt;
 
+            // A Dynamic can begin and end between two polls. An older service does not say it.
+            DateTimeOffset? dynamicEndedAt =
+                status.FixedProtection is null ? null : status.DynamicEnding?.EndedAt;
+            bool dynamicEnded = !reconnected &&
+                status.State is "Stopped" &&
+                dynamicEndedAt is not null &&
+                dynamicEndedAt != _lastDynamicEndedAt;
+            _lastDynamicEndedAt = dynamicEndedAt;
+
             _lastPolledState = status.State;
             _lastPerformanceApplyCount = status.PerformanceApplyCount;
-            if ((sessionEnded || performanceChanged || fixedChanged) &&
+            if ((sessionEnded || performanceChanged || fixedChanged || dynamicEnded) &&
                 status.State is not "EmergencyHandoff")
             {
                 ReadAgainAfterChange();
             }
 
-            if (reconnected || performanceChanged || fixedChanged || status.State is not "Stopped")
+            if (reconnected || performanceChanged || fixedChanged || dynamicEnded ||
+                status.State is not "Stopped")
             {
                 _looks.ForgetMode();
             }
@@ -1692,7 +1872,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             // stopped: during a session, and while a Fixed is watched, it would hold up the control
             // loop for an answer nobody needs.
             if (status.State is "Stopped" && !isWatched &&
-                (sessionEnded || performanceChanged || fixedEnded ||
+                (sessionEnded || performanceChanged || fixedEnded || dynamicEnded ||
                  (!IsThermalOwnershipReady && _now() - _doctorAskedAt >= ReadinessRetryInterval)))
             {
                 _doctorRefreshRequired = true;
@@ -1706,7 +1886,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 }
 
                 TransportError = null;
-                ShowStatus(status, performanceCommands);
+                ShowStatus(status, performanceCommands, askedAt);
+                _standstill?.Answer(askedAtBeat);
             });
 
             await LookAsync(status, cancellationToken).ConfigureAwait(false);
@@ -1728,7 +1909,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         }
         catch (RuntimeUiException exception) when (exception.IsDisconnect)
         {
-            GoOffline(exception.Message);
+            NoticeDisconnect(exception.Message);
         }
         catch (RuntimeUiException exception)
         {
@@ -1784,6 +1965,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(IsLocked));
         Raise(nameof(StopCouldEndFault));
         Raise(nameof(StopCouldHaveEndedFault));
+        Raise(nameof(IsGivingBack));
+        Raise(nameof(LastEnding));
         Raise(nameof(StopEndsFixed));
         Raise(nameof(StopEndsSomethingNotSeen));
         Raise(nameof(StopName));
@@ -1801,6 +1984,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(StopWouldHandOver));
         Raise(nameof(StopCouldEndFault));
         Raise(nameof(StopCouldHaveEndedFault));
+        Raise(nameof(IsGivingBack));
+        Raise(nameof(IsAfterWaking));
         Raise(nameof(StaticProfileBlockedReason));
     }
 

@@ -319,12 +319,13 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
     /// <summary>
     /// What a screen reader has to say without being asked: a current emergency or fault, or that
-    /// the service is gone after it had been there, in the words of the first line. Null otherwise.
+    /// the service is gone after it had been there, in the words of the first line. Null otherwise, also
+    /// while the service still gives the fans back by itself.
     /// </summary>
     public string? EmergencyAnnouncement => Connection.State switch
     {
         RuntimeConnectionState.Online
-            when Connection.IsLocked => FirstLineMessage.For(Connection).FullText,
+            when Connection.IsLocked && !Connection.IsGivingBack => FirstLineMessage.For(Connection).FullText,
         RuntimeConnectionState.Offline => _lostWords,
         _ => null
     };
@@ -333,7 +334,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     /// Which emergency or fault <see cref="EmergencyAnnouncement"/> is about, so that each is
     /// spoken once however its words change. Null for a lost service, which is news every time.
     /// </summary>
-    public string? EmergencySubject => Connection.IsLocked
+    public string? EmergencySubject => Connection.IsLocked && !Connection.IsGivingBack
         ? $"{_troublesOver} {Connection.RuntimeStateName} " +
             EmergencyMessage.For(Connection)?.FullText
         : null;
@@ -346,11 +347,13 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
     /// <summary>
     /// What the first line does not say: that nothing here is real, or that a reading failed. After an
-    /// emergency or a fault every reading is refused, and <see cref="WhatToDo"/> is there instead.
+    /// emergency or a fault every reading is refused, and <see cref="WhatToDo"/> is there instead. While
+    /// the fans are on their way back they are refused too, and the first line says why.
     /// </summary>
     public bool HasConnectionNotice => IsDesignPreview ||
         (Connection.IsOnline &&
             !HasWhatToDo &&
+            !Connection.IsGivingBack &&
             !string.IsNullOrWhiteSpace(Connection.LastReadError));
 
     public string ConnectionNoticeTitle =>
@@ -563,7 +566,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         bool wasSilent = _wasSilent;
         _wasSilent = online &&
             Connection.RuntimeStateName is "EmergencyHandoff" &&
-            !Connection.ServiceAnswers;
+            !Connection.ServiceAnswers &&
+            !Connection.IsWaitingAfterWaking;
         if (_serviceLost && online)
         {
             _serviceLost = false;

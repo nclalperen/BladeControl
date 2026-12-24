@@ -274,7 +274,8 @@ public sealed partial class FixedWithHeatTests
             bench.Client.EndFixedBecause(because, laptopHasTheFans: false);
         }
 
-        await bench.PollFor(1);
+        // After a pause the service tries for 15 seconds by itself. Only then it is a fault.
+        await bench.PollFor(because == FixedProtection.Pause ? 16 : 1);
         bench.AssertLine(
             StatusTone.Danger,
             CannotConfirm,
@@ -499,7 +500,7 @@ public sealed partial class FixedWithHeatTests
             StringComparison.Ordinal)));
     }
 
-    /// <summary>The same rows for a Dynamic that ended without a lock. Nothing shows them yet.</summary>
+    /// <summary>The same rows for a Dynamic that ended without a lock.</summary>
     [DataTestMethod]
     [DataRow(
         FixedProtection.Pause,
@@ -895,8 +896,8 @@ public sealed partial class FixedWithHeatTests
     }
 
     /// <summary>
-    /// After a sleep the service tries for some seconds by itself. The app follows it from the fault to
-    /// the end without a press.
+    /// After a sleep the service tries for some seconds by itself. The app follows it to the end without
+    /// a press.
     /// </summary>
     [TestMethod]
     public async Task AfterASleepTheAppGetsFromTheFaultToTheEndByItself()
@@ -905,8 +906,8 @@ public sealed partial class FixedWithHeatTests
         string at = bench.Clock();
         bench.Client.EndFixedBecause(FixedProtection.Pause, laptopHasTheFans: false);
         await bench.PollFor(5);
-        Assert.AreEqual(CannotConfirm, bench.Shell.FirstLine.Title);
-        Assert.AreEqual(NotWatched, bench.Shell.FirstLine.FixedWarning);
+        Assert.AreEqual("Giving the fans back to the laptop.", bench.Shell.FirstLine.Title);
+        Assert.IsNull(bench.Shell.FirstLine.FixedWarning);
 
         bench.Client.GiveBackByItself();
         await bench.PollFor(1);

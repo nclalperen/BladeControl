@@ -568,6 +568,12 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
                 return (Display.Unavailable, "runtime offline", StatusTone.Danger);
             }
 
+            if (Connection.IsAfterWaking || Connection.IsGivingBack)
+            {
+                return (Display.Unavailable, "not known",
+                    Connection.IsGivingBack ? StatusTone.Warning : StatusTone.Neutral);
+            }
+
             if (IsSilent && Connection.RuntimeStateName is not "Stopped")
             {
                 return (Display.Unavailable, "not known", StatusTone.Warning);

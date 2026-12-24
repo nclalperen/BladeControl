@@ -299,7 +299,8 @@ public sealed class NewAnswersTests
                 break;
         }
 
-        await bench.PollFor(1);
+        // The service tries for 15 seconds by itself. Only after them it is a fault.
+        await bench.PollFor(state == "Dynamic ended in a fault" ? 16 : 1);
         Assert.AreEqual(wasFixed ? StopFixed : StopDynamic, bench.Shell.FirstLine.StopName);
         bench.AssertNoTextHas(wasFixed ? StopDynamic : StopFixed);
         if (state == "Dynamic ended in a fault")
