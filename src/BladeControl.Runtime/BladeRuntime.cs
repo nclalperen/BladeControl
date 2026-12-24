@@ -1974,8 +1974,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </summary>
     /// <remarks>
     /// A discovery that does not qualify hands off like any other. One that finds limits while the
-    /// machine is too hot to <i>start</i> a session does not: the running ladder is already
-    /// answering that heat, under the stricter limits, and confirmation simply waits. If the
+    /// machine is too hot to <i>start</i> a session does not, and it counts: the running ladder is
+    /// already answering that heat, and it says nothing against the limits. Without two sound
+    /// temperatures nothing relaxes, and confirmation waits for the next look. If the
     /// ladder already uses the limits that were found, there is nothing to wait for. One that
     /// finds none, but is forgiven by <see cref="JudgeLook"/>, changes nothing: the limits in
     /// force stay, which are no higher than those reported, and the report still waits for one
@@ -2034,7 +2035,8 @@ public sealed class BladeRuntime : IAsyncDisposable
             return true;
         }
 
-        bool mayAdopt = look.ThermalOwnershipReady || discovered == _sessionGpuLimits;
+        bool mayAdopt = (OnlyReadingsFail(look) && HasSoundTemperatures(look)) ||
+            discovered == _sessionGpuLimits;
         if (!mayAdopt || discovered != _unconfirmedGpuLimits)
         {
             TightenGpuLimits(discovered);

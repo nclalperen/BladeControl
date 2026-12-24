@@ -148,7 +148,10 @@ during a session changes the row:
   seconds later.
 - The ladder relaxes only when a second discovery, at least five seconds later, reports the same
   limits. The first one may still describe the mode that was left, so one reading is not trusted to
-  raise a threshold.
+  raise a threshold. Heat does not hold the second one back, because the tables above already answer
+  it. If a temperature is missing or too old in it, nothing is relaxed, and the discovery is repeated
+  at least five seconds later (`AfterAStartTheSecondAnswerCountsWhileTheCpuIsHot`,
+  `ALookThatCannotBeTrustedLoosensNothing`).
 - One case is different: BladeControl itself wrote a change to Balanced, or to Custom with the GPU on
   Medium or High, and read it back. Then the limits the driver reports count at once, also when they
   are higher. No other mode or level has higher limits, so what the driver may still report from
