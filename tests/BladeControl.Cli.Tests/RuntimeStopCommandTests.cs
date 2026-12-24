@@ -54,6 +54,14 @@ public sealed class RuntimeStopCommandTests
         Assert.AreEqual(
             !named,
             error.ToString().Contains("did not confirm", StringComparison.Ordinal));
+
+        // The laptop has the fans, but the lock of the emergency is still there.
+        Assert.AreEqual(
+            named && state is "EmergencyHandoff",
+            output.ToString().Contains(
+                LaptopHasFans + Environment.NewLine +
+                "Fan control stays locked until you restart Windows. Choose Restart, not Shut down.",
+                StringComparison.Ordinal));
     }
 
     /// <summary>

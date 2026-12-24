@@ -352,7 +352,52 @@ public sealed class ThermalIpcCommandTests
             outcome.Errors);
     }
 
-    /// <summary>Without Ctrl+C nothing was stopped, so there is only the lock to name.</summary>
+    /// <summary>
+    /// The fans may still be in Manual then, and nobody watches. No Stop was sent, so the advice
+    /// is that of <c>runtime perf</c>.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(
+        "too hot",
+        true,
+        "Stop tries again to give the laptop the fans: runtime stop-thermal",
+        Locked)]
+    [DataRow(
+        null,
+        false,
+        "Restart Windows. Choose Restart, not Shut down.",
+        "Restarting only the Windows service \"BladeControl Runtime\" can be enough.")]
+    public async Task AFaultThatEndsDynamicNamesWhatHelps(
+        string? emergency,
+        bool stopWouldHandOver,
+        string first,
+        string second)
+    {
+        RuntimeStatusDto last = Status("Faulted", totalEventCount: 1) with
+        {
+            LastFailureReason = "why it ended",
+            EmergencyStatus = emergency,
+            StopWouldHandOver = stopWouldHandOver
+        };
+
+        Outcome outcome = await Run(stop: null, last, "refused");
+
+        Assert.AreEqual(1, outcome.ExitCode);
+        CollectionAssert.AreEqual(
+            new[]
+            {
+                "why it ended",
+                "The service cannot confirm who controls the fans.",
+                first,
+                second
+            },
+            outcome.Errors);
+    }
+
+    /// <summary>
+    /// The emergency gave the fans back and no Stop was sent, so there is no look, only the lock
+    /// to name.
+    /// </summary>
     [TestMethod]
     public async Task AnEmergencyThatEndsDynamicNamesTheLock()
     {
