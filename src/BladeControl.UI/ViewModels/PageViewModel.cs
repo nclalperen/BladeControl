@@ -276,8 +276,8 @@ public abstract class PageViewModel : ObservableObject
             return false;
         }
 
-        bool isGivingBack = Connection.IsGivingBack;
-        if (isGivingBack && change.AddToFailure is not null)
+        bool isNoFaultYet = Connection.IsNoFaultYet;
+        if (isNoFaultYet && change.AddToFailure is not null)
         {
             // Once the laptop has the fans it can be said what mode it is on.
             if (HasEndedWithoutLock(change))
@@ -289,13 +289,13 @@ public abstract class PageViewModel : ObservableObject
         }
 
         if (!change.IsTold &&
-            ((Connection.IsLocked && !isGivingBack) || HasEndedWithoutLock(change)))
+            ((Connection.IsLocked && !isNoFaultYet) || HasEndedWithoutLock(change)))
         {
             // Before the message, so that this page has the last word.
             EndClaimed?.Invoke();
         }
 
-        if (!Connection.IsLocked || isGivingBack)
+        if (!Connection.IsLocked || isNoFaultYet)
         {
             return TellEndWithoutLock(change);
         }
@@ -405,7 +405,7 @@ public abstract class PageViewModel : ObservableObject
     /// </summary>
     private void TellEnding(ChangeDuringDynamic change, EndingWithoutLock ending)
     {
-        bool isGivingBack = Connection.IsGivingBack;
+        bool isNoFaultYet = Connection.IsNoFaultYet;
         string ended = change.Ended();
         (string cause, string? advice, _) = FixedMessage.WhyEnded(ending.Who, ending.Because);
         string without = $"{ended} {cause}";
@@ -415,7 +415,7 @@ public abstract class PageViewModel : ObservableObject
         {
             Report(without, ended);
         }
-        else if (isGivingBack)
+        else if (isNoFaultYet)
         {
             Report(without, ended, new Claim(() => !IsLastThing(), with, ended));
         }
@@ -424,7 +424,7 @@ public abstract class PageViewModel : ObservableObject
             Report(with, ended, new Claim(IsLastThing, without, ended));
         }
 
-        if (isGivingBack)
+        if (isNoFaultYet)
         {
             // It can still turn into a fault, which has more to say.
             _change = change with { IsTold = true, WasGivingBack = true };
@@ -458,7 +458,7 @@ public abstract class PageViewModel : ObservableObject
         !change.IsMessageGone &&
         Connection.IsOnline &&
         Connection.StopsAsked == change.StopsBefore &&
-        (Connection.IsGivingBack
+        (Connection.IsNoFaultYet
             ? Connection.LastEnding is { Who: "Dynamic" }
             : Connection.RuntimeStateName is "Stopped" && !WasStoppedElsewhere(change));
 
@@ -488,7 +488,7 @@ public abstract class PageViewModel : ObservableObject
         bool isOld = RuntimeConnection.Elapsed(_reportedAt, Connection.Now) >= SuccessMessageTime;
         if (_change is { } change)
         {
-            if (change.WasGivingBack && Connection.StopCouldEndFault && !Connection.IsGivingBack)
+            if (change.WasGivingBack && Connection.StopCouldEndFault && !Connection.IsNoFaultYet)
             {
                 // The service has given up, and it is a fault now. Not over a newer command.
                 _change = change with { WasGivingBack = false };
@@ -644,7 +644,7 @@ public abstract class PageViewModel : ObservableObject
             changesPerformance: true,
             describeEnd: !ranDynamic
                 ? null
-                : () => IsInUse() || Connection.IsGivingBack
+                : () => IsInUse() || Connection.IsNoFaultYet
                     ? $"{mode} was applied, but Dynamic ended."
                     : "Dynamic ended after the change.");
 

@@ -78,13 +78,14 @@ The UI is usable when Runtime Core is absent:
 - A transport failure changes the UI to Offline, disables state-changing actions, and
   retains last-known values only with stale/offline presentation. Telemetry more than
   three seconds old is marked stale. A status counts from when it was asked for, not from when it
-  arrived.
+  arrived. If it names an end of Dynamic or Fixed that came after that, it counts from then.
 - **After a pause of the app itself, such as a sleep, nothing old counts as new, and nothing is called
   lost at once.** The UI notices by a clock that nobody can set that it did not run for more than three
   seconds. The service then has ten seconds to answer. Until its first new answer a failed question is
   asked again after half a second instead of moving the connection offline. When the last status is too old to
-  count, the first line, the header and the fan tile say meanwhile that the fans are being read, without yellow;
-  an emergency or a fault keeps its words. After the ten seconds it is as at any other time: offline,
+  count, the first line, the header, the fan tile and the icon near the clock say meanwhile that the fans are being
+  read, without yellow. An emergency or a fault keeps its words, but if the service was still giving the fans back before the
+  pause, that was no fault yet, and does not become one before the service has answered. After the ten seconds it is as at any other time: offline,
   or not known. With a service that sends no `FixedProtection` none of this applies.
 - Until the service has answered for the first time, and for at most 90 seconds, it counts as starting: every
   text says so, and none says offline.

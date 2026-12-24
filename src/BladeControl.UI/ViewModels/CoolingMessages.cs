@@ -228,9 +228,10 @@ public sealed record FirstLineMessage(
         connection.RuntimeStateName switch
         {
             "EmergencyHandoff" => Emergency(connection),
-            "Faulted" => connection.IsGivingBack ? GivingBack : Fault(connection),
-            "Running" when connection.IsAfterWaking =>
+            "Faulted" when connection.IsGivingBack => GivingBack,
+            "Running" or "Faulted" when connection.IsAfterWaking =>
                 new FirstLineMessage(Reading, Button: FirstLineButton.Stop),
+            "Faulted" => Fault(connection),
             _ when connection.IsAfterWaking => new FirstLineMessage(Reading),
             "Starting" when connection.ServiceAnswers =>
                 new FirstLineMessage("Dynamic is starting.", "Wait a moment."),

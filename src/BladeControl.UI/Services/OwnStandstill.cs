@@ -27,6 +27,9 @@ internal sealed class OwnStandstill(Func<TimeSpan> clock)
     /// <summary>When the last standstill was noticed. Null once something was answered since.</summary>
     private TimeSpan? _noticedAt;
 
+    /// <summary>The last beat before that standstill.</summary>
+    private TimeSpan _ranUntil;
+
     /// <summary>
     /// There was one, and no question asked since has been answered. True for <see cref="Patience"/>.
     /// </summary>
@@ -37,6 +40,23 @@ internal sealed class OwnStandstill(Func<TimeSpan> clock)
             lock (_sync)
             {
                 return _noticedAt is { } at && clock() - at <= Patience;
+            }
+        }
+    }
+
+    /// <summary>
+    /// How long ago the app last ran before that standstill, while <see cref="IsWaiting"/>. After one
+    /// standstill right behind another it is the time before the first. Null otherwise.
+    /// </summary>
+    internal TimeSpan? SinceItRan
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _noticedAt is { } at && clock() is var now && now - at <= Patience
+                    ? now - _ranUntil
+                    : null;
             }
         }
     }
@@ -62,6 +82,11 @@ internal sealed class OwnStandstill(Func<TimeSpan> clock)
             TimeSpan now = clock();
             if (_lastBeat is { } last && now - last > LongestGap)
             {
+                if (_noticedAt is not { } at || last - at > Patience)
+                {
+                    _ranUntil = last;
+                }
+
                 _noticedAt = now;
             }
 

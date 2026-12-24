@@ -923,8 +923,8 @@ public sealed class DiagnosticsViewModel : PageViewModel
         // and what it found good is not known to hold while the service is silent.
         (string Value, string? Detail, StatusTone Tone) readiness =
             doctor is null ? (Display.Unavailable, Connection.ThermalReadinessReason, StatusTone.Muted)
-            : doctor.ThermalOwnershipReady && !Connection.ServiceAnswers &&
-                (!Connection.IsLocked || Connection.StopCouldHaveEndedFault)
+            : doctor.ThermalOwnershipReady &&
+                (Connection.IsLocked ? Connection.StopCouldHaveEndedFault : !Connection.ServiceAnswers)
                 ? ("Not known", "The service does not answer.", StatusTone.Warning)
             : !doctor.ThermalOwnershipReady || !Connection.IsLocked
                 ? (Display.Boolean(doctor.ThermalOwnershipReady),

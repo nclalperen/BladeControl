@@ -325,7 +325,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     public string? EmergencyAnnouncement => Connection.State switch
     {
         RuntimeConnectionState.Online
-            when Connection.IsLocked && !Connection.IsGivingBack => FirstLineMessage.For(Connection).FullText,
+            when Connection.IsLocked && !Connection.IsNoFaultYet => FirstLineMessage.For(Connection).FullText,
         RuntimeConnectionState.Offline => _lostWords,
         _ => null
     };
@@ -334,7 +334,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     /// Which emergency or fault <see cref="EmergencyAnnouncement"/> is about, so that each is
     /// spoken once however its words change. Null for a lost service, which is news every time.
     /// </summary>
-    public string? EmergencySubject => Connection.IsLocked && !Connection.IsGivingBack
+    public string? EmergencySubject => Connection.IsLocked && !Connection.IsNoFaultYet
         ? $"{_troublesOver} {Connection.RuntimeStateName} " +
             EmergencyMessage.For(Connection)?.FullText
         : null;
@@ -353,7 +353,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     public bool HasConnectionNotice => IsDesignPreview ||
         (Connection.IsOnline &&
             !HasWhatToDo &&
-            !Connection.IsGivingBack &&
+            !Connection.IsNoFaultYet &&
             !string.IsNullOrWhiteSpace(Connection.LastReadError));
 
     public string ConnectionNoticeTitle =>

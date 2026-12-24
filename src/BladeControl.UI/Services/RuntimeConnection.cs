@@ -170,7 +170,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     /// <summary>
     /// When the question was asked whose answer <see cref="Status"/> is. An answer can come hours later,
-    /// when the laptop slept in between, and says how things were when it was asked for.
+    /// when the laptop slept in between, and says how things were when it was asked for. If it names an
+    /// end that came after the question, it is as new as that end.
     /// </summary>
     private long _statusAskedAtTicks;
     private long _commandSentAtTicks;
@@ -421,10 +422,12 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// <summary>
     /// A fault that is no lock: there was no emergency, and a Stop that works leaves everything free.
     /// </summary>
-    public bool StopCouldEndFault =>
+    public bool StopCouldEndFault => ServiceAnswers && !IsAfterWaking && SaysStopCouldEndFault;
+
+    private bool SaysStopCouldEndFault =>
         RuntimeStateName is "Faulted" &&
-        StopWouldHandOver &&
-        string.IsNullOrWhiteSpace(_status?.EmergencyStatus);
+        _status?.StopWouldHandOver == true &&
+        string.IsNullOrWhiteSpace(_status.EmergencyStatus);
 
     /// <summary>
     /// The service is still giving the fans back by itself after a pause, and nothing is wrong yet. It
@@ -435,46 +438,70 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// was cut it does not try, or does not say so. A press that failed has another reason.
     /// </remarks>
     public bool IsGivingBack =>
-        StopCouldEndFault &&
+        ServiceAnswers &&
+        TriedByItselfSince is { } since &&
+        Elapsed(since, _now()) <= OwnTriesOfTheService;
+
+    /// <summary>
+    /// Since when the service has been giving the fans back by itself, by its last word. Null when it
+    /// does not, or does not say so. Whether it still does is a question of time.
+    /// </summary>
+    private DateTimeOffset? TriedByItselfSince =>
+        SaysStopCouldEndFault &&
         LastEnding is { Because: DynamicEnding.Pause, At: { } at } &&
-        Elapsed(at, _now()) <= OwnTriesOfTheService &&
         _status?.LastFailureReason?.StartsWith(
             ServiceSentence.WasInterrupted,
-            StringComparison.Ordinal) == true;
+            StringComparison.Ordinal) == true
+            ? at
+            : null;
+
+    /// <summary>
+    /// The app stood still while the service was giving the fans back. That was no fault yet, and before
+    /// the next answer nobody knows whether it is one now.
+    /// </summary>
+    private bool StoodStillWhileGivingBack =>
+        TriedByItselfSince is { } since &&
+        _standstill?.SinceItRan is { } sinceItRan &&
+        Elapsed(since, _now()) is var age &&
+        age != TimeSpan.MaxValue &&
+        age - sinceItRan <= OwnTriesOfTheService;
+
+    /// <summary>
+    /// The service says "Faulted", but nothing is wrong as far as anybody knows: it is still giving the
+    /// fans back, or was before the app stood still. Nobody is alarmed meanwhile.
+    /// </summary>
+    public bool IsNoFaultYet => IsLocked && (IsGivingBack || IsAfterWaking);
 
     /// <summary>
     /// What the service has ended last by itself without a lock, when nothing was started since. Null
     /// also with a service that is too old to say it.
     /// </summary>
-    public EndingWithoutLock? LastEnding
-    {
-        get
-        {
-            if (_status is not { FixedProtection: { } protection } status)
-            {
-                return null;
-            }
+    public EndingWithoutLock? LastEnding => EndingIn(_status);
 
-            EndingWithoutLock? ofFixed = protection.EndedBecause is { } because
-                ? new EndingWithoutLock("Fixed", because, protection.EndedAt)
-                : null;
-            return status.DynamicEnding is { } ending &&
-                (ofFixed is null || ofFixed.At is not { } at || ending.EndedAt >= at)
-                    ? new EndingWithoutLock("Dynamic", ending.EndedBecause, ending.EndedAt)
-                    : ofFixed;
+    private static EndingWithoutLock? EndingIn(RuntimeStatusDto? answer)
+    {
+        if (answer is not { FixedProtection: { } protection } status)
+        {
+            return null;
         }
+
+        EndingWithoutLock? ofFixed = protection.EndedBecause is { } because
+            ? new EndingWithoutLock("Fixed", because, protection.EndedAt)
+            : null;
+        return status.DynamicEnding is { } ending &&
+            (ofFixed is null || ofFixed.At is not { } at || ending.EndedAt >= at)
+                ? new EndingWithoutLock("Dynamic", ending.EndedBecause, ending.EndedAt)
+                : ofFixed;
     }
 
     /// <summary>
-    /// <see cref="StopCouldEndFault"/> by the last word of a service that does not answer now. It was
-    /// no lock then, and nobody knows whether that still holds.
+    /// <see cref="StopCouldEndFault"/> by the last word of a service that does not answer now, or has
+    /// not since the app stood still. It was no lock then, and nobody knows whether that still holds.
     /// </summary>
     public bool StopCouldHaveEndedFault =>
         IsOnline &&
-        !ServiceAnswers &&
-        RuntimeStateName is "Faulted" &&
-        _status?.StopWouldHandOver == true &&
-        string.IsNullOrWhiteSpace(_status.EmergencyStatus);
+        (!ServiceAnswers || IsAfterWaking) &&
+        SaysStopCouldEndFault;
 
     /// <summary>
     /// A fault or an emergency in which a Stop is about a Fixed: that was on last.
@@ -537,13 +564,14 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// before is too old to count. Its new answer is a moment away, so nothing is called unknown yet.
     /// </summary>
     /// <remarks>
-    /// Not in an emergency or a fault, whose words stay, and not with an older service. It is a question
-    /// of its own beside <see cref="IsReadingFans"/>, which asks about the laptop and not the service.
+    /// Not in an emergency or a fault, whose words stay, and not with an older service. What was no fault
+    /// yet before the pause (<see cref="IsNoFaultYet"/>) does not become one by it, however short it was.
+    /// It is a question of its own beside <see cref="IsReadingFans"/>, which asks about the laptop and
+    /// not the service.
     /// </remarks>
     public bool IsAfterWaking =>
         IsWaitingAfterWaking &&
-        !ServiceAnswers &&
-        !IsLocked;
+        (IsLocked ? StoodStillWhileGivingBack && !IsGivingBack : !ServiceAnswers);
 
     /// <summary><see cref="IsAfterWaking"/>, also in an emergency and while the last answer counts.</summary>
     internal bool IsWaitingAfterWaking => IsOnline && CanWatchFixed && _standstill?.IsWaiting == true;
@@ -1015,7 +1043,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </remarks>
     /// <param name="status">What the service answered.</param>
     /// <param name="performanceCommands">How many had ended when it was asked.</param>
-    /// <param name="askedAt">When it was asked. The answer counts from then on.</param>
+    /// <param name="askedAt">
+    /// When it was asked. The answer counts from then on, or from the end that it names.
+    /// </param>
     private void ShowStatus(
         RuntimeStatusDto status,
         long performanceCommands,
@@ -1040,7 +1070,14 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 ? status.StopWouldHandOver && WasFixedLast(status)
                 : status.CurrentProfile is "Fan/Fixed" ||
                     (status.State is not "Stopped" && MayFixedBeOn));
-        Interlocked.Exchange(ref _statusAskedAtTicks, askedAt.UtcTicks);
+
+        // An answer can come long after its question, and what it says has ended was there before it. So
+        // it is at least as new as that. Not by a clock that was set back since.
+        DateTimeOffset countsFrom =
+            EndingIn(status)?.At is { } endedAt && endedAt > askedAt && endedAt <= _now()
+                ? endedAt
+                : askedAt;
+        Interlocked.Exchange(ref _statusAskedAtTicks, countsFrom.UtcTicks);
         Interlocked.Exchange(ref _statusAskedAfterCommands, performanceCommands);
         Status = status;
         LastReadError = null;
@@ -1975,6 +2012,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(StopCouldEndFault));
         Raise(nameof(StopCouldHaveEndedFault));
         Raise(nameof(IsGivingBack));
+        Raise(nameof(IsNoFaultYet));
         Raise(nameof(LastEnding));
         Raise(nameof(StopEndsFixed));
         Raise(nameof(StopEndsSomethingNotSeen));
@@ -1994,6 +2032,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(StopCouldEndFault));
         Raise(nameof(StopCouldHaveEndedFault));
         Raise(nameof(IsGivingBack));
+        Raise(nameof(IsNoFaultYet));
         Raise(nameof(IsAfterWaking));
         Raise(nameof(StaticProfileBlockedReason));
     }
