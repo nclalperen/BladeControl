@@ -1,0 +1,1279 @@
+using System.ComponentModel;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using BladeControl.Runtime;
+using BladeControl.UI.Ipc;
+using BladeControl.UI.Services;
+using BladeControl.UI.ViewModels;
+
+namespace BladeControl.UI.Tests;
+
+/// <summary>
+/// A Fixed that the service watches: heat speeds both fans up, and the service can end it. What both
+/// windows say in every state of it, and that with a service from before that nothing has changed.
+/// </summary>
+[TestClass]
+public sealed partial class FixedWithHeatTests
+{
+    private const string NotKnown = "Not known who controls the fans.";
+    private const string Reading = "Reading who controls the fans.";
+    private const string Laptop = "The laptop controls the fans.";
+    private const string CannotRead = "BladeControl can't read them right now.";
+    private const string PressFirmware = "Press Firmware to give them back to the laptop.";
+    private const string SpeedsUp = "If the laptop gets too hot, both fans speed up until it is cooler.";
+    private const string NobodyKnows =
+        "A Fixed speed may still be on. Not known if anything watches the temperature.";
+    private const string IgnoresHeat =
+        "The fans will not speed up if the laptop gets hot. Its own slowdown and shutdown " +
+        "protection still works.";
+    private const string NotWatched = "A Fixed speed may still be on. Not watching temperature. " + IgnoresHeat;
+    private const string CannotConfirm = "BladeControl can't confirm who controls the fans.";
+    private const string OutsideChange = "OutsideChange";
+    private const string Refusal = "The firmware did not confirm the change.";
+
+    // --- Every state: who controls the fans ---------------------------------------------------
+
+    /// <summary>Row 1. The service checks the fans itself, so its word is enough.</summary>
+    [DataTestMethod]
+    [DataRow("fresh", false)]
+    [DataRow("old", false)]
+    [DataRow("failed", false)]
+    [DataRow("none", false)]
+    [DataRow("fresh", true)]
+    [DataRow("old", true)]
+    [DataRow("failed", true)]
+    [DataRow("none", true)]
+    public async Task AWatchedFixedIsOnUnlessAFreshLookSpeaksAgainstIt(string look, bool isRaised)
+    {
+        using var bench = new Bench();
+        SetFixed(bench.Client, 3500, 3500);
+        bench.Client.RejectReadsWith = look == "none" ? "The laptop did not answer." : null;
+        await bench.PollFor(1);
+        if (isRaised)
+        {
+            bench.Client.RaiseFixed();
+            await bench.PollFor(1);
+        }
+
+        if (look == "old")
+        {
+            bench.Shell.Connection.SetWindowOnScreen(false);
+            await bench.PollFor(26);
+        }
+        else if (look == "failed")
+        {
+            bench.Client.RejectReadsWith = "The laptop did not answer.";
+            await bench.PollFor(26);
+        }
+
+        if (isRaised)
+        {
+            bench.AssertLine(
+                StatusTone.Warning,
+                "Heat has raised the fans to 5,000 RPM.",
+                "They go back to 3,500 RPM once the laptop is cooler.");
+        }
+        else
+        {
+            bench.AssertLine(StatusTone.Neutral, "Fixed 3,500 RPM.", SpeedsUp);
+        }
+
+        bench.AssertMarks(ChoiceMark.NotInUse, ChoiceMark.InUse, ChoiceMark.NotInUse);
+    }
+
+    /// <summary>Row 2.</summary>
+    [DataTestMethod]
+    [DataRow("Auto", "Manual", false)]
+    [DataRow("Manual", "Auto", false)]
+    [DataRow("Auto", "Auto", false)]
+    [DataRow("Manual", "Auto", true)]
+    public async Task AFreshLookThatFindsAFanNotInManualIsBelieved(string fan1, string fan2, bool isRaised)
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        if (isRaised)
+        {
+            bench.Client.RaiseFixed();
+        }
+
+        SetFans(bench.Client, fan1, fan2, isRaised ? 5000 : 3500, isRaised ? 5000 : 3500);
+        await bench.PollFor(11);
+
+        bench.AssertLine(
+            StatusTone.Warning,
+            NotKnown,
+            "A Fixed speed may still be on.",
+            PressFirmware);
+        bench.AssertHeader("Fixed may still be on", StatusTone.Warning);
+        bench.AssertMarks(ChoiceMark.NotInUse, ChoiceMark.NotInUse, ChoiceMark.NotInUse);
+    }
+
+    /// <summary>Row 2, while the app itself is changing it.</summary>
+    [TestMethod]
+    public async Task WhileTheAppIsChangingItTheFansAreOnlyBeingRead()
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bench.Client.StatusGate = gate;
+        AsyncRelayCommand firmware = bench.Shell.FansThermal.ApplyFirmwareAutoCommand;
+        firmware.Execute(null);
+        try
+        {
+            await UiTestWait.UntilAsync(() => bench.Client.IsStatusHeld);
+            bench.Refresh();
+            bench.AssertLine(StatusTone.Neutral, Reading);
+        }
+        finally
+        {
+            bench.Client.StatusGate = null;
+            gate.SetResult();
+            await UiTestWait.UntilAsync(() => !firmware.IsRunning);
+        }
+
+        await bench.PollFor(1);
+        Assert.AreEqual(Laptop, bench.Shell.FirstLine.Title);
+    }
+
+    /// <summary>Row 3. Pressing something would hang like everything else.</summary>
+    [DataTestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task AServiceThatFellSilentInAWatchedFixedLeavesItOpenWhetherAnythingWatches(
+        bool isRaised)
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        if (isRaised)
+        {
+            bench.Client.RaiseFixed();
+            await bench.PollFor(1);
+        }
+
+        bench.FallSilent();
+        bench.AssertLine(StatusTone.Warning, NotKnown, NobodyKnows);
+        bench.AssertHeader("Fixed may still be on", StatusTone.Warning);
+        bench.AssertMarks(ChoiceMark.NotInUse, ChoiceMark.NotInUse, ChoiceMark.NotInUse);
+        bench.AssertNoTextMatches(IgnoringHeat());
+    }
+
+    /// <summary>Row 4.</summary>
+    [TestMethod]
+    public async Task ALostServiceLeavesItOpenWhetherAnythingWatches()
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        bench.Client.IsOnline = false;
+        await bench.PollFor(1);
+
+        bench.AssertLine(
+            StatusTone.Danger,
+            "Not connected to the BladeControl service.",
+            "It can't tell you who controls the fans. Diagnostics has the technical reason.",
+            warning: NobodyKnows);
+        Assert.AreEqual("Service lost", bench.Shell.FirstLine.Sign);
+        bench.AssertNoTextMatches(IgnoringHeat());
+    }
+
+    /// <summary>
+    /// Row 5. A change failed: the service keeps the name of the Fixed, perhaps with its old speed, and
+    /// nobody watches it. That both fans are in Manual makes it no better.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("Manual", "Manual", 3500)]
+    [DataRow("Manual", "Manual", 0)]
+    [DataRow("Auto", "Manual", 3500)]
+    [DataRow("Auto", "Auto", 0)]
+    public async Task AFixedThatNobodyWatchesKeepsTodaysWarning(string fan1, string fan2, int speed)
+    {
+        using var bench = new Bench();
+        SetFixed(bench.Client, 3500, 3500);
+        SetFans(bench.Client, fan1, fan2, speed, speed);
+        bench.Client.Status = bench.Client.Status with
+        {
+            CurrentEffectiveFanTargetRpm = speed == 0 ? null : speed,
+            FixedProtection = new FixedProtection(false)
+        };
+        await bench.PollFor(12);
+
+        bench.AssertLine(
+            StatusTone.Warning,
+            NotKnown,
+            "A Fixed speed may still be on, and it does not watch temperature.",
+            PressFirmware,
+            IgnoresHeat);
+        bench.AssertHeader("Fixed may still be on", StatusTone.Warning);
+        bench.AssertMarks(ChoiceMark.NotInUse, ChoiceMark.NotInUse, ChoiceMark.NotInUse);
+    }
+
+    /// <summary>Row 7: until the fans were read in Auto, the line does not say that it ended.</summary>
+    [DataTestMethod]
+    [DataRow("Manual", "Manual", PressFirmware)]
+    [DataRow("Auto", "Manual", PressFirmware)]
+    [DataRow("not read", "not read", CannotRead)]
+    public async Task AnEndIsNotSaidWhileItIsNotKnownWhoHasTheFans(string fan1, string fan2, string words)
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        bench.Client.EndFixedBecause(FixedProtection.Heat);
+        if (fan1 == "not read")
+        {
+            bench.Client.RejectReadsWith = "The laptop did not answer.";
+        }
+        else
+        {
+            SetFans(bench.Client, fan1, fan2, 3500, 3500);
+        }
+
+        await bench.PollFor(30);
+        bench.AssertLine(StatusTone.Warning, NotKnown, words);
+        bench.AssertNoTextMatches(EndedAndSoOn());
+    }
+
+    /// <summary>
+    /// Row 7, and the step from "on" to "ended": the old look is dropped at once, so nothing yellow
+    /// flashes in between and the new look comes in the same poll.
+    /// </summary>
+    [TestMethod]
+    public async Task BetweenOnAndEndedTheFansAreOnlyBeingRead()
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        await bench.PollFor(3);
+        var titles = new List<string>();
+        bench.Shell.FirstLine.PropertyChanged += (object? _, PropertyChangedEventArgs args) =>
+        {
+            if (args.PropertyName == nameof(FirstLineViewModel.Title) &&
+                titles.LastOrDefault() != bench.Shell.FirstLine.Title)
+            {
+                titles.Add(bench.Shell.FirstLine.Title);
+            }
+        };
+        string ended = $"Fixed ended at {bench.Clock()}. {Laptop}";
+        bench.Client.EndFixedBecause(FixedProtection.Pause);
+        await bench.PollFor(0.5);
+
+        CollectionAssert.IsSubsetOf(titles, new[] { "Fixed 3,500 RPM.", Reading, ended });
+        CollectionAssert.Contains(titles, Reading);
+        Assert.AreEqual(ended, bench.Shell.FirstLine.Title);
+    }
+
+    /// <summary>
+    /// Row 8. The fault comes before "ended", and what it says about Fixed is true: nobody watches.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(null, false)]
+    [DataRow(FixedProtection.Pause, false)]
+    [DataRow(FixedProtection.Heat, false)]
+    [DataRow(null, true)]
+    [DataRow(FixedProtection.Pause, true)]
+    public async Task AFaultAfterFixedKeepsItsWords(string? because, bool afterDynamic)
+    {
+        using Bench bench = await Bench.InFixedAsync(afterDynamic);
+        if (because is null)
+        {
+            bench.Client.EndFixedWithoutLock(laptopHasTheFans: false, "No answer.");
+        }
+        else
+        {
+            bench.Client.EndFixedBecause(because, laptopHasTheFans: false);
+        }
+
+        await bench.PollFor(1);
+        bench.AssertLine(
+            StatusTone.Danger,
+            CannotConfirm,
+            "Diagnostics has the reason.",
+            "Stop Fixed asks the laptop once more to take them. If this stays, restart Windows.",
+            NotWatched);
+        Assert.AreEqual("Fault", bench.Shell.FirstLine.Sign);
+        Assert.AreEqual("Stop Fixed", bench.Shell.FirstLine.StopName);
+        bench.AssertNoTextMatches(EndedAndSoOn());
+    }
+
+    /// <summary>
+    /// Row 9. BladeControl found the fans in Auto, so no Fixed can still be on, and a Stop has nothing
+    /// to hand over.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task AFaultWithNothingToHandOverDoesNotSpeakOfAFixed(bool afterDynamic)
+    {
+        using Bench bench = await Bench.InFixedAsync(afterDynamic);
+        bench.Client.FailsToPutBackAfterFixed = "The mode could not be put back.";
+        await Press(bench.Shell.FansThermal.ApplyFirmwareAutoCommand);
+        await bench.PollFor(1);
+
+        bench.AssertLine(
+            StatusTone.Danger,
+            CannotConfirm,
+            "Diagnostics has the reason.",
+            "Restart Windows. Choose Restart, not Shut down.");
+        Assert.AreEqual("Stop Fixed", bench.Shell.FirstLine.StopName);
+        Assert.IsFalse(
+            TroubleNotice.For(bench.Shell.Connection)!.Text.Contains("Fixed", StringComparison.Ordinal));
+    }
+
+    /// <summary>Row 10. Its words about Dynamic are the ones of every emergency.</summary>
+    [TestMethod]
+    public async Task AnEmergencyKeepsItsWords()
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        bench.Client.Status = bench.Client.Status with
+        {
+            State = "EmergencyHandoff",
+            CurrentProfile = null,
+            CurrentEffectiveFanTargetRpm = null,
+            EmergencyStatus = "Emergency handoff to Balanced + Auto completed: CPU Package temperature " +
+                "reached 100.0 C, at or above the 100 C immediate limit.",
+            StopWouldHandOver = false
+        };
+        await bench.PollFor(1);
+
+        bench.AssertLine(
+            StatusTone.Warning,
+            "Too hot. The laptop now controls the fans.",
+            "CPU reached 100 °C.",
+            "Fan control is locked until you restart Windows. Choose Restart, not Shut down.");
+        Assert.AreEqual("Emergency", bench.Shell.FirstLine.Sign);
+    }
+
+    /// <summary>Row 11.</summary>
+    [TestMethod]
+    public async Task FansThatSomethingElseLeftInManualAreNoEndOfAFixed()
+    {
+        using var bench = new Bench();
+        SetFans(bench.Client, "Manual", "Manual", 3500, 3500);
+        await bench.PollFor(1);
+        bench.AssertLine(StatusTone.Warning, NotKnown, PressFirmware);
+    }
+
+    // --- The words ----------------------------------------------------------------------------
+
+    [TestMethod]
+    public async Task AFixedThatIsOnlyChosenSaysWhatItWillDo()
+    {
+        using var bench = new Bench();
+        await bench.PollFor(1);
+        bench.Small.SelectFixedCommand.Execute(null);
+        bench.AssertNotice("Fixed keeps one speed.", SpeedsUp);
+        Assert.AreEqual(Laptop, bench.Shell.FirstLine.Title);
+
+        await Press(bench.Small.ApplyFixedCommand);
+        Assert.IsFalse(bench.Small.Fans.HasFixedNotice, "Once it is on, the first line says it.");
+        Assert.IsFalse(bench.Full.Fans.HasFixedNotice);
+    }
+
+    [DataTestMethod]
+    [DataRow(3500, 3500, "Fixed 3,500 RPM.", SpeedsUp)]
+    [DataRow(3500, 4200, "Fixed 3,500 RPM and 4,200 RPM.", SpeedsUp)]
+    [DataRow(3500, 5000, "Fixed 3,500 RPM and 5,000 RPM.", SpeedsUp)]
+    [DataRow(
+        5000, 5000, "Fixed 5,000 RPM.",
+        "This is the highest speed. If the laptop still gets too hot, it takes over and fan control " +
+            "locks.")]
+    public async Task AFixedThatIsOnIsCalm(int fan1, int fan2, string title, string detail)
+    {
+        using Bench bench = await Bench.InFixedAsync(fan1: fan1, fan2: fan2);
+        bench.AssertLine(StatusTone.Neutral, title, detail);
+        bench.AssertHeader(
+            fan1 == fan2 ? $"Fixed · {fan1:N0} RPM" : $"Fixed · {fan1:N0} and {fan2:N0} RPM",
+            StatusTone.Neutral);
+        bench.AssertTile(
+            fan1 == fan2 ? $"{fan1:N0}" : $"{fan1:N0} and {fan2:N0}",
+            "RPM, asked for",
+            StatusTone.Good,
+            hasTwo: fan1 != fan2);
+        bench.AssertChosen(fan1, fan2);
+        Assert.IsNull(TroubleNotice.For(bench.Shell.Connection));
+    }
+
+    [DataTestMethod]
+    [DataRow(
+        3500, 3500, FixedProtection.Cpu, "Heat has raised the fans to 5,000 RPM.",
+        "They go back to 3,500 RPM once the laptop is cooler.")]
+    [DataRow(
+        3500, 3500, FixedProtection.Gpu, "Heat has raised the fans to 5,000 RPM.",
+        "They go back to 3,500 RPM once the laptop is cooler.")]
+    [DataRow(
+        3500, 4200, FixedProtection.Both, "Heat has raised the fans to 5,000 RPM.",
+        "They go back to 3,500 and 4,200 RPM once the laptop is cooler.")]
+    [DataRow(
+        3500, 5000, FixedProtection.Cpu, "Heat has raised the fans to 5,000 RPM.",
+        "They go back to 3,500 and 5,000 RPM once the laptop is cooler.")]
+    [DataRow(
+        5000, 5000, FixedProtection.Cpu, "Fixed 5,000 RPM. The laptop got too hot.",
+        "The fans can't run faster. If it gets hotter, the laptop takes over and fan control locks.")]
+    public async Task ARaisedFixedIsYellowAndKeepsTheChosenSpeeds(
+        int fan1,
+        int fan2,
+        string because,
+        string title,
+        string detail)
+    {
+        using Bench bench = await Bench.InFixedAsync(fan1: fan1, fan2: fan2);
+        bench.Client.RaiseFixed(because);
+
+        // Also once the laptop itself was read again, at the raised speed.
+        foreach (double seconds in new[] { 0.5, 11 })
+        {
+            await bench.PollFor(seconds);
+            bench.AssertLine(StatusTone.Warning, title, detail);
+            bench.AssertHeader("Fixed · raised to 5,000 RPM", StatusTone.Warning);
+            bench.AssertTile("5,000", "RPM, raised by heat", StatusTone.Warning, hasTwo: false);
+            bench.AssertChosen(fan1, fan2);
+            Assert.AreEqual("5,000 RPM", bench.Shell.FansThermal.EffectiveFanTarget);
+            Assert.IsFalse(bench.Small.Fans.HasFixedNotice);
+            Assert.IsNull(TroubleNotice.For(bench.Shell.Connection), "Windows says nothing of it.");
+        }
+    }
+
+    [TestMethod]
+    public async Task OnceItIsCoolerTheFixedIsOnAsBefore()
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        bench.Client.RaiseFixed();
+        await bench.PollFor(11);
+        SetFixed(bench.Client, 3500, 3500);
+        await bench.PollFor(0.5);
+        bench.AssertLine(StatusTone.Neutral, "Fixed 3,500 RPM.", SpeedsUp);
+        bench.AssertTile("3,500", "RPM, asked for", StatusTone.Good, hasTwo: false);
+    }
+
+    /// <summary>Row 6 of the states.</summary>
+    [DataTestMethod]
+    [DataRow(
+        FixedProtection.Heat,
+        "It got too hot for this speed again and again. Choose a higher speed or Dynamic once it is " +
+            "cooler.",
+        StatusTone.Warning)]
+    [DataRow(
+        FixedProtection.Pause,
+        "BladeControl was interrupted, for example by a sleep. Choose Fixed again if you want it.",
+        StatusTone.Neutral)]
+    [DataRow(
+        OutsideChange,
+        "The mode or a level was changed outside BladeControl on a warm laptop. Nothing is locked. " +
+            "Choose Fixed again once it is cooler.",
+        StatusTone.Warning)]
+    [DataRow(
+        "SomethingNew",
+        "Nothing is locked. Diagnostics has the reason in its event list.",
+        StatusTone.Warning)]
+    public async Task AnEndSaysWhenAndWhyAndWhatToDo(string because, string detail, StatusTone tone)
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        await bench.PollFor(3);
+        string at = bench.Clock();
+        bench.Client.EndFixedBecause(because);
+        await bench.PollFor(0.5);
+
+        bench.AssertLine(tone, $"Fixed ended at {at}. {Laptop}", detail);
+        bench.AssertHeader("Firmware · the laptop decides", StatusTone.Neutral);
+        bench.AssertTile("Auto", "the laptop decides", StatusTone.Neutral, hasTwo: false);
+        bench.AssertMarks(ChoiceMark.InUse, ChoiceMark.NotInUse, ChoiceMark.NotInUse);
+        Assert.IsNull(TroubleNotice.For(bench.Shell.Connection), "Windows says nothing of it.");
+
+        // It stays until something was started again, and then it says which day that was.
+        string day = bench.Day();
+        await bench.LaterAsync(TimeSpan.FromHours(24));
+        bench.AssertLine(tone, $"Fixed ended on {day} at {at}. {Laptop}", detail);
+    }
+
+    [DataTestMethod]
+    [DataRow("Firmware")]
+    [DataRow("Fixed")]
+    [DataRow("Dynamic")]
+    public async Task ThePressThatWorksEndsTheWordsAboutTheEnd(string press)
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        bench.Client.EndFixedBecause(FixedProtection.Heat);
+        await bench.PollFor(1);
+        StringAssert.StartsWith(bench.Shell.FirstLine.Title, "Fixed ended at ");
+
+        FansThermalViewModel fans = bench.Shell.FansThermal;
+        AsyncRelayCommand command = press switch
+        {
+            "Firmware" => fans.ApplyFirmwareAutoCommand,
+            "Fixed" => fans.ApplyFixedCommand,
+            _ => fans.StartDynamicCommand
+        };
+
+        bench.Client.RejectCommandsWith = Refusal;
+        await Press(command);
+        StringAssert.StartsWith(
+            bench.Shell.FirstLine.Title,
+            "Fixed ended at ",
+            "A press that failed changes nothing.");
+
+        bench.Client.RejectCommandsWith = null;
+        await Press(command);
+        await bench.PollFor(1);
+        Assert.AreEqual(
+            press switch
+            {
+                "Firmware" => Laptop,
+                "Fixed" => "Fixed 3,500 RPM.",
+                _ => "Dynamic controls the fans."
+            },
+            bench.Shell.FirstLine.Title);
+    }
+
+    // --- The same elsewhere -------------------------------------------------------------------
+
+    [DataTestMethod]
+    [DataRow(3500, 3500, "Dynamic's curve is not in use. The fans stay on the flat line until it gets too hot.")]
+    [DataRow(
+        3500, 4200,
+        "Dynamic's curve is not in use. The fans stay on the flat lines until it gets too hot: 3,500 " +
+            "and 4,200 RPM.")]
+    public async Task ThePictureShowsTheChosenSpeedsAndUntilWhenTheyHold(int fan1, int fan2, string words)
+    {
+        using Bench bench = await Bench.InFixedAsync(fan1: fan1, fan2: fan2);
+        foreach (bool isRaised in new[] { false, true })
+        {
+            if (isRaised)
+            {
+                bench.Client.RaiseFixed();
+                await bench.PollFor(11);
+            }
+
+            FansThermalViewModel fans = bench.Shell.FansThermal;
+            Assert.AreEqual(words, fans.CurveNote);
+            Assert.AreEqual((fan1, fan2), fans.Picture?.Fixed);
+            Assert.AreEqual("The same until it gets too hot.", fans.Picture?.Why);
+            StringAssert.EndsWith(fans.Picture!.Summary, "The same until it gets too hot.");
+        }
+    }
+
+    [DataTestMethod]
+    [DataRow("on", "The fans are on Fixed 3,500 RPM.")]
+    [DataRow("raised", "Fixed is on. Heat has raised the fans to 5,000 RPM.")]
+    [DataRow("ended", Laptop)]
+    public async Task AFailedChangeSaysWhatIsOnInstead(string state, string words)
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        if (state == "raised")
+        {
+            bench.Client.RaiseFixed();
+        }
+        else if (state == "ended")
+        {
+            bench.Client.EndFixedBecause(FixedProtection.Heat);
+        }
+
+        await bench.PollFor(1);
+        bench.Client.RejectCommandsWith = Refusal;
+        await Press(bench.Shell.FansThermal.ApplyFirmwareAutoCommand);
+        bench.AssertMessage($"Firmware was not applied. {words} {Refusal}", StatusTone.Danger);
+    }
+
+    /// <summary>
+    /// While Fixed is watched nothing in either window says that it ignores heat, or calls the speed
+    /// that was read from the laptop the one that was chosen.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(3500, 3500, false)]
+    [DataRow(3500, 4200, false)]
+    [DataRow(5000, 5000, false)]
+    [DataRow(3500, 3500, true)]
+    [DataRow(3500, 4200, true)]
+    public async Task NoTextSaysThatAWatchedFixedIgnoresHeat(int fan1, int fan2, bool isRaised)
+    {
+        using Bench bench = await Bench.InFixedAsync(fan1: fan1, fan2: fan2);
+        if (isRaised)
+        {
+            bench.Client.RaiseFixed();
+        }
+
+        await bench.PollFor(11);
+        foreach (CoolingMode? open in new CoolingMode?[] { null, CoolingMode.DynamicCurve, CoolingMode.Fixed })
+        {
+            if (open is not null)
+            {
+                bench.Shell.FansThermal.Mode = open;
+                bench.Refresh();
+            }
+
+            bench.AssertNoTextMatches(IgnoringHeat());
+            if (isRaised)
+            {
+                bench.AssertNoTextMatches(RaisedCalledChosen());
+            }
+        }
+    }
+
+    // --- When something changes ---------------------------------------------------------------
+
+    /// <summary>
+    /// Asking for the report holds up the loop that watches, and nobody needs it: Dynamic cannot be
+    /// started before Fixed is over.
+    /// </summary>
+    [TestMethod]
+    public async Task WhileFixedIsWatchedTheReportIsNotAskedForAgainAndAfterTheEndItIs()
+    {
+        using var bench = new Bench();
+        bench.Client.Doctor = RuntimeUiSampleData.DoctorTooWarm;
+        SetFixed(bench.Client, 3500, 3500);
+        await bench.PollFor(1);
+        Assert.AreEqual(1, bench.Client.DoctorRequestCount, "One right after connecting.");
+        await bench.PollFor(60);
+        Assert.AreEqual(1, bench.Client.DoctorRequestCount);
+
+        bench.Client.EndFixedBecause(FixedProtection.Heat);
+        await bench.PollFor(0.5);
+        Assert.AreEqual(2, bench.Client.DoctorRequestCount);
+    }
+
+    /// <summary>The limits come with the status, so the mark is there without a report.</summary>
+    [TestMethod]
+    public async Task TheMarkOfTheGraphicsCardIsThereAsSoonAsFixedIsWatched()
+    {
+        using var bench = new Bench();
+        SetFixed(bench.Client, 3500, 3500);
+        await bench.PollFor(0.5);
+        Assert.AreEqual(RuntimeUiSampleData.GpuLimits, bench.Shell.Connection.GpuLimits);
+
+        // Other limits in the service, as after a change of the mode, and they are there at once.
+        bench.Client.Status = bench.Client.Status with { GpuLimits = new HandoverLimits(75, 77, 79) };
+        await bench.PollFor(0.5);
+        Assert.AreEqual(new HandoverLimits(75, 77, 79), bench.Shell.Connection.GpuLimits);
+    }
+
+    /// <summary>The laptop is read in the poll that brings the news, not up to ten seconds later.</summary>
+    [DataTestMethod]
+    [DataRow("begins")]
+    [DataRow("ends")]
+    [DataRow("begins and ends between two polls")]
+    public async Task TheLaptopIsReadAtOnce(string what)
+    {
+        using var bench = new Bench();
+        if (what == "ends")
+        {
+            SetFixed(bench.Client, 3500, 3500);
+        }
+
+        await bench.PollFor(12);
+        await bench.PollFor(1);
+        int before = bench.Client.PerformanceStateRequestCount;
+        if (what == "begins")
+        {
+            SetFixed(bench.Client, 3500, 3500);
+        }
+        else
+        {
+            bench.Client.EndFixedBecause(FixedProtection.Pause);
+        }
+
+        await bench.PollFor(0.5);
+        Assert.AreEqual(before + 1, bench.Client.PerformanceStateRequestCount);
+        bench.AssertMarks(
+            what == "begins" ? ChoiceMark.NotInUse : ChoiceMark.InUse,
+            what == "begins" ? ChoiceMark.InUse : ChoiceMark.NotInUse,
+            ChoiceMark.NotInUse);
+    }
+
+    // --- Two answers after a press ------------------------------------------------------------
+
+    [TestMethod]
+    public async Task ANewSpeedWhileHeatHoldsTheFansUpIsSaidToCountLater()
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        bench.Client.RaiseFixed();
+        await bench.PollFor(1);
+        bench.Shell.FansThermal.LinkFans = true;
+        bench.Shell.FansThermal.Fan1Target = 4200;
+        await Press(bench.Small.ApplyFixedCommand);
+
+        bench.AssertMessage(
+            "Fixed was applied. The new speed counts as soon as the laptop is cooler.",
+            StatusTone.Neutral);
+        bench.AssertLine(
+            StatusTone.Warning,
+            "Heat has raised the fans to 5,000 RPM.",
+            "They go back to 4,200 RPM once the laptop is cooler.");
+        bench.AssertChosen(4200, 4200);
+    }
+
+    /// <summary>Heat can come between the last status and the press. The answer is what counts.</summary>
+    [TestMethod]
+    public async Task ThatHeatCameJustBeforeThePressIsKnownFromTheAnswer()
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        bench.Client.RaiseFixed();
+        Assert.AreEqual("Fixed 3,500 RPM.", bench.Shell.FirstLine.Title, "It does not know yet.");
+        await Press(bench.Shell.FansThermal.ApplyFixedCommand);
+        bench.AssertMessage(
+            "Fixed was applied. The new speed counts as soon as the laptop is cooler.",
+            StatusTone.Neutral);
+    }
+
+    [DataTestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task AStopWithNothingToHandOverChangedNothing(bool afterFixed)
+    {
+        using var bench = new Bench();
+        if (afterFixed)
+        {
+            SetFixed(bench.Client, 3500, 3500);
+        }
+
+        await bench.PollFor(12);
+        if (!afterFixed)
+        {
+            await Press(bench.Shell.FansThermal.StartDynamicCommand);
+            await bench.PollFor(1);
+        }
+
+        bench.Client.Status = bench.Client.Status with
+        {
+            State = "Faulted",
+            CurrentProfile = null,
+            CurrentEffectiveFanTargetRpm = null,
+            LastFailureReason = "The mode could not be put back.",
+            StopWouldHandOver = false
+        };
+        bench.Client.RejectReadsWith = "The mode could not be put back.";
+        await bench.PollFor(1);
+        await Press(bench.Small.StopDynamicCommand);
+
+        bench.AssertMessage(
+            "Nothing was changed. Nothing was handed over, because BladeControl had already found both " +
+                "fans in Auto.",
+            StatusTone.Danger);
+        Assert.AreEqual("Nothing was changed.", bench.Small.OperationBrief);
+    }
+
+    /// <summary>These two are whole sentences of the service already.</summary>
+    [TestMethod]
+    public async Task ARefusedStartGivesTheServicesReason()
+    {
+        const string warm = "Too warm to start Fixed now: CPU 96 °C, works below 95 °C.";
+        using var bench = new Bench();
+        await bench.PollFor(1);
+        bench.Client.RefusesFixedWith = warm;
+        bench.Small.SelectFixedCommand.Execute(null);
+        await Press(bench.Small.ApplyFixedCommand);
+        bench.AssertMessage($"Fixed was not applied. {Laptop} {warm}", StatusTone.Danger);
+
+        const string noReading = "The temperatures cannot be read right now.";
+        bench.Client.RejectCommandsWith = noReading;
+        await Press(bench.Shell.FansThermal.StartDynamicCommand);
+        bench.AssertMessage($"Dynamic did not start. {Laptop} {noReading}", StatusTone.Danger);
+    }
+
+    /// <summary>
+    /// The sample service speaks these sentences, and the app is tested with it. A reworded one in the
+    /// service fails here.
+    /// </summary>
+    [TestMethod]
+    public void TheSentencesTheAppLooksForAreTheServices()
+    {
+        AssertSays(["src", "BladeControl.Runtime", "BladeRuntime.cs"], FakeRuntimeUiClient.SpeedCountsLater);
+        AssertSays(["src", "BladeControl.Runtime", "BladeRuntime.cs"], "Too warm to start Fixed now: ");
+        AssertSays(
+            ["src", "BladeControl.Thermal", "ThermalRuntime.cs"],
+            FakeRuntimeUiClient.NothingToHandOver);
+
+        static void AssertSays(string[] file, string sentence)
+        {
+            string source = File.ReadAllText(Path.Combine([RepositoryRoot(), .. file]));
+            StringAssert.Contains(BrokenLiteral().Replace(source, string.Empty), sentence);
+        }
+    }
+
+    // --- What a Stop is about, and after a sleep ----------------------------------------------
+
+    /// <summary>
+    /// The app did not see what ran. The service's own times say it: it notes when Fixed ended, and
+    /// when the last Dynamic started.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(null, null, "Stop Fixed")]
+    [DataRow(-60, null, "Stop Dynamic")]
+    [DataRow(-60, -5, "Stop Fixed")]
+    [DataRow(-5, -60, "Stop Dynamic")]
+    public async Task WithoutHavingSeenItTheAppGoesByTheServicesTimes(
+        int? dynamicStarted,
+        int? fixedEnded,
+        string name)
+    {
+        using var bench = new Bench();
+        bench.Client.Status = RuntimeUiSampleData.Status(
+            state: "Faulted",
+            sessionId: dynamicStarted is null ? null : Guid.NewGuid(),
+            lastFailureReason: "No answer.") with
+        {
+            StartTimestamp = dynamicStarted is { } started ? bench.Now().AddSeconds(started) : null,
+            StopWouldHandOver = true,
+            FixedProtection = new FixedProtection(
+                false,
+                EndedAt: fixedEnded is { } ended ? bench.Now().AddSeconds(ended) : null,
+                EndedBecause: fixedEnded is null ? null : FixedProtection.Pause)
+        };
+        bench.Client.RejectReadsWith = "No answer.";
+        await bench.PollFor(1);
+        Assert.AreEqual(name, bench.Shell.FirstLine.StopName);
+        Assert.AreEqual(name == "Stop Fixed" ? NotWatched : null, bench.Shell.FirstLine.FixedWarning);
+    }
+
+    /// <summary>A Dynamic that fails to start leaves the note of the last Fixed where it was.</summary>
+    [TestMethod]
+    public async Task ADynamicThatFaultsAtItsStartIsNotCalledFixed()
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        bench.Client.EndFixedBecause(FixedProtection.Heat);
+        await bench.PollFor(5);
+        bench.Client.Status = bench.Client.Status with
+        {
+            State = "Faulted",
+            SessionId = Guid.NewGuid(),
+            StartTimestamp = bench.Now(),
+            LastFailureReason = "The fans could not be read back.",
+            StopWouldHandOver = true
+        };
+        bench.Client.RejectReadsWith = "The fans could not be read back.";
+        await bench.PollFor(1);
+
+        Assert.AreEqual("Stop Dynamic", bench.Shell.FirstLine.StopName);
+        Assert.IsNull(bench.Shell.FirstLine.FixedWarning);
+    }
+
+    /// <summary>
+    /// After a sleep the service tries for some seconds by itself. The app follows it from the fault to
+    /// the end without a press.
+    /// </summary>
+    [TestMethod]
+    public async Task AfterASleepTheAppGetsFromTheFaultToTheEndByItself()
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        string at = bench.Clock();
+        bench.Client.EndFixedBecause(FixedProtection.Pause, laptopHasTheFans: false);
+        await bench.PollFor(5);
+        Assert.AreEqual(CannotConfirm, bench.Shell.FirstLine.Title);
+        Assert.AreEqual(NotWatched, bench.Shell.FirstLine.FixedWarning);
+
+        bench.Client.GiveBackByItself();
+        await bench.PollFor(1);
+        bench.AssertLine(
+            StatusTone.Neutral,
+            $"Fixed ended at {at}. {Laptop}",
+            "BladeControl was interrupted, for example by a sleep. Choose Fixed again if you want it.");
+        Assert.AreEqual(0, bench.Client.StopThermalRequestCount);
+        Assert.IsTrue(bench.Shell.Connection.CanApplyStaticProfile);
+    }
+
+    // --- An older service ---------------------------------------------------------------------
+
+    /// <summary>Row 12: nothing watches there, so every word and every rule is the one from before.</summary>
+    [DataTestMethod]
+    [DataRow("chosen")]
+    [DataRow("on")]
+    [DataRow("two speeds")]
+    [DataRow("a fan in Auto")]
+    [DataRow("old look")]
+    [DataRow("no answer")]
+    [DataRow("lost")]
+    [DataRow("fault")]
+    [DataRow("fault, nothing to hand over")]
+    public async Task WithAnOlderServiceEverythingIsAsBefore(string state)
+    {
+        using var bench = new Bench();
+        bench.Client.IsOldService = true;
+        if (state != "chosen")
+        {
+            SetFixed(bench.Client, 3500, state == "two speeds" ? 4200 : 3500);
+        }
+
+        await bench.PollFor(12);
+        const string doubt = "A Fixed speed may still be on, and it does not watch temperature.";
+        switch (state)
+        {
+            case "chosen":
+                bench.Small.SelectFixedCommand.Execute(null);
+                Assert.IsTrue(bench.Small.Fans.HasFixedNotice);
+                Assert.AreEqual("Fixed does not watch temperature.", bench.Small.Fans.FixedNoticeTitle);
+                Assert.AreEqual(IgnoresHeat, bench.Full.Fans.FixedNoticeDetail);
+                bench.AssertLine(
+                    StatusTone.Neutral,
+                    Laptop,
+                    "Firmware is on. BladeControl only shows the readings.");
+                break;
+            case "on":
+                bench.AssertLine(
+                    StatusTone.Warning,
+                    "Fixed 3,500 RPM. Not watching temperature.",
+                    IgnoresHeat);
+                bench.AssertHeader("Fixed · 3,500 RPM", StatusTone.Neutral);
+                bench.AssertTile("3,500", "RPM, asked for", StatusTone.Good, hasTwo: false);
+                Assert.AreEqual(
+                    "Dynamic's curve is not in use. The fans stay on the flat line.",
+                    bench.Shell.FansThermal.CurveNote);
+                Assert.AreEqual(
+                    "The same at every temperature.",
+                    bench.Shell.FansThermal.Picture?.Why);
+
+                // It names no reason, and no Firmware or Stop has to come first.
+                SetFans(bench.Client, "Auto", "Auto", 0, 0);
+                bench.Client.Status = bench.Client.Status with
+                {
+                    CurrentProfile = null,
+                    CurrentEffectiveFanTargetRpm = null
+                };
+                await bench.PollFor(11);
+                Assert.AreEqual(Laptop, bench.Shell.FirstLine.Title);
+                break;
+            case "two speeds":
+                bench.AssertLine(
+                    StatusTone.Warning,
+                    "Fixed 3,500 RPM and 4,200 RPM. Not watching temperature.",
+                    IgnoresHeat);
+                Assert.AreEqual(
+                    "Dynamic's curve is not in use. The fans stay on the flat lines: 3,500 and 4,200 RPM.",
+                    bench.Shell.FansThermal.CurveNote);
+                break;
+            case "a fan in Auto":
+                SetFans(bench.Client, "Auto", "Manual", 3500, 3500);
+                await bench.PollFor(11);
+                bench.AssertLine(StatusTone.Warning, NotKnown, doubt, PressFirmware, IgnoresHeat);
+                break;
+            case "old look":
+                bench.Shell.Connection.SetWindowOnScreen(false);
+                await bench.PollFor(26);
+                bench.AssertLine(StatusTone.Warning, NotKnown, doubt, PressFirmware, IgnoresHeat);
+                bench.AssertMarks(ChoiceMark.NotInUse, ChoiceMark.NotInUse, ChoiceMark.NotInUse);
+                break;
+            case "no answer":
+                bench.FallSilent();
+                bench.AssertLine(StatusTone.Warning, NotKnown, doubt, PressFirmware, IgnoresHeat);
+                break;
+            case "lost":
+                bench.Client.IsOnline = false;
+                await bench.PollFor(1);
+                Assert.AreEqual(NotWatched, bench.Shell.FirstLine.FixedWarning);
+                break;
+            case "fault":
+                bench.Client.EndFixedWithoutLock(laptopHasTheFans: false, "No answer.");
+                await bench.PollFor(1);
+                Assert.AreEqual(NotWatched, bench.Shell.FirstLine.FixedWarning);
+                Assert.AreEqual("Stop Fixed", bench.Shell.FirstLine.StopName);
+                break;
+            default:
+                bench.Client.FailsToPutBackAfterFixed = "The mode could not be put back.";
+                await Press(bench.Shell.FansThermal.ApplyFirmwareAutoCommand);
+                await bench.PollFor(1);
+                Assert.AreEqual(NotWatched, bench.Shell.FirstLine.FixedWarning);
+                await Press(bench.Small.StopDynamicCommand);
+                bench.AssertMessage(
+                    "Stop Fixed did not work. FAN AUTO RESTORATION FAILED",
+                    StatusTone.Danger);
+                break;
+        }
+    }
+
+    /// <summary>With an older service the report is asked for again while Fixed is on, as before.</summary>
+    [TestMethod]
+    public async Task WithAnOlderServiceTheReportIsStillAskedForWhileFixedIsOn()
+    {
+        using var bench = new Bench();
+        bench.Client.IsOldService = true;
+        bench.Client.Doctor = RuntimeUiSampleData.DoctorTooWarm;
+        SetFixed(bench.Client, 3500, 3500);
+        await bench.PollFor(30);
+        Assert.IsTrue(bench.Client.DoctorRequestCount > 2, $"{bench.Client.DoctorRequestCount}");
+    }
+
+    // --- Helpers ------------------------------------------------------------------------------
+
+    [GeneratedRegex(
+        "not watch|not speed up|every temperature|slowdown and shutdown",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex IgnoringHeat();
+
+    [GeneratedRegex(@"Fixed( ·)? 5,000|back to 5,000|stay on [^.]*5,000")]
+    private static partial Regex RaisedCalledChosen();
+
+    [GeneratedRegex(@"Fixed ended[^.]*\. The laptop controls the fans")]
+    private static partial Regex EndedAndSoOn();
+
+    /// <summary>Where one sentence of the service goes on in the next line of its source.</summary>
+    [GeneratedRegex("\"\\s*\\+\\s*\\$?\"")]
+    private static partial Regex BrokenLiteral();
+
+    private static string RepositoryRoot()
+    {
+        for (DirectoryInfo? directory = new(AppContext.BaseDirectory);
+            directory is not null;
+            directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "BladeControl.sln")))
+            {
+                return directory.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("Could not locate BladeControl.sln.");
+    }
+
+    private static async Task Press(AsyncRelayCommand command)
+    {
+        Assert.IsTrue(command.CanExecute(null));
+        command.Execute(null);
+        await UiTestWait.UntilAsync(() => !command.IsRunning);
+    }
+
+    private static void SetFixed(FakeRuntimeUiClient client, int fan1, int fan2)
+    {
+        client.Status = client.Status with
+        {
+            State = "Stopped",
+            CurrentProfile = "Fan/Fixed",
+            CurrentEffectiveFanTargetRpm = Math.Max(fan1, fan2),
+            StopWouldHandOver = true,
+            FixedProtection = null
+        };
+        SetFans(client, "Manual", "Manual", fan1, fan2);
+    }
+
+    /// <summary>What the laptop is read in.</summary>
+    private static void SetFans(FakeRuntimeUiClient client, string zone1, string zone2, int fan1, int fan2)
+    {
+        RuntimeModeDto mode = client.PerformanceState.Mode with
+        {
+            Zone1FanMode = zone1,
+            Zone2FanMode = zone2
+        };
+        client.PerformanceState = client.PerformanceState with
+        {
+            Mode = mode,
+            Fan1Rpm = fan1,
+            Fan2Rpm = fan2
+        };
+        client.FanState = new FanStateDto(mode, fan1, fan2);
+    }
+
+    /// <summary>Both windows on one sample service, on one clock.</summary>
+    private sealed class Bench : IDisposable
+    {
+        private long _ticks = new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero).UtcTicks;
+
+        internal Bench()
+        {
+            Client = new FakeRuntimeUiClient(Now);
+            Shell = new ShellViewModel(
+                new RuntimeConnection(Client, new ImmediateUiDispatcher(), now: Now),
+                new UiSettings { MinimizeToTray = false },
+                isDesignPreview: false,
+                _ => { });
+            Small = new CompactControlViewModel(Shell);
+            Full = new CompactControlViewModel(Shell, isInFullWindow: true);
+            Shell.Connection.SetWindowOnScreen(true);
+        }
+
+        internal FakeRuntimeUiClient Client { get; }
+
+        internal ShellViewModel Shell { get; }
+
+        internal CompactControlViewModel Small { get; }
+
+        internal CompactControlViewModel Full { get; }
+
+        private CompactControlViewModel[] Windows => [Small, Full];
+
+        internal static async Task<Bench> InFixedAsync(
+            bool afterDynamic = false,
+            int fan1 = 3500,
+            int fan2 = 3500)
+        {
+            var bench = new Bench();
+            if (afterDynamic)
+            {
+                await bench.PollFor(12);
+                await Press(bench.Shell.FansThermal.StartDynamicCommand);
+                await bench.PollFor(1);
+                await Press(bench.Shell.FansThermal.StopDynamicCommand);
+                await bench.PollFor(12);
+            }
+
+            SetFixed(bench.Client, fan1, fan2);
+            await bench.PollFor(1);
+            return bench;
+        }
+
+        internal DateTimeOffset Now() => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
+
+        internal string Clock() => $"{Now().ToLocalTime():HH:mm}";
+
+        internal string Day() => $"{Now().ToLocalTime():d MMM}";
+
+        internal async Task PollFor(double seconds)
+        {
+            for (double passed = 0; passed < seconds; passed += 0.5)
+            {
+                Interlocked.Add(ref _ticks, TimeSpan.FromSeconds(0.5).Ticks);
+                Client.TelemetrySample = RuntimeUiSampleData.Telemetry(timestamp: Now());
+                await Shell.Connection.PollOnceAsync(CancellationToken.None);
+            }
+        }
+
+        /// <summary>The app was open all the time, but only the last seconds of it matter.</summary>
+        internal async Task LaterAsync(TimeSpan time)
+        {
+            Interlocked.Add(ref _ticks, time.Ticks);
+            await PollFor(1);
+        }
+
+        /// <summary>The service hangs. The app notices by the clock, not by an answer.</summary>
+        internal void FallSilent()
+        {
+            Interlocked.Add(ref _ticks, TimeSpan.FromSeconds(26).Ticks);
+            Shell.Connection.SetWindowOnScreen(false);
+            Shell.Connection.SetWindowOnScreen(true);
+            Refresh();
+            Assert.IsTrue(Shell.Connection.IsOnline);
+            Assert.IsFalse(Shell.Connection.ServiceAnswers);
+        }
+
+        internal void Refresh()
+        {
+            Shell.FirstLine.Refresh();
+            Shell.FansThermal.Refresh();
+            Small.Refresh();
+            Full.Refresh();
+        }
+
+        /// <summary>The first line, which both windows show and a screen reader reads.</summary>
+        internal void AssertLine(
+            StatusTone tone,
+            string title,
+            string? detail = null,
+            string? action = null,
+            string? warning = null)
+        {
+            foreach (CompactControlViewModel window in Windows)
+            {
+                FirstLineViewModel line = window.FirstLine;
+                Assert.AreEqual(title, line.Title);
+                Assert.AreEqual(detail, line.Detail);
+                Assert.AreEqual(action, line.Action);
+                Assert.AreEqual(warning, line.FixedWarning);
+                Assert.AreEqual(tone, line.Tone);
+                Assert.AreEqual(
+                    string.Join(' ', new[] { title, detail, action, warning }.OfType<string>()),
+                    line.Message.FullText);
+            }
+        }
+
+        /// <summary>The top right of the full window, and the last line of the panel.</summary>
+        internal void AssertHeader(string words, StatusTone tone)
+        {
+            Assert.AreEqual(words, Shell.StateText);
+            foreach (CompactControlViewModel window in Windows)
+            {
+                Assert.AreEqual(words, window.FooterText);
+                Assert.AreEqual(tone, window.FooterTone);
+            }
+        }
+
+        internal void AssertTile(string value, string caption, StatusTone tone, bool hasTwo)
+        {
+            foreach (CompactControlViewModel window in Windows)
+            {
+                Assert.AreEqual(value, window.FanValue);
+                Assert.AreEqual(caption, window.FanCaption);
+                Assert.AreEqual(tone, window.FanTone);
+                Assert.AreEqual(hasTwo, window.HasTwoFanValues);
+            }
+        }
+
+        /// <summary>The sliders and the picture.</summary>
+        internal void AssertChosen(int fan1, int fan2)
+        {
+            foreach (CompactControlViewModel window in Windows)
+            {
+                Assert.AreEqual(fan1, window.Fan1Target);
+                Assert.AreEqual(fan2, window.Fan2Target);
+            }
+
+            Assert.AreEqual((fan1, fan2), Shell.Connection.FixedTargetsInForce);
+            Assert.AreEqual((fan1, fan2), Shell.FansThermal.Picture?.Fixed);
+        }
+
+        internal void AssertMarks(ChoiceMark firmware, ChoiceMark isFixed, ChoiceMark dynamic)
+        {
+            foreach (CompactControlViewModel window in Windows)
+            {
+                Assert.AreEqual(firmware, window.FirmwareMark, "Firmware");
+                Assert.AreEqual(isFixed, window.FixedMark, "Fixed");
+                Assert.AreEqual(dynamic, window.DynamicMark, "Dynamic");
+            }
+        }
+
+        internal void AssertNotice(string title, string detail)
+        {
+            foreach (CompactControlViewModel window in Windows)
+            {
+                Assert.IsTrue(window.Fans.HasFixedNotice);
+                Assert.AreEqual(title, window.Fans.FixedNoticeTitle);
+                Assert.AreEqual(detail, window.Fans.FixedNoticeDetail);
+            }
+        }
+
+        internal void AssertMessage(string whole, StatusTone tone)
+        {
+            foreach (CompactControlViewModel window in Windows)
+            {
+                Assert.AreEqual(whole, window.OperationMessage);
+                Assert.AreEqual(tone, window.OperationTone);
+            }
+
+            Assert.AreEqual(whole, Shell.ResultAnnouncement, "What a screen reader says.");
+        }
+
+        /// <summary>Every text of both windows, of Diagnostics, and of the message of Windows.</summary>
+        internal void AssertNoTextMatches(Regex words)
+        {
+            Shell.Diagnostics.Refresh();
+            Shell.Monitoring.Refresh();
+            var texts = new List<(string Place, string Text)>
+            {
+                ("First line", Shell.FirstLine.Message.FullText),
+                ("Diagnostics", Shell.Diagnostics.BuildDiagnosticsText()),
+                ("Chart", Shell.Monitoring.FanTarget.Summary),
+                ("Windows", TroubleNotice.For(Shell.Connection)?.Text ?? string.Empty),
+                ("Picture", Shell.FansThermal.Picture?.Summary ?? string.Empty),
+                ("Beside the picture", Shell.FansThermal.Picture?.Why ?? string.Empty)
+            };
+            foreach ((string name, object model) in new (string, object)[]
+            {
+                ("Shell", Shell), ("Small", Small), ("Full", Full), ("Fans", Shell.FansThermal),
+                ("Performance", Shell.Performance), ("Monitoring", Shell.Monitoring)
+            })
+            {
+                foreach (PropertyInfo property in model.GetType().GetProperties().Where(item =>
+                    item.PropertyType == typeof(string) && item.GetIndexParameters().Length == 0))
+                {
+                    // The words of the notice box are drawn only while it is open.
+                    if (property.Name.StartsWith("FixedNotice", StringComparison.Ordinal) &&
+                        !Shell.FansThermal.HasFixedNotice)
+                    {
+                        continue;
+                    }
+
+                    texts.Add(($"{name}.{property.Name}", (string?)property.GetValue(model) ?? string.Empty));
+                }
+            }
+
+            string[] wrong =
+            [
+                .. texts.Where(item => words.IsMatch(item.Text)).Select(item => $"{item.Place}: {item.Text}")
+            ];
+            Assert.AreEqual(0, wrong.Length, string.Join(Environment.NewLine, wrong));
+        }
+
+        public void Dispose()
+        {
+            _ = Client.CommandGate?.TrySetResult();
+            _ = Client.StatusGate?.TrySetResult();
+            Full.Dispose();
+            Small.Dispose();
+            Shell.Dispose();
+        }
+    }
+}
