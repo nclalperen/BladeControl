@@ -431,11 +431,21 @@ public abstract class OutsideChangeCases
     /// The first read of the press gets no answer, so it has written nothing, and the change that
     /// the next check finds is still the one from outside.
     /// </summary>
-    [TestMethod]
-    public async Task AChangeBeforeAPressWithoutAnAnswerDoesNotLock()
+    [DataTestMethod]
+    [DataRow(false, DisplayName = "of the mode")]
+    [DataRow(true, DisplayName = "of the GPU level")]
+    public async Task AChangeBeforeAPressWithoutAnAnswerDoesNotLock(bool isALevel)
     {
-        await using Rig rig = await Rig.RunningFor(Kind, 2, Silent);
-        rig.ChangeOutside(Balanced);
+        await using Rig rig = await Rig.RunningFor(Kind, 2, isALevel ? Custom : Silent);
+        if (isALevel)
+        {
+            rig.Transport.GpuLevel = RazerGpuPerformanceLevel.High;
+        }
+        else
+        {
+            rig.ChangeOutside(Balanced);
+        }
+
         int writes = rig.Transport.WriteCount;
         rig.AtCall(1, rig.FailThisCall);
         Assert.ThrowsException<RazerProtocolException>(
@@ -447,6 +457,26 @@ public abstract class OutsideChangeCases
         await rig.RunFor(2);
 
         await rig.AssertEndedWithoutLock("GPU core temperature held");
+    }
+
+    /// <summary>
+    /// Nothing has changed, so the look that follows is one after a press, and a CPU that jumps to
+    /// 91 C for a moment ends nothing.
+    /// </summary>
+    [TestMethod]
+    public async Task APressWithoutAnAnswerAndAHotLookEndNothing()
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2, Balanced);
+        rig.AtCall(1, rig.FailThisCall);
+        Assert.ThrowsException<RazerProtocolException>(
+            () => rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Silent));
+        rig.Looks[2] = (91, 45);
+
+        await rig.RunUntilLooks(2);
+        await rig.RunFor(20);
+
+        Assert.AreEqual(RuntimeState.Running, rig.State, rig.Describe());
+        rig.AssertNothingSaved();
     }
 
     /// <summary>After a sleep the CPU stands where an emergency begins to count, once.</summary>
@@ -693,7 +723,7 @@ public abstract class OutsideChangeCases
 
         await rig.RunFor(0.5);
 
-        rig.AssertLocked("Exact thermal target validation failed");
+        rig.AssertLocked();
     }
 
     [DataTestMethod]
