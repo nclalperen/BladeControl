@@ -683,12 +683,19 @@ public sealed partial class WpfViewSmokeTests
 
     /// <summary>
     /// After "Fixed was applied." there is no room for the graph, so it has to wait for the end of
-    /// the message. With a Fixed that is watched, the sentence about the white marks has its place.
+    /// the message. With a service that watches the Fixed, the sentence about the white marks stands
+    /// there too.
     /// </summary>
     private static void AssertASuccessGivesTheGraphItsPlaceBack()
     {
+        AssertASuccessGivesTheGraphItsPlaceBack(isOldService: true);
+        AssertASuccessGivesTheGraphItsPlaceBack(isOldService: false);
+    }
+
+    private static void AssertASuccessGivesTheGraphItsPlaceBack(bool isOldService)
+    {
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        var fake = new FakeRuntimeUiClient { IsOldService = true };
+        var fake = new FakeRuntimeUiClient(() => now) { IsOldService = isOldService };
         var connection = new RuntimeConnection(fake, new ImmediateUiDispatcher(), now: () => now);
         connection.SetWindowOnScreen(true);
         var settings = new UiSettings { MinimizeToTray = false };

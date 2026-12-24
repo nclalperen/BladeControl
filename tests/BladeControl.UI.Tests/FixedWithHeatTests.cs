@@ -21,7 +21,7 @@ public sealed partial class FixedWithHeatTests
     private const string Laptop = "The laptop controls the fans.";
     private const string CannotRead = "BladeControl can't read them right now.";
     private const string PressFirmware = "Press Firmware to give them back to the laptop.";
-    private const string SpeedsUp = "If the laptop gets too hot, both fans speed up until it is cooler.";
+    private const string SpeedsUp = "If the laptop gets too hot, both fans speed up.";
     private const string NobodyKnows =
         "A Fixed speed may still be on. Not known if anything watches the temperature.";
     private const string IgnoresHeat =

@@ -518,6 +518,29 @@ public sealed partial class FixedWithHeatTests
             bench.Row("Scheduler health").Value.Contains("Healthy", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Old readings are called old whoever controls the fans, and nothing says that the Fixed is over.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task OldReadingsOfAWatchedFixedAreCalledOld(bool isDoubtful)
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        if (isDoubtful)
+        {
+            SetFans(bench.Client, "Manual", "Auto", 3500, 0);
+        }
+
+        await bench.PollFor(11);
+        await bench.PollWithOldReadingsFor(6);
+        Assert.IsTrue(bench.Shell.Connection.IsTelemetryStale);
+        Assert.AreEqual(isDoubtful, Display.IsWatchedFixedDoubtful(bench.Shell.Connection));
+        DiagnosticItem freshness = bench.Row("Freshness");
+        StringAssert.StartsWith(freshness.Value, "Stale — ");
+        Assert.AreEqual(StatusTone.Warning, freshness.Tone);
+    }
+
     [TestMethod]
     public async Task ASilentServiceVouchesForNothingOfAWatchedFixed()
     {

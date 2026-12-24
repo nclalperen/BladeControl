@@ -311,6 +311,32 @@ internal static partial class LayoutCheck
             Found.Add($"{place}: the readings are {(isOld ? "old" : "of now")}, but it says otherwise");
         }
 
+        foreach (FrameworkElement part in texts
+            .Where(text => said.Contains(text.Text) || text.Text.StartsWith("If a chip", StringComparison.Ordinal))
+            .Concat<FrameworkElement>(bars))
+        {
+            if (scenario.PanelHeight is null && !IsWhole(part))
+            {
+                Found.Add($"{place}: {(part as TextBlock)?.Text ?? part.GetType().Name} is cut off");
+            }
+        }
+
+        Console.WriteLine($"limits  {place}: {(bars.Length > 0 ? "lines" : "words")} " +
+            $"[{string.Join(", ", said)}]");
+        InspectGraph(window, place, scenario, isSmallPanel);
+    }
+
+    /// <summary>The last two minutes are there when the scenario says so, and whole.</summary>
+    /// <param name="window">The panel, or the window it fills.</param>
+    /// <param name="place">Names it in a problem.</param>
+    /// <param name="scenario">What it has to show.</param>
+    /// <param name="isSmallPanel">As in <see cref="InspectLimits"/>.</param>
+    public static void InspectGraph(
+        FrameworkElement window,
+        string place,
+        Scenario scenario,
+        bool isSmallPanel = true)
+    {
         HistoryGraph? graph = window.Descendants().OfType<HistoryGraph>()
             .FirstOrDefault(item => item.IsVisible);
         bool? hasGraph = scenario.Name.StartsWith("mix-", StringComparison.Ordinal)
@@ -321,20 +347,13 @@ internal static partial class LayoutCheck
             Found.Add($"{place}: {(wanted ? "does not show" : "shows")} the last two minutes");
         }
 
-        foreach (FrameworkElement part in texts
-            .Where(text => said.Contains(text.Text) || text.Text.StartsWith("If a chip", StringComparison.Ordinal))
-            .Concat<FrameworkElement>(bars)
-            .Concat(graph is null ? [] : [graph]))
+        if (graph is not null && scenario.PanelHeight is null && !IsWhole(graph))
         {
-            if (scenario.PanelHeight is null && !IsWhole(part))
-            {
-                Found.Add($"{place}: {(part as TextBlock)?.Text ?? part.GetType().Name} is cut off");
-            }
+            Found.Add($"{place}: the last two minutes are cut off");
         }
 
-        Console.WriteLine($"limits  {place}: {(bars.Length > 0 ? "lines" : "words")} " +
-            $"[{string.Join(", ", said)}]" +
-            (graph is null ? string.Empty : $", graph {graph.ActualHeight:0} high"));
+        Console.WriteLine($"graph   {place}: " +
+            (graph is null ? "none" : $"{graph.ActualHeight:0.#} high"));
     }
 
     /// <summary>With the next reading the graph of the small panel is drawn anew.</summary>

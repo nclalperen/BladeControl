@@ -169,12 +169,16 @@ internal sealed record Scenario(
             AlsoKeyboard = true,
             Focused = [("Fans", "Fixed"), ("Fans", "Fan target in RPM"), ("Fans", "Link fans")]
         },
-        new("fixed", SetFixed, null, AllPages) { AlsoSmallest = true },
+        new("fixed", SetFixed, null, AllPages) { AlsoSmallest = true, HasGraph = true },
         new("fixed-two-speeds", SetTwoSpeeds, null, ["Fans"]) { AlsoScaled = true },
         new("fixed-5000", SetFixedAtMost, null, ["Fans"]),
 
         // Heat speeds both fans up, and can end Fixed. The longest of these lines at every size.
-        new("fixed-raised", SetFixed, (fake, _) => fake.RaiseFixed(), ["Fans"]) { AlsoScaled = true },
+        new("fixed-raised", SetFixed, (fake, _) => fake.RaiseFixed(), ["Fans"])
+        {
+            AlsoScaled = true,
+            HasGraph = true
+        },
         new("fixed-raised-two-speeds", SetTwoSpeeds, (fake, _) => fake.RaiseFixed(), ["Fans"])
         {
             AlsoScaled = true
@@ -282,10 +286,11 @@ internal sealed record Scenario(
             Applies = "Apply Fixed"
         },
 
-        // The service would not take a change of the mode now, and Fixed is on.
+        // The service would not take a change of the mode now, and Fixed is on. Only the graphics card
+        // is too warm: a processor as warm as that would have raised the fans.
         new("fixed-change-too-warm", SetFixed, null, ["Fans"])
         {
-            Temperatures = (92.3, 78.0),
+            Temperatures = (84.0, 78.0),
             AlsoSmallest = true,
             AlsoScaled = true
         },
@@ -1005,9 +1010,8 @@ internal sealed record Scenario(
             Panel = ApplyFixed,
             PanelLater = MessageTime,
             HasMessage = false,
-
-            // The sentence about the white marks has its place while Fixed is watched.
-            HasGraph = false
+            HasGraph = true,
+            AlsoScaled = true
         },
 
         // Every mix that has to share the room above the bottom line, each with a refusal.

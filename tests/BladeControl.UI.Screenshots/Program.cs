@@ -273,6 +273,7 @@ internal static class Program
                 Settle();
                 camera.Save(compact, $"compact-{scenario.Name}-at-{scale * 100:0}");
                 LayoutCheck.InspectSmallPanel(compact, scenario, compactModel);
+                LayoutCheck.InspectGraph(compact, $"small panel at {scale * 100:0} %, {scenario.Name}", scenario);
                 LayoutCheck.InspectWholeTexts(compact, $"small panel at {scale * 100:0} %, {scenario.Name}");
                 LayoutCheck.InspectEdges(compact, $"small panel at {scale * 100:0} %, {scenario.Name}");
                 Scaling.Set(compact, 1);
