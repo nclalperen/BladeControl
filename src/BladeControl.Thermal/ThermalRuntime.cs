@@ -74,8 +74,8 @@ public sealed record ThermalTrouble(
     ThermalMachineState? LastRead = null)
 {
     /// <summary>
-    /// The reads of the laptop that are the trouble, because of the modes they found. Empty when
-    /// it is something else.
+    /// The reads of the laptop that belong to the trouble. They show whether something else has
+    /// changed the mode. Empty when there was none.
     /// </summary>
     public IReadOnlyList<RazerPerformanceReading> Reads { get; init; } = [];
 }
@@ -566,7 +566,7 @@ public sealed class ThermalRuntimeController
                 ThermalTroubleKind.LaptopAnswer,
                 entry.Message,
                 entry.FinalState,
-                entry.FailedBecauseOf);
+                entry.ModesAroundTheFailure);
             throw new InvalidOperationException(
                 $"Manual baseline entry failed: {entry.Message}");
         }
@@ -675,7 +675,7 @@ public sealed class ThermalRuntimeController
         if (!apply.Succeeded)
         {
             string failed = $"Fan target operation failed: {apply.Message}";
-            Found(ThermalTroubleKind.LaptopAnswer, failed, reads: apply.FailedBecauseOf);
+            Found(ThermalTroubleKind.LaptopAnswer, failed, reads: apply.ModesAroundTheFailure);
             _autoAttempted |= apply.AutoRecoveryAttempted;
             if (apply.AutoActive)
             {

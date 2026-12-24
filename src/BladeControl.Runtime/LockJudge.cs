@@ -79,7 +79,8 @@ internal sealed class LockJudge
 
     /// <summary>
     /// How many readings in a row had the CPU where an emergency begins to count, ordinary ones
-    /// and looks. A missing value neither counts nor ends the row.
+    /// and looks. Only a cooler reading of a cycle or a start that is good for both chips ends the
+    /// row, because the control loop passes over the others.
     /// </summary>
     private int _hotCpuReadings;
 
@@ -110,26 +111,6 @@ internal sealed class LockJudge
         bool isLook)
     {
         _last = (sample, began, beganAtTimeOfDay);
-        if (CpuOf(sample) is { } cpu)
-        {
-            _cpu = (cpu, began);
-            _highestCpu = Math.Max(_highestCpu, cpu);
-            if (cpu >= TelemetryHealthEvaluator.CpuSustainedEmergencyTemperatureCelsius)
-            {
-                _hotCpuReadings++;
-            }
-            else if (!isLook)
-            {
-                _hotCpuReadings = 0;
-            }
-        }
-
-        if (GpuOf(sample) is { } gpu)
-        {
-            _gpu = (gpu, began);
-            _highestGpu = Math.Max(_highestGpu, gpu);
-        }
-
         if (!isLook)
         {
             _readingWasGood =
@@ -139,6 +120,26 @@ internal sealed class LockJudge
                 TelemetryHealthEvaluator.EvaluateGpuTemperatureIntegrity(
                     sample.GpuTemperatureCelsius,
                     doneAtTimeOfDay).IsHealthy;
+        }
+
+        if (CpuOf(sample) is { } cpu)
+        {
+            _cpu = (cpu, began);
+            _highestCpu = Math.Max(_highestCpu, cpu);
+            if (cpu >= TelemetryHealthEvaluator.CpuSustainedEmergencyTemperatureCelsius)
+            {
+                _hotCpuReadings++;
+            }
+            else if (!isLook && _readingWasGood)
+            {
+                _hotCpuReadings = 0;
+            }
+        }
+
+        if (GpuOf(sample) is { } gpu)
+        {
+            _gpu = (gpu, began);
+            _highestGpu = Math.Max(_highestGpu, gpu);
         }
     }
 

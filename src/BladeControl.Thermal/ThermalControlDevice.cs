@@ -147,10 +147,10 @@ public sealed record ThermalControlOperationResult(
     public bool FansWereInAuto { get; init; }
 
     /// <summary>
-    /// The reads that made the operation fail, because of the modes they found. Empty when it
-    /// worked or failed for another reason.
+    /// The modes that were read around the writes of an operation that failed, whatever made it
+    /// fail. Empty when it worked, or when the laptop did not answer.
     /// </summary>
-    public IReadOnlyList<RazerPerformanceReading> FailedBecauseOf { get; init; } = [];
+    public IReadOnlyList<RazerPerformanceReading> ModesAroundTheFailure { get; init; } = [];
 
     /// <summary>
     /// What a handover read before its first write, or null when that read failed. What is read
@@ -282,7 +282,7 @@ public sealed class RazerThermalControlDevice : IFixedFanControlDevice
             result.OwnershipAfterWrite)
         {
             FansWereInAuto = result.FansWereInAuto,
-            FailedBecauseOf = result.FailedBecauseOf
+            ModesAroundTheFailure = result.ModesAroundTheFailure
         };
     }
 
@@ -491,11 +491,11 @@ public sealed class RazerThermalControlDevice : IFixedFanControlDevice
                 .Select(operation => operation.Exchange!));
         }
 
-        // Both zones in Manual is what taking the fans looks for afterwards, whatever the mode. If
-        // it failed with that, its reason was another one.
-        bool modesMadeItFail = !result.Succeeded &&
-            result.RequestedProfile.IsFixed &&
-            result.FinalState is { IsManual: false };
+        // Whatever made taking the fans fail, also if it is only the speeds: what was read after the
+        // writes shows whether something else has changed the mode meanwhile.
+        FanControlState? readAfterAFailure = !result.Succeeded && result.RequestedProfile.IsFixed
+            ? result.FinalState
+            : null;
         FanControlState? final = result.AutoRecovery?.FinalState ?? result.FinalState;
         return new ThermalControlOperationResult(
             result.Succeeded,
@@ -506,8 +506,8 @@ public sealed class RazerThermalControlDevice : IFixedFanControlDevice
             final is null ? null : Convert(final),
             exchanges)
         {
-            FailedBecauseOf = modesMadeItFail
-                ? [RazerPerformanceReading.Of(result.FinalState!)]
+            ModesAroundTheFailure = readAfterAFailure is not null
+                ? [RazerPerformanceReading.Of(readAfterAFailure)]
                 : [],
             BeforeTheFirstWrite = RazerPerformanceReading.Of(result.InitialState)
         };

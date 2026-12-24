@@ -83,10 +83,10 @@ public sealed record ThermalFanTargetResult(
     public bool FansWereInAuto { get; init; }
 
     /// <summary>
-    /// The reads that made the write fail, because of the modes they found. Empty when it failed
-    /// for another reason.
+    /// The modes that were read before and after a write that failed, whatever made it fail. Empty
+    /// when it worked, or when the laptop did not answer.
     /// </summary>
-    public IReadOnlyList<RazerPerformanceReading> FailedBecauseOf { get; init; } = [];
+    public IReadOnlyList<RazerPerformanceReading> ModesAroundTheFailure { get; init; } = [];
 }
 
 public sealed partial class RazerClient
@@ -264,7 +264,7 @@ public sealed partial class RazerClient
                 "Fan ownership was lost during the target write; firmware reported " +
                 $"{after.Describe()}.") with
             {
-                FailedBecauseOf = Modes(before, after)
+                ModesAroundTheFailure = Modes(before, after)
             };
         }
 
@@ -281,7 +281,7 @@ public sealed partial class RazerClient
                 "The performance mode changed during the target write; firmware reported " +
                 $"{before.Describe()} before and {after.Describe()} after.") with
             {
-                FailedBecauseOf = Modes(before, after)
+                ModesAroundTheFailure = Modes(before, after)
             };
         }
 
@@ -293,7 +293,10 @@ public sealed partial class RazerClient
                 recoveryMode,
                 $"Exact thermal target validation failed: expected {fan1.Value}/{fan2.Value}, " +
                 $"received {fanState.Zone1FirmwareReportedRpm}/" +
-                $"{fanState.Zone2FirmwareReportedRpm}.");
+                $"{fanState.Zone2FirmwareReportedRpm}.") with
+            {
+                ModesAroundTheFailure = Modes(before, after)
+            };
         }
 
         return new ThermalFanTargetResult(
