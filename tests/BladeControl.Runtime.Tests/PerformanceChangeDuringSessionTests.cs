@@ -26,6 +26,9 @@ public abstract class PerformanceChangeDuringSessionCases
     /// </summary>
     private protected const double BetweenTheTwoLadders = 79;
 
+    private const string NotNamedYet = "The driver does not name the higher GPU thermal limits yet";
+    private const string NamesOther = "The driver names other GPU thermal limits in Custom";
+
     private static readonly GpuThermalLimits Balanced = FakeRuntimeTelemetry.BalancedGpuLimits;
     private protected static readonly GpuThermalLimits Silent =
         FakeRuntimeTelemetry.ReferenceGpuLimits;
@@ -944,6 +947,7 @@ public abstract class PerformanceChangeDuringSessionCases
     public async Task ThreeQuickChangesDuringOneSlipDoNotEndTheSession()
     {
         await using Rig rig = await ConfirmedIn(silent: false);
+        List<string> lines = rig.CollectSlipLines();
         rig.Telemetry.WorkDuration = TimeSpan.FromMilliseconds(400);
         rig.Telemetry.GpuThermalLimits = null;
 
@@ -958,6 +962,11 @@ public abstract class PerformanceChangeDuringSessionCases
         Assert.AreEqual(5, rig.Telemetry.QualificationReads);
         Assert.AreEqual(RuntimeState.Running, rig.State);
         rig.AssertStatusNames(Silent);
+        Assert.AreEqual(3, lines.Count, "One line for each.");
+        StringAssert.Contains(lines[0], "(attempt 1 of 3)");
+        StringAssert.Contains(lines[1], "(attempt 2 of 3)");
+        StringAssert.Contains(lines[2], "within five seconds, so the next regular one decides");
+        Assert.IsFalse(lines[2].Contains("attempt", StringComparison.Ordinal), lines[2]);
 
         rig.Telemetry.GpuThermalLimits = Known(silent: false).Limits;
         await rig.RunUntilLooks(6);
@@ -1462,6 +1471,8 @@ public abstract class PerformanceChangeDuringSessionCases
     public async Task AGpuLevelLoweredOutsideAfterASlipKeepsTheLowLimits(string firstLook)
     {
         await using Rig rig = await ConfirmedAtTheLowLimitsOf("Custom Low/Low");
+        List<string> notYet = rig.CollectLines(NotNamedYet);
+        List<string> other = rig.CollectLines(NamesOther);
         rig.ChangeHere("Custom Low/High", firstLook);
         rig.Transport.GpuLevel = RazerGpuPerformanceLevel.Low;
         rig.Telemetry.GpuThermalLimits = Known(silent: true).Limits;
@@ -1473,7 +1484,83 @@ public abstract class PerformanceChangeDuringSessionCases
             rig.AssertStatusNames(Silent);
         }
 
+        Assert.AreEqual(1, notYet.Count, "They are the ones in force, so nothing is other.");
+        Assert.AreEqual(0, other.Count);
         await rig.AssertLimitsInForceAre(Silent);
+    }
+
+    /// <summary>The driver has named the high ones here, so the low ones are other limits.</summary>
+    [TestMethod]
+    public async Task LowLimitsAfterTheDriverNamedTheHighOnesAreToldAsOther()
+    {
+        await using Rig rig = await ConfirmedIn(silent: true);
+        List<string> notYet = rig.CollectLines(NotNamedYet);
+        List<string> other = rig.CollectLines(NamesOther);
+        rig.ChangeOutside(RazerPerformanceMode.Custom, Known(silent: false).Limits);
+        await rig.RunUntilLooks(3);
+        rig.Telemetry.GpuThermalLimits = Known(silent: true).Limits;
+        await rig.RunUntilLooks(4);
+
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        rig.AssertStatusNames(Silent);
+        Assert.AreEqual(1, other.Count);
+        Assert.AreEqual(0, notYet.Count);
+    }
+
+    /// <summary>
+    /// The wait for the high limits belongs to the change that began it. After a later one to
+    /// Silent, a driver that is late raises nothing by naming them once.
+    /// </summary>
+    [TestMethod]
+    [DataRow(true, DisplayName = "Silent chosen in BladeControl")]
+    [DataRow(false, DisplayName = "Silent chosen outside")]
+    public async Task ALaterChangeToSilentEndsTheWaitForTheHighLimits(bool throughRuntime)
+    {
+        await using Rig rig = await ConfirmedAtTheLowLimitsOf("Silent");
+        rig.ChangeHere("Balanced", "slip");
+        await rig.RunFor(1);
+        rig.Change(toSilent: true, throughRuntime, Known(silent: false).Limits);
+        await rig.RunUntilLooks(4);
+
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        rig.AssertStatusNames(Silent);
+        await rig.AssertLimitsInForceAre(Silent);
+    }
+
+    /// <summary>
+    /// Only the very next answer completes the proof. If it names the low limits, the high ones
+    /// have to be named twice, as after any other change.
+    /// </summary>
+    [TestMethod]
+    [DataRow("Balanced")]
+    [DataRow("Custom Low/High")]
+    public async Task AfterASlipAndALowAnswerTheHighLimitsHaveToBeNamedTwice(string to)
+    {
+        await using Rig rig = await ConfirmedAtTheLowLimitsOf("Silent");
+        rig.ChangeHere(to, "slip");
+        rig.Telemetry.GpuThermalLimits = Known(silent: true).Limits;
+        await rig.RunUntilLooks(4);
+        await rig.RunFor(0.5);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        rig.AssertStatusNames(Silent);
+
+        // From here on one regular check every five seconds, and each of them asks the driver.
+        rig.Telemetry.GpuThermalLimits = Known(silent: false).Limits;
+        int asked = rig.Telemetry.QualificationReads + rig.Telemetry.LimitQuestions;
+        await rig.RunFor(5);
+        Assert.AreEqual(
+            asked + 1,
+            rig.Telemetry.QualificationReads + rig.Telemetry.LimitQuestions);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        rig.AssertStatusNames(Silent);
+
+        await rig.RunFor(5);
+        Assert.AreEqual(
+            asked + 2,
+            rig.Telemetry.QualificationReads + rig.Telemetry.LimitQuestions);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        rig.AssertStatusNames(Balanced);
+        await rig.AssertLimitsInForceAre(Balanced);
     }
 
     [TestMethod]
@@ -1843,14 +1930,16 @@ public abstract class PerformanceChangeDuringSessionCases
         }
 
         /// <summary>The event lines about limits that were not established.</summary>
-        internal List<string> CollectSlipLines()
+        internal List<string> CollectSlipLines() =>
+            CollectLines("The session continues and asks again.");
+
+        /// <summary>The event lines from now on that contain this.</summary>
+        internal List<string> CollectLines(string part)
         {
             List<string> lines = [];
             Runtime.EventPublished += published =>
             {
-                if (published.Message.Contains(
-                        "could not be established (attempt",
-                        StringComparison.Ordinal))
+                if (published.Message.Contains(part, StringComparison.Ordinal))
                 {
                     lines.Add(published.Message);
                 }
