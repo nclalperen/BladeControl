@@ -1005,7 +1005,9 @@ internal sealed record Scenario(
             Panel = ApplyFixed,
             PanelLater = MessageTime,
             HasMessage = false,
-            HasGraph = true
+
+            // The sentence about the white marks has its place while Fixed is watched.
+            HasGraph = false
         },
 
         // Every mix that has to share the room above the bottom line, each with a refusal.

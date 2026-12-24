@@ -414,7 +414,8 @@ says when that was.
 A watched Fixed has the state Stopped, but its rows are those of something that runs: "Fixed, watching the
 temperature", "Live", "Healthy", and "Scheduler" without "Last". While heat holds the fans up, "Fan target"
 names that speed, the chip that caused it and the speed that was chosen. Only the session ID stays "Last
-session ID", because it is Dynamic's.
+session ID", because it is Dynamic's. When the last look at the fans speaks against that Fixed, nobody
+knows who controls them, and none of these rows says "Live" or "Healthy".
 
 The rows for the temperature of each chip say "Too warm", in yellow, when the report says no to it only
 because of that. "No" is left for a temperature that could not be read.
@@ -466,7 +467,8 @@ seconds after the panel was opened or the mode was changed.
 
 The last two minutes of both temperatures fill what room is left. When it gets tight the graph goes
 first, then the lines, for which one row of words stands in, and then the space around the dividing
-lines. A message takes the graph's place only if there is no room for both.
+lines. A message takes the graph's place only if there is no room for both. While a watched Fixed is on, the
+sentence about the white marks takes it.
 
 Only one part is open at a time: the Custom levels, the Fixed speed, or Dynamic. The one asked for
 last opens, and the other becomes one line with a button that opens it. The newest result, the

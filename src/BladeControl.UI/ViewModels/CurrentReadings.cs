@@ -115,7 +115,8 @@ internal static class CurrentReadings
             return ("Last known — Runtime Core offline", StatusTone.Muted);
         }
 
-        bool isSession = Observation(connection) == SessionObservationScope.Current;
+        bool isSession = Observation(connection) == SessionObservationScope.Current &&
+            !Display.IsWatchedFixedDoubtful(connection);
         string? age = connection.TelemetryAge is { } value ? $" — {value.TotalSeconds:0} s old" : null;
         if (connection.IsTelemetryStale)
         {
@@ -210,7 +211,9 @@ internal static class CurrentReadings
 
         return connection.IsTelemetryStale
             ? ("Old readings", Display.ReadingsTooOld, StatusTone.Warning)
-            : ("Healthy", health.Reason, tone);
+            : Display.IsWatchedFixedDoubtful(connection)
+                ? ("Not known", "BladeControl can't confirm who controls the fans.", StatusTone.Warning)
+                : ("Healthy", health.Reason, tone);
     }
 
     private static string TargetDetail(RuntimeConnection connection, bool hasTarget)
@@ -299,7 +302,8 @@ internal static class CurrentReadings
     /// </summary>
     /// <remarks>
     /// No time says when a watched Fixed began, so there the age of the look counts: older than three
-    /// of the regular checks (BladeRuntime) is past.
+    /// of the regular checks (BladeRuntime) is past. One that saw the fans in Auto is too: it is from
+    /// before Fixed set them to Manual, or the service is about to end that Fixed.
     /// </remarks>
     public static bool IsWatchdogPast(RuntimeConnection connection)
     {
@@ -308,7 +312,8 @@ internal static class CurrentReadings
             (Observation(connection) != SessionObservationScope.Current ||
                 !connection.ServiceAnswers ||
                 (connection.WasFixedWatched
-                    ? connection.Now - status.LastRazerWatchdogObservedAt > LongestSinceALook
+                    ? status.LastRazerWatchdogState.IsAuto ||
+                        connection.Now - status.LastRazerWatchdogObservedAt > LongestSinceALook
                     : status.LastRazerWatchdogObservedAt < status.StartTimestamp));
     }
 

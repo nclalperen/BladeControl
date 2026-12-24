@@ -205,6 +205,16 @@ public static class Display
             : SessionObservation(connection.IsOnline, connection.RuntimeStateName);
     }
 
+    /// <summary>
+    /// The service watches a Fixed, but the last look at the fans speaks against it. The first line does
+    /// not know who controls them then, so nothing about that Fixed is called live or healthy.
+    /// </summary>
+    public static bool IsWatchedFixedDoubtful(RuntimeConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return connection.WasFixedWatched && InUse.IsFixedDoubtful(connection);
+    }
+
     /// <summary>Whether the Dynamic controls represent a session being acquired or running.</summary>
     /// <remarks>
     /// Starting belongs here so the UI does not offer a second start while ownership acquisition

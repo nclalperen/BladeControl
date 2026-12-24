@@ -917,7 +917,7 @@ internal static partial class LayoutCheck
             .Where(text => text.IsVisible && !Rests(text))
             .Select(text => notOfNow.Aggregate(
                 Plain(text.Text),
-                (words, other) => words.Replace(other, string.Empty, StringComparison.Ordinal)))
+                (words, other) => words.Replace(other, string.Empty, StringComparison.OrdinalIgnoreCase)))
             .Concat(window.Descendants().OfType<Controls.TelemetryChart>()
                 .Where(chart => chart.IsVisible)
                 .Select(chart => Words(VisualTreeHelper.GetDrawing(chart))))
@@ -1152,9 +1152,12 @@ internal static partial class LayoutCheck
             IsCommandInFlight: false,
             RuntimeStateName: "Stopped" or "Running"
         };
-        PerformanceChangeVerdict? change = connection.Status?.PerformanceChange;
+
+        // With readings that are too old nobody can tell, whatever the service said last.
+        bool canTell = connection.Telemetry is not null && !connection.IsTelemetryStale;
+        PerformanceChangeVerdict? change = canTell ? connection.Status?.PerformanceChange : null;
         bool isRefused = modesAreOpen &&
-            (change is not null || HasALoop(connection)) &&
+            (connection.Status?.PerformanceChange is not null || HasALoop(connection)) &&
             change?.Verdict != PerformanceChangeVerdict.AllowedVerdict;
         if (isRefused)
         {

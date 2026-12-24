@@ -261,7 +261,9 @@ public sealed class NewAnswersTests
         }
     }
 
-    /// <summary>The button of every other state is called as before.</summary>
+    /// <summary>
+    /// Every other state names what the app saw on last. That is Fixed after an emergency in Fixed.
+    /// </summary>
     [DataTestMethod]
     [DataRow("Dynamic runs")]
     [DataRow("Dynamic ended in a fault")]
@@ -271,7 +273,8 @@ public sealed class NewAnswersTests
     public async Task AFaultOfDynamicAndAnEmergencyKeepTheNameOfTheButton(string state)
     {
         using Bench bench = await Bench.OpenAsync();
-        if (state.EndsWith("a Fixed may be on", StringComparison.Ordinal))
+        bool wasFixed = state.EndsWith("a Fixed may be on", StringComparison.Ordinal);
+        if (wasFixed)
         {
             await bench.ApplyFixedAsync();
         }
@@ -297,8 +300,8 @@ public sealed class NewAnswersTests
         }
 
         await bench.PollFor(1);
-        Assert.AreEqual(StopDynamic, bench.Shell.FirstLine.StopName);
-        bench.AssertNoTextHas(StopFixed);
+        Assert.AreEqual(wasFixed ? StopFixed : StopDynamic, bench.Shell.FirstLine.StopName);
+        bench.AssertNoTextHas(wasFixed ? StopDynamic : StopFixed);
         if (state == "Dynamic ended in a fault")
         {
             Assert.AreEqual("Press Stop Dynamic first", bench.Shell.Performance.Note);

@@ -65,8 +65,6 @@ public sealed class CurvePictureTests
 
     [DataTestMethod]
     [DataRow("Stopped", "Dynamic's curve. Not in use now.")]
-    [DataRow(
-        "Fixed", "Dynamic's curve is not in use. The fans stay on the flat line until it gets too hot.")]
     [DataRow("Starting", "Dynamic's curve. Dynamic is starting.")]
     [DataRow("Stopping", "Dynamic's curve. Dynamic is stopping.")]
     [DataRow("EmergencyHandoff", "Dynamic's curve. Locked until you restart Windows.")]
@@ -76,11 +74,26 @@ public sealed class CurvePictureTests
         using Bench bench = await Bench.InAsync(state);
         Assert.AreEqual(words, bench.Page.CurveNote);
         AssertNotInUse(bench);
-        Assert.AreEqual(state == "Fixed" ? ((int, int)?)(3500, 3500) : null, bench.Page.Picture?.Fixed);
-        Assert.AreEqual(state == "Fixed" ? "Fixed 3,500 RPM" : null, bench.Page.Picture?.Speed);
+        Assert.IsNull(bench.Page.Picture?.Fixed);
+        Assert.IsNull(bench.Page.Picture?.Speed);
+        Assert.IsNull(bench.Page.Picture?.Why);
+    }
+
+    /// <summary>The curve is not in use then, but the service hands over at the same points.</summary>
+    [TestMethod]
+    public async Task AWatchedFixedHasTheRowsAndAFlatLine()
+    {
+        using Bench bench = await Bench.InAsync("Fixed");
         Assert.AreEqual(
-            state == "Fixed" ? "The same until it gets too hot." : null,
-            bench.Page.Picture?.Why);
+            "Dynamic's curve is not in use. The fans stay on the flat line until it gets too hot.",
+            bench.Page.CurveNote);
+        StringAssert.StartsWith(bench.Page.CpuRow, "CPU: full fans from ");
+        StringAssert.StartsWith(bench.Page.GpuRow, "GPU: full fans from ");
+        Assert.IsFalse(bench.Page.Picture!.IsInUse);
+        Assert.IsNull(bench.Page.Picture.Now);
+        Assert.AreEqual((3500, 3500), bench.Page.Picture.Fixed);
+        Assert.AreEqual("Fixed 3,500 RPM", bench.Page.Picture.Speed);
+        Assert.AreEqual("The same until it gets too hot.", bench.Page.Picture.Why);
     }
 
     [DataTestMethod]

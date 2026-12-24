@@ -501,6 +501,21 @@ public sealed partial class FixedWithHeatTests
             bench.Row("Last watchdog fan mode").Detail);
     }
 
+    /// <summary>The first line does not know who controls the fans then.</summary>
+    [TestMethod]
+    public async Task NothingLooksCalmWhenAFanOfAWatchedFixedIsReadInAuto()
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        SetFans(bench.Client, "Manual", "Auto", 3500, 0);
+        await bench.PollFor(11);
+        DiagnosticItem telemetry = bench.Row("Session telemetry");
+        Assert.AreEqual("Not known", telemetry.Value);
+        Assert.AreEqual("BladeControl can't confirm who controls the fans.", telemetry.Detail);
+        Assert.AreEqual(StatusTone.Warning, telemetry.Tone);
+        Assert.IsFalse(
+            bench.Row("Scheduler health").Value.Contains("Healthy", StringComparison.Ordinal));
+    }
+
     [TestMethod]
     public async Task ASilentServiceVouchesForNothingOfAWatchedFixed()
     {

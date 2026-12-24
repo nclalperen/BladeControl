@@ -1144,7 +1144,8 @@ public sealed class DiagnosticsViewModel : PageViewModel
                 Display.SchedulerHealth(
                     status?.SchedulerHealth,
                     metrics?.SlowCycleCount ?? 0,
-                    currentSession && Connection.ServiceAnswers && !Connection.IsTelemetryStale),
+                    currentSession && Connection.ServiceAnswers && !Connection.IsTelemetryStale &&
+                        !Display.IsWatchedFixedDoubtful(Connection)),
                 null,
                 historicalSession || isSilent
                     ? StatusTone.Muted

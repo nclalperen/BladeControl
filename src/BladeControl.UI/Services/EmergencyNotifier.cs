@@ -8,6 +8,9 @@ namespace BladeControl.UI.Services;
 /// <summary>What the message in the corner of the screen says, in the words of the first line.</summary>
 public sealed record TroubleNotice(string Title, string Text, StatusTone Tone)
 {
+    /// <summary>Windows cuts off a longer title.</summary>
+    private const int LongestTitle = 63;
+
     /// <summary>The notice for the service's current state, or null when there is none.</summary>
     public static TroubleNotice? For(RuntimeConnection connection)
     {
@@ -20,10 +23,15 @@ public sealed record TroubleNotice(string Title, string Text, StatusTone Tone)
         }
 
         // Windows has no room for the whole warning about Fixed, so it gets the first part.
+        // A title that is too long gives its second sentence to the text.
         FirstLineMessage line = FirstLineMessage.For(connection);
+        int first = line.Title.Length > LongestTitle
+            ? line.Title.IndexOf(". ", StringComparison.Ordinal) + 1
+            : 0;
         return new TroubleNotice(
-            line.Title,
+            first > 0 ? line.Title[..first] : line.Title,
             FirstLineMessage.Join(
+                first > 0 ? line.Title[(first + 1)..] : null,
                 line.Detail,
                 line.Action,
                 line.MayFixedBeOn ? FixedMessage.Title(connection) : null),

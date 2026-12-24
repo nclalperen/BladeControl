@@ -330,7 +330,10 @@ public sealed class FirstLineTests
 
     private static bool NamesSomeone(string text)
     {
-        string rest = text.Replace("who controls the fans", string.Empty, StringComparison.Ordinal);
+        // Where a sample of the past comes from says nothing of now.
+        string rest = text
+            .Replace("who controls the fans", string.Empty, StringComparison.Ordinal)
+            .Replace("Latest sample: read while Fixed is on", string.Empty, StringComparison.Ordinal);
         return new[]
         {
             "owns cooling", "controls the fans", "holds a", "Dynamic is running",
