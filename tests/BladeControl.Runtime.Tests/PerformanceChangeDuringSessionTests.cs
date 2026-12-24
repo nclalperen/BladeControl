@@ -546,7 +546,7 @@ public abstract class PerformanceChangeDuringSessionCases
         await rig.RunFor(5.5);
 
         rig.AssertStatusNames(Silent);
-        await rig.AssertLimitsInForceAre(Silent);
+        await rig.AssertLimitsInForceAre(Silent, fromOutside: true);
     }
 
     [TestMethod]
