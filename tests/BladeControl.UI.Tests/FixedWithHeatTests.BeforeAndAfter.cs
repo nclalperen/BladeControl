@@ -399,7 +399,7 @@ public sealed partial class FixedWithHeatTests
             Assert.IsTrue(window.ShowsTakeoverSentence);
             Assert.AreEqual(
                 "If a chip stays at its white mark for about a second, the laptop takes over and fan " +
-                    "control locks.",
+                    "control normally locks.",
                 window.TakeoverSentence);
         }
 

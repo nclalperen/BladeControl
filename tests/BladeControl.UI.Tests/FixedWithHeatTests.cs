@@ -367,7 +367,7 @@ public sealed partial class FixedWithHeatTests
     [DataRow(
         5000, 5000, "Fixed 5,000 RPM.",
         "This is the highest speed. If the laptop still gets too hot, it takes over and fan control " +
-            "locks.")]
+            "normally locks.")]
     public async Task AFixedThatIsOnIsCalm(int fan1, int fan2, string title, string detail)
     {
         using Bench bench = await Bench.InFixedAsync(fan1: fan1, fan2: fan2);
@@ -399,7 +399,8 @@ public sealed partial class FixedWithHeatTests
         "They go back to 3,500 and 5,000 RPM once the laptop is cooler.")]
     [DataRow(
         5000, 5000, FixedProtection.Cpu, "Fixed 5,000 RPM. The laptop got too hot.",
-        "The fans can't run faster. If it gets hotter, the laptop takes over and fan control locks.")]
+        "The fans can't run faster. If it gets hotter, the laptop takes over and fan control normally " +
+            "locks.")]
     public async Task ARaisedFixedIsYellowAndKeepsTheChosenSpeeds(
         int fan1,
         int fan2,
@@ -415,8 +416,17 @@ public sealed partial class FixedWithHeatTests
         {
             await bench.PollFor(seconds);
             bench.AssertLine(StatusTone.Warning, title, detail);
-            bench.AssertHeader("Fixed · raised to 5,000 RPM", StatusTone.Warning);
-            bench.AssertTile("5,000", "RPM, raised by heat", StatusTone.Warning, hasTwo: false);
+
+            // At 5,000 on both fans nothing was raised.
+            bool isRaised = Math.Min(fan1, fan2) < 5000;
+            bench.AssertHeader(
+                isRaised ? "Fixed · raised to 5,000 RPM" : "Fixed · 5,000 RPM",
+                StatusTone.Warning);
+            bench.AssertTile(
+                "5,000",
+                isRaised ? "RPM, raised by heat" : "RPM, asked for",
+                StatusTone.Warning,
+                hasTwo: false);
             bench.AssertChosen(fan1, fan2);
             Assert.AreEqual("5,000 RPM", bench.Shell.FansThermal.EffectiveFanTarget);
             Assert.IsFalse(bench.Small.Fans.HasFixedNotice);
@@ -474,6 +484,19 @@ public sealed partial class FixedWithHeatTests
         string day = bench.Day();
         await bench.LaterAsync(TimeSpan.FromHours(24));
         bench.AssertLine(tone, $"Fixed ended on {day} at {at}. {Laptop}", detail);
+    }
+
+    /// <summary>The sample's event begins as the service's own does (LockExcuse.Describe).</summary>
+    [TestMethod]
+    public async Task TheEventOfAnEndFromOutsideNamesTheModeAndTheLevel()
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        bench.Client.EndFixedBecause(OutsideChange);
+        RuntimeEventBatchDto events =
+            await bench.Client.GetEventsAsync(0, 500, CancellationToken.None);
+        Assert.IsTrue(events.Events.Any(item => item.Message.StartsWith(
+            "The mode or a level was changed outside BladeControl. Fixed ended.",
+            StringComparison.Ordinal)));
     }
 
     /// <summary>The same rows for a Dynamic that ended without a lock. Nothing shows them yet.</summary>
