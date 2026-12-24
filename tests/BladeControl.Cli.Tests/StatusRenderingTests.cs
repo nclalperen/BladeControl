@@ -99,6 +99,7 @@ public sealed class StatusRenderingTests
     [DataTestMethod]
     [DataRow("Heat", "it got too hot three times within 10 minutes")]
     [DataRow("Pause", "BladeControl was interrupted")]
+    [DataRow("OutsideChange", "the mode or a level was changed outside BladeControl")]
     public void WhyFixedEndedIsShown(string because, string shown)
     {
         string report = Render(Status("Stopped") with
@@ -115,20 +116,22 @@ public sealed class StatusRenderingTests
     }
 
     [DataTestMethod]
-    [DataRow("Stopped")]
-    [DataRow("Faulted")]
-    public void WhyDynamicEndedIsShown(string state)
+    [DataRow("Stopped", "Pause", "BladeControl was interrupted")]
+    [DataRow("Faulted", "Pause", "BladeControl was interrupted")]
+    [DataRow("Stopped", "OutsideChange", "the mode or a level was changed outside BladeControl")]
+    [DataRow("Faulted", "OutsideChange", "the mode or a level was changed outside BladeControl")]
+    public void WhyDynamicEndedIsShown(string state, string because, string shown)
     {
         string report = Render(Status(state) with
         {
             FixedProtection = new FixedProtection(false),
             DynamicEnding = new DynamicEnding(
                 DateTimeOffset.UtcNow.AddMinutes(-12),
-                DynamicEnding.Pause)
+                because)
         });
 
         AssertHas(report, $"Dynamic{Environment.NewLine}  Last ended             ");
-        AssertHas(report, "(12 min ago), because BladeControl was interrupted");
+        AssertHas(report, $"(12 min ago), because {shown}");
     }
 
     /// <summary>The user ended it, or the service is too old to say.</summary>
