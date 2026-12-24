@@ -58,8 +58,10 @@ The UI is usable when Runtime Core is absent:
   cadence. Status and provider-only telemetry are refreshed each cycle and events
   approximately every second. Performance/fan state and doctor qualification are read
   after connection or reconnection, after relevant commands, or by an explicit
-  refresh; performance/fan state also when the runtime reports a performance change or a
-  session ends.
+  refresh; performance/fan state also when the runtime reports a performance change, when a
+  session ends, or when one was started elsewhere and the last reading is more than 25 seconds old.
+- Events are fetched in their order, 16 at a time. While older ones are still being fetched during a
+  session, the newest are looked through as well, so that a performance change shows at once.
 - While the small panel or the full window is open on the screen and the runtime is
   Stopped, the UI also looks who has the fans and which mode is on: at once when the window
   opens, then every ten seconds. A look only reads and is kept out of the event log. It is
