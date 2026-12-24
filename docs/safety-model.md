@@ -211,7 +211,7 @@ during a session changes the row:
   fans back to firmware Auto and sets the emergency latch. After a change made through BladeControl, a
   single temperature that is too high or missing in that first discovery is not enough for that: the
   ladder answers heat that lasts. After a change from outside it is enough to end the session, but
-  nothing is locked: see *A change from outside does not lock*.
+  nothing is locked unless it is real heat: see *A change from outside does not lock*.
 - If a discovery finds good temperatures but no limits, the session goes on and asks again with one
   of the next regular checks, which come every five seconds. The two readings behind the limits can
   be one degree apart, and then they match no signature. Such an answer is never used. After a
@@ -246,8 +246,9 @@ during a session changes the row:
   itself nor one wrong answer ends the session
   (`AtEightyDynamicGoesOnUntilTheDriverHasNamedTheLowLimitsTwice`,
   `OneWrongAnswerAtEightyFiveDoesNotEndDynamic`). A GPU that is still too hot for the new limits then
-  ends it by the table, without a lock. If the second discovery after a start or another change finds
-  other limits than the first one in Custom, they take the same two steps.
+  ends it by the table, without a lock unless it is real heat: see *A change from outside does not
+  lock*. If the second discovery after a start or another change finds other limits than the first one
+  in Custom, they take the same two steps.
 
 A session that has just started treats its first reading the same way, since the mode may have been
 changed a moment earlier. Outside Balanced it uses the lower row until a second reading confirms
@@ -663,12 +664,13 @@ of these are true:
 
 1. **Something outside changed the mode or a level.** The session knows of such a change that is not over
    yet, or a read that belongs to the ending shows it: both zones in known modes, and at least one not in
-   the mode of the session, or in Custom another GPU level. Another CPU level alone does not count: it
-   moves no GPU limit, no check notices it, and it may be hours old
-   (`HeatLongAfterAChangeOfTheCpuLevelLocks`). What the fans say does not matter. While it is not certain
-   what a change made in BladeControl has done, nothing counts as one from outside. A press that got no
-   answer to its first read has written nothing and does not stand in the way
-   (`AChangeBeforeAPressWithoutAnAnswerDoesNotLock`).
+   the mode of the session, or in Custom another GPU level. In such a read another CPU level alone does
+   not count: it moves no GPU limit, no check notices it by itself, and it may be hours old
+   (`HeatLongAfterAChangeOfTheCpuLevelLocks`). It does count once BladeControl takes it in: when a press
+   in BladeControl asks for just that level, or when the levels are read because the driver named other
+   limits. What the fans say does not matter. While it is not certain what a change made in BladeControl
+   has done, nothing counts as one from outside. A press that got no answer to its first read has written
+   nothing and does not stand in the way (`AChangeBeforeAPressWithoutAnAnswerDoesNotLock`).
 2. **The ending comes from it.** That is heat in a cycle (`LowerLimitsOfTheNewModeDoNotLock`,
    `ALevelInsideCustomDoesNotLock`), a look at the limits because of the change
    (`TheLookRightAfterTheChangeDoesNotLock`, `ALookThatConfirmsTheChangeDoesNotLock`), a state that could
@@ -694,12 +696,21 @@ If that read fails, nothing shows the change, and it locks
 (`HeatLocksWhenTheFirstReadOfTheHandoverFails`). The handover then puts back the mode that the session
 knew. The event list names the mode that is on afterwards.
 
-If only half of the change falls into a start, or it comes with other speeds or with a fan in Auto,
-Dynamic does not start and Fixed is taken back (`AStartThatTheChangeFallsIntoIsRefused`,
-`AFixedThatTheChangeFallsIntoIsTakenBack`). If the whole change falls into it, the start works. The
-session begins with the mode and the levels from before its first write, so the first regular check finds
-the change, and heat before that does not lock (`HeatAfterAStartThatAWholeChangeFellIntoDoesNotLock`,
-`AStopAfterAStartThatAWholeChangeFellInto`).
+If the read after the writes of a start shows only half of the change, or also other speeds or a fan in
+Auto, Dynamic does not start and Fixed is taken back (`AStartThatTheChangeFallsIntoIsRefused`,
+`AFixedThatTheChangeFallsIntoIsTakenBack`). If the whole change falls into a start, the start is refused
+before its first write, or its writes put the old mode back, or it works. When it works, each read of the
+start is compared with the mode and the levels that the session begins with. If one of them shows another
+mode or another GPU level, the change counts as not over from the beginning, so heat from it does not lock
+(`NoCallOfAStartLetsAChangeLock`, `HeatAfterAStartThatAWholeChangeFellIntoDoesNotLock`). Real heat locks,
+and so does heat after the change is over (`RealHeatAfterAStartThatShowsAChangeLocks`,
+`HeatLongAfterAStartThatShowsAChangeLocks`).
+
+A change before the first read of the mode or the level leaves no read that shows it, so the start is
+simply judged in the new state. If that has lower limits, a GPU too warm for them is refused. If it has
+higher limits and the driver still named the low ones, those count for about ten seconds, and heat in
+that time can lock. A change that is taken back between two reads of the start is not seen either, and
+heat from it can lock.
 
 After a pause the rule of the pause is asked first, and then this one (`ASleepIsAskedFirst`,
 `HeatAfterASleepAndAChangeDoesNotLock`).
