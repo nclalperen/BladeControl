@@ -492,21 +492,23 @@ public static class FixedMessage
         DateTimeOffset now,
         TimeZoneInfo? zone = null)
     {
-        bool isDynamic = who is "Dynamic";
+        string again = who is "Dynamic"
+            ? "Start Dynamic again when you want it."
+            : "Choose Fixed again if you want it.";
         string when = at is { } time ? $" {Display.At(time, now, zone)}" : string.Empty;
         (string detail, StatusTone tone) = because switch
         {
-            FixedProtection.Heat when !isDynamic => (
+            FixedProtection.Heat when who is "Fixed" => (
                 "It got too hot for this speed again and again. Choose a higher speed or Dynamic once " +
                     "it is cooler.",
                 StatusTone.Warning),
             FixedProtection.Pause => (
-                "BladeControl was interrupted, for example by a sleep. " +
-                    (isDynamic ? "Start Dynamic again when you want it." : "Choose Fixed again if you want it."),
+                $"BladeControl was interrupted, for example by a sleep. {again}",
                 StatusTone.Neutral),
+
+            // Not which mode is on now, and not that the laptop was warm: neither is always true.
             "OutsideChange" => (
-                "The mode or a level was changed outside BladeControl on a warm laptop. Nothing is " +
-                    $"locked. {(isDynamic ? "Start Dynamic" : "Choose Fixed")} again once it is cooler.",
+                $"The mode or a level was changed outside BladeControl. Nothing is locked. {again}",
                 StatusTone.Warning),
             _ => ("Nothing is locked. Diagnostics has the reason in its event list.", StatusTone.Warning)
         };

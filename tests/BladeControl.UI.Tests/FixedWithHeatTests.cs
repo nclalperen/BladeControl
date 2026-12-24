@@ -449,8 +449,8 @@ public sealed partial class FixedWithHeatTests
         StatusTone.Neutral)]
     [DataRow(
         OutsideChange,
-        "The mode or a level was changed outside BladeControl on a warm laptop. Nothing is locked. " +
-            "Choose Fixed again once it is cooler.",
+        "The mode or a level was changed outside BladeControl. Nothing is locked. Choose Fixed again " +
+            "if you want it.",
         StatusTone.Warning)]
     [DataRow(
         "SomethingNew",
@@ -474,6 +474,32 @@ public sealed partial class FixedWithHeatTests
         string day = bench.Day();
         await bench.LaterAsync(TimeSpan.FromHours(24));
         bench.AssertLine(tone, $"Fixed ended on {day} at {at}. {Laptop}", detail);
+    }
+
+    /// <summary>The same rows for a Dynamic that ended without a lock. Nothing shows them yet.</summary>
+    [DataTestMethod]
+    [DataRow(
+        FixedProtection.Pause,
+        "BladeControl was interrupted, for example by a sleep. Start Dynamic again when you want it.",
+        StatusTone.Neutral)]
+    [DataRow(
+        OutsideChange,
+        "The mode or a level was changed outside BladeControl. Nothing is locked. Start Dynamic again " +
+            "when you want it.",
+        StatusTone.Warning)]
+    [DataRow(
+        "SomethingNew",
+        "Nothing is locked. Diagnostics has the reason in its event list.",
+        StatusTone.Warning)]
+    public void AnEndOfDynamicHasTheSameRows(string because, string detail, StatusTone tone)
+    {
+        var at = new DateTimeOffset(2026, 12, 23, 23, 40, 0, TimeSpan.Zero);
+        Assert.AreEqual(
+            new CoolingWords($"Dynamic ended at 23:40. {Laptop}", detail, tone),
+            FixedMessage.Ended("Dynamic", because, at, at.AddMinutes(19), TimeZoneInfo.Utc));
+        Assert.AreEqual(
+            $"Dynamic ended on {at:d MMM} at 23:40. {Laptop}",
+            FixedMessage.Ended("Dynamic", because, at, at.AddMinutes(20), TimeZoneInfo.Utc).Title);
     }
 
     [DataTestMethod]
@@ -560,8 +586,13 @@ public sealed partial class FixedWithHeatTests
 
         await bench.PollFor(1);
         bench.Client.RejectCommandsWith = Refusal;
-        await Press(bench.Shell.FansThermal.ApplyFirmwareAutoCommand);
-        bench.AssertMessage($"Firmware was not applied. {words} {Refusal}", StatusTone.Danger);
+        FansThermalViewModel fans = bench.Shell.FansThermal;
+
+        // Once it has ended, Firmware is what is on already.
+        await Press(state == "ended" ? fans.ApplyFixedCommand : fans.ApplyFirmwareAutoCommand);
+        bench.AssertMessage(
+            $"{(state == "ended" ? "Fixed" : "Firmware")} was not applied. {words} {Refusal}",
+            StatusTone.Danger);
     }
 
     /// <summary>

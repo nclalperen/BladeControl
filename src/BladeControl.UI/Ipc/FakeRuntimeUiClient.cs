@@ -673,7 +673,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 FixedProtection.Heat =>
                     "Fixed ended, because it got too hot three times within 10 minutes.",
                 FixedProtection.Pause => "BladeControl was interrupted for 2 min. Fixed ended.",
-                _ => "The mode was changed outside BladeControl on a warm laptop. Fixed ended."
+                _ => "The mode was changed outside BladeControl. Fixed ended."
             };
             _isEndOfFixedOpen = !laptopHasTheFans;
             _ = End(

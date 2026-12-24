@@ -166,7 +166,7 @@ visible rather than being hidden.
   up, and the first line says that the laptop takes over if it gets hotter.
 - **When Fixed ended by itself, the first line says when and why,** and what to do, until the next
   Dynamic, Fixed or Firmware that worked: too hot again and again, an interruption such as a sleep, or a
-  change of the mode outside BladeControl on a warm laptop. It does so only once the fans were read in
+  change of the mode or a level outside BladeControl. It does so only once the fans were read in
   Auto. For any other reason it points to the event list.
 - **A protection that nobody confirms is not promised.** When the service falls silent or is lost while
   a Fixed was on, the first line says that it is not known if anything watches the temperature. In a
