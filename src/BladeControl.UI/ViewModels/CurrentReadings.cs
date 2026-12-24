@@ -115,8 +115,7 @@ internal static class CurrentReadings
             return ("Last known — Runtime Core offline", StatusTone.Muted);
         }
 
-        bool isSession = Observation(connection) == SessionObservationScope.Current &&
-            !Display.IsWatchedFixedDoubtful(connection);
+        bool isSession = Observation(connection) == SessionObservationScope.Current;
         string? age = connection.TelemetryAge is { } value ? $" — {value.TotalSeconds:0} s old" : null;
         if (connection.IsTelemetryStale)
         {
@@ -127,8 +126,10 @@ internal static class CurrentReadings
         }
 
         // A fresh sample without a running session is a monitoring read, not a live session. The
-        // age is still reported because it is true and useful; only the claim changes.
-        return isSession ? ($"Live{age}", StatusTone.Good) : ($"Monitoring{age}", StatusTone.Muted);
+        // age is still reported because it is true and useful; only the claim changes. The same goes for
+        // a watched Fixed that the last look at the fans speaks against.
+        return isSession && !Display.IsWatchedFixedDoubtful(connection)
+            ? ($"Live{age}", StatusTone.Good) : ($"Monitoring{age}", StatusTone.Muted);
     }
 
     private static DiagnosticItem SessionTelemetry(RuntimeConnection connection)

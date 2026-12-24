@@ -416,8 +416,8 @@ public static class FixedMessage
     /// <summary>What comes after the laptop itself had to take over.</summary>
     internal const string Locks = "fan control normally locks";
 
-    private const string SpeedsUp =
-        "If the laptop gets too hot, both fans speed up until it is cooler.";
+    /// <summary>One line in the small panel. That they go back again is said once they are raised.</summary>
+    private const string SpeedsUp = "If the laptop gets too hot, both fans speed up.";
 
     public const string Detail =
         "The fans will not speed up if the laptop gets hot. Its own slowdown and shutdown " +

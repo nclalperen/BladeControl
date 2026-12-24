@@ -388,7 +388,7 @@
                         <Border Height="1" Margin="0,8,0,8" Background="{StaticResource BorderBrush}" />
                         <TextBlock Grid.Row="1" Margin="0,0,0,2" Text="{Binding HistoryTitle}"
                                    Style="{StaticResource SectionTitleTextStyle}" />
-                        <controls:HistoryGraph Grid.Row="2" MinHeight="84"
+                        <controls:HistoryGraph Grid.Row="2" MinHeight="56"
                                                Chart="{Binding History}"
                                                Revision="{Binding History.Revision}"
                                                IsOld="{Binding HasOldReadings}"
