@@ -385,7 +385,7 @@ public sealed class EmergencyLockTests : EmergencyLockCases
 
                 case "other software took the fans":
                     runtime.StartThermalControl();
-                    rig.Hardware.SetMode(RazerPerformanceMode.Custom, RazerFanMode.Auto);
+                    rig.Hardware.SetMode(RazerPerformanceMode.Balanced, RazerFanMode.Auto);
                     await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 12);
                     break;
 

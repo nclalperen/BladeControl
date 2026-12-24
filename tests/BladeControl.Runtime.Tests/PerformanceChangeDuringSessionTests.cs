@@ -124,7 +124,7 @@ public abstract class PerformanceChangeDuringSessionCases
         await rig.RunFor(5.5);
         Assert.AreEqual(RuntimeState.Running, rig.State);
 
-        await rig.AssertLimitsInForceAre(Silent);
+        await rig.AssertLimitsInForceAre(Silent, fromOutside: true);
     }
 
     /// <summary>Higher limits have to be seen twice before the ladder trusts them.</summary>
@@ -136,7 +136,7 @@ public abstract class PerformanceChangeDuringSessionCases
         await rig.RunFor(5.5);
         Assert.AreEqual(RuntimeState.Running, rig.State);
 
-        await rig.AssertLimitsInForceAre(Silent);
+        await rig.AssertLimitsInForceAre(Silent, fromOutside: true);
     }
 
     [TestMethod]
@@ -162,7 +162,7 @@ public abstract class PerformanceChangeDuringSessionCases
         rig.Telemetry.GpuThermalLimits = Silent;
         await rig.RunFor(5.5);
 
-        await rig.AssertLimitsInForceAre(Silent);
+        await rig.AssertLimitsInForceAre(Silent, fromOutside: true);
     }
 
     [TestMethod]
@@ -177,7 +177,7 @@ public abstract class PerformanceChangeDuringSessionCases
         await rig.RunFor(5);
 
         // Balanced, Silent, Balanced: two of three agree, but no two in a row.
-        await rig.AssertLimitsInForceAre(Silent);
+        await rig.AssertLimitsInForceAre(Silent, fromOutside: true);
     }
 
     [TestMethod]
@@ -482,7 +482,7 @@ public abstract class PerformanceChangeDuringSessionCases
 
         Assert.AreEqual(2, rig.Telemetry.QualificationReads);
         rig.AssertStatusNames(Silent);
-        await rig.AssertLimitsInForceAre(Silent);
+        await rig.AssertLimitsInForceAre(Silent, fromOutside: true);
     }
 
     /// <summary>Only a change that was written and read back is known to be in force.</summary>
@@ -665,7 +665,8 @@ public abstract class PerformanceChangeDuringSessionCases
     [TestMethod]
     [DataRow(true, DisplayName = "changed through BladeControl")]
     [DataRow(false, DisplayName = "changed outside")]
-    public async Task UnqualifiedModeHandsBackAndLatches(bool throughRuntime)
+    public async Task UnqualifiedModeHandsBackAndLatchesOnlyAfterAChangeMadeHere(
+        bool throughRuntime)
     {
         await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
         rig.Telemetry.GpuThermalLimits = null;
@@ -680,9 +681,17 @@ public abstract class PerformanceChangeDuringSessionCases
 
         await rig.RunFor(16);
 
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
         rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Auto);
         rig.Telemetry.GpuThermalLimits = Silent;
+        if (!throughRuntime)
+        {
+            rig.AssertEndedByTheChangeFromOutside();
+            rig.Start();
+            Assert.AreEqual(RuntimeState.Running, rig.State);
+            return;
+        }
+
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
         Assert.ThrowsException<RuntimeOwnershipException>(rig.Runtime.StartThermalControl);
     }
 
@@ -696,7 +705,7 @@ public abstract class PerformanceChangeDuringSessionCases
         rig.Telemetry.GpuThermalLimits = null;
         await rig.RunFor(15.5);
 
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
+        rig.AssertEndedByTheChangeFromOutside();
         rig.AssertMachineIs(RazerPerformanceMode.Balanced, RazerFanMode.Auto);
     }
 
@@ -834,7 +843,7 @@ public abstract class PerformanceChangeDuringSessionCases
         await rig.RunUntilLooks(2 + slips);
         Assert.AreEqual(RuntimeState.Running, rig.State);
 
-        await rig.AssertLimitsInForceAre(Silent);
+        await rig.AssertLimitsInForceAre(Silent, fromOutside: !throughRuntime);
     }
 
     /// <summary>At a confirmation the limits in force stay, in the stricter direction too.</summary>
@@ -850,7 +859,7 @@ public abstract class PerformanceChangeDuringSessionCases
         await rig.RunUntilLooks(4);
         Assert.AreEqual(RuntimeState.Running, rig.State);
 
-        await rig.AssertLimitsInForceAre(Silent);
+        await rig.AssertLimitsInForceAre(Silent, fromOutside: true);
     }
 
     /// <summary>
@@ -1199,7 +1208,7 @@ public abstract class PerformanceChangeDuringSessionCases
 
         if (when == "after a change from outside")
         {
-            Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
+            rig.AssertEndedByTheChangeFromOutside();
             return;
         }
 
@@ -1250,9 +1259,13 @@ public abstract class PerformanceChangeDuringSessionCases
         rig.Change(toSilent: false, throughRuntime, limits: null);
         await rig.RunUntilLooks(3);
 
-        Assert.AreEqual(
-            throughRuntime ? RuntimeState.Running : RuntimeState.EmergencyHandoff,
-            rig.State);
+        if (!throughRuntime)
+        {
+            rig.AssertEndedByTheChangeFromOutside();
+            return;
+        }
+
+        Assert.AreEqual(RuntimeState.Running, rig.State);
     }
 
     /// <summary>
@@ -1518,7 +1531,9 @@ public abstract class PerformanceChangeDuringSessionCases
 
         Assert.AreEqual(RuntimeState.Running, rig.State);
         rig.AssertStatusNames(Silent);
-        await rig.AssertLimitsInForceAre(Silent);
+        await rig.AssertLimitsInForceAre(
+            Silent,
+            fromOutside: change != "Balanced here, failed");
     }
 
     /// <summary>An answer that comes without a sound CPU temperature is not the one that counts.</summary>
@@ -1615,7 +1630,7 @@ public abstract class PerformanceChangeDuringSessionCases
 
         Assert.AreEqual(RuntimeState.Running, rig.State);
         rig.AssertStatusNames(Silent);
-        await rig.AssertLimitsInForceAre(Silent);
+        await rig.AssertLimitsInForceAre(Silent, fromOutside: !throughRuntime);
     }
 
     /// <summary>
@@ -1676,7 +1691,7 @@ public abstract class PerformanceChangeDuringSessionCases
         await rig.RunUntilLooks(3);
         Assert.AreEqual(RuntimeState.Running, rig.State);
 
-        await rig.AssertLimitsInForceAre(Silent);
+        await rig.AssertLimitsInForceAre(Silent, fromOutside: !throughRuntime);
     }
 
     /// <summary>
@@ -2084,14 +2099,39 @@ public abstract class PerformanceChangeDuringSessionCases
                 expected.ImmediateEmergencyCelsius),
             Status.GpuLimits);
 
-        internal async Task AssertLimitsInForceAre(GpuThermalLimits expected)
+        /// <param name="fromOutside">
+        /// Whether a change from outside is why they count. Then the end they bring locks nothing.
+        /// </param>
+        internal async Task AssertLimitsInForceAre(
+            GpuThermalLimits expected,
+            bool fromOutside = false)
         {
             Telemetry.FixedGpuTemperature = BetweenTheTwoLadders;
             await RunFor(0.5);
+            if (fromOutside)
+            {
+                Assert.AreEqual(Silent, expected, "Only the lower ones end it at that point.");
+                AssertEndedByTheChangeFromOutside();
+                return;
+            }
+
             Assert.AreEqual(
                 expected == Silent ? RuntimeState.EmergencyHandoff : RuntimeState.Running,
                 State,
                 $"Expected {expected.Describe()} to govern {BetweenTheTwoLadders} C.");
+        }
+
+        /// <summary>Ended, and nothing is locked.</summary>
+        internal void AssertEndedByTheChangeFromOutside()
+        {
+            RuntimeStatus status = Runtime.GetStatus();
+            Assert.AreEqual(RuntimeState.Stopped, status.State, status.EmergencyStatus);
+            Assert.IsNull(status.EmergencyStatus);
+            Assert.AreEqual(
+                "OutsideChange",
+                Kind.IsFixed
+                    ? status.FixedProtection.EndedBecause
+                    : status.DynamicEnding?.EndedBecause);
         }
 
         internal void AssertMachineIs(RazerPerformanceMode mode, RazerFanMode fan)

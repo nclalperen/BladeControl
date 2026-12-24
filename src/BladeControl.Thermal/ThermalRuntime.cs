@@ -71,7 +71,14 @@ public enum ThermalTroubleKind
 public sealed record ThermalTrouble(
     ThermalTroubleKind Kind,
     string Reason,
-    ThermalMachineState? LastRead = null);
+    ThermalMachineState? LastRead = null)
+{
+    /// <summary>
+    /// The reads of the laptop that are the trouble, because of the modes they found. Empty when
+    /// it is something else.
+    /// </summary>
+    public IReadOnlyList<RazerPerformanceReading> Reads { get; init; } = [];
+}
 
 public sealed class ThermalPreflightException : Exception
 {
@@ -308,6 +315,12 @@ public sealed class ThermalRuntimeController
     /// be written.
     /// </remarks>
     public bool HandoverUnconfirmed { get; private set; }
+
+    /// <summary>
+    /// What the last handover read before its first write, or null when there was none or that
+    /// read failed.
+    /// </summary>
+    public RazerPerformanceReading? ReadBeforeTheHandover { get; private set; }
 
     /// <summary>
     /// Whether the last answer of the laptop was both fans in Auto and both zones in one mode.
@@ -549,7 +562,11 @@ public sealed class ThermalRuntimeController
             _entryWroteNothing = !entry.AnyWriteAttempted && !entry.AutoRecoveryAttempted;
             _endedWithFansInAuto = entry.FinalState?.IsAuto == true;
             HandoverUnconfirmed = !_entryWroteNothing && !_endedWithFansInAuto;
-            Found(ThermalTroubleKind.LaptopAnswer, entry.Message, entry.FinalState);
+            Found(
+                ThermalTroubleKind.LaptopAnswer,
+                entry.Message,
+                entry.FinalState,
+                entry.FailedBecauseOf);
             throw new InvalidOperationException(
                 $"Manual baseline entry failed: {entry.Message}");
         }
@@ -631,7 +648,10 @@ public sealed class ThermalRuntimeController
         catch (Exception exception) when (IsRecoverable(exception))
         {
             string threw = $"Fan target operation threw: {exception.Message}";
-            Found(ThermalTroubleKind.LaptopAnswer, threw);
+            Found(
+                ThermalTroubleKind.LaptopAnswer,
+                threw,
+                reads: exception is FanControlStateException state ? [state.Observed] : []);
             EmergencyAutoAndRestore(threw);
             return decision;
         }
@@ -644,7 +664,10 @@ public sealed class ThermalRuntimeController
         if (apply.FansWereInAuto)
         {
             LastOwnershipObservation = apply.Ownership;
-            Found(ThermalTroubleKind.FansInAuto, apply.Message);
+            Found(
+                ThermalTroubleKind.FansInAuto,
+                apply.Message,
+                reads: apply.Ownership is { } found ? [RazerPerformanceReading.Of(found)] : []);
             AbandonAfterOwnershipLoss(apply.Message);
             return decision;
         }
@@ -652,7 +675,7 @@ public sealed class ThermalRuntimeController
         if (!apply.Succeeded)
         {
             string failed = $"Fan target operation failed: {apply.Message}";
-            Found(ThermalTroubleKind.LaptopAnswer, failed);
+            Found(ThermalTroubleKind.LaptopAnswer, failed, reads: apply.FailedBecauseOf);
             _autoAttempted |= apply.AutoRecoveryAttempted;
             if (apply.AutoActive)
             {
@@ -869,6 +892,7 @@ public sealed class ThermalRuntimeController
         HandoverUnconfirmed = true;
         ThermalControlOperationResult auto = _control.ReturnToFirmwareAuto();
         AddProtocolTrace(auto.Exchanges, reason);
+        ReadBeforeTheHandover = auto.BeforeTheFirstWrite;
         FinalState = auto.FinalState;
         HandoverUnconfirmed = FinalState?.IsAuto != true;
         _confirmationTakenBack = false;
@@ -937,8 +961,9 @@ public sealed class ThermalRuntimeController
     private void Found(
         ThermalTroubleKind kind,
         string reason,
-        ThermalMachineState? lastRead = null) =>
-        _troubleFound?.Invoke(new ThermalTrouble(kind, reason, lastRead));
+        ThermalMachineState? lastRead = null,
+        IReadOnlyList<RazerPerformanceReading>? reads = null) =>
+        _troubleFound?.Invoke(new ThermalTrouble(kind, reason, lastRead) { Reads = reads ?? [] });
 
     private static ThermalTroubleKind KindOf(TelemetryHealth health) => health.Kind switch
     {

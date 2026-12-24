@@ -18,7 +18,9 @@ namespace BladeControl.Runtime;
 /// When BladeControl ended Fixed without an emergency, until the next Fixed, Firmware or Dynamic.
 /// Null when the user ended it.
 /// </param>
-/// <param name="EndedBecause"><see cref="Heat"/> or <see cref="Pause"/>, together with it.</param>
+/// <param name="EndedBecause">
+/// <see cref="Heat"/>, <see cref="Pause"/> or <see cref="OutsideChange"/>, together with it.
+/// </param>
 public sealed record FixedProtection(
     bool IsWatching,
     int? ChosenFan1Rpm = null,
@@ -37,4 +39,7 @@ public sealed record FixedProtection(
 
     /// <summary>The laptop slept, or BladeControl was interrupted in another way.</summary>
     public const string Pause = "Pause";
+
+    /// <summary>The mode or a level was changed outside BladeControl.</summary>
+    public const string OutsideChange = "OutsideChange";
 }

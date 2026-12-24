@@ -656,9 +656,13 @@ internal static partial class Program
         output.WriteLine(
             $"  Last ended             {endedAt.ToLocalTime():HH:mm:ss} " +
             $"({FormatAge(DateTimeOffset.UtcNow - endedAt)} ago), because " +
-            (because is FixedProtection.Heat
-                ? "it got too hot three times within 10 minutes"
-                : "BladeControl was interrupted"));
+            because switch
+            {
+                FixedProtection.Heat => "it got too hot three times within 10 minutes",
+                FixedProtection.OutsideChange =>
+                    "the mode or a level was changed outside BladeControl",
+                _ => "BladeControl was interrupted"
+            });
 
     /// <summary>
     /// Renders the scheduler block, which is present only once a session has produced cycles.

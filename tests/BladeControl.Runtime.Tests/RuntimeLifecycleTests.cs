@@ -174,7 +174,7 @@ public sealed class RuntimeLifecycleTests
         await using BladeRuntime runtime = rig.CreateRuntime();
         runtime.StartThermalControl();
         int autoBefore = rig.Hardware.AutoAttempts;
-        rig.Hardware.SetMode(RazerPerformanceMode.Custom, RazerFanMode.Auto);
+        rig.Hardware.SetMode(RazerPerformanceMode.Balanced, RazerFanMode.Auto);
 
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 12);
 

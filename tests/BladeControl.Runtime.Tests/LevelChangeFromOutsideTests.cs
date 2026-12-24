@@ -102,11 +102,11 @@ public abstract class LevelChangeFromOutsideCases
         await rig.Cycles(1);
         if (ends)
         {
-            Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
+            Assert.AreEqual(RuntimeState.Stopped, rig.Runtime.State);
+            Assert.IsNull(rig.Runtime.GetStatus().EmergencyStatus);
             rig.AssertLaptopHasTheFansAt(
                 Low,
                 rightAfterAChangeHere ? RazerCpuPerformanceLevel.Medium : null);
-            Assert.ThrowsException<RuntimeOwnershipException>(rig.Runtime.StartThermalControl);
             return;
         }
 

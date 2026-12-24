@@ -145,6 +145,18 @@ public sealed record ThermalControlOperationResult(
     /// <see cref="Ownership"/> is then what it found.
     /// </summary>
     public bool FansWereInAuto { get; init; }
+
+    /// <summary>
+    /// The reads that made the operation fail, because of the modes they found. Empty when it
+    /// worked or failed for another reason.
+    /// </summary>
+    public IReadOnlyList<RazerPerformanceReading> FailedBecauseOf { get; init; } = [];
+
+    /// <summary>
+    /// What a handover read before its first write, or null when that read failed. What is read
+    /// afterwards shows only what the handover itself has written.
+    /// </summary>
+    public RazerPerformanceReading? BeforeTheFirstWrite { get; init; }
 }
 
 public interface IThermalControlDevice
@@ -269,7 +281,8 @@ public sealed class RazerThermalControlDevice : IFixedFanControlDevice
             result.Exchanges,
             result.OwnershipAfterWrite)
         {
-            FansWereInAuto = result.FansWereInAuto
+            FansWereInAuto = result.FansWereInAuto,
+            FailedBecauseOf = result.FailedBecauseOf
         };
     }
 
@@ -282,6 +295,7 @@ public sealed class RazerThermalControlDevice : IFixedFanControlDevice
     public ThermalControlOperationResult ReturnToFirmwareAuto()
     {
         string refusal;
+        RazerPerformanceReading? refused;
         try
         {
             return ApplyFanProfile(FanControlProfile.Auto);
@@ -292,6 +306,7 @@ public sealed class RazerThermalControlDevice : IFixedFanControlDevice
             not AccessViolationException)
         {
             refusal = exception.Message;
+            refused = (exception as FanControlStateException)?.Observed;
         }
 
         FanControlState? state = _client.TryReadFanControlState();
@@ -304,7 +319,10 @@ public sealed class RazerThermalControlDevice : IFixedFanControlDevice
                 true,
                 "Both zones were already in Auto; nothing was written.",
                 Convert(state),
-                state.InitialExchanges);
+                state.InitialExchanges)
+            {
+                BeforeTheFirstWrite = refused
+            };
         }
 
         FanAutoRecoveryResult recovery =
@@ -322,7 +340,10 @@ public sealed class RazerThermalControlDevice : IFixedFanControlDevice
             recovery.FinalState?.IsKnownAuto == true,
             $"{recovery.Message} The ordinary handover was refused first: {refusal}",
             recovery.FinalState is null ? null : Convert(recovery.FinalState),
-            exchanges);
+            exchanges)
+        {
+            BeforeTheFirstWrite = refused
+        };
     }
 
     public ThermalControlOperationResult RestorePerformance(ThermalMachineState originalState)
@@ -470,6 +491,11 @@ public sealed class RazerThermalControlDevice : IFixedFanControlDevice
                 .Select(operation => operation.Exchange!));
         }
 
+        // Both zones in Manual is what taking the fans looks for afterwards, whatever the mode. If
+        // it failed with that, its reason was another one.
+        bool modesMadeItFail = !result.Succeeded &&
+            result.RequestedProfile.IsFixed &&
+            result.FinalState is { IsManual: false };
         FanControlState? final = result.AutoRecovery?.FinalState ?? result.FinalState;
         return new ThermalControlOperationResult(
             result.Succeeded,
@@ -478,7 +504,13 @@ public sealed class RazerThermalControlDevice : IFixedFanControlDevice
             final?.IsKnownAuto == true,
             result.Verification.Message,
             final is null ? null : Convert(final),
-            exchanges);
+            exchanges)
+        {
+            FailedBecauseOf = modesMadeItFail
+                ? [RazerPerformanceReading.Of(result.FinalState!)]
+                : [],
+            BeforeTheFirstWrite = RazerPerformanceReading.Of(result.InitialState)
+        };
     }
 
     private static ThermalMachineState Convert(FanControlState state) => new(
