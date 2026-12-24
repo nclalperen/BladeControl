@@ -529,6 +529,30 @@ was no key or mouse for a minute. The same trouble is told once, until the servi
 Stopped or Running again. With Do not disturb on, Windows may not show it. To see one without an
 emergency, start the preview with `--design --emergency`, close the panel and wait ten seconds.
 
+## Opening it again
+
+There is one app for each signed-in user. Opening BladeControl while it is open, from the Start menu or
+in any other way, starts no second one. The new start asks the open app to come to the front and ends; it
+reads no settings, asks the service nothing and makes no icon.
+
+- The window that is open comes to the front, also a minimised one. The small panel stays where it was put.
+- With no window open it is the one that `LaunchMode` names.
+- If Windows does not give the window the keyboard, it only lies above the others.
+
+When in doubt BladeControl opens, because it has the Stop button. If the open app does not answer within
+3 seconds, the new one opens beside it. If it is just closing, says no or may not be reached, the new one
+opens at once. No app closes another one. An app that opened beside another takes over once that one is gone.
+
+There can still be two:
+
+- one with administrator rights and one without;
+- two builds, so that the new one opens after an update; the old one stays until **Exit** or signing out;
+- another user, or another session of the same user;
+- the preview with `--design`, which neither asks nor answers.
+
+`Services/OneApp.cs` does this with a named pipe that only the same user with the same rights can use.
+Whoever holds it is the open app.
+
 ## UI settings
 
 UI-only preferences are stored as JSON, file version 4, at:
