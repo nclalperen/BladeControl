@@ -45,6 +45,9 @@ public sealed record RuntimeStatus(
     int RetainedThermalTraceCount,
     IReadOnlyList<RuntimeEvent> RecentEvents)
 {
+    /// <summary>Rare events from before <see cref="RecentEvents"/>, the oldest first.</summary>
+    public IReadOnlyList<RuntimeEvent> OlderRareEvents { get; init; } = [];
+
     /// <summary>
     /// How many performance changes have been attempted, whatever came of them.
     /// </summary>
@@ -978,9 +981,10 @@ public sealed class BladeRuntime : IAsyncDisposable
             lock (_sync)
             {
                 // Some events are added without waiting for the operation gate, so the count and
-                // the list have to come from one moment.
-                (long totalEventCount, IReadOnlyList<RuntimeEvent> recentEvents) =
-                    _events.Snapshot();
+                // the lists have to come from one moment.
+                (long totalEventCount,
+                    IReadOnlyList<RuntimeEvent> recentEvents,
+                    IReadOnlyList<RuntimeEvent> olderRareEvents) = _events.Snapshot();
                 return new RuntimeStatus(
                     _state,
                     _sessionId,
@@ -1013,6 +1017,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                     _controller?.Trace.Count ?? 0,
                     recentEvents)
                 {
+                    OlderRareEvents = olderRareEvents,
                     PerformanceApplyCount = _performanceApplyCount,
                     StateAfterEmergency = _state == RuntimeState.EmergencyHandoff
                         ? _controller?.FinalState

@@ -111,6 +111,15 @@ public sealed record ProtocolExchangeDto(
     string? RequestReportHex = null,
     string? ResponseReportHex = null);
 
+/// <summary>The next events after the client's place.</summary>
+/// <param name="OldestAvailableSequence">
+/// The oldest event after that place, or the newest event when there is none after it.
+/// </param>
+/// <param name="GapDetected">
+/// Events after the client's place are gone, and so is the event at that place. When only the
+/// first is so, the client is at the beginning (0) or its place is an old rare event, and the
+/// numbers after it jump without a word: a client that has only begun reads its way through those.
+/// </param>
 public sealed record RuntimeEventBatchDto(
     RuntimeStatusDto Status,
     IReadOnlyList<RuntimeEventDto> Events,
@@ -201,12 +210,19 @@ internal static class RuntimeIpcDtoMapper
         long afterSequence,
         int maximumEvents)
     {
-        RuntimeEvent[] retained = status.RecentEvents.OrderBy(item => item.Sequence).ToArray();
-        long oldest = retained.Length == 0 ? 0 : retained[0].Sequence;
+        RuntimeEvent[] retained = [.. status.OlderRareEvents, .. status.RecentEvents];
+        RuntimeEvent[] older = After(status.OlderRareEvents);
+        RuntimeEvent[] recent = After(status.RecentEvents);
+
+        // Never both in one answer: a client that has only begun would stand among the oldest of
+        // the recent events, which are the next to go, and would be told about a gap.
+        RuntimeEvent[] next = older.Length > 0 ? older : recent;
         long latest = retained.Length == 0 ? 0 : retained[^1].Sequence;
-        bool gap = afterSequence > 0 && oldest > afterSequence + 1;
-        RuntimeEventDto[] events = retained
-            .Where(item => item.Sequence > afterSequence)
+        long oldest = next.Length == 0 ? latest : next[0].Sequence;
+        bool eventsAreGone = latest - afterSequence > older.Length + recent.Length;
+        bool gap = afterSequence > 0 && eventsAreGone &&
+            !retained.Any(item => item.Sequence == afterSequence);
+        RuntimeEventDto[] events = next
             .Take(maximumEvents)
             .Select(item => ToDto(item, includeProtocolHex: true))
             .ToArray();
@@ -216,6 +232,9 @@ internal static class RuntimeIpcDtoMapper
             oldest,
             latest,
             gap);
+
+        RuntimeEvent[] After(IReadOnlyList<RuntimeEvent> list) =>
+            list.Where(item => item.Sequence > afterSequence).ToArray();
     }
 
     private static RuntimeStatusDto ToDto(RuntimeStatus status, bool includeEvents) => new(

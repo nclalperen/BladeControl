@@ -19,6 +19,18 @@ fail-closed client-computer check that rejects remote named-pipe connections. Th
 network/HTTP listener and no raw HID, packet, PawnIO, NVML, file-command,
 shell, or arbitrary execution operation.
 
+The service keeps its newest 2,048 events, whatever they are. When one of them has to make room and
+is rare, it goes into a second list, which holds the newest 256 of each rare kind. So a rare event
+goes only when 256 newer ones of its own kind have left the newest 2,048 as well. Six kinds are
+routine, because they can come many times a minute while a control loop runs: `TelemetrySample`,
+`ThermalDecision`, `FanTargetChanged`, `RazerWatchdogCheck`, `ProtocolExchange`, and
+`SchedulerOverrun`. Every other kind is rare, for example a sleep, a start, or confirmed limits. An
+event's number is its place among all events since the service started. No number is missing among
+the newest 2,048; before them there are only rare events. A client gets those first, in answers of
+their own. `GapDetected` is true when events after the client's place are gone and the event at
+that place is gone too. A client that asks from the beginning (0) is never told about a gap. Both
+lists are only in memory and end with the service.
+
 ## Development console host
 
 ```powershell
