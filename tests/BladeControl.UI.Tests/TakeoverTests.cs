@@ -45,8 +45,16 @@ public sealed class TakeoverTests
     {
         using Bench bench = await Bench.InAsync(state);
         AssertLine(bench.Panel.CpuLine, "slows down at 100", 100, null);
-        AssertLine(bench.Panel.GpuLine, NotKnown, null, null);
-        Assert.AreEqual($"CPU slows down at 100 · {NotKnown}", bench.Panel.LimitsText);
+        if (state == "firmware")
+        {
+            AssertLine(bench.Panel.GpuLine, NotKnown, null, null);
+            Assert.AreEqual($"CPU slows down at 100 · {NotKnown}", bench.Panel.LimitsText);
+        }
+        else
+        {
+            // They come with every status while the service watches a Fixed.
+            AssertLine(bench.Panel.GpuLine, "slows down at 89", 89, null);
+        }
 
         await bench.PollFor(12);
         AssertLine(bench.Panel.CpuLine, "slows down at 100", 100, null);

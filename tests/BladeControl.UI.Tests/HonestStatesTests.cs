@@ -877,7 +877,8 @@ public sealed partial class HonestStatesTests
                 case "reading":
                     // Dynamic has just stopped, and nobody has looked at the fans since.
                     await bench.Client.StopThermalControlAsync(CancellationToken.None);
-                    bench.Shell.Connection.AcceptCommandStatus(bench.Client.Status);
+                    bench.Shell.Connection.AcceptCommandStatus(
+                        bench.Client.Complete(bench.Client.Status));
                     break;
             }
 

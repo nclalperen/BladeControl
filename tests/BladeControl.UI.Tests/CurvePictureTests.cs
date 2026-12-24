@@ -65,7 +65,8 @@ public sealed class CurvePictureTests
 
     [DataTestMethod]
     [DataRow("Stopped", "Dynamic's curve. Not in use now.")]
-    [DataRow("Fixed", "Dynamic's curve is not in use. The fans stay on the flat line.")]
+    [DataRow(
+        "Fixed", "Dynamic's curve is not in use. The fans stay on the flat line until it gets too hot.")]
     [DataRow("Starting", "Dynamic's curve. Dynamic is starting.")]
     [DataRow("Stopping", "Dynamic's curve. Dynamic is stopping.")]
     [DataRow("EmergencyHandoff", "Dynamic's curve. Locked until you restart Windows.")]
@@ -78,7 +79,7 @@ public sealed class CurvePictureTests
         Assert.AreEqual(state == "Fixed" ? ((int, int)?)(3500, 3500) : null, bench.Page.Picture?.Fixed);
         Assert.AreEqual(state == "Fixed" ? "Fixed 3,500 RPM" : null, bench.Page.Picture?.Speed);
         Assert.AreEqual(
-            state == "Fixed" ? "The same at every temperature." : null,
+            state == "Fixed" ? "The same until it gets too hot." : null,
             bench.Page.Picture?.Why);
     }
 

@@ -600,7 +600,8 @@ public sealed partial class WpfViewSmokeTests
 
     private static void AssertWarningsAreInTheWindows()
     {
-        var fake = new FakeRuntimeUiClient();
+        // The longest warnings about Fixed are the ones with an older service.
+        var fake = new FakeRuntimeUiClient { IsOldService = true };
         var connection = new RuntimeConnection(fake, new ImmediateUiDispatcher());
         connection.SetWindowOnScreen(true);
         Poll();

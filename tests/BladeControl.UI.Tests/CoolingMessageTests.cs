@@ -230,11 +230,11 @@ public sealed class CoolingMessageTests
     }
 
     [TestMethod]
-    public async Task FixedSaysItIgnoresHeatWhereverItIsChosenOrInForce()
+    public async Task WithAnOlderServiceFixedSaysItIgnoresHeatWhereverItIsChosenOrInForce()
     {
         const string protection = "Its own slowdown and shutdown protection still works.";
 
-        using (ShellViewModel firmware = await OpenAsync(new FakeRuntimeUiClient()))
+        using (ShellViewModel firmware = await OpenAsync(new FakeRuntimeUiClient { IsOldService = true }))
         {
             Assert.IsFalse(firmware.FansThermal.HasFixedNotice);
             Assert.IsNull(FixedPartOf(firmware));
@@ -250,7 +250,9 @@ public sealed class CoolingMessageTests
             Assert.IsNull(FixedPartOf(firmware));
         }
 
-        using ShellViewModel shell = await OpenAsync(Fixed(3500, 3500));
+        FakeRuntimeUiClient older = Fixed(3500, 3500);
+        older.IsOldService = true;
+        using ShellViewModel shell = await OpenAsync(older);
         shell.FansThermal.Mode = CoolingMode.DynamicCurve;
         Assert.IsFalse(shell.FansThermal.HasFixedNotice, "In force, the first line says it.");
         Assert.AreEqual(

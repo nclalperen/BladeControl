@@ -108,14 +108,14 @@ public sealed class FirstLineTests
     [DataRow(
         "lost after fixed", Lost + " " + MayFixedBeOn, "Reconnect", "Service lost",
         StatusTone.Danger)]
-    public async Task EachStateHasItsWordsAndItsButton(
+    public async Task WithAnOlderServiceEachStateHasItsWordsAndItsButton(
         string state,
         string words,
         string button,
         string? sign,
         StatusTone tone)
     {
-        using Bench bench = await Bench.InAsync(state);
+        using Bench bench = await Bench.InAsync(state, isOldService: true);
         FirstLineViewModel line = bench.Shell.FirstLine;
 
         Assert.AreEqual(words, line.Message.FullText);
@@ -134,9 +134,9 @@ public sealed class FirstLineTests
     }
 
     [TestMethod]
-    public async Task AConfirmedFixedKeepsItsWarning()
+    public async Task WithAnOlderServiceAConfirmedFixedKeepsItsWarning()
     {
-        using Bench bench = await Bench.InAsync("fixed");
+        using Bench bench = await Bench.InAsync("fixed", isOldService: true);
 
         Assert.AreEqual(
             $"Fixed {Display.Rpm(3500)}. Not watching temperature. {IgnoresHeat}",
@@ -149,8 +149,10 @@ public sealed class FirstLineTests
     /// Every state with every way the fans can be read, fresh and too old, with a service that
     /// answers and one that hangs. Someone is named only when the ticks name the same one.
     /// </summary>
-    [TestMethod]
-    public async Task NobodyIsNamedWhoIsNotConfirmed()
+    [DataTestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task NobodyIsNamedWhoIsNotConfirmed(bool isOldService)
     {
         foreach (string state in new[]
         {
@@ -164,6 +166,7 @@ public sealed class FirstLineTests
                     foreach (string trouble in new[] { "", "old look", "no answer", "offline" })
                     {
                         using var bench = new Bench();
+                        bench.Client.IsOldService = isOldService;
                         string[] fan = fans.Split(' ');
                         Set(bench.Client, "Stopped", null, 0, "Auto", "Auto");
                         await bench.PollFor(1);
@@ -191,7 +194,10 @@ public sealed class FirstLineTests
                             where);
                         if (bench.Shell.Connection.MayFixedBeOn)
                         {
-                            StringAssert.Contains(words, IgnoresHeat, where);
+                            Assert.AreEqual(
+                                !bench.Shell.Connection.WasFixedWatched,
+                                words.Contains(IgnoresHeat, StringComparison.Ordinal),
+                                where);
                         }
                     }
                 }
@@ -203,8 +209,10 @@ public sealed class FirstLineTests
     /// While the line says that nobody knows who has the fans, no other text in either window may
     /// name someone, or show a fan target as the one in force.
     /// </summary>
-    [TestMethod]
-    public async Task NothingElseNamesSomeoneWhileTheLineDoesNot()
+    [DataTestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task NothingElseNamesSomeoneWhileTheLineDoesNot(bool isOldService)
     {
         var wrong = new SortedSet<string>(StringComparer.Ordinal);
         int looked = 0;
@@ -220,6 +228,7 @@ public sealed class FirstLineTests
                 foreach (string trouble in new[] { "", "old look", "failed look", "no answer" })
                 {
                     using var bench = new Bench();
+                    bench.Client.IsOldService = isOldService;
                     string[] fan = fans.Split(' ');
                     Set(bench.Client, "Stopped", null, 0, "Auto", "Auto");
                     await bench.PollFor(1);
@@ -326,7 +335,7 @@ public sealed class FirstLineTests
         {
             "owns cooling", "controls the fans", "holds a", "Dynamic is running",
             "Dynamic is already running", "Dynamic · ", "Fixed · ", "dynamic target", "Fixed is on",
-            "the laptop decides", "RPM, asked for",
+            "the laptop decides", "RPM, asked for", "raised the fans", "raised to", "raised by heat",
             3500.ToString("N0", CultureInfo.CurrentCulture)
         }.Any(name => rest.Contains(name, StringComparison.OrdinalIgnoreCase));
     }
@@ -390,7 +399,8 @@ public sealed class FirstLineTests
 
         // Dynamic has just stopped, and nobody has looked at the fans since.
         Set(bench.Client, "Stopped", null, 0, "Auto", "Auto");
-        bench.Shell.Connection.AcceptCommandStatus(bench.Client.Status);
+        bench.Shell.Connection.AcceptCommandStatus(
+            bench.Client.Complete(bench.Client.Status));
         Assert.AreEqual(reading, bench.Shell.FirstLine.Message.FullText);
         await bench.PollFor(0.5);
         Assert.AreEqual(Laptop, bench.Shell.FirstLine.Message.FullText);
@@ -398,7 +408,8 @@ public sealed class FirstLineTests
         // Open again after an hour: the old answer counts for nothing, and a new one is due.
         bench.Shell.Connection.SetWindowOnScreen(false);
         bench.Advance(3600);
-        bench.Shell.Connection.AcceptCommandStatus(bench.Client.Status);
+        bench.Shell.Connection.AcceptCommandStatus(
+            bench.Client.Complete(bench.Client.Status));
         Assert.AreEqual(NotRead, FirstLineMessage.For(bench.Shell.Connection).FullText);
         bench.Shell.Connection.SetWindowOnScreen(true);
         Assert.AreEqual(reading, bench.Shell.FirstLine.Message.FullText);
@@ -407,12 +418,13 @@ public sealed class FirstLineTests
     }
 
     [TestMethod]
-    public async Task AFixedKeepsItsWordsUntilTheFansWereRead()
+    public async Task WithAnOlderServiceAFixedKeepsItsWordsUntilTheFansWereRead()
     {
-        using Bench bench = await Bench.InAsync("fixed");
+        using Bench bench = await Bench.InAsync("fixed", isOldService: true);
         bench.Shell.Connection.SetWindowOnScreen(false);
         bench.Advance(3600);
-        bench.Shell.Connection.AcceptCommandStatus(bench.Client.Status);
+        bench.Shell.Connection.AcceptCommandStatus(
+            bench.Client.Complete(bench.Client.Status));
         bench.Shell.Connection.SetWindowOnScreen(true);
 
         StringAssert.StartsWith(
@@ -510,7 +522,7 @@ public sealed class FirstLineTests
     [DataRow("lost after an emergency")]
     public async Task WhatIsSpokenAndWhatWindowsShowsAreTheWordsOfTheLine(string state)
     {
-        using Bench bench = await Bench.InAsync(state);
+        using Bench bench = await Bench.InAsync(state, isOldService: state == "fault after fixed");
         string words = bench.Shell.FirstLine.Message.FullText;
         Assert.AreEqual(words, bench.Shell.EmergencyAnnouncement);
         Assert.AreEqual(words, bench.Compact.EmergencyAnnouncement);
@@ -609,9 +621,10 @@ public sealed class FirstLineTests
 
         internal bool OldReadings { get; set; }
 
-        internal static async Task<Bench> InAsync(string state)
+        internal static async Task<Bench> InAsync(string state, bool isOldService = false)
         {
             var bench = new Bench();
+            bench.Client.IsOldService = isOldService;
             string[] parts = state.Split(", ");
             switch (parts[0])
             {

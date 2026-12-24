@@ -94,18 +94,22 @@ public sealed class InUseTests
     [DataRow(0, "Manual", "Manual")]
     [DataRow(3500, "Auto", "Manual")]
     [DataRow(3500, "Manual", "Auto")]
-    public async Task AFixedThatIsNotConfirmedKeepsAWarningThatClaimsNothing(
+    public async Task WithAnOlderServiceAFixedThatIsNotConfirmedKeepsAWarningThatClaimsNothing(
         int speed,
         string fan1,
         string fan2)
     {
         using Bench bench = await Bench.OpenAsync(client =>
-            Set(client, "Stopped", "Fan/Fixed", speed, fan1, fan2));
+        {
+            client.IsOldService = true;
+            Set(client, "Stopped", "Fan/Fixed", speed, fan1, fan2);
+        });
 
         bench.AssertFixedWarning(FixedInDoubt);
         Assert.IsNull(CurrentStateMessage.Cooling(bench.Shell.Connection));
     }
 
+    /// <summary>Not a Fixed that the service watches: there its word is enough.</summary>
     [DataTestMethod]
     [DataRow(null, 0)]
     [DataRow("Fan/Fixed", 3500)]
@@ -113,7 +117,10 @@ public sealed class InUseTests
     {
         string fan = profile is null ? "Auto" : "Manual";
         using Bench bench = await Bench.OpenAsync(client =>
-            Set(client, "Stopped", profile, speed, fan, fan));
+        {
+            client.IsOldService = true;
+            Set(client, "Stopped", profile, speed, fan, fan);
+        });
         Assert.IsNotNull(bench.CoolingInUse());
         Assert.AreEqual("Balanced", bench.ModeInUse());
 
@@ -185,7 +192,7 @@ public sealed class InUseTests
 
         Assert.AreEqual("Fixed", bench.CoolingInUse());
         Assert.AreEqual("Dynamic", bench.CoolingChosen());
-        bench.AssertFixedWarning($"Fixed {Display.Rpm(3500)}. Not watching temperature.");
+        Assert.AreEqual($"Fixed {Display.Rpm(3500)}.", bench.Shell.FirstLine.Title);
     }
 
     [TestMethod]
@@ -509,9 +516,13 @@ public sealed class InUseTests
     [DataTestMethod]
     [DataRow("fault")]
     [DataRow("offline")]
-    public async Task AFixedThatWasOnKeepsItsWarningWhenNobodyCanSay(string trouble)
+    public async Task WithAnOlderServiceAFixedThatWasOnKeepsItsWarningWhenNobodyCanSay(string trouble)
     {
-        using Bench bench = await Bench.OpenAsync(client => SetCooling(client, "Fixed"));
+        using Bench bench = await Bench.OpenAsync(client =>
+        {
+            client.IsOldService = true;
+            SetCooling(client, "Fixed");
+        });
         if (trouble == "offline")
         {
             bench.Client.IsOnline = false;
