@@ -354,7 +354,13 @@ Diagnostics is a read-only health and provenance surface with these groups:
   duration.
 
 Runtime events are consumed with a sequence cursor, shown newest first, filterable by
-kind, and bounded to 500 entries in the UI. Cursor gaps and runtime restarts are indicated;
+kind, and bounded to 500 entries in the UI. When the list is full, the oldest event of the kind
+that has the most goes first. So the routine events of Dynamic make room, and a sleep, a fault or a
+changed mode stays far longer. The last 30 seconds of the routine events are kept whole too, unless
+they alone would fill the list. Each line has its day before its time, because it can stay for days;
+the copied text has the whole date with the year. Both are the local ones. The
+list, and so the copied text, can also say when the laptop slept and when its screen was on or off
+(`PowerNotice`). Cursor gaps and runtime restarts are indicated;
 structured decision, watchdog, exchange, timing, result, and session detail can be
 expanded. No event has the good color, not even one the service reports as a success: a look that found
 no GPU limits is reported that way too. **Refresh diagnostics** explicitly runs fresh provider qualification and the

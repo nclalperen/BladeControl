@@ -63,12 +63,15 @@ public sealed class RuntimeEventViewModel : ObservableObject
 {
     private bool _isExpanded;
 
-    public RuntimeEventViewModel(RuntimeEventDto item)
+    /// <param name="zone">The one of this computer when none is given.</param>
+    public RuntimeEventViewModel(RuntimeEventDto item, TimeZoneInfo? zone = null)
     {
         ArgumentNullException.ThrowIfNull(item);
         Kind = item.Kind;
         Sequence = item.Sequence;
-        Timestamp = Display.EventTimestamp(item.Timestamp);
+        Time = item.Timestamp;
+        Timestamp = Display.EventTimestamp(item.Timestamp, zone);
+        WholeTimestamp = Display.WholeEventTimestamp(item.Timestamp, zone);
         Message = item.Message;
         Detail = BuildDetail(item);
         Tone = EventTone(item);
@@ -78,7 +81,13 @@ public sealed class RuntimeEventViewModel : ObservableObject
 
     public long Sequence { get; }
 
+    public DateTimeOffset Time { get; }
+
+    /// <summary>The day and the time in words.</summary>
     public string Timestamp { get; }
+
+    /// <summary>The date and the time in the copied text.</summary>
+    public string WholeTimestamp { get; }
 
     public string Message { get; }
 
@@ -86,7 +95,10 @@ public sealed class RuntimeEventViewModel : ObservableObject
 
     public bool HasDetail => !string.IsNullOrEmpty(Detail);
 
-    public override string ToString() => $"{Timestamp}, {Kind}. {Message}";
+    /// <summary>The line for a screen reader.</summary>
+    public string Spoken => $"{Timestamp}, {Kind}. {Message}";
+
+    public override string ToString() => Spoken;
 
     public bool IsExpanded
     {
@@ -217,6 +229,22 @@ public sealed class RuntimeEventViewModel : ObservableObject
 public sealed class DiagnosticsViewModel : PageViewModel
 {
     public const int MaximumRetainedEvents = 500;
+
+    /// <summary>So much of what Dynamic wrote last is never given up for other lines.</summary>
+    private static readonly TimeSpan CompleteRoutine = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// What the service writes again and again while Dynamic runs. A kind that is missing here is
+    /// treated by its number like all others.
+    /// </summary>
+    private static readonly HashSet<string> RoutineKinds = new(StringComparer.Ordinal)
+    {
+        nameof(RuntimeEventKind.TelemetrySample),
+        nameof(RuntimeEventKind.ThermalDecision),
+        nameof(RuntimeEventKind.FanTargetChanged),
+        nameof(RuntimeEventKind.RazerWatchdogCheck),
+        nameof(RuntimeEventKind.ProtocolExchange)
+    };
 
     private readonly Action<string>? _copyToClipboard;
     private readonly AppVersion _appVersion;
@@ -386,13 +414,72 @@ public sealed class DiagnosticsViewModel : PageViewModel
             }
         }
 
-        while (_events.Count > MaximumRetainedEvents)
-        {
-            _events.RemoveAt(_events.Count - 1);
-        }
-
+        MakeRoom();
         ApplyFilter();
         Raise(nameof(EventSummary));
+    }
+
+    /// <summary>
+    /// Takes the oldest event of the kind that has the most, until the list is short enough.
+    /// </summary>
+    /// <remarks>
+    /// Dynamic writes several events a second. If the oldest of all went, a sleep or a fault would
+    /// be gone after two minutes.
+    /// </remarks>
+    private void MakeRoom()
+    {
+        int tooMany = _events.Count - MaximumRetainedEvents;
+        if (tooMany <= 0)
+        {
+            return;
+        }
+
+        HashSet<RuntimeEventViewModel> complete = NewestRoutine();
+        Queue<RuntimeEventViewModel>[] kinds =
+        [
+            .. _events
+                .Where(item => !complete.Contains(item))
+                .Reverse()
+                .GroupBy(item => item.Kind, StringComparer.Ordinal)
+                .Select(kind => new Queue<RuntimeEventViewModel>(kind))
+        ];
+        Dictionary<string, int> counts = _events
+            .GroupBy(item => item.Kind, StringComparer.Ordinal)
+            .ToDictionary(kind => kind.Key, kind => kind.Count(), StringComparer.Ordinal);
+        var leaving = new HashSet<RuntimeEventViewModel>();
+        while (leaving.Count < tooMany)
+        {
+            RuntimeEventViewModel oldest = kinds
+                .Where(kind => kind.Count > 0)
+                .MaxBy(kind => counts[kind.Peek().Kind])!
+                .Dequeue();
+            counts[oldest.Kind]--;
+            leaving.Add(oldest);
+        }
+
+        for (int index = _events.Count - 1; index >= 0; index--)
+        {
+            if (leaving.Contains(_events[index]))
+            {
+                _events.RemoveAt(index);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The routine events of the last seconds in which there were any; none if they alone would
+    /// fill the list.
+    /// </summary>
+    private HashSet<RuntimeEventViewModel> NewestRoutine()
+    {
+        RuntimeEventViewModel[] routine = [.. _events.Where(item => RoutineKinds.Contains(item.Kind))];
+
+        // Either way, because the clock can have been set back in between.
+        HashSet<RuntimeEventViewModel> newest =
+        [
+            .. routine.Where(item => (routine[0].Time - item.Time).Duration() <= CompleteRoutine)
+        ];
+        return newest.Count < MaximumRetainedEvents ? newest : [];
     }
 
     /// <summary>A service that is only starting is not called offline.</summary>
@@ -447,7 +534,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
         foreach (RuntimeEventViewModel item in _events)
         {
             builder.AppendLine(CultureInfo.CurrentCulture,
-                $"  {item.Timestamp} #{item.Sequence} {item.Kind}: {item.Message}");
+                $"  {item.WholeTimestamp} #{item.Sequence} {item.Kind}: {item.Message}");
         }
 
         return versions + _publicText.Clean(builder.ToString());

@@ -309,6 +309,17 @@ public static class Display
     public static string FirmwareFanValue(int rpm) =>
         rpm <= 0 ? Unavailable : rpm.ToString("N0", CultureInfo.CurrentCulture);
 
-    public static string EventTimestamp(DateTimeOffset value) =>
-        value.ToLocalTime().ToString("HH:mm:ss.fff", CultureInfo.CurrentCulture);
+    /// <summary>
+    /// Always with the day: an event can stay in the list for days, and "today" is over at midnight
+    /// while the list is open.
+    /// </summary>
+    public static string EventTimestamp(DateTimeOffset value, TimeZoneInfo? zone = null) =>
+        LocalTime(value, zone).ToString("d MMM, HH:mm:ss.fff", CultureInfo.CurrentCulture);
+
+    /// <summary>With the year, for the copied text, which can be read much later.</summary>
+    public static string WholeEventTimestamp(DateTimeOffset value, TimeZoneInfo? zone = null) =>
+        LocalTime(value, zone).ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.CurrentCulture);
+
+    private static DateTimeOffset LocalTime(DateTimeOffset value, TimeZoneInfo? zone) =>
+        TimeZoneInfo.ConvertTime(value, zone ?? TimeZoneInfo.Local);
 }
