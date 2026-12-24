@@ -184,6 +184,9 @@ public static class ValidatedGpuThermalSignatures
         return limits;
     }
 
+    /// <summary>Not worked out yet: always null.</summary>
+    public static GpuThermalLimits? HighestFor(string? deviceName) => null;
+
     /// <summary>
     /// Confirms that a derived limit set matches a signature whose T.Limit interpretation has
     /// been validated.
