@@ -937,6 +937,78 @@ public sealed partial class AfterSleepTests
             "BladeControl was interrupted for ");
     }
 
+    /// <summary>
+    /// The service started anew while the app was reading its event list. The lines of the old one say
+    /// nothing about the new one's, so a change in the new list is still found.
+    /// </summary>
+    [TestMethod]
+    public async Task LinesFromBeforeANewStartOfTheServiceHideNoneOfItsLines()
+    {
+        List<RuntimeEventDto> lines = [Line(50)];
+        var client = new ScriptedRuntimeUiClient
+        {
+            Status = Running(50),
+            Performance = InMode("Balanced")
+        };
+        using var connection = new RuntimeConnection(client, new ImmediateUiDispatcher());
+        bool breaks = true;
+        client.Events = after =>
+        {
+            var answer = new RuntimeEventBatchDto(
+                client.Status,
+                [.. lines.Where(line => line.Sequence > after)],
+                lines[0].Sequence,
+                lines[^1].Sequence,
+                false);
+            if (breaks)
+            {
+                // A command finds out first that the connection is gone.
+                breaks = false;
+                _ = connection.ExecuteAsync((_, _) => throw new RuntimeUiException(
+                    RuntimeUiFailureKind.Transport,
+                    "The pipe is gone.")).GetAwaiter().GetResult();
+            }
+
+            return answer;
+        };
+        await PollAsync(2);
+        Assert.IsFalse(breaks);
+        Assert.IsFalse(connection.IsOnline);
+
+        // The new one has fewer lines.
+        lines = [Line(1)];
+        client.Status = Running(1);
+        await PollAsync(2);
+        Assert.IsTrue(connection.IsOnline);
+        Assert.AreEqual("Balanced", connection.PerformanceInSession?.Mode.Zone1PerformanceMode);
+
+        lines.Add(Line(12));
+        client.Status = client.Status with { TotalEventCount = 12 };
+        client.Performance = InMode("Silent");
+        await PollAsync(6);
+        Assert.AreEqual("Silent", connection.PerformanceInSession?.Mode.Zone1PerformanceMode);
+
+        async Task PollAsync(int times)
+        {
+            for (int poll = 0; poll < times; poll++)
+            {
+                await connection.PollOnceAsync(CancellationToken.None);
+            }
+        }
+
+        static RuntimeStatusDto Running(long lines) => RuntimeUiSampleData.Status(
+            state: "Running",
+            sessionId: Guid.NewGuid(),
+            telemetry: RuntimeUiSampleData.Telemetry(),
+            totalEventCount: lines);
+
+        static RuntimeEventDto Line(long number) =>
+            RuntimeUiSampleData.Event("RecoveryResult", number, "Performance state changed.");
+
+        static PerformanceStateDto InMode(string mode) =>
+            new(new RuntimeModeDto(mode, "Manual", mode, "Manual"), "Medium", "Low", 3300, 3300);
+    }
+
     // --- Helpers ------------------------------------------------------------------------------
 
     /// <summary>Ends what is on by itself, and it is not confirmed that the laptop has the fans.</summary>

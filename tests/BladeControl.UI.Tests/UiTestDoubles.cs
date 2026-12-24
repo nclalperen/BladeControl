@@ -43,6 +43,9 @@ internal sealed class ScriptedRuntimeUiClient : IRuntimeUiClient
 
     public List<long> RequestedEventCursors { get; } = [];
 
+    /// <summary>Answers a request for the events after a line, or null for the batches below.</summary>
+    public Func<long, RuntimeEventBatchDto>? Events { get; set; }
+
     public int FastTelemetryRequestCount { get; private set; }
 
     public int DiagnosticSnapshotRequestCount { get; private set; }
@@ -100,6 +103,11 @@ internal sealed class ScriptedRuntimeUiClient : IRuntimeUiClient
     {
         cancellationToken.ThrowIfCancellationRequested();
         RequestedEventCursors.Add(afterSequence);
+        if (Events is { } answer)
+        {
+            return Task.FromResult(answer(afterSequence));
+        }
+
         RuntimeEventBatchDto batch = _eventBatches.Count == 0
             ? new RuntimeEventBatchDto(Status, [], 0, 0, false)
             : _eventBatches.Dequeue();

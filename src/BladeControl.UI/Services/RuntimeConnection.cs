@@ -1379,7 +1379,10 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 RuntimeIpcDispatcher.MaximumEventBatchSize,
                 cancellationToken).ConfigureAwait(false);
             bool isOfTheSameService = _lines == lines;
-            NoticeNewestLine(batch.LatestAvailableSequence);
+            if (isOfTheSameService)
+            {
+                NoticeNewestLine(batch.LatestAvailableSequence);
+            }
 
             if (cursor > 0 && batch.LatestAvailableSequence < cursor)
             {
@@ -1450,6 +1453,12 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                     from,
                     RuntimeIpcDispatcher.MaximumEventBatchSize,
                     cancellationToken).ConfigureAwait(false);
+                if (_lines != lines)
+                {
+                    // The service was gone meanwhile. The laptop is read again anyway.
+                    return;
+                }
+
                 NoticeNewestLine(batch.LatestAvailableSequence);
                 if (_lines != lines || batch.Events.Count == 0 || FindChange(lines, batch.Events))
                 {
