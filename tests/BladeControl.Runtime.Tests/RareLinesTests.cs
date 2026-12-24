@@ -269,6 +269,11 @@ public sealed class RareLinesTests
                     $"A line is left out. {where}");
             }
 
+            Assert.AreEqual(
+                next.Length > 0 ? next[0] : total,
+                batch.OldestAvailableSequence,
+                $"The oldest line named. {where}");
+
             // What the clients check: RuntimeThermalClient and the app.
             Assert.AreEqual(total, batch.LatestAvailableSequence, where);
             Assert.AreEqual(total, batch.Status.TotalEventCount, where);
@@ -288,6 +293,113 @@ public sealed class RareLinesTests
     {
         Assert.ThrowsException<ArgumentOutOfRangeException>(
             () => new BoundedRuntimeEventLog(capacity: 8, olderOfARareKind: 0));
+    }
+
+    /// <summary>
+    /// The number of a line decides its kind here. So what a snapshot must hold follows from its
+    /// count alone, whichever thread wrote the lines and whenever it was taken.
+    /// </summary>
+    [TestMethod]
+    public async Task EverySnapshotHasBothListsFromOneMoment()
+    {
+        const int PlacesHere = 16;
+        const int OlderHere = 3;
+        const int Writers = 4;
+        const int Snapshots = 5000;
+        const long EnoughLines = 10_000;
+
+        // Holds the newest lines and three older ones of both rare kinds many times over.
+        const int LookBack = 200;
+        var log = new BoundedRuntimeEventLog(PlacesHere, OlderHere);
+        using var enough = new CancellationTokenSource();
+        Task[] adding = Enumerable.Range(0, Writers)
+            .Select(_ => Task.Factory.StartNew(
+                () =>
+                {
+                    while (!enough.IsCancellationRequested)
+                    {
+                        log.Add(number => new AnyLine(KindOf(number), number));
+                    }
+                },
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default))
+            .ToArray();
+
+        string? fault = null;
+        long lines = 0;
+        try
+        {
+            // A writer only ends by itself when it failed. Then waiting for it below says why.
+            for (int taken = 0;
+                fault is null && (taken < Snapshots || lines < EnoughLines) &&
+                    !adding.Any(writer => writer.IsCompleted);
+                taken++)
+            {
+                (lines,
+                    IReadOnlyList<RuntimeEvent> events,
+                    IReadOnlyList<RuntimeEvent> olderRare) = log.Snapshot();
+                fault = FindFault(lines, events, olderRare);
+            }
+        }
+        finally
+        {
+            enough.Cancel();
+            await Task.WhenAll(adding);
+        }
+
+        Assert.IsNull(fault, fault);
+
+        static RuntimeEventKind KindOf(long number) =>
+            number % 5 == 0 ? RuntimeEventKind.PowerNotice
+            : number % 7 == 0 ? RuntimeEventKind.RecoveryResult
+            : RuntimeEventKind.TelemetrySample;
+
+        static string? FindFault(
+            long total,
+            IReadOnlyList<RuntimeEvent> events,
+            IReadOnlyList<RuntimeEvent> olderRare)
+        {
+            int looked = (int)Math.Min(total, LookBack);
+            long before = total - looked;
+            RuntimeEventKind[] kinds = Enumerable.Range(1, looked)
+                .Select(index => KindOf(before + index))
+                .ToArray();
+            (long[] older, long[] newest) = WhatTheRuleSays(kinds, PlacesHere, OlderHere);
+            long[] expected = older.Concat(newest).Select(number => before + number).ToArray();
+            long[] found = olderRare.Concat(events).Select(item => item.Sequence).ToArray();
+            return olderRare.Count == older.Length && found.SequenceEqual(expected)
+                ? null
+                : $"After {total} lines there are [{string.Join(", ", found)}], " +
+                    $"but there should be [{string.Join(", ", expected)}].";
+        }
+    }
+
+    /// <summary>Both lists are full, and the next line to make room is a rare one.</summary>
+    [TestMethod]
+    public void ALineThatCannotBeBuiltChangesNothing()
+    {
+        const int Lines = 9;
+        var log = new BoundedRuntimeEventLog(capacity: 3, olderOfARareKind: 2);
+        AddMany(log, RuntimeEventKind.PowerNotice, Lines);
+
+        Assert.ThrowsException<InvalidOperationException>(
+            () => log.Add(_ => throw new InvalidOperationException("This line cannot be built.")));
+
+        AssertHolds(Lines, older: [5, 6], newest: [7, 8, 9]);
+
+        Assert.AreEqual(Lines + 1, Add(log, RuntimeEventKind.PowerNotice), "A number is used up.");
+        AssertHolds(Lines + 1, older: [6, 7], newest: [8, 9, 10]);
+
+        void AssertHolds(long count, long[] older, long[] newest)
+        {
+            (long total,
+                IReadOnlyList<RuntimeEvent> events,
+                IReadOnlyList<RuntimeEvent> olderRare) = log.Snapshot();
+            Assert.AreEqual(count, total);
+            CollectionAssert.AreEqual(older, olderRare.Select(item => item.Sequence).ToArray());
+            CollectionAssert.AreEqual(newest, events.Select(item => item.Sequence).ToArray());
+        }
     }
 
     /// <summary>The list is full from the evening when the first line of the night comes.</summary>

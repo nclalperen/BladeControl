@@ -117,8 +117,8 @@ public sealed record ProtocolExchangeDto(
 /// </param>
 /// <param name="GapDetected">
 /// Events after the client's place are gone, and so is the event at that place. When only the
-/// first is so, the place is an old rare event, and the numbers after it jump without a word: a
-/// client that has only begun reads its way through those.
+/// first is so, the client is at the beginning (0) or its place is an old rare event, and the
+/// numbers after it jump without a word: a client that has only begun reads its way through those.
 /// </param>
 public sealed record RuntimeEventBatchDto(
     RuntimeStatusDto Status,

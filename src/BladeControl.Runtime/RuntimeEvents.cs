@@ -244,7 +244,8 @@ public sealed class BoundedRuntimeEventLog
     }
 
     /// <summary>
-    /// What a running control loop writes all the time. Every other kind is rare, also a new one.
+    /// What can come many times a minute while a control loop runs. Every other kind is rare, also
+    /// a new one.
     /// </summary>
     private static bool IsRoutine(RuntimeEventKind kind) => kind is
         RuntimeEventKind.TelemetrySample or

@@ -22,13 +22,14 @@ shell, or arbitrary execution operation.
 The service keeps its newest 2,048 events, whatever they are. When one of them has to make room and
 is rare, it goes into a second list, which holds the newest 256 of each rare kind. So a rare event
 goes only when 256 newer ones of its own kind have left the newest 2,048 as well. Six kinds are
-routine, because a running control loop writes them all the time: `TelemetrySample`,
+routine, because they can come many times a minute while a control loop runs: `TelemetrySample`,
 `ThermalDecision`, `FanTargetChanged`, `RazerWatchdogCheck`, `ProtocolExchange`, and
 `SchedulerOverrun`. Every other kind is rare, for example a sleep, a start, or confirmed limits. An
 event's number is its place among all events since the service started. No number is missing among
 the newest 2,048; before them there are only rare events. A client gets those first, in answers of
-their own. `GapDetected` is true when events after the client's place are gone and the event at that
-place is gone too. Both lists are only in memory and end with the service.
+their own. `GapDetected` is true when events after the client's place are gone and the event at
+that place is gone too. A client that asks from the beginning (0) is never told about a gap. Both
+lists are only in memory and end with the service.
 
 ## Development console host
 
@@ -78,7 +79,7 @@ gives up on the events or the stop, it says that Dynamic may still be running. C
 stop even if the request for events that is under way fails. If the session has ended meanwhile
 and more events are open than one answer holds, the client fetches them before it ends, within the
 same five seconds. It does not when the retained log has a gap or the service has restarted.
-Retention gaps,
+Retention gaps (when `GapDetected` says so, as described at the top),
 cursor resets, session transitions, timeouts, and disconnects are reported explicitly;
 the client does not accumulate an unbounded event history.
 
