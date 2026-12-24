@@ -604,6 +604,7 @@ public sealed partial class FixedWithHeatTests
     [DataRow("raised")]
     [DataRow("doubtful")]
     [DataRow("no answer")]
+    [DataRow("lost")]
     public async Task WithAWatchedFixedNoTextSaysThatNothingRuns(string state)
     {
         using Bench bench = await Bench.InFixedAsync();
@@ -621,9 +622,31 @@ public sealed partial class FixedWithHeatTests
             case "no answer":
                 bench.FallSilent();
                 break;
+            case "lost":
+                await bench.LoseServiceAsync();
+                break;
         }
 
         bench.AssertNoTextMatches(NothingRuns());
+
+        // This one stands beside the words "Dynamic Cooling", and Dynamic is stopped.
+        bench.AssertNoTextMatches(OnlyStopped(), except: nameof(CompactControlViewModel.DynamicState));
+    }
+
+    /// <summary>The top right of the full window says the same as the row "Thermal session".</summary>
+    [DataTestMethod]
+    [DataRow(false, "Last reported · Fixed", "Last reported · Fixed, watching the temperature")]
+    [DataRow(true, "Last reported · Stopped", "Last reported · Stopped")]
+    public async Task ALostServiceReportedAWatchedFixedLast(bool isOldService, string header, string session)
+    {
+        using var bench = new Bench();
+        bench.Client.IsOldService = isOldService;
+        SetFixed(bench.Client, 3500, 3500);
+        await bench.PollFor(3);
+        await bench.LoseServiceAsync();
+        Assert.AreEqual(header, bench.Shell.StateText);
+        Assert.AreEqual(StatusTone.Danger, bench.Shell.StateTone);
+        Assert.AreEqual(session, bench.Row("Thermal session").Value);
     }
 
     // --- An older service ---------------------------------------------------------------------
@@ -717,6 +740,10 @@ public sealed partial class FixedWithHeatTests
         "|only shows the readings|Dynamic is off|has not run a thermal session",
         RegexOptions.IgnoreCase)]
     private static partial Regex NothingRuns();
+
+    /// <summary>The service's own word for its state, with nothing beside it.</summary>
+    [GeneratedRegex(@"^(Last reported · )?Stopped\.?$", RegexOptions.IgnoreCase)]
+    private static partial Regex OnlyStopped();
 
     private static void SetEmergency(FakeRuntimeUiClient client, string reason, bool isFault = false) =>
         client.Status = client.Status with

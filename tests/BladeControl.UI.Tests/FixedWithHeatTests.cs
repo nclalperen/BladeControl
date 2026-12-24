@@ -594,11 +594,15 @@ public sealed partial class FixedWithHeatTests
     [DataTestMethod]
     [DataRow("on", "The fans are on Fixed 3,500 RPM.")]
     [DataRow("raised", "Fixed is on. Heat has raised the fans to 5,000 RPM.")]
+    [DataRow("raised, one at 5,000", "Fixed is on. Heat has raised the fans to 5,000 RPM.")]
+    [DataRow("too hot at 5,000", "The fans are on Fixed 5,000 RPM.")]
     [DataRow("ended", Laptop)]
     public async Task AFailedChangeSaysWhatIsOnInstead(string state, string words)
     {
-        using Bench bench = await Bench.InFixedAsync();
-        if (state == "raised")
+        using Bench bench = await Bench.InFixedAsync(
+            fan1: state == "too hot at 5,000" ? 5000 : 3500,
+            fan2: state is "too hot at 5,000" or "raised, one at 5,000" ? 5000 : 3500);
+        if (state is "raised" or "raised, one at 5,000" or "too hot at 5,000")
         {
             bench.Client.RaiseFixed();
         }
@@ -1185,6 +1189,15 @@ public sealed partial class FixedWithHeatTests
             Assert.IsFalse(Shell.Connection.ServiceAnswers);
         }
 
+        /// <summary>The service is gone, for example after a crash.</summary>
+        internal async Task LoseServiceAsync()
+        {
+            Client.IsOnline = false;
+            await PollFor(1);
+            Refresh();
+            Assert.IsFalse(Shell.Connection.IsOnline);
+        }
+
         /// <summary>The service answers, but no newer reading comes.</summary>
         internal async Task PollWithOldReadingsFor(double seconds)
         {
@@ -1314,7 +1327,9 @@ public sealed partial class FixedWithHeatTests
         }
 
         /// <summary>Every text of both windows, of Diagnostics, and of the message of Windows.</summary>
-        internal void AssertNoTextMatches(Regex words)
+        /// <param name="words">What none of them may say.</param>
+        /// <param name="except">A property that may.</param>
+        internal void AssertNoTextMatches(Regex words, string? except = null)
         {
             Shell.Diagnostics.Refresh();
             Shell.Monitoring.Refresh();
@@ -1336,6 +1351,11 @@ public sealed partial class FixedWithHeatTests
                 foreach (PropertyInfo property in model.GetType().GetProperties().Where(item =>
                     item.PropertyType == typeof(string) && item.GetIndexParameters().Length == 0))
                 {
+                    if (property.Name == except)
+                    {
+                        continue;
+                    }
+
                     // The words of the notice box are drawn only while it is open.
                     if (property.Name.StartsWith("FixedNotice", StringComparison.Ordinal) &&
                         !Shell.FansThermal.HasFixedNotice)
