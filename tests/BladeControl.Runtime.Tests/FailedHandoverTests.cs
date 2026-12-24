@@ -1276,16 +1276,18 @@ public sealed class FailedHandoverTests : FailedHandoverCases
     }
 
     /// <summary>
-    /// An emergency handed the fans over, and the next read found one fan in Manual again. A Stop
-    /// writes nothing, but the status keeps what it says.
+    /// An emergency handed the fans over in Balanced, and the read before Silent was put back found
+    /// one fan in Manual again. A Stop writes nothing, but the status keeps what it says. Write 5 is
+    /// the first new fan speed after the start.
     /// </summary>
     [TestMethod]
     public async Task AStopKeepsInTheStatusThatALaterReadDidNotConfirmAuto()
     {
         await using Rig rig = Rig.Holding(dynamic: true);
+        rig.Transport.FailWriteNumbers.Add(5);
         rig.TakeAFanOnceTheLaptopHasTheFans(afterCalls: CallsPerRead, fan1: true);
-        rig.Telemetry.FixedCpuTemperature = 100;
-        await rig.RunFor(1);
+        rig.Telemetry.FixedCpuTemperature = Kind.CpuForAFanWrite;
+        await rig.RunFor(20);
         Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
         Assert.AreEqual(RazerFanMode.Manual, rig.Transport.Zone1FanMode);
         int calls = rig.Transport.Requests.Count;
