@@ -59,8 +59,7 @@ public sealed record RuntimeStatus(
     /// when this start of the service only found the lock of an earlier emergency.
     /// </summary>
     /// <remarks>
-    /// After a handoff only <see cref="BladeRuntime.GetFanState"/> is still answered, so this is
-    /// the only account of the performance state.
+    /// The performance state cannot be read after a handoff, so this is the only account of it.
     /// </remarks>
     public ThermalMachineState? StateAfterEmergency { get; init; }
 
@@ -1491,10 +1490,13 @@ public sealed class BladeRuntime : IAsyncDisposable
                 PerformanceChangeJudge.DescribeRefusal(verdict));
     }
 
-    /// <summary>Asks the laptop who has the fans. The only read that an emergency leaves open.</summary>
+    /// <summary>Asks the laptop who has the fans, also in <c>EmergencyHandoff</c>.</summary>
     /// <remarks>
-    /// Other software can take a fan at any time after the handover, and nobody looks by then. So
-    /// whoever wants to say that the laptop has the fans has to ask. Nothing is written.
+    /// <para>Other software can take a fan at any time after the handover, and nobody looks by
+    /// then. So whoever wants to say that the laptop has the fans has to ask. Nothing is written.
+    /// </para>
+    /// <para>The performance state and the full diagnostic reading stay refused in that state, and
+    /// the temperatures are read as before. In <c>Faulted</c> this question is refused too.</para>
     /// </remarks>
     public FanControlState GetFanState()
     {

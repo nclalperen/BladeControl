@@ -64,8 +64,10 @@ public interface IRuntimeIpcClient
 {
     /// <summary>
     /// Sends one request and waits for its answer. A <see cref="TimeoutException"/> means that no
-    /// connection was made, so the request was never sent and may be tried again. After every
-    /// other error the request may have arrived.
+    /// connection was made, so the request was never sent and may be tried again. An
+    /// <see cref="UnauthorizedAccessException"/> means that the pipe is not open to this program or
+    /// does not belong to the service, so nothing was sent either. After every other error the
+    /// request may have arrived.
     /// </summary>
     Task<RuntimeIpcResponse> SendAsync(
         RuntimeIpcOperation operation,

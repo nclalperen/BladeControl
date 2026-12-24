@@ -530,10 +530,11 @@ The runtime latches in that state and will not resume on its own
 If the emergency handoff itself was not confirmed, the state is `Faulted`. A later Stop that works
 turns that into `EmergencyHandoff`, and the lock stays (`AStopThatWorksAfterAnEmergencyKeepsTheLock`).
 
-After an emergency the service still answers one question about the laptop, who has the fans, and
-writes nothing for it; every other read stays refused
+In `EmergencyHandoff` the service still says who has the fans, and writes nothing for it
 (`AfterAnEmergencyTheServiceStillTellsWhoHasTheFans`,
-`AfterAStartThatFoundTheLockTheServiceTellsWhoHasTheFans`). `runtime stop-thermal` and `runtime perf`
+`AfterAStartThatFoundTheLockTheServiceTellsWhoHasTheFans`). The performance state and the full
+diagnostic reading stay refused, and the temperatures are read as before. In `Faulted` the question who
+has the fans is refused too (`AFaultStillRefusesToReadTheFans`). `runtime stop-thermal` and `runtime perf`
 ask it before they say that the laptop controls the fans, because other software may have taken one
 since (`TheLaptopIsNamedOnlyWhenConfirmed`, `AfterAnEmergencyPerfNamesTheLaptopOnlyAfterALook`).
 
