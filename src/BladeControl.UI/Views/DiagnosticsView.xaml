@@ -139,16 +139,20 @@
                                         BorderBrush="{StaticResource BorderBrush}"
                                         BorderThickness="1">
                                     <Expander IsExpanded="{Binding IsExpanded, Mode=TwoWay}"
-                                              AutomationProperties.Name="{Binding Message}"
+                                              AutomationProperties.Name="{Binding Spoken}"
                                               Foreground="{StaticResource TextPrimaryBrush}">
                                         <Expander.Header>
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="92" />
+                                                    <!-- Wider only where a language writes the month long. -->
+                                                    <ColumnDefinition Width="Auto" MinWidth="124" />
                                                     <ColumnDefinition Width="125" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{Binding Timestamp}" Style="{StaticResource CaptionTextStyle}" />
+                                                <TextBlock Text="{Binding Timestamp}"
+                                                           Margin="0,0,12,0"
+                                                           Style="{StaticResource CaptionTextStyle}"
+                                                           TextWrapping="NoWrap" />
                                                 <TextBlock Grid.Column="1"
                                                            Text="{Binding Kind}"
                                                            FontSize="11.5"
@@ -169,7 +173,7 @@
                                             </Grid>
                                         </Expander.Header>
                                         <TextBlock Text="{Binding Detail, Converter={StaticResource UnbrokenUnitsConverter}}"
-                                                   Margin="217,9,0,1"
+                                                   Margin="249,9,0,1"
                                                    Padding="0,8,0,0"
                                                    Style="{StaticResource CaptionTextStyle}"
                                                    TextWrapping="Wrap"

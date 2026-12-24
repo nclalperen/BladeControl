@@ -71,7 +71,7 @@ public sealed class RuntimeEventViewModel : ObservableObject
         Sequence = item.Sequence;
         Time = item.Timestamp;
         Timestamp = Display.EventTimestamp(item.Timestamp, zone);
-        WholeTimestamp = Timestamp;
+        WholeTimestamp = Display.WholeEventTimestamp(item.Timestamp, zone);
         Message = item.Message;
         Detail = BuildDetail(item);
         Tone = EventTone(item);
@@ -83,10 +83,10 @@ public sealed class RuntimeEventViewModel : ObservableObject
 
     public DateTimeOffset Time { get; }
 
-    /// <summary>The time in words.</summary>
+    /// <summary>The day and the time in words.</summary>
     public string Timestamp { get; }
 
-    /// <summary>The time in the copied text.</summary>
+    /// <summary>The date and the time in the copied text.</summary>
     public string WholeTimestamp { get; }
 
     public string Message { get; }
@@ -95,7 +95,10 @@ public sealed class RuntimeEventViewModel : ObservableObject
 
     public bool HasDetail => !string.IsNullOrEmpty(Detail);
 
-    public override string ToString() => $"{Timestamp}, {Kind}. {Message}";
+    /// <summary>The line for a screen reader.</summary>
+    public string Spoken => $"{Timestamp}, {Kind}. {Message}";
+
+    public override string ToString() => Spoken;
 
     public bool IsExpanded
     {
@@ -531,7 +534,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
         foreach (RuntimeEventViewModel item in _events)
         {
             builder.AppendLine(CultureInfo.CurrentCulture,
-                $"  {item.Timestamp} #{item.Sequence} {item.Kind}: {item.Message}");
+                $"  {item.WholeTimestamp} #{item.Sequence} {item.Kind}: {item.Message}");
         }
 
         return versions + _publicText.Clean(builder.ToString());
