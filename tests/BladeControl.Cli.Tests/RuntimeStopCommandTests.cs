@@ -48,6 +48,40 @@ public sealed class RuntimeStopCommandTests
             error.ToString().Contains("did not confirm", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// A handover that was not confirmed can often be repeated. Restarting Windows is the advice only
+    /// when that does not help, or when the service says that a Stop has nothing to hand over.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true, DisplayName = "another Stop would hand the fans over")]
+    [DataRow(false, DisplayName = "another Stop has nothing to hand over")]
+    public async Task AnotherStopIsNamedFirstWhenItMayHelp(bool stopWouldHandOver)
+    {
+        var service = new FakeService(
+            new StopThermalControlResultDto(
+                true,
+                false,
+                "the service's own message",
+                ThermalIpcCommandTests.Status("Faulted") with
+                {
+                    StopWouldHandOver = stopWouldHandOver
+                }),
+            fanMode: null);
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        int exitCode = await Program.RunThermalStopAsync(service, output, error);
+
+        Assert.AreEqual(1, exitCode);
+        string advice = error.ToString();
+        int again = advice.IndexOf("Try again: runtime stop-thermal", StringComparison.Ordinal);
+        int restart = advice.IndexOf("restart Windows", StringComparison.OrdinalIgnoreCase);
+        Assert.IsTrue(restart >= 0, advice);
+        StringAssert.Contains(advice, "Choose Restart, not Shut down.");
+        Assert.AreEqual(stopWouldHandOver, again >= 0, advice);
+        Assert.IsTrue(again < restart, advice);
+    }
+
     [TestMethod]
     public async Task ARefusedStopConfirmsNothing()
     {

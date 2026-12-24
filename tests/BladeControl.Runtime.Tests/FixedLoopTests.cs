@@ -299,11 +299,7 @@ public sealed class FixedLoopTests
         if (state == "Faulted")
         {
             Assert.AreEqual(writes, rig.Transport.WriteCount, "The fans are not ours any more.");
-            if (press != "Stop")
-            {
-                // A Stop puts its own answer there.
-                StringAssert.StartsWith(status.LastFailureReason, FansAreTaken);
-            }
+            StringAssert.StartsWith(status.LastFailureReason, FansAreTaken);
         }
     }
 

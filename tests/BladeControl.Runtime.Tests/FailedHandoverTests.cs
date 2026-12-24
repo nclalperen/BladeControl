@@ -265,6 +265,48 @@ public abstract class FailedHandoverCases
         Assert.AreEqual(calls, rig.Transport.Requests.Count, "Neither read nor written.");
     }
 
+    /// <summary>
+    /// The Stop has nothing to hand over. The status keeps the real reason, and nothing says that
+    /// giving the fans back failed.
+    /// </summary>
+    [TestMethod]
+    public async Task AStopAfterOtherSoftwareTookTheFansKeepsTheReason()
+    {
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
+        await using var service = new RuntimeIpcDispatcher(rig.Runtime);
+        await rig.RunFor(4);
+        rig.Transport.Zone1FanMode = RazerFanMode.Auto;
+        rig.Transport.Zone2FanMode = RazerFanMode.Auto;
+        await rig.RunFor(2);
+        string? reason = rig.Runtime.GetStatus().LastFailureReason;
+        StringAssert.StartsWith(reason, "External ownership change detected: ");
+        int calls = rig.Transport.Requests.Count;
+
+        ThermalSessionResult? result = await rig.Runtime.StopThermalControlAsync();
+
+        Assert.IsFalse(result!.Succeeded);
+        Assert.AreEqual(NothingWasHandedOver, result.Message);
+        Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State);
+        Assert.AreEqual(reason, rig.Runtime.GetStatus().LastFailureReason);
+
+        RuntimeIpcResponse response = await service.DispatchAsync(new RuntimeIpcRequest(
+            RuntimeIpcDispatcher.ProtocolVersion,
+            Guid.NewGuid(),
+            RuntimeIpcOperation.StopThermalControl,
+            null));
+
+        var stop = (StopThermalControlResultDto)response.Data!;
+        Assert.IsFalse(stop.Succeeded);
+        Assert.AreEqual(NothingWasHandedOver, stop.Message);
+        Assert.AreEqual("Faulted", stop.FinalStatus.State);
+        Assert.AreEqual(reason, stop.FinalStatus.LastFailureReason);
+        Assert.IsFalse(stop.FinalStatus.StopWouldHandOver);
+        Assert.AreEqual(calls, rig.Transport.Requests.Count, "Neither read nor written.");
+    }
+
+    private protected const string NothingWasHandedOver =
+        "Nothing was handed over, because BladeControl had already found both fans in Auto.";
+
     // --- A level change that waited for the handover -------------------------------------------
 
     /// <summary>
@@ -1210,6 +1252,27 @@ public sealed class FailedHandoverTests : FailedHandoverCases
         Assert.IsFalse(rig.Runtime.GetStatus().StopWouldHandOver, "Nothing is left to hand back.");
         _ = await rig.Runtime.StopThermalControlAsync();
         Assert.AreEqual(writes, rig.Transport.WriteCount);
+    }
+
+    /// <summary>
+    /// The start wrote something, failed, and gave the fans back. A Stop has nothing to do then.
+    /// </summary>
+    [TestMethod]
+    public async Task AStopAfterAStartThatGaveTheFansBackKeepsTheReason()
+    {
+        await using Rig rig = await Rig.InSituationAsync("start failed, laptop has the fans");
+        rig.LetEverythingWork();
+        string? reason = rig.Runtime.GetStatus().LastFailureReason;
+        StringAssert.StartsWith(reason, "Thermal session start failed: ");
+        int calls = rig.Transport.Requests.Count;
+
+        ThermalSessionResult? result = await rig.Runtime.StopThermalControlAsync();
+
+        Assert.IsFalse(result!.Succeeded);
+        Assert.AreEqual(NothingWasHandedOver, result.Message);
+        Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State);
+        Assert.AreEqual(reason, rig.Runtime.GetStatus().LastFailureReason);
+        Assert.AreEqual(calls, rig.Transport.Requests.Count, "Neither read nor written.");
     }
 
     /// <summary>A stop that fails again leaves the same way out as before.</summary>

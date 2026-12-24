@@ -1585,6 +1585,122 @@ public sealed class InterruptionTests : InterruptionCases
         await rig.AssertItStartsAgain();
     }
 
+    /// <summary>
+    /// Without a pause. Calls 1 to 12 read what is to be put back, 13 and 14 the fan modes, 15 to
+    /// 20 are the last look before the first write.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(1, DisplayName = "the first read of the laptop")]
+    [DataRow(7, DisplayName = "the second one")]
+    [DataRow(13, DisplayName = "the read of the fan mode")]
+    [DataRow(15, DisplayName = "the read before the first write")]
+    [DataRow(20, DisplayName = "the last call before the first write")]
+    public async Task AnUnansweredReadBeforeTheFirstWriteOnlyRefusesTheStart(int call)
+    {
+        await using Rig rig = new(Kind, OnSilent);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        int calls = rig.Transport.Requests.Count;
+        rig.AtCall(call, rig.FailThisCall);
+
+        ThermalPreflightException refusal =
+            Assert.ThrowsException<ThermalPreflightException>(rig.Runtime.StartThermalControl);
+
+        Assert.AreEqual(calls + call, rig.Transport.Requests.Count, "Nothing after that call.");
+        StringAssert.EndsWith(refusal.Message, ". No SET was sent.");
+        await AssertRefusedWithoutAWrite(rig, refusal);
+        await rig.AssertItStartsAgain();
+    }
+
+    [TestMethod]
+    public async Task ALastLookThatFindsTheZonesDifferentOnlyRefusesTheStart()
+    {
+        await using Rig rig = new(Kind, OnSilent);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.AtCall(15, () => rig.MakeZonesDiffer(inFanMode: false));
+
+        ThermalPreflightException refusal =
+            Assert.ThrowsException<ThermalPreflightException>(rig.Runtime.StartThermalControl);
+
+        rig.ChangeOutside(OnSilent);
+        await AssertRefusedWithoutAWrite(rig, refusal);
+        await rig.AssertItStartsAgain();
+    }
+
+    /// <summary>
+    /// The four writes of a start and the read after them. The laptop has its fans back every time,
+    /// but something was written.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(21, DisplayName = "the first write")]
+    [DataRow(22, DisplayName = "the second write")]
+    [DataRow(23, DisplayName = "the first fan speed")]
+    [DataRow(24, DisplayName = "the second fan speed")]
+    [DataRow(25, DisplayName = "the read after the writes")]
+    public async Task AStartThatFailsFromTheFirstWriteOnIsAFault(int call)
+    {
+        await using Rig rig = new(Kind, OnSilent);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.AtCall(call, rig.FailThisCall);
+
+        Assert.ThrowsException<InvalidOperationException>(rig.Runtime.StartThermalControl);
+
+        AssertFaultedStart(rig);
+    }
+
+    /// <summary>
+    /// Other software holds both fans at 3000 RPM just before the first write. The start then has
+    /// nothing to write, but giving the fans back after a failed read does write.
+    /// </summary>
+    [TestMethod]
+    public async Task AStartThatOnlyWroteTheHandoverIsAFault()
+    {
+        await using Rig rig = new(Kind, OnSilent);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.AtCall(15, () =>
+        {
+            rig.Transport.Zone1FanMode = RazerFanMode.Manual;
+            rig.Transport.Zone2FanMode = RazerFanMode.Manual;
+            rig.Transport.Fan1Rpm = 3000;
+            rig.Transport.Fan2Rpm = 3000;
+        });
+        rig.Transport.FailCallNumbers.Add(rig.Transport.Requests.Count + 21);
+
+        Assert.ThrowsException<InvalidOperationException>(rig.Runtime.StartThermalControl);
+
+        AssertFaultedStart(rig);
+        Assert.AreEqual(2, rig.Transport.WriteCount);
+    }
+
+    private static async Task AssertRefusedWithoutAWrite(
+        Rig rig,
+        ThermalPreflightException refusal)
+    {
+        StringAssert.Contains(refusal.Message, ". No SET ");
+        Assert.AreEqual(0, rig.Transport.WriteCount);
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual(RuntimeState.Stopped, status.State, rig.Describe());
+        Assert.AreEqual(
+            $"Thermal session start rejected: {refusal.Message}",
+            status.LastStartRejectionReason);
+        Assert.IsNull(status.LastFailureReason);
+        Assert.IsNull(status.EmergencyStatus);
+        Assert.IsFalse(status.StopWouldHandOver);
+        rig.AssertMachineIs(OnSilent, RazerFanMode.Auto);
+        rig.AssertNoEmergencyInTheEvents();
+        rig.AssertNothingSaved();
+        await rig.AssertAStopChangesNothing();
+    }
+
+    private static void AssertFaultedStart(Rig rig)
+    {
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual(RuntimeState.Faulted, status.State, rig.Describe());
+        StringAssert.StartsWith(status.LastFailureReason, "Thermal session start failed: ");
+        Assert.IsNull(status.LastStartRejectionReason);
+        rig.AssertMachineIs(OnSilent, RazerFanMode.Auto);
+        rig.AssertNothingSaved();
+    }
+
     [TestMethod]
     public async Task AStartThatIsCutWithoutAnAnswerLetsStopTryAgain()
     {
