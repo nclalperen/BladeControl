@@ -424,11 +424,14 @@ offers no Stop in `Stopped`.)
    `TjunctionTemperatureCausesImmediateEmergencyHandoff`, `AFailedWatchdogReadStillWritesAuto`.)
 2. **The fans come first.** The step that puts the performance state back runs only after both fans
    were read in Auto. If that step still finds both in Auto and then has to undo its own write, the
-   undoing carries Auto for both fans, also if other software has taken one of them in that moment.
+   undoing never puts a fan into Manual, also if other software has taken one in that moment. If it
+   writes the mode again, each of these writes carries Auto for its fan. If only levels are undone,
+   nothing is written to the fans.
    (Dynamic: `AutoRecoveryFailurePreventsAllFurtherWrites`. Fixed:
    `FailedStandaloneAutoShutdownIsTriedOnceMoreDuringDispose`. Firmware:
    `FirmwareThatFailsForASingleFanCanBeChosenAgain`. The undoing:
-   `TheUndoingOfAFailedChangeNeverTakesAFan`, `AnEndNeverPutsAFanIntoManual`,
+   `TheUndoingOfAFailedChangeNeverTakesAFan`,
+   `AnUndoingThatWritesNoModeDoesNotCallTakenFansRestored`, `AnEndNeverPutsAFanIntoManual`,
    `AnEmergencyLeavesTheFansWithTheLaptop`, `FirmwareNeverPutsAFanIntoManual`,
    `AnEndByHeatNeverPutsAFanIntoManual`, and with nothing running
    `AChangeWithNothingRunningNeverPutsAFanIntoManual`.)
@@ -658,10 +661,11 @@ sleep.
 
 - **Acquisition and actuation share a thread.** A newly observed critical temperature can wait
   behind an in-flight fan write, and a reading takes time itself. On the reference machine one
-  reading took up to 0.77 seconds, nearly all of it for the CPU, and once, on a very busy laptop, two
-  readings were 1.4 seconds apart. So where a single critical reading hands the fans back, it can
-  come 1.4 seconds after the one before it. These are the longest times that were seen, not an upper
-  limit. A handoff that needs several readings takes longer still. Firmware slowdown and shutdown
-  remain the backstop.
+  reading took up to 0.77 seconds, nearly all of it for the CPU. In one run two readings were 1.4
+  seconds apart; right after it another program kept the laptop very busy. In a run that began on a
+  quiet laptop it was up to 1.2 seconds. So where a single critical reading hands the fans back, it
+  can come 1.4 seconds after the one before it. These are the longest times that were seen, not an
+  upper limit. A handoff that needs several readings takes longer still. Firmware slowdown and
+  shutdown remain the backstop.
 - **One validated machine.** See the hardware scope in the README. Everything above is validated
   on a single Razer Blade 16 (RZ09-0483).

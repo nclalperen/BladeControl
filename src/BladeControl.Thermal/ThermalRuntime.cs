@@ -908,9 +908,10 @@ public sealed class ThermalRuntimeController
 
         AddProtocolTrace(restore.Exchanges, "Restore captured performance state after Auto verification");
 
-        // A restore that could not read the laptop back says nothing about the fans. If it
-        // began in Auto, as it normally does, it writes nothing but Auto, also when it undoes its
-        // own write. So the Auto that was read before it still stands.
+        // A restore that began in Auto, as it normally does, writes no other fan mode, also when
+        // it undoes its own write. If it could not read the laptop back, the Auto from before it is
+        // kept as the last state that was reported here. The next line says whether that
+        // still counts as confirmed.
         FinalState = restore.FinalState ?? FinalState;
         _confirmationTakenBack = restore.AnyWriteAttempted && restore.FinalState is null;
         if (!restore.Succeeded)

@@ -1090,7 +1090,7 @@ public abstract class InterruptionCases
 
     /// <summary>
     /// The other program takes fan 1 once more after the undoing. That is not answered: nothing
-    /// more is written, and the last read shows it.
+    /// more is written, and the last read shows it. Fan 2 stays with the laptop.
     /// </summary>
     [TestMethod]
     public async Task AFanThatIsTakenAgainAfterTheUndoingIsLeftAlone()
@@ -1109,6 +1109,7 @@ public abstract class InterruptionCases
 
         Assert.IsFalse(result!.Succeeded, result.Message);
         Assert.AreEqual(RazerFanMode.Manual, rig.Transport.Zone1FanMode);
+        Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone2FanMode);
         Assert.AreEqual(writes + 6, rig.Transport.WriteCount);
         rig.AssertNothingSaved();
         await AssertFaultedAndAStopWritesNothing(
@@ -1905,7 +1906,7 @@ public sealed class InterruptionTests : InterruptionCases
         Assert.AreEqual(writes + 7, rig.Transport.WriteCount);
         rig.AssertMachineIs(OnBalanced, RazerFanMode.Auto);
         // The reason is that of the cycle in which the write failed, so it names no write.
-        rig.AssertLocked(string.Empty);
+        rig.AssertLocked("Temperature demand increased");
         Assert.IsFalse(rig.Runtime.GetStatus().StopWouldHandOver);
     }
 
