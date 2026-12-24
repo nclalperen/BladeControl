@@ -368,6 +368,11 @@ internal static partial class Program
             }
 
             output.WriteLine("The laptop controls the fans.");
+            if (result?.FinalStatus.State is "EmergencyHandoff")
+            {
+                output.WriteLine(FanControlIsLocked);
+            }
+
             return result?.Succeeded == true ? 0 : 1;
         }
         catch (Exception exception) when (exception is IOException or TimeoutException)

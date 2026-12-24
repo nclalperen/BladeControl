@@ -83,7 +83,8 @@ same five seconds. It does not when the retained log has a gap or the service ha
 After the answer to a stop, the client asks once more who has the fans. The summary calls the handoff
 completed only if the stop succeeded and both are in Auto then. If they are not, the client says so and
 names what helps, unless a new session has begun, and the exit code is 1. If the session ended in
-`EmergencyHandoff`, it says that fan control stays locked. Retention gaps,
+`EmergencyHandoff`, it says that fan control stays locked. If it ended in `Faulted` without a stop, the
+client says that the service cannot confirm who has the fans, and names what helps. Retention gaps,
 cursor resets, session transitions, timeouts, and disconnects are reported explicitly;
 the client does not accumulate an unbounded event history.
 

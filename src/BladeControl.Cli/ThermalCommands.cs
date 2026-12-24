@@ -532,6 +532,12 @@ internal static partial class Program
         {
             output.WriteLine("The laptop controls the fans.");
         }
+        else if (result.StopResult is null && status?.State is "Faulted")
+        {
+            // Dynamic ended by itself. A look is refused in this state.
+            error.WriteLine("The service cannot confirm who controls the fans.");
+            NameWhatHelps(status, afterAStop: false, error);
+        }
 
         // The advice to try the Stop again names the lock itself.
         bool lockWasNamed = laptopHasTheFans is false && status is { StopWouldHandOver: true };
