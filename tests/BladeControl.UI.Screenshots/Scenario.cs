@@ -91,6 +91,11 @@ internal sealed record Scenario(
     /// <summary>How far such a panel may scroll at most: as far as it did without the limits.</summary>
     public double MostScroll { get; init; }
 
+    /// <summary>
+    /// The app was opened a moment ago, and the limits of the GPU are still being read in every picture.
+    /// </summary>
+    public bool IsInFirstSeconds { get; init; }
+
     /// <summary>The temperatures the service reads. Null for one it cannot read.</summary>
     public (double? Cpu, double? Gpu) Temperatures { get; init; } = (61.5, 52.0);
 
@@ -195,10 +200,12 @@ internal sealed record Scenario(
         },
         new("fixed-raised-two-speeds", SetTwoSpeeds, (fake, _) => fake.RaiseFixed(), ["Fans"])
         {
+            Temperatures = (88.0, 71.0),
             AlsoScaled = true
         },
         new("fixed-raised-5000", SetFixedAtMost, (fake, _) => fake.RaiseFixed(), ["Fans"])
         {
+            Temperatures = (88.0, 71.0),
             AlsoScaled = true
         },
         new("fixed-raised-new-speed", SetFixed, (fake, _) => fake.RaiseFixed(), ["Fans"])
@@ -426,6 +433,11 @@ internal sealed record Scenario(
             null,
             [])
         {
+            HasGraph = true
+        },
+        new("gpu-limits-being-read", null, null, [])
+        {
+            IsInFirstSeconds = true,
             HasGraph = true
         },
         new("gpu-reading-missing", SetDynamic, null, [])

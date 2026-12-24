@@ -203,7 +203,7 @@ internal static class Program
         }
 
         Poll();
-        if (fake.IsOnline)
+        if (fake.IsOnline && !scenario.IsInFirstSeconds)
         {
             // The GPU limits are known only once two looks, ten seconds apart, agree.
             PollFor(TimeSpan.FromSeconds(11));

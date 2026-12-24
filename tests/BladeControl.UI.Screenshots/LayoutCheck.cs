@@ -254,6 +254,14 @@ internal static partial class LayoutCheck
                 : connection.CpuLimits?.HandsOverAtOnce),
             ("GPU", connection.GpuLimits?.HandsOverIfItStays)
         ];
+        if (scenario.IsInFirstSeconds != connection.AreGpuLimitsOnTheirWay &&
+            (scenario.IsInFirstSeconds || scenario.Name is "gpu-limits-not-known"))
+        {
+            Found.Add($"{place}: the limits of the GPU are {(scenario.IsInFirstSeconds ? "not " : "")}" +
+                "being read");
+        }
+
+        string withoutNumber = connection.AreGpuLimitsOnTheirWay ? "GPU: reading" : "GPU: not known";
         string does = runs ? "takes over" : "slows down";
         TextBlock[] texts = [.. window.Descendants().OfType<TextBlock>().Where(text => text.IsVisible)];
         LimitBar[] bars = [.. window.Descendants().OfType<LimitBar>().Where(bar => bar.IsVisible)];
@@ -261,11 +269,12 @@ internal static partial class LayoutCheck
         string[] said = [.. texts.Select(text => text.Text).Where(text =>
             text.Contains("takes over at", StringComparison.Ordinal) ||
             text.Contains("slows down at", StringComparison.Ordinal) ||
-            text.Contains("PU: not known", StringComparison.Ordinal))];
+            text.Contains("PU: not known", StringComparison.Ordinal) ||
+            text.Contains("GPU: reading", StringComparison.Ordinal))];
         string[] drawn = [.. chips.Select(chip =>
-            chip.Mark is { } mark ? $"{does} at {mark}" : $"{chip.Chip}: not known")];
+            chip.Mark is { } mark ? $"{does} at {mark}" : Without(chip.Chip))];
         string inWords = string.Join(" · ", chips.Select(chip =>
-            chip.Mark is { } mark ? $"{chip.Chip} {does} at {mark}" : $"{chip.Chip}: not known"));
+            chip.Mark is { } mark ? $"{chip.Chip} {does} at {mark}" : Without(chip.Chip)));
         string[] expected = !connection.ServiceAnswers ? []
             : bars.Length > 0 ? drawn
             : [inWords];
@@ -324,6 +333,8 @@ internal static partial class LayoutCheck
         Console.WriteLine($"limits  {place}: {(bars.Length > 0 ? "lines" : "words")} " +
             $"[{string.Join(", ", said)}]");
         InspectGraph(window, place, scenario, isSmallPanel);
+
+        string Without(string chip) => chip == "GPU" ? withoutNumber : $"{chip}: not known";
     }
 
     /// <summary>The last two minutes are there when the scenario says so, and whole.</summary>

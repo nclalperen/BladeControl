@@ -491,7 +491,9 @@ the fans run at full speed. In every other state it is where the chip slows itse
 is yellow. The numbers are the ones Runtime Core reports as in force; the app has none of its own.
 Without a number there is no mark but "not known", and without the service no line at all. While
 stopped, the GPU's number counts only once it belongs to the mode that is on, which takes about ten
-seconds after the panel was opened or the mode was changed.
+seconds after the panel was opened or the mode was changed. Until then it says "GPU: reading". That
+becomes "not known" when a look or a report fails, when the driver names no limits, or after 25 seconds
+without a number.
 
 The last two minutes of both temperatures fill what room is left. When it gets tight the graph goes
 first, then the lines, for which one row of words stands in, and then the space around the dividing
