@@ -18,6 +18,19 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     /// </summary>
     private static readonly TimeSpan WatchdogPeriod = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// What the service says when a new speed has to wait, because heat holds the fans up
+    /// (BladeRuntime.TakeInSpeedsForLater).
+    /// </summary>
+    public const string SpeedCountsLater = "The new speed counts as soon as the laptop is cooler.";
+
+    /// <summary>
+    /// What it says to a Stop in a fault in which the fans were found in Auto
+    /// (ThermalRuntimeController.Stop).
+    /// </summary>
+    public const string NothingToHandOver =
+        "Nothing was handed over, because BladeControl had already found both fans in Auto.";
+
     private readonly object _sync = new();
     private readonly Func<DateTimeOffset> _now;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -67,7 +80,23 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     /// <summary>When set, reports one invented emergency this long after it was created.</summary>
     public TimeSpan? EmergencyAfter { get; set; }
 
+    /// <summary>
+    /// What the service would say, as it was set. It is handed out with everything that
+    /// <see cref="Complete"/> adds.
+    /// </summary>
     public RuntimeStatusDto Status { get; set; }
+
+    /// <summary>
+    /// A service from before Fixed was watched: it says nothing about that, and in a fault it answers
+    /// every Stop with its old sentence.
+    /// </summary>
+    public bool IsOldService { get; set; }
+
+    /// <summary>
+    /// When set, a Fixed that is not on yet is refused with this sentence, as on a laptop that is too
+    /// warm (BladeRuntime.WhyFixedCannotStart). A new speed for a Fixed that is on is never refused so.
+    /// </summary>
+    public string? RefusesFixedWith { get; set; }
 
     public RuntimeDoctorReportDto Doctor { get; set; }
 
@@ -174,7 +203,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
             }
 
             LookAsTheWatchdogDoes();
-            return Status;
+            return Complete(Status);
         }
     }
 
@@ -280,7 +309,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
             long oldest = _events.Count == 0 ? 0 : _events[0].Sequence;
             long latest = _events.Count == 0 ? 0 : _events[^1].Sequence;
             return Task.FromResult(new RuntimeEventBatchDto(
-                Status,
+                Complete(Status),
                 batch,
                 oldest,
                 latest,
@@ -394,6 +423,24 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                     FailToPutBackAfterFixed(notPutBack));
             }
 
+            if (request.Mode != "Auto" && RefusesFixedWith is { } tooWarm &&
+                Complete(Status).FixedProtection?.IsWatching != true)
+            {
+                return new RuntimeCommandResultDto(false, "Refused", tooWarm);
+            }
+
+            if (request is { Mode: "Fixed", Fan1Rpm: { } later1, Fan2Rpm: { } later2 } &&
+                Complete(Status).FixedProtection is { IsWatching: true, RaisedToRpm: not null } raised)
+            {
+                // Nothing is written: the fans stay where heat holds them.
+                Status = Status with
+                {
+                    CurrentEffectiveFanTargetRpm = Math.Max(later1, later2),
+                    FixedProtection = raised with { ChosenFan1Rpm = later1, ChosenFan2Rpm = later2 }
+                };
+                return new RuntimeCommandResultDto(true, "Applied", SpeedCountsLater);
+            }
+
             // As the service compares it (FanControl.BuildFanControlPlan).
             string fans = request.Mode == "Auto" ? "Auto" : "Manual";
             bool changes = !AreBoth(FanState.Mode, fans) ||
@@ -426,7 +473,8 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 CurrentEffectiveFanTargetRpm = request.Mode == "Auto"
                     ? null
                     : Math.Max(request.Fan1Rpm ?? 0, request.Fan2Rpm ?? 0),
-                StopWouldHandOver = request.Mode != "Auto"
+                StopWouldHandOver = request.Mode != "Auto",
+                FixedProtection = null
             };
             Append("FanTargetChanged", $"Fan profile applied: {request.Mode}.");
             string mode = PerformanceState.Mode.Zone1PerformanceMode;
@@ -474,13 +522,14 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 GpuLimits = Doctor.GpuLimits,
                 PerformanceChange = RuntimeUiSampleData.ChangeAllowed,
                 StopWouldHandOver = true,
+                FixedProtection = null,
                 LatestAuthoritativeTelemetry =
                     Status.LatestAuthoritativeTelemetry ??
                         RuntimeUiSampleData.Telemetry(timestamp: Now),
                 TelemetryHealth = RuntimeUiSampleData.HealthyTelemetry
             };
             Append("SessionStarted", $"Thermal session started on curve '{curve}'.");
-            return Status;
+            return Complete(Status);
         }
     }
 
@@ -502,7 +551,14 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
             if (endsFixed && TakeCut() is { } reason)
             {
                 _ = EndFixedWithoutLock(laptopHasTheFans: false, reason);
-                return new StopThermalControlResultDto(true, false, reason, Status);
+                return new StopThermalControlResultDto(true, false, reason, Complete(Status));
+            }
+
+            if (before is { State: "Faulted", StopWouldHandOver: false } && !IsOldService)
+            {
+                Append("SessionStopped", NothingToHandOver);
+                return new StopThermalControlResultDto(
+                    true, false, NothingToHandOver, Complete(Status));
             }
 
             _isEndOfFixedOpen = false;
@@ -517,7 +573,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                     LastFailureReason = Failure
                 };
                 Append("SessionStopped", Failure);
-                return new StopThermalControlResultDto(true, false, Failure, Status);
+                return new StopThermalControlResultDto(true, false, Failure, Complete(Status));
             }
 
             string state = before.State == "EmergencyHandoff" ||
@@ -571,7 +627,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 hadSession || hadFixed,
                 true,
                 message,
-                Status);
+                Complete(Status));
         }
     }
 
@@ -589,7 +645,8 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
 
     /// <summary>
     /// Ends Fixed as <see cref="EndWithoutLock(bool, string)"/> ends Dynamic
-    /// (BladeRuntime.EndFixedWithoutLock).
+    /// (BladeRuntime.EndFixedWithoutLock), while a Firmware or a Stop was ending it. The service names
+    /// no reason for the app then. When it ends Fixed by itself: <see cref="EndFixedBecause"/>.
     /// </summary>
     /// <returns>What the event list says of it.</returns>
     public string EndFixedWithoutLock(bool laptopHasTheFans, string reason)
@@ -599,6 +656,116 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
             _isEndOfFixedOpen = !laptopHasTheFans;
             return EndWithoutLock("Fixed ended", laptopHasTheFans, reason);
         }
+    }
+
+    /// <summary>The service ends a watched Fixed by itself, without a lock, and says why.</summary>
+    /// <param name="because"><see cref="FixedProtection.EndedBecause"/>.</param>
+    /// <param name="laptopHasTheFans">
+    /// False when that is not confirmed. Then it is a fault, and a Stop tries again.
+    /// </param>
+    /// <param name="at">When. Null for now.</param>
+    public void EndFixedBecause(string because, bool laptopHasTheFans = true, DateTimeOffset? at = null)
+    {
+        lock (_sync)
+        {
+            string cause = because switch
+            {
+                FixedProtection.Heat =>
+                    "Fixed ended, because it got too hot three times within 10 minutes.",
+                FixedProtection.Pause => "BladeControl was interrupted for 2 min. Fixed ended.",
+                _ => "The mode was changed outside BladeControl on a warm laptop. Fixed ended."
+            };
+            _isEndOfFixedOpen = !laptopHasTheFans;
+            _ = End(
+                laptopHasTheFans
+                    ? $"{cause} The laptop has the fans. Nothing is locked."
+                    : $"{cause} It is not confirmed that the laptop has the fans. Stop tries again. " +
+                        "Nothing is locked.",
+                laptopHasTheFans);
+            Status = Status with
+            {
+                FixedProtection = new FixedProtection(
+                    false,
+                    EndedAt: at ?? Now,
+                    EndedBecause: because)
+            };
+        }
+    }
+
+    /// <summary>
+    /// The service's own next try after a pause works (BladeRuntime tries for about 15 seconds): the
+    /// laptop has the fans, and nobody pressed anything.
+    /// </summary>
+    public void GiveBackByItself()
+    {
+        lock (_sync)
+        {
+            _isEndOfFixedOpen = false;
+            HandOver();
+            RejectReadsWith = null;
+            Status = Status with
+            {
+                State = "Stopped",
+                LastFailureReason = null,
+                StopWouldHandOver = false
+            };
+        }
+    }
+
+    /// <summary>
+    /// Heat raises the fans of a watched Fixed. The speeds that were chosen stay in the status, and
+    /// the laptop is read at the raised ones.
+    /// </summary>
+    public void RaiseFixed(string because = FixedProtection.Cpu)
+    {
+        lock (_sync)
+        {
+            if (Complete(Status).FixedProtection is not { IsWatching: true } watched)
+            {
+                throw new InvalidOperationException("No Fixed is watched.");
+            }
+
+            Status = Status with
+            {
+                FixedProtection = watched with { RaisedToRpm = 5000, RaisedBecause = because }
+            };
+            FanState = FanState with { Fan1Rpm = 5000, Fan2Rpm = 5000 };
+            PerformanceState = PerformanceState with { Fan1Rpm = 5000, Fan2Rpm = 5000 };
+        }
+    }
+
+    /// <summary>
+    /// What the service always says beside the rest: whether Fixed is watched, and while it is, where
+    /// the graphics card is too warm. What was set about Fixed counts only while the rest fits it.
+    /// </summary>
+    public RuntimeStatusDto Complete(RuntimeStatusDto status)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        if (IsOldService)
+        {
+            return status with { FixedProtection = null };
+        }
+
+        bool isFixed = status is { State: "Stopped", CurrentProfile: "Fan/Fixed" };
+        FixedProtection protection = status.FixedProtection switch
+        {
+            null when isFixed && status.CurrentEffectiveFanTargetRpm is { } target => Watching(target),
+            null or { IsWatching: true } when !isFixed => new FixedProtection(false),
+            null => new FixedProtection(false),
+            { } said => said
+        };
+        return status with
+        {
+            FixedProtection = protection,
+            GpuLimits = protection.IsWatching ? status.GpuLimits ?? Doctor.GpuLimits : status.GpuLimits
+        };
+
+        // The status names the higher speed only.
+        FixedProtection Watching(int target) =>
+            FanState is { Fan1Rpm: > 0, Fan2Rpm: > 0 } fans &&
+            Math.Max(fans.Fan1Rpm, fans.Fan2Rpm) == target
+                ? new FixedProtection(true, fans.Fan1Rpm, fans.Fan2Rpm)
+                : new FixedProtection(true, target, target);
     }
 
     /// <summary>
@@ -621,15 +788,18 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         return message;
     }
 
-    private string EndWithoutLock(string what, bool laptopHasTheFans, string reason)
+    private string EndWithoutLock(string what, bool laptopHasTheFans, string reason) => End(
+        $"BladeControl was interrupted for 2 min. {what}" +
+            (laptopHasTheFans
+                ? " and the laptop has the fans. "
+                : ", but it is not confirmed that the laptop has the fans. Stop tries again. ") +
+            $"Nothing is locked. {reason}",
+        laptopHasTheFans);
+
+    private string End(string message, bool laptopHasTheFans)
     {
         lock (_sync)
         {
-            string message = $"BladeControl was interrupted for 2 min. {what}" +
-                (laptopHasTheFans
-                    ? " and the laptop has the fans. "
-                    : ", but it is not confirmed that the laptop has the fans. Stop tries again. ") +
-                $"Nothing is locked. {reason}";
             if (laptopHasTheFans)
             {
                 HandOver();

@@ -163,7 +163,7 @@ internal static class Program
     private static void Capture(Scenario scenario, Camera camera, NameCheck names)
     {
         ToolClock.Restart();
-        var fake = new FakeRuntimeUiClient(() => ToolClock.Now);
+        var fake = new FakeRuntimeUiClient(() => ToolClock.Now) { IsOldService = scenario.IsOldService };
         scenario.Arrange?.Invoke(fake);
         fake.Doctor = fake.Doctor with { QualificationTimestamp = ToolClock.Now };
         bool isSilent = false;
