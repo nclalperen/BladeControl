@@ -86,12 +86,13 @@ Consequences, measured rather than assumed:
   plus one cycle execution — about 1.1–1.25 s** depending on session. For the three-sample
   emergency ladders (1.5 s minimum by construction) this is comfortable. For the single-sample
   immediate handoffs — CPU 100 °C, and the GPU's own hardware-shutdown-minus-one-degree point,
-  which is 79 °C in Silent/Custom and 91 °C in Balanced (see
+  which is 79 °C in Silent and in Custom with the GPU on Low, and 91 °C in Balanced and in Custom with
+  the GPU on Medium or High (see
   [mode-dependent GPU limits](#thermal-control-runs-in-the-mode-you-chose-and-follows-it)
   below) — it means up to about a second of delay against 1 °C of margin below the hardware
   shutdown point, in whichever mode the session is running.
-- Firmware slowdown (77 °C) and hardware shutdown (80 °C) remain in force throughout and are not
-  BladeControl's to defeat. They are the backstop; the ladder above is the first line, not the
+- The GPU's own slowdown and shutdown (77 °C and 80 °C, or 89 °C and 92 °C where the higher limits
+  apply) remain in force throughout and are not BladeControl's to defeat. They are the backstop; the ladder above is the first line, not the
   only one.
 
 **This is accepted for v0.1.7 and documented rather than fixed.** What follows is the
@@ -142,18 +143,19 @@ single snapshot.
 
 ---
 
-## Sleep during Dynamic can look like an emergency
+## BladeControl does nothing before a sleep
 
-**Found by reading the code; not tried on a real laptop.** A reading is stamped with the time before it
-starts, and its age is judged after it ends, both by the system clock. An age of more than two seconds
-is an emergency at once. Nothing in the service knows about sleep, so if the laptop falls asleep in the
-middle of a reading, the time asleep counts as age. The service then tries to hand the fans back to
-firmware Auto and sets the emergency lock. A sleep between two readings does not do this, but a reading
-takes roughly 160 to 400 ms of every 500 ms.
+**Tested with a simulated laptop only, not across a real sleep.** The service does not hand the fans
+back before the laptop sleeps. It only notices afterwards that it did not run for a while. A reading or
+a command that the sleep cut then ends Dynamic without a lock; *Dynamic may be off after a sleep* above
+says what can go wrong. Too much heat right after waking still locks fan control until Windows restarts.
+If you want to be sure who controls the fans during a sleep, stop Dynamic or Fixed first, for example
+before closing the lid.
 
-The lock ends only when the service starts anew, which restarting Windows does. `runtime stop-thermal`
-does not end it. Until this is repaired, stop Dynamic before the laptop sleeps, for example before
-closing the lid.
+The event list writes down what Windows tells the service about sleep and the screen, and when the
+service did not run for two seconds or more. Nothing acts on these lines. Whether Windows tells a service
+about Modern Standby at all has not been observed on a laptop yet. While this is being found out,
+Windows' Application log gets an entry for every power message to the service, battery changes included.
 
 ---
 
@@ -247,16 +249,25 @@ temperature within a mode, nor elapsed time.
 
 The session continues with limits derived again for the new mode, using the stricter of old and
 new until a second discovery confirms them. After a change through BladeControl to Balanced, or to
-Custom with the GPU on Medium or High, the reported limits count at once. The
-[safety model](safety-model.md) describes the rule. What it does not cover:
+Custom with the GPU on Medium or High, the reported limits count at once. If a discovery finds good
+temperatures but no usable limits, the session goes on under limits it already trusts and asks again;
+the third time in a row ends it. Inside Custom, limits that differ from the last answer without a change
+of the mode first move only the point for full fans, and only down; the points at which Dynamic ends
+follow when the driver names the new limits again. The [safety model](safety-model.md) describes the
+rules. What it does not cover:
 
 - **A change made outside BladeControl is noticed within about five seconds, not at once.** That
   is the watchdog's period. Balanced to Silent is the direction that matters: until then the
   ladder still holds 87-based thresholds against a real target of 75.
-- **A change of CPU or GPU level inside Custom, made outside BladeControl, is not noticed.** The
-  watchdog reads the mode, not the levels.
-- **How long the driver takes to move its thermal target is measured only on a cool laptop with no
-  session running:** at most 0.2 seconds, in four mode changes. If it ever took longer than the five
+- **A change of the levels inside Custom, made outside BladeControl, is noticed only when it changes the
+  GPU limits,** so from or to GPU Low, and normally within about five seconds; right after a start or
+  another change it can take longer. After a change to Low the fans go to full from 75 °C at once. The
+  points at which Dynamic ends follow about five seconds later, so for that time they can be 12 °C too
+  high. A change of the CPU level alone, or between GPU Medium and High, is not noticed: the app shows
+  the old level while Dynamic runs, and Stop puts it back. Tested with a simulated laptop only.
+- **How long the driver takes to move its thermal target is measured only on a cool laptop:** at most
+  0.2 seconds in four mode changes with no session running. In the three changes tried during a session
+  the first look already found the new limits. If it ever took longer than the five
   seconds between the two discoveries, both would report the old limits and the session would settle
   on them. The same applies to a session started immediately after a mode change.
 - **On a warm laptop a change through BladeControl is refused while Dynamic runs:** from CPU 90 °C or
@@ -266,14 +277,16 @@ Custom with the GPU on Medium or High, the reported limits count at once. The
 - **A GPU that warms up after a change to higher limits can still end the session if the driver is
   late.** After a change from Silent, or from Custom with the GPU on Low, to Balanced or to Custom with
   the GPU on Medium or High, the GPU gets more power at once. The higher limits count as soon as the
-  look right after the change finds them. If the driver still reports the old ones there, or the GPU
-  temperature is missing, or the change was made outside BladeControl, they count only once they are
-  confirmed, which takes about 5 to 15 seconds and sometimes longer. Until then the session ends at
+  look right after the change finds them. If the driver still reports the old ones there, or none that
+  can be used, or the GPU temperature is missing, or the change was made outside BladeControl, they count
+  only once they are confirmed, which takes about 5 to 20 seconds and sometimes longer. Until then the session ends at
   77 °C for three readings or 79 °C for one, and fan control is locked. That the driver reports the
   higher limits on a GPU of 75 °C or more has not been tried on the laptop.
-- **A change made outside BladeControl cannot be refused.** The new mode then has to qualify at once,
-  which includes the CPU being below 90 °C and the GPU below 80 °C; otherwise the fans go back to
-  firmware and fan control is locked. A change to lower limits can end the session by itself: a GPU at
+- **A change of the mode made outside BladeControl cannot be refused.** The new mode then has to qualify
+  as soon as the change is noticed, which includes the CPU being below 90 °C and the GPU below 80 °C;
+  otherwise BladeControl tries to hand the fans back to firmware and locks fan control. The one
+  exception: with good temperatures but no usable GPU limits the session goes on and asks again, as
+  above. A change to lower limits can end the session by itself: a GPU at
   79 °C is ordinary in Balanced and is the immediate-handoff point in Silent.
 
 ### An unrecognised anchor fails closed
@@ -461,15 +474,17 @@ release cycle for a layering improvement with no safety consequence.
   written and read back, and ten seconds later the GPU reported 75 / 77 / 80 with the GPU on Low and
   87 / 89 / 92 on Medium and High, at any CPU level. Both sets are validated for this GPU. Not tried:
   Dynamic at one of these levels, any of them under load, and what a hot GPU reports there. If the GPU
-  reports other limits, Dynamic refuses to start, and a running session tries to hand the fans back to
-  firmware and locks fan control.
+  reports other limits, Dynamic refuses to start. A running session asks again after a start or a
+  change; the third time in a row it tries to hand the fans back to firmware and locks fan control.
 - The GPU thermal ladders have never been exercised live. The GPU stayed at or below 48 °C
   throughout every session run here, and manufacturing a thermal emergency to reach them is
   deliberately out of scope. The CPU ladders have been exercised; the GPU ones are tested only
   against synthetic samples.
-- **Mid-session re-derivation of the GPU limits is unproven on hardware**, whether the mode is
-  changed through BladeControl or from outside it by a keyboard shortcut or vendor software.
-  Unit-tested only, against a simulated controller and simulated limits.
+- **Deriving the GPU limits again during a session has been seen only on a cool laptop**, with the GPU
+  at 42 °C or less, in earlier builds, and only for changes made through BladeControl: Balanced to Silent
+  twice and Silent to Balanced once. The session went on each time. A change from outside, a hot GPU, a
+  discovery without usable limits during a session, and higher limits that count at once are tested
+  only against a simulated controller and simulated limits.
 - The portable zip's UI and runtime executables have been launched, but only on a machine that
   already had the MSI installed. The newly added CLI has had its `--help` path exercised from
   the publish tree, not from an unpacked archive on a clean machine. Nothing here proves any of

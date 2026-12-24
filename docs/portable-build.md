@@ -63,7 +63,7 @@ Runtime\BladeControl.Service.exe console
 ```
 
 Add `--verbose` for extra diagnostics. `Ctrl+C` stops it through the same safe shutdown path
-the service uses: firmware fan mode is restored, the event stream is drained, and any active
+the service uses: it tries to restore firmware fan mode, the event stream is drained, and any active
 thermal session is stopped exactly once.
 
 The executable deliberately **cannot** install, remove, start or stop a Windows service.

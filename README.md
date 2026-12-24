@@ -24,7 +24,7 @@ There are three ways to run the fans, and three performance modes:
 - **Performance profiles** — Balanced, Silent, and Custom with a CPU level of Low, Medium, High
   or Boost and a GPU level of Low, Medium or High. Applied through the firmware, one typed request
   at a time, never retried automatically. The higher levels
-  [have not been tried on a laptop](#performance-levels).
+  [have not been tried under load or with Dynamic](#performance-levels).
 
 ## Is it for my laptop?
 
@@ -42,8 +42,8 @@ The installer also accepts Windows 10, but nobody has tried that.
   should work, but nobody has tried it.
 - **Together with Razer Synapse?** Nobody has tried that. Both can set the fans and the mode. If
   other software takes the fans, Fixed does not react, and Dynamic may not notice a speed that the
-  other software sets. If that software gives the fans back to the laptop while Dynamic runs, Dynamic
-  ends, and fan control is locked until you restart Windows.
+  other software sets. If that software gives both fans back to the laptop while Dynamic runs, Dynamic
+  ends, and fan control is locked until BladeControl's service starts anew. Restarting Windows does that.
 
 ## Install
 
@@ -89,6 +89,8 @@ you choose something.
 ## If something is wrong
 
 - **Fan control is locked:** restart Windows. Choose Restart, not Shut down.
+- **The app says "Press Stop Dynamic" or "Press Stop Fixed":** press that button. It asks the laptop once
+  more to take the fans. If the red stays, restart Windows.
 - **A bug:** [fill in the form](https://github.com/nclalperen/BladeControl/issues/new/choose).
 - **A security problem:** report it privately, as [SECURITY.md](SECURITY.md) says, never as a public
   issue.
@@ -102,7 +104,7 @@ with `Escape`.
 ```
 ┌──────────────────────────────────────┐
 │ BladeControl                       × │
-│ ● Stopped · no Dynamic session       │
+│ ● Firmware · the laptop decides      │
 │ ┌──────────────────────────────────┐ │
 │ │ The laptop controls the fans.    │ │
 │ └──────────────────────────────────┘ │
@@ -147,10 +149,14 @@ Both share one runtime connection and one polling loop.
 ### Performance levels
 
 Choosing Custom shows a row of CPU levels (Low, Medium, High, Boost) and one of GPU levels (Low,
-Medium, High). All of them can be applied. **CPU High and Boost, and GPU Medium and High, have not
-been validated on hardware**: they were tested only against a simulated controller. If the GPU's
-thermal limits at a level are not recognised, Dynamic refuses to start there, and a running session
-hands the fans back to firmware.
+Medium, High). All of them can be applied: every pair was set and read back on one laptop, with its GPU
+limits, on a cool GPU and with Dynamic off. **Dynamic with CPU High or Boost or GPU Medium or High, and
+these levels under load, have not been tried on a laptop.** If the GPU's thermal limits at a level are
+not recognised, Dynamic refuses to start there. A running session asks again; after the third time in a
+row it tries to hand the fans back to firmware and locks fan control.
+
+While Dynamic runs, BladeControl refuses a change of the mode or the levels when the laptop is too warm
+for it: with the CPU at 90 °C or more or the GPU at 75 °C or more.
 
 Overclock is not listed, so that BladeControl cannot interfere with tuning done in XTU. A machine
 already sitting in a level BladeControl will not set is still read and reported accurately.
@@ -179,7 +185,7 @@ refuses to act when it cannot prove the preconditions hold.
 - **Emergency handoff, only in Dynamic.** On a fault or loss of telemetry the runtime tries to
   return the fans to firmware Auto rather than holding a stale target. It is a try, and it can fail.
 - **Safe shutdown.** A clean SCM stop, `Ctrl+C`, uninstall or an upgrade all run the same path:
-  restore firmware fan mode, drain the event stream within a bound, stop any thermal session
+  try to restore firmware fan mode, drain the event stream within a bound, stop any thermal session
   exactly once. Hiding or exiting the user interface never stops thermal control.
 - **A hardware-control channel with a real ACL.** The IPC pipe grants access to locally
   logged-on users, denies network and anonymous callers, and refuses to let unprivileged
