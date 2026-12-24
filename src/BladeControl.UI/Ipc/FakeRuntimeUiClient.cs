@@ -24,6 +24,9 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     private readonly List<RuntimeEventDto> _events = [];
     private long _sequence;
 
+    /// <summary>A fault that a Fixed left behind: the next Stop is about it, not about a session.</summary>
+    private bool _isEndOfFixedOpen;
+
     /// <param name="now">The clock of the service. Null for the real one.</param>
     public FakeRuntimeUiClient(Func<DateTimeOffset>? now = null)
     {
@@ -90,6 +93,18 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
 
     /// <summary>When set, the next state-changing command is rejected with this message.</summary>
     public string? RejectCommandsWith { get; set; }
+
+    /// <summary>
+    /// When set, the laptop is paused while the next Firmware or Stop ends Fixed, so that it is not
+    /// confirmed who has the fans (<see cref="EndFixedWithoutLock"/>). This is the technical reason.
+    /// </summary>
+    public string? CutsEndOfFixed { get; set; }
+
+    /// <summary>
+    /// When set, the next Firmware after Fixed gives the laptop the fans, but the mode cannot be put
+    /// back after it: a fault that no Stop can end. This is the technical reason.
+    /// </summary>
+    public string? FailsToPutBackAfterFixed { get; set; }
 
     /// <summary>When set, read operations are rejected (mirrors a runtime state transition).</summary>
     public string? RejectReadsWith { get; set; }
@@ -172,7 +187,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         {
             DiagnosticSnapshotRequestCount++;
             return Task.FromResult(new TelemetrySnapshotDto(
-                SimulateDrift ? Drift() : TelemetrySample,
+                AsItCanRead(SimulateDrift ? Drift() : TelemetrySample),
                 [],
                 null,
                 []));
@@ -188,8 +203,20 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         lock (_sync)
         {
             FastTelemetryRequestCount++;
-            return Task.FromResult(SimulateDrift ? Drift() : TelemetrySample);
+            return Task.FromResult(AsItCanRead(SimulateDrift ? Drift() : TelemetrySample));
         }
+    }
+
+    /// <summary>
+    /// The sample without the CPU's power where <see cref="Doctor"/> says that it cannot be read: the
+    /// service needs a PawnIO that it trusts for it.
+    /// </summary>
+    public ThermalTelemetrySampleDto AsItCanRead(ThermalTelemetrySampleDto sample)
+    {
+        ArgumentNullException.ThrowIfNull(sample);
+        return Doctor.Capabilities is { CpuPackagePowerAvailable: false }
+            ? sample with { CpuPackagePowerWatts = RuntimeUiSampleData.Metric(null) }
+            : sample;
     }
 
     public Task<PerformanceStateDto> GetPerformanceStateAsync(CancellationToken cancellationToken)
@@ -350,6 +377,23 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         await BeginCommandAsync(cancellationToken).ConfigureAwait(false);
         lock (_sync)
         {
+            if (request.Mode == "Auto" && Status.CurrentProfile == "Fan/Fixed" &&
+                TakeCut() is { } reason)
+            {
+                throw new RuntimeUiException(
+                    RuntimeUiFailureKind.Rejected,
+                    EndFixedWithoutLock(laptopHasTheFans: false, reason));
+            }
+
+            if (request.Mode == "Auto" && Status.CurrentProfile == "Fan/Fixed" &&
+                FailsToPutBackAfterFixed is { } notPutBack)
+            {
+                FailsToPutBackAfterFixed = null;
+                throw new RuntimeUiException(
+                    RuntimeUiFailureKind.Rejected,
+                    FailToPutBackAfterFixed(notPutBack));
+            }
+
             // As the service compares it (FanControl.BuildFanControlPlan).
             string fans = request.Mode == "Auto" ? "Auto" : "Manual";
             bool changes = !AreBoth(FanState.Mode, fans) ||
@@ -454,6 +498,14 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
             // What the service does in each state (BladeRuntime.StopAsync): an emergency stays one,
             // and a fault ends only if the laptop takes the fans now.
             RuntimeStatusDto before = Status;
+            bool endsFixed = _isEndOfFixedOpen || before.CurrentProfile == "Fan/Fixed";
+            if (endsFixed && TakeCut() is { } reason)
+            {
+                _ = EndFixedWithoutLock(laptopHasTheFans: false, reason);
+                return new StopThermalControlResultDto(true, false, reason, Status);
+            }
+
+            _isEndOfFixedOpen = false;
             bool wasEmergency = !string.IsNullOrWhiteSpace(before.EmergencyStatus);
             if (before is { State: "Faulted", StopWouldHandOver: false })
             {
@@ -504,9 +556,9 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 RejectReadsWith = null;
             }
 
-            bool hadSession = before.SessionId.HasValue ||
-                before.State is "Running" or "EmergencyHandoff";
-            bool hadFixed = before.CurrentProfile == "Fan/Fixed" || before.State == "Faulted";
+            bool hadSession = !endsFixed &&
+                (before.SessionId.HasValue || before.State is "Running" or "EmergencyHandoff");
+            bool hadFixed = endsFixed || before.State == "Faulted";
             string message = hadSession
                 ? "Thermal session stopped; firmware Auto was established before the performance " +
                     $"state was restored to {mode}."
@@ -532,11 +584,48 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     /// </param>
     /// <param name="reason">The technical reason, which comes last.</param>
     /// <returns>What the event list says of it.</returns>
-    public string EndWithoutLock(bool laptopHasTheFans, string reason)
+    public string EndWithoutLock(bool laptopHasTheFans, string reason) =>
+        EndWithoutLock("Dynamic ended", laptopHasTheFans, reason);
+
+    /// <summary>
+    /// Ends Fixed as <see cref="EndWithoutLock(bool, string)"/> ends Dynamic
+    /// (BladeRuntime.EndFixedWithoutLock).
+    /// </summary>
+    /// <returns>What the event list says of it.</returns>
+    public string EndFixedWithoutLock(bool laptopHasTheFans, string reason)
     {
         lock (_sync)
         {
-            string message = "BladeControl was interrupted for 2 min. Dynamic ended" +
+            _isEndOfFixedOpen = !laptopHasTheFans;
+            return EndWithoutLock("Fixed ended", laptopHasTheFans, reason);
+        }
+    }
+
+    /// <summary>
+    /// What the service does then (BladeRuntime.ApplyFanProfile). It keeps the name of the Fixed, and
+    /// its event list has nothing about it.
+    /// </summary>
+    private string FailToPutBackAfterFixed(string reason)
+    {
+        string message = $"Standalone fan-profile performance restoration failed: {reason}";
+        HandOver();
+        Status = Status with
+        {
+            State = "Faulted",
+            LastFailureReason = message,
+            StopWouldHandOver = false
+        };
+
+        // A faulted service refuses every reading with its last failure.
+        RejectReadsWith = message;
+        return message;
+    }
+
+    private string EndWithoutLock(string what, bool laptopHasTheFans, string reason)
+    {
+        lock (_sync)
+        {
+            string message = $"BladeControl was interrupted for 2 min. {what}" +
                 (laptopHasTheFans
                     ? " and the laptop has the fans. "
                     : ", but it is not confirmed that the laptop has the fans. Stop tries again. ") +
@@ -627,6 +716,14 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         };
     }
 
+    /// <summary>One pause cuts one try.</summary>
+    private string? TakeCut()
+    {
+        string? reason = CutsEndOfFixed;
+        CutsEndOfFixed = null;
+        return reason;
+    }
+
     private void HandOver()
     {
         PerformanceState = PerformanceState with
@@ -642,8 +739,15 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         mode.Zone1FanMode == fans && mode.Zone2FanMode == fans;
 
     /// <summary>Appends a runtime event, mirroring the bounded server-side log.</summary>
-    public void Append(string kind, string message, DateTimeOffset? timestamp = null) =>
-        Append(sequence => RuntimeUiSampleData.Event(kind, sequence, message, timestamp ?? Now));
+    public void Append(
+        string kind,
+        string message,
+        DateTimeOffset? timestamp = null,
+        bool? succeeded = null) =>
+        Append(sequence => RuntimeUiSampleData.Event(kind, sequence, message, timestamp ?? Now) with
+        {
+            Succeeded = succeeded
+        });
 
     /// <summary>Appends one decision, and before it the readings it was made from.</summary>
     public void AppendDecision(ThermalDecisionDto decision, ThermalTelemetrySampleDto readings)

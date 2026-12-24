@@ -1,4 +1,6 @@
+using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -42,10 +44,104 @@ public sealed partial class WpfViewSmokeTests
     public void DiagnosticsIsReadAgainWhenItComesIntoView() => AssertPassed("Read again");
 
     [TestMethod]
+    public void OnDiagnosticsNoLineEndsBetweenANumberAndItsUnit() => AssertPassed("Units");
+
+    [TestMethod]
     public void TheWheelMovesTheSheetOnceTheEventsAreAtTheirEnd() => AssertPassed("Wheel");
 
     [TestMethod]
     public void TheWheelScrollsTheSheetAndNeverChangesAClosedDropDown() => AssertPassed("Drop-downs");
+
+    [TestMethod]
+    public void SettingsSaysWhichVersionTheAppAndTheServiceAre() => AssertPassed("About");
+
+    [TestMethod]
+    public void SettingsSaysWhatClosingDoesWithAndWithoutTheTick() => AssertPassed("Closing");
+
+    private static void AssertSettingsSaysWhatClosingDoes() => InTheFullWindow(
+        new FakeRuntimeUiClient(),
+        (full, _) =>
+        {
+            CheckBox box = AllDescendants(View<SettingsView>(full)).OfType<CheckBox>()
+                .Single(item => Equals(item.Content, "Close to notification area"));
+            string words = "Ticked: closing this window hides it and opens the small panel, and " +
+                "BladeControl stays in the notification area. Not ticked: closing it exits " +
+                "BladeControl. The BladeControl service runs on in either case.";
+            foreach (bool ticked in new[] { true, false })
+            {
+                box.IsChecked = ticked;
+                Settle(full);
+                Assert.IsTrue(AllDescendants(View<SettingsView>(full)).OfType<TextBlock>()
+                    .Any(text => text.IsVisible && text.Text == words));
+                Assert.IsNull(box.ToolTip, "It would say the same another way.");
+            }
+        },
+        Smallest);
+
+    private static void AssertSettingsSaysWhichVersionItIs()
+    {
+        const string app = "BladeControl 0.1.8-test";
+        const string another = "The service is another version: 0.1.7. Restart Windows. If this stays, " +
+            "install BladeControl again.";
+        const string result = "Diagnostics copied to the clipboard.";
+        var fake = new FakeRuntimeUiClient();
+        fake.Status = fake.Status with { RuntimeBuild = "0.1.7+b" };
+        InTheFullWindow(fake, (full, shell) =>
+        {
+            ScrollViewer sheet = SheetOf(full);
+            sheet.ScrollToEnd();
+            Settle(full);
+            SettingsView view = View<SettingsView>(full);
+            Button button = AllDescendants(view).OfType<Button>()
+                .Single(item => Equals(item.Content, "Copy diagnostics"));
+            Button onDiagnostics = AllDescendants(View<DiagnosticsView>(full)).OfType<Button>()
+                .Single(item => Equals(item.Content, "Copy diagnostics"));
+            Assert.AreSame(onDiagnostics.Command, button.Command);
+
+            // In the order in which a screen reader comes to them.
+            string[] read = [.. Read(UIElementAutomationPeer.CreatePeerForElement(view)!)
+                .SkipWhile(name => name != "ABOUT")];
+            CollectionAssert.AreEqual(new[] { "ABOUT", app, another, "Copy diagnostics" }, read);
+            Assert.AreEqual(
+                ((SolidColorBrush)Application.Current.FindResource("WarningTextBrush")).Color,
+                ((SolidColorBrush)Text(another).Foreground).Color);
+
+            double before = TopIn(sheet, button);
+            button.Command.Execute(button.CommandParameter);
+            Settle(full);
+            Assert.AreEqual(before, TopIn(sheet, button), 0.5, "The button moved.");
+            TextBlock said = Text(result);
+            Assert.IsTrue(TopIn(sheet, said) >= before - 1, "It is above the button.");
+            Assert.IsTrue(
+                TopIn(sheet, said) + said.ActualHeight <= before + button.ActualHeight + 1,
+                "It is below the button.");
+            Assert.IsFalse(
+                AllDescendants(View<DiagnosticsView>(full)).OfType<TextBlock>()
+                    .Any(text => text.IsVisible && text.Text == result));
+
+            TextBlock Text(string words) => AllDescendants(view).OfType<TextBlock>()
+                .Single(text => text.IsVisible && text.Text == words);
+        }, Smallest, new AppVersion("0.1.8-test+a"));
+
+        static IEnumerable<string> Read(AutomationPeer peer)
+        {
+            if (peer.IsControlElement() && peer.GetName() is { Length: > 0 } name)
+            {
+                yield return name;
+            }
+
+            // Not into a button: its words are its name.
+            if (peer is ButtonAutomationPeer or ComboBoxAutomationPeer or CheckBoxAutomationPeer)
+            {
+                yield break;
+            }
+
+            foreach (string nested in (peer.GetChildren() ?? []).SelectMany(Read))
+            {
+                yield return nested;
+            }
+        }
+    }
 
     private static void AssertEveryWordBringsItsPlaceIntoView() =>
         InTheFullWindow(new FakeRuntimeUiClient(), (full, shell) =>
@@ -136,40 +232,49 @@ public sealed partial class WpfViewSmokeTests
 
     private static void AssertWhatToDoIsSaidInEveryTrouble()
     {
+        const string dynamicStop = "Stop Dynamic";
+        const string fixedStop = "Stop Fixed";
         string[] stop =
         [
             "Press Stop Dynamic.",
             "If the red stays: save your work and restart Windows.",
             "Choose Restart, not Shut down."
         ];
+        string[] stopFixed = ["Press Stop Fixed.", .. stop[1..]];
         string[] lost = ["Press Reconnect.", "If that does not help, restart Windows."];
         const string asksOnceMore =
             "Stop Dynamic asks the laptop once more to take the fans. It does not replace the restart.";
         const string reason = "Diagnostics has the technical reason.";
-        foreach ((string state, string? emergency, bool stops, bool online, string[]? steps, string? note) in
-            new (string, string?, bool, bool, string[]?, string?)[]
+        foreach ((string state, string? emergency, bool stops, bool online, string[]? steps, string? note, string? button) in
+            new (string, string?, bool, bool, string[]?, string?, string?)[]
             {
-                ("Stopped", null, false, true, null, null),
-                ("Running", null, true, true, null, null),
-                ("Starting", null, false, true, null, null),
-                ("Stopping", null, false, true, null, null),
-                ("EmergencyHandoff", Heat, false, true, Restart, null),
-                ("EmergencyHandoff", Heat, true, true, Restart, null),
-                ("Faulted", null, true, true, stop, null),
-                ("Faulted", Heat, true, true, Restart, asksOnceMore),
-                ("Faulted", null, false, true, Restart, null),
-                ("Faulted", Heat, false, true, Restart, null),
-                ("Stopped", null, false, false, lost, reason),
-                ("Running", null, true, false, lost, reason),
-                ("Faulted", null, true, false, lost, reason),
-                ("EmergencyHandoff", Heat, false, false, lost, reason)
+                ("Stopped", null, false, true, null, null, null),
+                ("Running", null, true, true, null, null, dynamicStop),
+                ("Starting", null, false, true, null, null, null),
+                ("Stopping", null, false, true, null, null, null),
+                ("EmergencyHandoff", Heat, false, true, Restart, null, dynamicStop),
+                ("EmergencyHandoff", Heat, true, true, Restart, null, dynamicStop),
+                ("Faulted", null, true, true, stop, null, dynamicStop),
+                ("Faulted", null, true, true, stopFixed, null, fixedStop),
+                ("Faulted", Heat, true, true, Restart, asksOnceMore, dynamicStop),
+                ("Faulted", null, false, true, Restart, null, dynamicStop),
+                ("Faulted", null, false, true, Restart, null, fixedStop),
+                ("Faulted", Heat, false, true, Restart, null, dynamicStop),
+                ("Stopped", null, false, false, lost, reason, null),
+                ("Running", null, true, false, lost, reason, null),
+                ("Faulted", null, true, false, lost, reason, null),
+                ("EmergencyHandoff", Heat, false, false, lost, reason, null)
             })
         {
             string what = $"{state}, {(emergency is null ? "no " : "")}emergency, " +
-                $"Stop {(stops ? "would" : "would not")} hand over, {(online ? "online" : "lost")}";
+                $"Stop {(stops ? "would" : "would not")} hand over, {(online ? "online" : "lost")}, {button}";
             var fake = new FakeRuntimeUiClient
             {
-                Status = RuntimeUiSampleData.Status(state: state, emergencyStatus: emergency) with
+                // Without a session since its start, the service can only have ended a Fixed.
+                Status = RuntimeUiSampleData.Status(
+                    state: state,
+                    sessionId: button == fixedStop ? null : Guid.NewGuid(),
+                    emergencyStatus: emergency) with
                 {
                     StopWouldHandOver = stops
                 }
@@ -186,6 +291,15 @@ public sealed partial class WpfViewSmokeTests
                     steps is not null,
                     TopIn(full, charts) < TopIn(full, curve),
                     $"{what}: which one comes first");
+
+                // What a screen reader calls the button, which is also what stands on it in a fault.
+                string[] stopButtons = [.. AllDescendants(full).OfType<Button>()
+                    .Where(item => item.IsVisible && item.Command == shell.FirstLine.StopCommand)
+                    .Select(item => UIElementAutomationPeer.CreatePeerForElement(item)!.GetName())];
+                CollectionAssert.AreEqual(
+                    button is null ? Array.Empty<string>() : [button],
+                    stopButtons,
+                    $"{what}: {string.Join(" | ", stopButtons)}");
 
                 TextBlock? title = AllDescendants(full).OfType<TextBlock>()
                     .SingleOrDefault(text => text is { IsVisible: true, Text: "What to do" });
@@ -345,6 +459,42 @@ public sealed partial class WpfViewSmokeTests
                 .Any(text => text.Text == "9.9.9+new");
         }, Smallest);
     }
+
+    /// <summary>Shown with a space that does not break. The copy keeps the ordinary one.</summary>
+    private static void AssertANumberKeepsItsUnit()
+    {
+        var fake = new FakeRuntimeUiClient();
+        const string heat = "CPU Package temperature reached 100.0 C, at or above the 100 C limit.";
+        fake.Append("EmergencyHandoff", heat);
+        InTheFullWindow(fake, (full, shell) =>
+        {
+            for (int poll = 0; poll < 2; poll++)
+            {
+                shell.Connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
+            }
+
+            shell.SelectedPage = shell.Diagnostics;
+            Settle(full);
+            string[] shown = [.. AllDescendants(View<DiagnosticsView>(full)).OfType<TextBlock>()
+                .Select(text => text.Text)];
+            CollectionAssert.Contains(
+                shown,
+                "max operating 87\u00A0C, hardware slowdown 89\u00A0C, hardware shutdown 92\u00A0C");
+            CollectionAssert.Contains(
+                shown,
+                "CPU Package temperature reached 100.0\u00A0C, at or above the 100\u00A0C limit.");
+            string[] split = [.. shown.Where(text => NumberAndUnit().IsMatch(text))];
+            Assert.AreEqual(0, split.Length, string.Join(Environment.NewLine, split));
+
+            string copied = shell.Diagnostics.BuildDiagnosticsText();
+            StringAssert.Contains(copied, "hardware slowdown 89 C,");
+            StringAssert.Contains(copied, heat);
+            Assert.IsFalse(copied.Contains('\u00A0'), "The copy has a space that does not break.");
+        }, Smallest);
+    }
+
+    [GeneratedRegex(@"\d (°?C|W|%|RPM|ms|s)(?!\w)")]
+    private static partial Regex NumberAndUnit();
 
     private static void AssertTheWheelGoesOnBelowTheEvents() =>
         InTheFullWindow(new FakeRuntimeUiClient(), (full, shell) =>

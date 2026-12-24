@@ -9,7 +9,7 @@ public sealed class FirstLineViewModel : ObservableObject
     private readonly Func<bool> _isChanging;
 
     /// <param name="connection">What is known.</param>
-    /// <param name="stop">Stops Dynamic.</param>
+    /// <param name="stop">Stops Dynamic, or a Fixed that ended in a fault.</param>
     /// <param name="reconnect">Asks for the service again.</param>
     /// <param name="isChanging">
     /// Whether a change of the app is not over yet, reading the laptop included.
@@ -51,13 +51,16 @@ public sealed class FirstLineViewModel : ObservableObject
     /// <summary>What the person has to know beside who controls the fans.</summary>
     public string? Note => FirstLineMessage.Join(Change, OldReadings);
 
-    public StatusTone NoteTone => HasOldReadings ? StatusTone.Warning : StatusTone.Neutral;
+    public StatusTone NoteTone => OldReadings is not null ? StatusTone.Warning : StatusTone.Neutral;
 
     public bool HasOldReadings => _connection.IsOnline && _connection.IsTelemetryStale;
 
     public bool ShowsStop => Message.Button == FirstLineButton.Stop && !IsFilled;
 
     public bool ShowsFilledStop => Message.Button == FirstLineButton.Stop && IsFilled;
+
+    /// <summary>The name of the button that stops, also for a screen reader.</summary>
+    public string StopName => _connection.StopName;
 
     public bool ShowsReconnect => Message.Button == FirstLineButton.Reconnect;
 
@@ -68,7 +71,12 @@ public sealed class FirstLineViewModel : ObservableObject
         : ShowsReconnect && ReconnectCommand.IsRunning ? "Trying to connect again."
         : null;
 
-    private string? OldReadings => HasOldReadings ? Display.ReadingsTooOld : null;
+    /// <summary>
+    /// Not while a filled line carries the long warning about Fixed: there is no room for both, and
+    /// the panel of the same window says from when the readings are.
+    /// </summary>
+    private string? OldReadings =>
+        HasOldReadings && !(IsFilled && FixedWarning is not null) ? Display.ReadingsTooOld : null;
 
     public void Refresh()
     {
@@ -87,6 +95,7 @@ public sealed class FirstLineViewModel : ObservableObject
             nameof(HasOldReadings),
             nameof(ShowsStop),
             nameof(ShowsFilledStop),
+            nameof(StopName),
             nameof(ShowsReconnect),
             nameof(HasButton));
     }

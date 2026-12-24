@@ -328,6 +328,7 @@ public sealed class ModeChangeDuringDynamicTests
         await bench.ChangeToAsync("Silent");
         await bench.PollFor(9);
         Assert.IsFalse(bench.Small.HasOperationMessage);
+        await bench.PollFor(16);
 
         bench.End("EmergencyHandoff", "Silent");
         await bench.PollFor(2);

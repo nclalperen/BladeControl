@@ -72,7 +72,7 @@ public sealed class TelemetryHistoryTests
         Assert.IsTrue(monitoring.Temperatures.HasAnyData);
         Assert.AreEqual("Last 60 s", monitoring.WindowLabel);
         Assert.AreEqual(
-            "Latest sample: source unavailable",
+            "Latest sample: source not known",
             monitoring.SourceLabel,
             "An accepted public Append is data with unknown provenance, not a history still " +
                 "waiting for its first sample.");
@@ -104,8 +104,7 @@ public sealed class TelemetryHistoryTests
         await connection.PollOnceAsync(CancellationToken.None);
 
         Assert.AreEqual(2, monitoring.History.SampleCount);
-        StringAssert.StartsWith(monitoring.SourceLabel, "Latest sample:");
-        StringAssert.Contains(monitoring.SourceLabel, "authoritative thermal-session sample");
+        Assert.AreEqual("Latest sample: read by Dynamic", monitoring.SourceLabel);
         Assert.IsFalse(
             monitoring.SourceLabel.Contains("samples", StringComparison.Ordinal),
             "One latest-origin enum cannot make a provenance claim about the whole history.");
@@ -134,7 +133,7 @@ public sealed class TelemetryHistoryTests
         var monitoring = new MonitoringViewModel(connection, CancellationToken.None);
 
         await connection.PollOnceAsync(CancellationToken.None);
-        StringAssert.Contains(monitoring.SourceLabel, "provider-only Runtime Core sample");
+        Assert.AreEqual("Latest sample: read while Dynamic is off", monitoring.SourceLabel);
 
         client.Status = RuntimeUiSampleData.Status(
             state: "Running",
@@ -145,9 +144,9 @@ public sealed class TelemetryHistoryTests
         Assert.AreEqual(TelemetryOrigin.ThermalSession, connection.TelemetryOrigin);
         Assert.AreEqual(1, monitoring.History.SampleCount);
         Assert.AreEqual(retained, monitoring.History.LatestTimestamp);
-        StringAssert.Contains(monitoring.SourceLabel, "provider-only Runtime Core sample");
-        Assert.IsFalse(
-            monitoring.SourceLabel.Contains("thermal-session", StringComparison.Ordinal),
+        Assert.AreEqual(
+            "Latest sample: read while Dynamic is off",
+            monitoring.SourceLabel,
             "A response rejected by history cannot become the retained point's provenance.");
     }
 
@@ -162,9 +161,13 @@ public sealed class TelemetryHistoryTests
         Assert.AreEqual(1, monitoring.History.SampleCount);
         Assert.IsFalse(monitoring.SourceLabel.Contains("waiting", StringComparison.Ordinal));
 
+        await connection.RefreshDiagnosticsNowAsync(CancellationToken.None);
+        monitoring.Append(RuntimeUiSampleData.Telemetry(timestamp: DateTimeOffset.UtcNow.AddSeconds(5)));
+        Assert.AreEqual("Latest sample: read for Diagnostics", monitoring.SourceLabel);
+
         monitoring.Clear();
 
         Assert.AreEqual(0, monitoring.History.SampleCount);
-        StringAssert.Contains(monitoring.SourceLabel, "waiting for the first runtime sample");
+        Assert.AreEqual("Latest sample: waiting for the first one", monitoring.SourceLabel);
     }
 }

@@ -343,7 +343,11 @@ public sealed class InUseTests
                 }
                 else
                 {
-                    Fault(bench.Client, trouble == "emergency", stopWouldHandOver);
+                    Fault(
+                        bench.Client,
+                        trouble == "emergency",
+                        stopWouldHandOver,
+                        before == "Dynamic" ? Guid.NewGuid() : null);
                 }
 
                 await bench.PollFor(1);
@@ -356,7 +360,12 @@ public sealed class InUseTests
                 })
                 {
                     (string? shown, string? until) = bench.WordsOf(page);
-                    Assert.AreEqual(note, shown, when);
+                    Assert.AreEqual(
+                        before == "Dynamic"
+                            ? note
+                            : note.Replace("Stop Dynamic", "Stop Fixed", StringComparison.Ordinal),
+                        shown,
+                        when);
                     Assert.AreEqual(unknown, until, when);
                 }
             }
@@ -544,6 +553,7 @@ public sealed class InUseTests
         using Bench bench = await Bench.OpenAsync();
         bench.Client.Status = RuntimeUiSampleData.Status(
             state: state,
+            sessionId: Guid.NewGuid(),
             emergencyStatus: emergency) with
         {
             StopWouldHandOver = stopWouldHandOver
@@ -775,10 +785,15 @@ public sealed class InUseTests
             CpuLevel = cpu
         };
 
-    private static void Fault(FakeRuntimeUiClient client, bool emergency, bool stopWouldHandOver)
+    private static void Fault(
+        FakeRuntimeUiClient client,
+        bool emergency,
+        bool stopWouldHandOver,
+        Guid? sessionId = null)
     {
         client.Status = RuntimeUiSampleData.Status(
             state: "Faulted",
+            sessionId: sessionId,
             emergencyStatus: emergency
                 ? $"Emergency handoff to firmware Auto failed: {Heat}"
                 : null,

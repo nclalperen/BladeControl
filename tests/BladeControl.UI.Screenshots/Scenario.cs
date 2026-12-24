@@ -50,6 +50,11 @@ internal sealed record Scenario(
     /// <summary>Pictures both windows as Windows shows them at 150 and at 200 % too.</summary>
     public bool AlsoScaled { get; init; }
 
+    /// <summary>
+    /// Pictures Settings in the smallest window, at 150 and at 200 %, and after a copy as well.
+    /// </summary>
+    public bool ShowsAbout { get; init; }
+
     /// <summary>Goes through both windows with the Tab and arrow keys alone.</summary>
     public bool AlsoKeyboard { get; init; }
 
@@ -133,6 +138,27 @@ internal sealed record Scenario(
                 ("Monitoring", "60 s"),
                 ("Diagnostics", "Show events of kind")
             ]
+        },
+        new("version-same", null, null, ["Settings"]) { AlsoScaled = true, ShowsAbout = true },
+        new("version-other", fake => SetBuild(fake, "0.0.9+another"), null, ["Diagnostics", "Settings"])
+        {
+            AlsoScaled = true,
+            ShowsAbout = true
+        },
+        new("version-other-commit", fake => SetBuild(fake, "0.1.0+another"), null, ["Settings"])
+        {
+            AlsoScaled = true,
+            ShowsAbout = true
+        },
+        new("version-none", fake => SetBuild(fake, null), null, ["Settings"])
+        {
+            AlsoScaled = true,
+            ShowsAbout = true
+        },
+        new("version-offline", fake => fake.IsOnline = false, null, ["Settings"])
+        {
+            AlsoScaled = true,
+            ShowsAbout = true
         },
         new("custom", fake => SetPerformance(fake, "Custom"), null, ["Diagnostics"])
         {
@@ -328,6 +354,40 @@ internal sealed record Scenario(
             HasMessage = true
         },
 
+        // The service asks three times for the GPU's limits before it gives up, and the message of the
+        // change has been gone for a while then.
+        new("dynamic-ended-late-by-change", SetDynamic, null, ["Fans", "Diagnostics"])
+        {
+            Panel = (fake, panel) =>
+            {
+                ChangeToSilent(fake, panel, () => { });
+                for (int poll = 0; poll < 20; poll++)
+                {
+                    ToolClock.Advance(TimeSpan.FromSeconds(0.5));
+                    fake.TelemetrySample = RuntimeUiSampleData.Telemetry(timestamp: fake.Now);
+                    fake.Status = fake.Status with { LatestAuthoritativeTelemetry = fake.TelemetrySample };
+                    Pump.Wait(panel.Connection.PollOnceAsync(CancellationToken.None));
+                }
+
+                SetEmergency(
+                    fake,
+                    "EmergencyHandoff",
+                    "Emergency handoff to Silent + Auto completed: " + NoLimits,
+                    secondsAgo: 0);
+                fake.Status = fake.Status with
+                {
+                    GpuLimits = null,
+                    PerformanceAfterEmergency = fake.PerformanceState with
+                    {
+                        Mode = new RuntimeModeDto("Silent", "Auto", "Silent", "Auto")
+                    }
+                };
+                fake.RejectReadsWith = "Runtime read rejected during the EmergencyHandoff transition.";
+            },
+            HasMessage = true,
+            AlsoSmallest = true
+        },
+
         // After a pause of the laptop Dynamic can end without a lock: with a change that was taken,
         // with one that was refused, and in a fault that Stop can end, with a change and without.
         new("dynamic-ended-without-lock", SetDynamic, null, ["Fans", "Diagnostics"])
@@ -361,6 +421,27 @@ internal sealed record Scenario(
             ["Fans", "Diagnostics"])
         {
             HasMessage = false,
+            AlsoSmallest = true
+        },
+        new(
+            "fault-nothing-locked-no-answer",
+            SetDynamic,
+            (fake, _) => fake.EndWithoutLock(laptopHasTheFans: false, NoLimits),
+            AllPages)
+        {
+            FallsSilent = true,
+            HasMessage = false,
+            AlsoSmallest = true
+        },
+        new("dynamic-started-ended-without-lock", null, null, ["Fans"])
+        {
+            Panel = (fake, panel) =>
+            {
+                StartDynamic(fake, panel);
+                fake.EndWithoutLock(laptopHasTheFans: true, NoReadings);
+            },
+            PanelLater = TimeSpan.FromSeconds(1),
+            HasMessage = true,
             AlsoSmallest = true
         },
 
@@ -561,6 +642,62 @@ internal sealed record Scenario(
         {
             AlsoSmallest = true,
             AlsoScaled = true
+        },
+
+        // Firmware was pressed, and a pause of the laptop came while the service gave the fans back.
+        new("firmware-cut-after-fixed", SetFixed, null, ["Fans", "Diagnostics"])
+        {
+            Panel = CutFirmware,
+            HasMessage = true,
+            AlsoSmallest = true
+        },
+
+        // The same, and what can follow it, with temperatures that are old: the first line and the
+        // panel have the most to say then.
+        new("firmware-cut-after-fixed-old-readings", SetFixed, null, ["Fans", "Diagnostics"])
+        {
+            HasOldReadings = true,
+            Panel = CutFirmware,
+            HasMessage = true,
+            AlsoSmallest = true
+        },
+        new("stop-fixed-failed-old-readings", SetFixed, null, ["Fans", "Diagnostics"])
+        {
+            HasOldReadings = true,
+            Panel = (fake, panel) =>
+            {
+                CutFirmware(fake, panel);
+                fake.CutsEndOfFixed = Unread;
+                Press(panel.Fans.StopDynamicCommand);
+            },
+            HasMessage = true,
+            AlsoSmallest = true
+        },
+        new("stop-fixed-under-way-old-readings", SetFixed, null, ["Fans", "Diagnostics"])
+        {
+            HasOldReadings = true,
+            Panel = (fake, panel) =>
+            {
+                CutFirmware(fake, panel);
+                fake.CommandGate = new TaskCompletionSource();
+                panel.Fans.StopDynamicCommand.Execute(null);
+            },
+            HasMessage = false,
+            AlsoSmallest = true
+        },
+
+        // The laptop has the fans, but the mode could not be put back. No Stop ends that.
+        new("firmware-not-put-back-after-fixed", SetFixed, null, ["Fans", "Diagnostics"])
+        {
+            HasOldReadings = true,
+            Panel = (fake, panel) =>
+            {
+                fake.FailsToPutBackAfterFixed =
+                    "Verification mismatch: performance or fan mode differs between zones.";
+                Press(panel.Fans.ApplyFirmwareAutoCommand);
+            },
+            HasMessage = true,
+            AlsoSmallest = true
         },
         new("one-fan-manual", fake => SetFans(fake, "Auto", "Manual", 0), null, ["Fans"]),
         new("fixed-unconfirmed", SetFixedUnconfirmed, null, ["Fans", "Diagnostics"]),
@@ -841,7 +978,7 @@ internal sealed record Scenario(
             Applies = "Start Dynamic Cooling",
             SaysWhyNot = (
                 "BladeControl does not know this graphics card's heat limits, so it can't protect it.",
-                "Choose Firmware. It works without them."),
+                "Firmware is on. It works without them."),
             AlsoSmallest = true
         },
         new("dynamic-too-warm-to-start", fake => fake.Doctor = RuntimeUiSampleData.DoctorTooWarm, null, [])
@@ -944,6 +1081,13 @@ internal sealed record Scenario(
         WaitFor(panel.ApplyCustomCommand);
     }
 
+    /// <summary>Firmware is pressed after Fixed, and a pause of the laptop cuts it.</summary>
+    private static void CutFirmware(FakeRuntimeUiClient fake, CompactControlViewModel panel)
+    {
+        fake.CutsEndOfFixed = Unread;
+        Press(panel.Fans.ApplyFirmwareAutoCommand);
+    }
+
     private static void Press(AsyncRelayCommand command)
     {
         command.Execute(null);
@@ -967,6 +1111,8 @@ internal sealed record Scenario(
     }
 
     private static TimeSpan TooOld => TimeSpan.FromSeconds(26);
+
+    private const string Unread = "Both fans were read in Auto, but a later read did not confirm it.";
 
     private const string Heat =
         "Emergency firmware handoff required: CPU Package temperature reached 100.0 C, at or above " +
@@ -1018,6 +1164,9 @@ internal sealed record Scenario(
             };
         }
     }
+
+    private static void SetBuild(FakeRuntimeUiClient fake, string? build) =>
+        fake.Status = fake.Status with { RuntimeBuild = build };
 
     private static void SetFixed(FakeRuntimeUiClient fake)
     {
@@ -1103,6 +1252,14 @@ internal sealed record Scenario(
         string reason,
         double secondsAgo = 30)
     {
+        // The watchdog looks every five seconds, and not after the end of the session.
+        DateTimeOffset at = fake.Now.AddSeconds(-secondsAgo);
+        DateTimeOffset seen = at.AddSeconds(-2);
+        if (fake.Status.LastRazerWatchdogObservedAt is { } before && before < seen)
+        {
+            seen = before;
+        }
+
         fake.Status = fake.Status with
         {
             State = state,
@@ -1112,8 +1269,9 @@ internal sealed record Scenario(
             LastFailureReason = reason,
             PerformanceChange = null,
             TelemetryHealth = RuntimeUiSampleData.StaleTelemetry,
-            StopWouldHandOver = false
+            StopWouldHandOver = false,
+            LastRazerWatchdogObservedAt = seen
         };
-        fake.Append("EmergencyHandoff", reason, fake.Now.AddSeconds(-secondsAgo));
+        fake.Append("EmergencyHandoff", reason, at);
     }
 }

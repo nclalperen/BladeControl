@@ -11,6 +11,7 @@
 
             <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
             <converters:StatusToneBrushConverter x:Key="StatusToneBrushConverter" />
+            <converters:UnbrokenUnitsConverter x:Key="UnbrokenUnitsConverter" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

@@ -40,7 +40,7 @@ public sealed partial record MissingForDynamic(string Sentence, string? WhatToDo
             WaitOrRestart),
         { GpuThermalLimitsKnown: false } => new(
             "BladeControl does not know this graphics card's heat limits, so it can't protect it.",
-            "Choose Firmware. It works without them."),
+            (isFirmwareOn ? "Firmware is on." : "Choose Firmware.") + " It works without them."),
         _ => new("Dynamic can't start right now.", "Diagnostics has the reason.")
     };
 

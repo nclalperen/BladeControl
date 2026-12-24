@@ -99,13 +99,14 @@ public sealed partial class WpfViewSmokeTests
     private static void InTheFullWindow(
         FakeRuntimeUiClient fake,
         Action<BladeControl.UI.MainWindow, ShellViewModel> look,
-        (double Width, double Height)? size = null)
+        (double Width, double Height)? size = null,
+        AppVersion? version = null)
     {
         var connection = new RuntimeConnection(fake, new ImmediateUiDispatcher());
         connection.SetWindowOnScreen(true);
         connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
         var settings = new UiSettings { MinimizeToTray = false };
-        using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { });
+        using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { }, version);
         var full = new BladeControl.UI.MainWindow(shell, settings)
         {
             WindowStartupLocation = WindowStartupLocation.Manual,
@@ -555,8 +556,11 @@ public sealed partial class WpfViewSmokeTests
                 Try("One view", AssertTheCurveAndTheChartsAreInViewTogether);
                 Try("Rest", AssertChartsOutOfViewRest);
                 Try("Read again", AssertDiagnosticsIsReadAgainWhenItComesIntoView);
+                Try("Units", AssertANumberKeepsItsUnit);
                 Try("Wheel", AssertTheWheelGoesOnBelowTheEvents);
                 Try("Drop-downs", AssertTheWheelNeverChangesAClosedDropDown);
+                Try("About", AssertSettingsSaysWhichVersionItIs);
+                Try("Closing", AssertSettingsSaysWhatClosingDoes);
                 Try("Dot", AssertTheDotFollowsTheState);
                 Try("Too warm", AssertNothingIsSentWhileItIsTooWarm);
             }

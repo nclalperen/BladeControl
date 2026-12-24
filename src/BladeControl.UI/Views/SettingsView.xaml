@@ -26,14 +26,13 @@
             </StackPanel>
         </Border>
 
-        <Border Style="{StaticResource CardStyle}">
+        <Border Style="{StaticResource CardStyle}" Margin="{StaticResource CardGapMargin}">
             <StackPanel>
                 <TextBlock Text="CLOSING" Style="{StaticResource EyebrowTextStyle}" Margin="0,0,0,12" />
                 <CheckBox Content="Close to notification area"
                           IsChecked="{Binding Shell.MinimizeToTray, Mode=TwoWay}"
-                          Style="{StaticResource SubtleCheckBoxStyle}"
-                          ToolTip="When enabled, closing this window keeps only the UI in the notification area. Runtime Core continues independently." />
-                <TextBlock Text="Closing this window keeps BladeControl in the notification area. The BladeControl service runs on in either case."
+                          Style="{StaticResource SubtleCheckBoxStyle}" />
+                <TextBlock Text="Ticked: closing this window hides it and opens the small panel, and BladeControl stays in the notification area. Not ticked: closing it exits BladeControl. The BladeControl service runs on in either case."
                            Margin="{StaticResource ValueCaptionMargin}"
                            Style="{StaticResource CaptionTextStyle}" />
                 <TextBlock Text="Compact close" Margin="0,16,0,0" />
@@ -47,6 +46,33 @@
                           Margin="{StaticResource LabelValueMargin}"
                           ItemsSource="{Binding CloseBehaviors}"
                           SelectedItem="{Binding Shell.CompactCloseBehavior, Mode=TwoWay}" />
+            </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource CardStyle}">
+            <StackPanel>
+                <TextBlock Text="ABOUT" Style="{StaticResource EyebrowTextStyle}" Margin="0,0,0,12" />
+                <TextBlock Text="{Binding Version}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding ServiceVersion}"
+                           Margin="{StaticResource ValueCaptionMargin}"
+                           Foreground="{Binding ServiceVersionTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}"
+                           Style="{StaticResource CaptionTextStyle}" />
+                <Grid Margin="0,14,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button Content="Copy diagnostics"
+                            Command="{Binding Shell.Diagnostics.CopyDiagnosticsCommand}"
+                            CommandParameter="{Binding}"
+                            Style="{StaticResource SecondaryButtonStyle}" />
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding Shell.Diagnostics.CopyResult}"
+                               Margin="12,0,0,0"
+                               VerticalAlignment="Center"
+                               Foreground="{Binding Shell.Diagnostics.CopyResultTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}"
+                               Style="{StaticResource CaptionTextStyle}" />
+                </Grid>
             </StackPanel>
         </Border>
     </StackPanel>

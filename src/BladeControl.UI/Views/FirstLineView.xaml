@@ -137,13 +137,13 @@
                 </Grid.Style>
                 <Button x:Name="Stop"
                         Content="Stop"
-                        AutomationProperties.Name="Stop Dynamic"
+                        AutomationProperties.Name="{Binding StopName}"
                         Command="{Binding StopCommand}"
                         controls:FocusKeeper.Counterpart="{Binding ElementName=FilledStop}"
                         Style="{StaticResource DangerButtonStyle}"
                         Visibility="{Binding ShowsStop, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <Button x:Name="FilledStop"
-                        Content="Stop Dynamic"
+                        Content="{Binding StopName}"
                         Command="{Binding StopCommand}"
                         controls:FocusKeeper.Counterpart="{Binding ElementName=Stop}"
                         Style="{StaticResource FilledLineButtonStyle}"

@@ -34,12 +34,15 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     private bool _inTrouble;
     private WhatToDo? _whatToDo;
 
+    /// <param name="appVersion">Null for the version of this app itself.</param>
     public ShellViewModel(
         RuntimeConnection connection,
         UiSettings settings,
         bool isDesignPreview,
-        Action<string>? copyToClipboard = null)
+        Action<string>? copyToClipboard = null,
+        AppVersion? appVersion = null)
     {
+        appVersion ??= AppVersion.Own;
         Connection = connection ?? throw new ArgumentNullException(nameof(connection));
         ArgumentNullException.ThrowIfNull(settings);
         IsDesignPreview = isDesignPreview;
@@ -61,9 +64,10 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         Diagnostics = new DiagnosticsViewModel(
             connection,
             _lifetime.Token,
-            copyToClipboard);
+            copyToClipboard,
+            appVersion);
 
-        Settings = new SettingsViewModel(this, connection, _lifetime.Token);
+        Settings = new SettingsViewModel(this, connection, appVersion, _lifetime.Token);
 
         Pages = [FansThermal, Monitoring, Diagnostics, Settings];
         _speakers = [Performance, .. Pages];
@@ -71,6 +75,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         {
             speaker.PropertyChanged += OnPagePropertyChanged;
         }
+
+        // A change of the mode is the newer command where both could have ended Dynamic.
+        Performance.EndClaimed += FansThermal.LeaveEndToOtherPage;
 
         // Older versions had pages that are gone: Dashboard and Performance.
         _selectedPage = Pages.FirstOrDefault(page =>
@@ -461,7 +468,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         bool ended = false;
         foreach (PageViewModel speaker in _speakers)
         {
-            ended |= speaker.EndOldSuccess();
+            ended |= speaker.EndOldSuccess(
+                isOtherCommandRunning: speaker != Performance && Performance.IsCommandRunning);
         }
 
         if (ended)
@@ -576,6 +584,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     {
         FollowService();
         FirstLine.Refresh();
+        Settings.Refresh();
         WhatToDo = ViewModels.WhatToDo.For(Connection);
         Performance.FollowClaim();
         FansThermal.FollowClaim();

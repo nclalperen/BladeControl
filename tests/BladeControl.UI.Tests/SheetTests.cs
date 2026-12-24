@@ -60,6 +60,7 @@ public sealed partial class SheetTests
                 "Runtime: Runtime state",
                 "Runtime: Session ID",
                 "Runtime: Active profile",
+                "Runtime: App version",
                 "Runtime: Runtime version",
                 "Runtime: Protocol version",
                 "Runtime: Total events",
