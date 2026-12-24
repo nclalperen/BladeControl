@@ -170,6 +170,52 @@ internal sealed record Scenario(
             Focused = [("Fans", "Fixed"), ("Fans", "Fan target in RPM"), ("Fans", "Link fans")]
         },
         new("fixed", SetFixed, null, AllPages) { AlsoSmallest = true },
+        new("fixed-two-speeds", SetTwoSpeeds, null, ["Fans"]) { AlsoScaled = true },
+        new("fixed-5000", SetFixedAtMost, null, ["Fans"]),
+
+        // Heat speeds both fans up, and can end Fixed. The longest of these lines at every size.
+        new("fixed-raised", SetFixed, (fake, _) => fake.RaiseFixed(), ["Fans"]) { AlsoScaled = true },
+        new("fixed-raised-two-speeds", SetTwoSpeeds, (fake, _) => fake.RaiseFixed(), ["Fans"])
+        {
+            AlsoScaled = true
+        },
+        new("fixed-raised-5000", SetFixedAtMost, (fake, _) => fake.RaiseFixed(), ["Fans"])
+        {
+            AlsoScaled = true
+        },
+        new("fixed-raised-new-speed", SetFixed, (fake, _) => fake.RaiseFixed(), ["Fans"])
+        {
+            Panel = (_, panel) =>
+            {
+                panel.Fans.Fan1Target = 4200;
+                Press(panel.ApplyFixedCommand);
+            },
+            HasMessage = true
+        },
+        new("fixed-ended-heat", SetFixed, EndFixed(FixedProtection.Heat), ["Fans"]) { AlsoScaled = true },
+        new("fixed-ended-pause", SetFixed, EndFixed(FixedProtection.Pause), ["Fans"]),
+        new("fixed-ended-outside", SetFixed, EndFixed("OutsideChange"), ["Fans"]) { AlsoScaled = true },
+        new("fixed-ended-unknown", SetFixed, EndFixed("SomethingNew"), ["Fans"]),
+        new("fixed-too-warm", null, null, ["Fans"])
+        {
+            Temperatures = (96, 71),
+            Panel = (fake, panel) =>
+            {
+                fake.RefusesFixedWith = "Too warm to start Fixed now: CPU 96 °C, works below 95 °C.";
+                panel.SelectFixedCommand.Execute(null);
+                Press(panel.ApplyFixedCommand);
+            },
+            HasMessage = true
+        },
+        new(
+            "fixed-fan-in-auto",
+            SetFixed,
+            (fake, _) => SetFans(fake, "Manual", "Auto", 3500),
+            ["Fans"])
+        {
+            Later = TimeSpan.FromSeconds(11)
+        },
+        new("fixed-old-service", SetFixed, null, ["Fans"]) { IsOldService = true },
         new(
             "fixed-dynamic-chosen",
             SetFixed,
@@ -644,6 +690,22 @@ internal sealed record Scenario(
             AlsoScaled = true
         },
 
+        // BladeControl found the fans in Auto, so no Fixed can be on, and a Stop changes nothing.
+        new(
+            "fault-after-fixed-fans-in-auto",
+            SetFixed,
+            (fake, _) => SetFault(fake, stopWouldHandOver: false),
+            ["Fans"]),
+        new(
+            "stop-nothing-to-hand-over",
+            SetFixed,
+            (fake, _) => SetFault(fake, stopWouldHandOver: false),
+            ["Fans"])
+        {
+            Panel = (_, panel) => Press(panel.Fans.StopDynamicCommand),
+            HasMessage = true
+        },
+
         // Firmware was pressed, and a pause of the laptop came while the service gave the fans back.
         new("firmware-cut-after-fixed", SetFixed, null, ["Fans", "Diagnostics"])
         {
@@ -1109,6 +1171,18 @@ internal sealed record Scenario(
         fake.PerformanceState = fake.PerformanceState with { Fan2Rpm = 4200 };
         fake.FanState = fake.FanState with { Fan2Rpm = 4200 };
     }
+
+    /// <summary>Both fans at the highest speed, so heat cannot raise them.</summary>
+    private static void SetFixedAtMost(FakeRuntimeUiClient fake)
+    {
+        SetFixed(fake);
+        fake.Status = fake.Status with { CurrentEffectiveFanTargetRpm = 5000 };
+        SetFans(fake, "Manual", "Manual", 5000);
+    }
+
+    /// <summary>The service ends Fixed by itself, and the laptop has the fans.</summary>
+    private static Action<FakeRuntimeUiClient, ShellViewModel> EndFixed(string because) =>
+        (fake, _) => fake.EndFixedBecause(because);
 
     private static TimeSpan TooOld => TimeSpan.FromSeconds(26);
 

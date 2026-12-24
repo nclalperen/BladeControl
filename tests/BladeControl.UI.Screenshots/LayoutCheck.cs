@@ -688,7 +688,16 @@ internal static partial class LayoutCheck
                 IsBoundTo(text, nameof(ChartSeriesViewModel.LatestText)) &&
                     text.DataContext is ChartSeriesViewModel { Line: ChartLine.FanTarget }))
             {
-                if (!text.Text.Contains($"{speeds.Fan1:N0}", StringComparison.Ordinal) ||
+                // Heat holds both fans at one speed then, and the tile shows that one.
+                if (connection.FixedRaisedTo is { } raisedTo &&
+                    IsBoundTo(text, nameof(CompactControlViewModel.FanValue)))
+                {
+                    if (text.Text != $"{raisedTo:N0}")
+                    {
+                        Found.Add($"{place}: heat has raised the fans, but \"{text.Text}\" is shown");
+                    }
+                }
+                else if (!text.Text.Contains($"{speeds.Fan1:N0}", StringComparison.Ordinal) ||
                     !text.Text.Contains($"{speeds.Fan2:N0}", StringComparison.Ordinal))
                 {
                     Found.Add($"{place}: \"{text.Text}\" does not name both speeds");
@@ -879,7 +888,7 @@ internal static partial class LayoutCheck
             "owns cooling", "the laptop controls the fans", "the laptop now controls the fans",
             "holds a", "Dynamic is running", "Dynamic is already running", "Dynamic · ", "Fixed · ",
             "dynamic target", "Fixed is on", "the laptop decides", "RPM, asked for",
-            $"Fixed {3500:N0}", $"{3400:N0} RPM"
+            $"Fixed {3500:N0}", $"{3400:N0} RPM", "raised the fans", "raised to", "raised by heat"
         ];
 
         // Where a sample of the past comes from. It says nothing of now.
