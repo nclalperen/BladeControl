@@ -1275,6 +1275,31 @@ public sealed class FailedHandoverTests : FailedHandoverCases
         Assert.AreEqual(calls, rig.Transport.Requests.Count, "Neither read nor written.");
     }
 
+    /// <summary>
+    /// An emergency handed the fans over, and the next read found one fan in Manual again. A Stop
+    /// writes nothing, but the status keeps what it says.
+    /// </summary>
+    [TestMethod]
+    public async Task AStopKeepsInTheStatusThatALaterReadDidNotConfirmAuto()
+    {
+        await using Rig rig = Rig.Holding(dynamic: true);
+        rig.TakeAFanOnceTheLaptopHasTheFans(afterCalls: CallsPerRead, fan1: true);
+        rig.Telemetry.FixedCpuTemperature = 100;
+        await rig.RunFor(1);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        Assert.AreEqual(RazerFanMode.Manual, rig.Transport.Zone1FanMode);
+        int calls = rig.Transport.Requests.Count;
+
+        ThermalSessionResult? result = await rig.Runtime.StopThermalControlAsync();
+
+        const string Sentence =
+            "Both fans were read in Auto, but a later read did not confirm it.";
+        Assert.AreEqual(Sentence, result!.Message);
+        Assert.IsFalse(result.NothingToHandOver);
+        Assert.AreEqual(Sentence, rig.Runtime.GetStatus().LastFailureReason);
+        Assert.AreEqual(calls, rig.Transport.Requests.Count, "Neither read nor written.");
+    }
+
     /// <summary>A stop that fails again leaves the same way out as before.</summary>
     [DataTestMethod]
     [DataRow(false, DisplayName = "Fixed")]

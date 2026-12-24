@@ -1656,19 +1656,83 @@ public sealed class InterruptionTests : InterruptionCases
     {
         await using Rig rig = new(Kind, OnSilent);
         Assert.IsTrue(rig.Runtime.InitializeHost());
-        rig.AtCall(15, () =>
-        {
-            rig.Transport.Zone1FanMode = RazerFanMode.Manual;
-            rig.Transport.Zone2FanMode = RazerFanMode.Manual;
-            rig.Transport.Fan1Rpm = 3000;
-            rig.Transport.Fan2Rpm = 3000;
-        });
+        rig.AtCall(15, () => TakeBothFansAt3000(rig));
         rig.Transport.FailCallNumbers.Add(rig.Transport.Requests.Count + 21);
 
         Assert.ThrowsException<InvalidOperationException>(rig.Runtime.StartThermalControl);
 
         AssertFaultedStart(rig);
         Assert.AreEqual(2, rig.Transport.WriteCount);
+        Assert.IsFalse(rig.Runtime.GetStatus().StopWouldHandOver, "The laptop has confirmed it.");
+        _ = await rig.Runtime.StopThermalControlAsync();
+        await new RuntimeIpcDispatcher(rig.Runtime).DisposeAsync();
+        Assert.AreEqual(2, rig.Transport.WriteCount, "No second handover.");
+    }
+
+    /// <summary>
+    /// The same, but the first write of the handover fails too. The fans are still in Manual, so
+    /// the handover is open.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(false, DisplayName = "a Stop")]
+    [DataRow(true, DisplayName = "the end of the service")]
+    public async Task AHandoverThatFailsInAStartWithoutOwnWritesIsTriedAgain(bool serviceEnds)
+    {
+        await using Rig rig = new(Kind, OnSilent);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.AtCall(15, () => TakeBothFansAt3000(rig));
+        rig.Transport.FailCallNumbers.Add(rig.Transport.Requests.Count + 21);
+        rig.Transport.FailWriteNumbers.Add(1);
+
+        Assert.ThrowsException<InvalidOperationException>(rig.Runtime.StartThermalControl);
+
+        Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State, rig.Describe());
+        rig.AssertMachineIs(OnSilent, RazerFanMode.Manual);
+        Assert.AreEqual(1, rig.Transport.WriteCount);
+        Assert.IsTrue(rig.Runtime.GetStatus().StopWouldHandOver);
+        rig.LetEverythingWork();
+
+        if (serviceEnds)
+        {
+            await new RuntimeIpcDispatcher(rig.Runtime).DisposeAsync();
+        }
+        else
+        {
+            ThermalSessionResult? result = await rig.Runtime.StopThermalControlAsync();
+            Assert.IsTrue(result!.Succeeded, result.Message);
+            Assert.AreEqual(RuntimeState.Stopped, rig.Runtime.State, rig.Describe());
+        }
+
+        rig.AssertMachineIs(OnSilent, RazerFanMode.Auto);
+        Assert.AreEqual(3, rig.Transport.WriteCount);
+        _ = await rig.Runtime.StopThermalControlAsync();
+        Assert.AreEqual(3, rig.Transport.WriteCount, "Nothing is left to hand back.");
+    }
+
+    /// <summary>The same with a pause, after which the laptop does not answer any more.</summary>
+    [TestMethod]
+    public async Task ACutStartWithoutOwnWritesDoesNotSayThatTheLaptopHasTheFans()
+    {
+        await using Rig rig = new(Kind, OnSilent);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.AtCall(15, () =>
+        {
+            TakeBothFansAt3000(rig);
+            rig.PauseInCall(6, forGood: true);
+        });
+
+        Assert.ThrowsException<InvalidOperationException>(rig.Runtime.StartThermalControl);
+
+        rig.AssertMachineIs(OnSilent, RazerFanMode.Manual);
+        await rig.AssertStopTriesUntilTheLaptopHasTheFans(OnSilent);
+    }
+
+    private static void TakeBothFansAt3000(Rig rig)
+    {
+        rig.Transport.Zone1FanMode = RazerFanMode.Manual;
+        rig.Transport.Zone2FanMode = RazerFanMode.Manual;
+        rig.Transport.Fan1Rpm = 3000;
+        rig.Transport.Fan2Rpm = 3000;
     }
 
     private static async Task AssertRefusedWithoutAWrite(
