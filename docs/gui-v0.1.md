@@ -455,7 +455,9 @@ laptop decides", "Fixed · 3,500 RPM" (or both speeds), "Fixed · raised to 5,00
 fans above the chosen speed, "Fixed may still be on", "Reading who controls the
 fans", or "Not known who controls the fans". The last is also said
 whenever the service does not answer. While Dynamic runs, starts or stops, and after an emergency or a
-fault, the panel names the state in a few words and the full window by its name.
+fault, the panel names the state in a few words and the full window by its name. When the service is lost,
+the panel says "Runtime offline" and the full window what was reported last, such as "Last reported · Fixed"
+after a watched Fixed.
 
 It shows the BladeControl identity, Runtime Online/Offline, temperature, power and load of CPU
 and GPU, and the fan target that was asked for. Readings that are too old are grey, with the time

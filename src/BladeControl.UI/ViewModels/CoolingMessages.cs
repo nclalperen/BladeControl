@@ -557,7 +557,8 @@ public static class CurrentStateMessage
         InUse.Cooling(connection) switch
         {
             CoolingMode.DynamicCurve => "Dynamic is running.",
-            CoolingMode.Fixed when connection.FixedRaisedTo is { } raisedTo =>
+            CoolingMode.Fixed when connection.FixedRaisedTo is { } raisedTo &&
+                !FixedMessage.IsAlreadyThatFast(connection) =>
                 $"Fixed is on. {FixedMessage.Raised(raisedTo)}",
             CoolingMode.Fixed => $"The fans are on {FixedMessage.InForce(connection)}.",
             CoolingMode.FirmwareAuto => "The laptop controls the fans.",

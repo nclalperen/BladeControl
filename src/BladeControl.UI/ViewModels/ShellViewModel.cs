@@ -270,11 +270,24 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             ? StatusTone.Warning
             : StatusTone.Danger;
 
-    public string RuntimeStateLabel => Display.SessionObservation(
-        Connection.ServiceAnswers,
-        Connection.RuntimeStateName) == SessionObservationScope.LastReported
-        ? $"Last reported · {Display.RuntimeState(Connection.RuntimeStateName)}"
-        : Display.RuntimeState(Connection.RuntimeStateName);
+    /// <summary>
+    /// The state by its name. With a watched Fixed the service calls itself Stopped, which would say
+    /// that nothing is on.
+    /// </summary>
+    public string RuntimeStateLabel
+    {
+        get
+        {
+            string state = Connection.WasFixedWatched
+                ? "Fixed"
+                : Display.RuntimeState(Connection.RuntimeStateName);
+            return Display.SessionObservation(
+                Connection.ServiceAnswers,
+                Connection.RuntimeStateName) == SessionObservationScope.LastReported
+                ? $"Last reported · {state}"
+                : state;
+        }
+    }
 
     /// <summary>
     /// Which part of the panel was asked for last: the levels, the cooling, or null for neither. Both
