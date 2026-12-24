@@ -111,7 +111,7 @@ for it. Nothing changes then, the runtime stays `Stopped`, and the answer gives 
 |---|---|
 | the temperatures cannot be read reliably, for example without PawnIO, or are older than two seconds | `WithoutTrustworthyTemperaturesFixedIsRefused` |
 | the graphics card does not name validated limits | `WithoutKnownLimitsFixedIsRefused` |
-| the CPU is at 90 °C or more, or the GPU at the number from *Taking ownership* above: on the reference part 80 °C in Balanced and 75 °C in Silent and every Custom level | `ATooWarmLaptopRefusesFixed` |
+| the CPU is at 90 °C or more, or the GPU at the number from *Taking ownership* above: on the reference part 75 °C in Silent and every Custom level, and 80 °C in Balanced, or 75 °C there while the driver still reports the lower limits | `ATooWarmLaptopRefusesFixed` |
 
 The mode that counts for this is the one the laptop is in after the temperatures were read
 (`AModeThatChangesDuringTheLookIsTheOneThatCounts`). That reading is also the first one of the new
@@ -665,9 +665,10 @@ sleep.
   seconds apart; right after it another program kept the laptop very busy. In a run that began on a
   quiet laptop it was up to 1.2 seconds. So where a single critical reading hands the fans back, it
   can come 1.4 seconds after the one before it. These are the longest times that were seen, not an
-  upper limit. A handoff that needs several readings takes longer still. A question from the app or
-  the command line, and a change of the mode, can hold up a reading as well, with Dynamic and with
-  Fixed: see *Scheduler* in [known limitations](known-limitations.md). Firmware slowdown and
-  shutdown remain the backstop.
+  upper limit. A handoff that needs several readings takes longer still. Three more things
+  hold up a reading: a question from the app or the command line, a change of the mode or the Custom
+  levels, and, while Fixed is on, a press of Fixed or Firmware, which can take a few seconds (see
+  *Fixed* above). For the questions see *Scheduler* in [known limitations](known-limitations.md).
+  Firmware slowdown and shutdown remain the backstop.
 - **One validated machine.** See the hardware scope in the README. Everything above is validated
   on a single Razer Blade 16 (RZ09-0483).
