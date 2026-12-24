@@ -276,6 +276,165 @@ public sealed class ThermalIpcCommandTests
         CollectionAssert.AreEqual(completed ? Array.Empty<string>() : advice, Lines(error));
     }
 
+    private const string ServiceMessage = "the service's own message";
+    private const string NotConfirmed =
+        "The service did not confirm that the laptop controls the fans.";
+    private const string Again = "Try again: runtime stop-thermal";
+    private const string Locked =
+        "Fan control stays locked until you restart Windows. Choose Restart, not Shut down.";
+
+    /// <summary>A Stop that did not succeed is where the advice is needed most.</summary>
+    [DataTestMethod]
+    [DataRow("Faulted", "refused", "Not confirmed by Runtime Core")]
+    [DataRow("Stopped", "Auto/Auto", "Both fans were read in Auto after the stop")]
+    public async Task AStopThatDidNotSucceedIsLookedAtToo(string state, string fans, string handoff)
+    {
+        bool laptopHasTheFans = fans is "Auto/Auto";
+
+        Outcome outcome = await StopWithCtrlC(
+            stopSucceeded: false,
+            Status(state, totalEventCount: 1) with { StopWouldHandOver = !laptopHasTheFans },
+            fans);
+
+        Assert.AreEqual(1, outcome.ExitCode);
+        string[] advice =
+        [
+            ServiceMessage,
+            NotConfirmed,
+            Again,
+            "If that does not help, restart Windows. Choose Restart, not Shut down."
+        ];
+        CollectionAssert.AreEqual(
+            laptopHasTheFans ? new[] { ServiceMessage } : advice,
+            outcome.Errors);
+        Assert.AreEqual(
+            laptopHasTheFans,
+            outcome.Output.Contains("The laptop controls the fans.", StringComparison.Ordinal));
+        StringAssert.Contains(outcome.Output, $"Safe Auto handoff                {handoff}");
+        StringAssert.Contains(
+            outcome.Output,
+            "Original performance restoration Not confirmed by Runtime Core");
+    }
+
+    /// <summary>The lock is named once, whoever has the fans.</summary>
+    [DataTestMethod]
+    [DataRow("Auto/Auto", false, Locked)]
+    [DataRow(
+        "Manual/Auto",
+        false,
+        NotConfirmed,
+        "Restart Windows. Choose Restart, not Shut down.",
+        Locked)]
+    [DataRow(
+        "Manual/Auto",
+        true,
+        NotConfirmed,
+        Again,
+        "If that does not help, restart Windows. Fan control stays locked until then. " +
+        "Choose Restart, not Shut down.")]
+    public async Task AnEmergencyJustBeforeTheStopNamesTheLock(
+        string fans,
+        bool stopWouldHandOver,
+        params string[] expected)
+    {
+        Outcome outcome = await StopWithCtrlC(
+            stopSucceeded: true,
+            Status("EmergencyHandoff", totalEventCount: 1) with
+            {
+                EmergencyStatus = "too hot",
+                StopWouldHandOver = stopWouldHandOver
+            },
+            fans);
+
+        Assert.AreEqual(1, outcome.ExitCode);
+        CollectionAssert.AreEqual(
+            expected.Prepend(ServiceMessage).ToArray(),
+            outcome.Errors);
+    }
+
+    /// <summary>Without Ctrl+C nothing was stopped, so there is only the lock to name.</summary>
+    [TestMethod]
+    public async Task AnEmergencyThatEndsDynamicNamesTheLock()
+    {
+        RuntimeStatusDto last = Status("EmergencyHandoff", totalEventCount: 1) with
+        {
+            EmergencyStatus = "too hot"
+        };
+
+        Outcome outcome = await Run(stop: null, last, "Auto/Auto");
+
+        Assert.AreEqual(1, outcome.ExitCode);
+        CollectionAssert.AreEqual(new[] { "too hot", Locked }, outcome.Errors);
+    }
+
+    /// <summary>Its fans are in Manual, and a Stop would end what somebody has just started.</summary>
+    [TestMethod]
+    public async Task ADynamicThatBeganMeanwhileBringsNoAdvice()
+    {
+        RuntimeStatusDto other = Status("Running", totalEventCount: 1) with
+        {
+            SessionId = Guid.Parse("22222222-2222-2222-2222-222222222222"),
+            StopWouldHandOver = true
+        };
+
+        Outcome outcome = await Run(
+            new StopThermalControlResultDto(true, true, ServiceMessage, Status("Stopped")),
+            other,
+            "Manual/Manual");
+
+        Assert.AreEqual(1, outcome.ExitCode);
+        Assert.AreEqual(1, outcome.Errors.Length, string.Join(Environment.NewLine, outcome.Errors));
+        StringAssert.Contains(outcome.Errors[0], "A different thermal session started");
+    }
+
+    private static Task<Outcome> StopWithCtrlC(
+        bool stopSucceeded,
+        RuntimeStatusDto last,
+        string fans) => Run(
+            new StopThermalControlResultDto(true, stopSucceeded, ServiceMessage, last),
+            last,
+            fans);
+
+    /// <summary>One whole thermal run.</summary>
+    /// <param name="stop">The answer to Ctrl+C, or null for a run without it.</param>
+    /// <param name="last">The status that comes with the last events.</param>
+    private static async Task<Outcome> Run(
+        StopThermalControlResultDto? stop,
+        RuntimeStatusDto last,
+        string fans)
+    {
+        var ipc = new FakeIpcClient((operation, _) => operation switch
+        {
+            RuntimeIpcOperation.StartThermalControl => Success(Status("Running")),
+            RuntimeIpcOperation.StopThermalControl when stop is not null => Success(stop),
+            RuntimeIpcOperation.GetRuntimeEvents => Success(new RuntimeEventBatchDto(
+                last,
+                [Event("SessionStopped", 1)],
+                1,
+                1,
+                false)),
+            RuntimeIpcOperation.GetFanState => FanAnswer(fans),
+            _ => throw new AssertFailedException($"Unexpected operation {operation}.")
+        });
+        using var cancellation = new CancellationTokenSource();
+        if (stop is not null)
+        {
+            cancellation.Cancel();
+        }
+
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        int exitCode = await Program.RunThermalIpcClientAsync(
+            verbose: false,
+            ipc,
+            cancellation.Token,
+            output,
+            error);
+        return new Outcome(exitCode, output.ToString(), Lines(error));
+    }
+
+    private sealed record Outcome(int ExitCode, string Output, string[] Errors);
+
     [DataTestMethod]
     [DataRow(
         true,

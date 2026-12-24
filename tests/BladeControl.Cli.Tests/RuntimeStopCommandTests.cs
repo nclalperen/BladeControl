@@ -103,7 +103,8 @@ public sealed class RuntimeStopCommandTests
         "too hot",
         true,
         Again,
-        "Fan control stays locked until you restart Windows. Choose Restart, not Shut down.",
+        "If that does not help, restart Windows. Fan control stays locked until then. " +
+        "Choose Restart, not Shut down.",
         DisplayName = "another Stop hands over, after an emergency")]
     [DataRow("EmergencyHandoff", "too hot", false, Windows, null,
         DisplayName = "after an emergency that was handed over")]

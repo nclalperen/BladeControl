@@ -224,12 +224,17 @@ public sealed class RuntimePerformanceCommandTests
     /// taken, so without a word nobody would notice that Dynamic is off.
     /// </summary>
     [DataTestMethod]
-    [DataRow(true, "The service applied the change, but Dynamic ended. ")]
-    [DataRow(false, "Dynamic ended. ")]
-    public async Task AChangeThatEndsDynamicWithoutALockSaysSo(bool applied, string beginning)
+    [DataRow(true, "Auto/Auto", "The service applied the change, but Dynamic ended. ")]
+    [DataRow(false, "Auto/Auto", "Dynamic ended. ")]
+    [DataRow(true, "Manual/Auto", "The service applied the change, but Dynamic ended. ")]
+    public async Task AChangeThatEndsDynamicWithoutALockSaysSo(
+        bool applied,
+        string fans,
+        string beginning)
     {
         var service = new FakeService
         {
+            Fans = fans,
             Verified = applied,
             StatusBefore = ThermalIpcCommandTests.Status("Running"),
             Status = ThermalIpcCommandTests.Status("Stopped")
@@ -238,21 +243,24 @@ public sealed class RuntimePerformanceCommandTests
         Outcome outcome = await Run(service, "silent");
 
         Assert.AreEqual(1, outcome.ExitCode);
-        StringAssert.Contains(
-            outcome.Error,
-            beginning + "The laptop has the fans. Nothing is locked.");
+        AssertEndedWithoutALock(outcome, beginning, laptopHasTheFans: fans is "Auto/Auto");
         Assert.IsFalse(outcome.Error.Contains("Restart Windows", StringComparison.Ordinal));
         StringAssert.Contains(outcome.Output, "Read back: Silent");
     }
 
     /// <summary>The same for a Fixed that is watched, whose state is Stopped all along.</summary>
     [DataTestMethod]
-    [DataRow(true, "The service applied the change, but Fixed ended. ")]
-    [DataRow(false, "Fixed ended. ")]
-    public async Task AChangeThatEndsFixedWithoutALockSaysSo(bool applied, string beginning)
+    [DataRow(true, "Auto/Auto", "The service applied the change, but Fixed ended. ")]
+    [DataRow(false, "Auto/Auto", "Fixed ended. ")]
+    [DataRow(true, "Manual/Auto", "The service applied the change, but Fixed ended. ")]
+    public async Task AChangeThatEndsFixedWithoutALockSaysSo(
+        bool applied,
+        string fans,
+        string beginning)
     {
         var service = new FakeService
         {
+            Fans = fans,
             Verified = applied,
             StatusBefore = WithFixed(new FixedProtection(true, 2000, 2600)),
             Status = ThermalIpcCommandTests.Status("Stopped") with
@@ -267,11 +275,27 @@ public sealed class RuntimePerformanceCommandTests
         Outcome outcome = await Run(service, "silent");
 
         Assert.AreEqual(1, outcome.ExitCode);
-        StringAssert.Contains(
-            outcome.Error,
-            beginning + "The laptop has the fans. Nothing is locked.");
+        AssertEndedWithoutALock(outcome, beginning, laptopHasTheFans: fans is "Auto/Auto");
         Assert.IsFalse(outcome.Error.Contains("Dynamic", StringComparison.Ordinal));
         StringAssert.Contains(outcome.Output, "Read back: Silent");
+    }
+
+    /// <summary>The laptop is named only after a look. Nothing is locked in either case.</summary>
+    private static void AssertEndedWithoutALock(
+        Outcome outcome,
+        string beginning,
+        bool laptopHasTheFans)
+    {
+        string advice = string.Join(
+            Environment.NewLine,
+            "Choose Firmware in the BladeControl app. It asks the laptop to take both fans.",
+            "If that does not help, restart Windows. Choose Restart, not Shut down.",
+            string.Empty);
+        string expected = laptopHasTheFans
+            ? "The laptop has the fans. Nothing is locked." + Environment.NewLine
+            : "The service cannot confirm who controls the fans. Nothing is locked." +
+                Environment.NewLine + advice;
+        StringAssert.EndsWith(outcome.Error, beginning + expected);
     }
 
     [DataTestMethod]
