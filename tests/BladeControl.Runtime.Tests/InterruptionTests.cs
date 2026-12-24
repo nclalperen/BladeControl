@@ -1904,7 +1904,8 @@ public sealed class InterruptionTests : InterruptionCases
         // The one that failed, two of the handover, two of Silent and two that undo it.
         Assert.AreEqual(writes + 7, rig.Transport.WriteCount);
         rig.AssertMachineIs(OnBalanced, RazerFanMode.Auto);
-        rig.AssertLocked("Fan target operation");
+        // The reason is that of the cycle in which the write failed, so it names no write.
+        rig.AssertLocked(string.Empty);
         Assert.IsFalse(rig.Runtime.GetStatus().StopWouldHandOver);
     }
 
