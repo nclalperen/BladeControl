@@ -172,18 +172,24 @@ public sealed record PowerNoticeEvent(
     : RuntimeEvent(RuntimeEventKind.PowerNotice, Sequence, Timestamp, Message);
 
 /// <summary>
-/// The latest events, and how many there have been.
+/// The newest events, older rare ones, and how many events there have been.
 /// </summary>
 /// <remarks>
 /// An event's number is its place in this log: the first is 1, and the highest number in the log
 /// is always the count. Clients rely on that to notice a service that has restarted, so a number
-/// is only ever given together with the place, and the count only ever read together with the list.
+/// is only ever given together with the place, and the count only ever read together with the lists.
+/// <para>There are two lists. The first holds the newest events, whatever they are. When one of
+/// them has to make room and is rare, it goes into the second, which holds the newest of each rare
+/// kind. So every event in the second is older than every one in the first, no routine event can
+/// push out a rare one, and no rare kind another.</para>
 /// </remarks>
 public sealed class BoundedRuntimeEventLog
 {
     private readonly object _sync = new();
     private readonly Queue<RuntimeEvent> _events;
+    private readonly List<RuntimeEvent> _olderRare = [];
     private readonly int _capacity;
+    private readonly int _olderOfARareKind;
     private long _totalCount;
 
     /// <param name="capacity">How many of the newest events stay, whatever they are.</param>
@@ -196,6 +202,7 @@ public sealed class BoundedRuntimeEventLog
         }
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(olderOfARareKind);
+        _olderOfARareKind = olderOfARareKind;
         _capacity = capacity;
         _events = new Queue<RuntimeEvent>(Math.Min(capacity, 2048));
     }
@@ -216,7 +223,7 @@ public sealed class BoundedRuntimeEventLog
             RuntimeEvent item = factory(_totalCount + 1);
             if (_events.Count == _capacity)
             {
-                _events.Dequeue();
+                KeepIfRare(_events.Dequeue());
             }
 
             _events.Enqueue(item);
@@ -232,7 +239,33 @@ public sealed class BoundedRuntimeEventLog
     {
         lock (_sync)
         {
-            return (_totalCount, _events.ToArray(), []);
+            return (_totalCount, _events.ToArray(), _olderRare.ToArray());
         }
+    }
+
+    /// <summary>
+    /// What a running control loop writes all the time. Every other kind is rare, also a new one.
+    /// </summary>
+    private static bool IsRoutine(RuntimeEventKind kind) => kind is
+        RuntimeEventKind.TelemetrySample or
+        RuntimeEventKind.ThermalDecision or
+        RuntimeEventKind.FanTargetChanged or
+        RuntimeEventKind.RazerWatchdogCheck or
+        RuntimeEventKind.ProtocolExchange or
+        RuntimeEventKind.SchedulerOverrun;
+
+    private void KeepIfRare(RuntimeEvent leaving)
+    {
+        if (IsRoutine(leaving.Kind))
+        {
+            return;
+        }
+
+        if (_olderRare.Count(item => item.Kind == leaving.Kind) == _olderOfARareKind)
+        {
+            _olderRare.RemoveAt(_olderRare.FindIndex(item => item.Kind == leaving.Kind));
+        }
+
+        _olderRare.Add(leaving);
     }
 }
