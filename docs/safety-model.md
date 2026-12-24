@@ -657,9 +657,11 @@ sleep.
 ## Known limitations
 
 - **Acquisition and actuation share a thread.** A newly observed critical temperature can wait
-  behind an in-flight fan write. Measured worst case on the reference machine is roughly one
-  control period; for the three-sample emergency ladders this is comfortable, and for the
-  single-sample immediate handoffs it means up to about a second of detection delay. Firmware
-  slowdown and shutdown remain the backstop.
+  behind an in-flight fan write, and a reading takes time itself. On the reference machine one
+  reading took up to 0.77 seconds, nearly all of it for the CPU, and once, on a very busy laptop, two
+  readings were 1.4 seconds apart. So where a single critical reading hands the fans back, it can
+  come 1.4 seconds after the one before it. These are the longest times that were seen, not an upper
+  limit. A handoff that needs several readings takes longer still. Firmware slowdown and shutdown
+  remain the backstop.
 - **One validated machine.** See the hardware scope in the README. Everything above is validated
   on a single Razer Blade 16 (RZ09-0483).
