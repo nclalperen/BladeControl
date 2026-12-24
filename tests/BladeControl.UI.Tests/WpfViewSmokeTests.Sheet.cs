@@ -521,7 +521,9 @@ public sealed partial class WpfViewSmokeTests
 
                 TextBlock shown = AllDescendants(line).OfType<TextBlock>().First();
                 Assert.AreEqual(when, shown.Text);
-                Assert.IsTrue(shown.ActualHeight < shown.FontSize * 2, $"\"{when}\" is broken in two.");
+
+                // What it asked for: its place is as high as the message beside it.
+                Assert.IsTrue(shown.DesiredSize.Height < shown.FontSize * 2, $"\"{when}\" is broken in two.");
                 Assert.IsNull(LayoutInformation.GetLayoutClip(shown), $"\"{when}\" is cut off.");
             }
         }, Smallest);
