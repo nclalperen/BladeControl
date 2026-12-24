@@ -94,6 +94,61 @@ public sealed class RareLinesTests
             "The rare lines took more than their share.");
     }
 
+    /// <summary>A night with Dynamic off: only rare lines come, and there is room for them.</summary>
+    [TestMethod]
+    public void RareLinesMayUseEveryFreePlace()
+    {
+        var log = new BoundedRuntimeEventLog();
+        Add(log, RuntimeEventKind.SessionStarted);
+        AddMany(log, RuntimeEventKind.PowerNotice, 1000);
+
+        IReadOnlyList<RuntimeEvent> events = log.Snapshot().Events;
+
+        Assert.AreEqual(1001, events.Count, "A line is gone although there was room.");
+    }
+
+    [TestMethod]
+    public void RoutineLinesTakeTheirPlacesBackOneByOne()
+    {
+        var log = new BoundedRuntimeEventLog();
+        long start = Add(log, RuntimeEventKind.SessionStarted);
+        long[] notices = AddMany(log, RuntimeEventKind.PowerNotice, 1000);
+        for (int index = 0; index < 3000; index++)
+        {
+            Add(log, RuntimeEventKind.TelemetrySample);
+            (long total, IReadOnlyList<RuntimeEvent> now) = log.Snapshot();
+            Assert.AreEqual(
+                Math.Min(total, Places),
+                now.Count,
+                $"More lines went than had to, after {total} lines.");
+            Assert.AreEqual(total, now[^1].Sequence);
+        }
+
+        IReadOnlyList<RuntimeEvent> events = log.Snapshot().Events;
+
+        Assert.AreEqual(Places, events.Count);
+        Assert.AreEqual(
+            Places - PlacesForRareLines,
+            events.Count(item => Routine.Contains(item.Kind)));
+        long[] numbers = events.Select(item => item.Sequence).ToArray();
+        CollectionAssert.Contains(numbers, start, "The start is gone.");
+        CollectionAssert.IsSubsetOf(
+            notices[^KeptOfEachRareKind..],
+            numbers,
+            "One of the newest notices is gone.");
+    }
+
+    [TestMethod]
+    public void OneRareKindAloneFillsTheWholeList()
+    {
+        var log = new BoundedRuntimeEventLog();
+        long[] notices = AddMany(log, RuntimeEventKind.PowerNotice, 3000);
+
+        CollectionAssert.AreEqual(
+            notices[^Places..],
+            log.Snapshot().Events.Select(item => item.Sequence).ToArray());
+    }
+
     [TestMethod]
     public void EveryKindThatIsNotRoutineIsKept()
     {
@@ -344,6 +399,9 @@ public sealed class RareLinesTests
 
     private static long Add(BoundedRuntimeEventLog log, RuntimeEventKind kind) =>
         log.Add(number => new AnyLine(kind, number)).Sequence;
+
+    private static long[] AddMany(BoundedRuntimeEventLog log, RuntimeEventKind kind, int count) =>
+        Enumerable.Range(0, count).Select(_ => Add(log, kind)).ToArray();
 
     /// <summary>Writes one line about sleep or the screen and says which number it got.</summary>
     private static long Notice(BladeRuntime runtime, string message)
