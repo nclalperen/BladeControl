@@ -18,17 +18,22 @@ namespace BladeControl.Runtime.Tests;
 /// hardware double accepted a performance change without making it, so no test could tell
 /// whether a stop kept it.</para>
 /// </remarks>
-[TestClass]
-public sealed class PerformanceChangeDuringSessionTests
+public abstract class PerformanceChangeDuringSessionCases
 {
     /// <summary>
     /// Immediate handoff in Silent and Custom, an ordinary temperature in Balanced. One sample
     /// at this reading therefore shows which set of limits is in force.
     /// </summary>
-    private const double BetweenTheTwoLadders = 79;
+    private protected const double BetweenTheTwoLadders = 79;
+
+    private const string NotNamedYet = "The driver does not name the higher GPU thermal limits yet";
+    private const string NamesOther = "The driver names other GPU thermal limits in Custom";
 
     private static readonly GpuThermalLimits Balanced = FakeRuntimeTelemetry.BalancedGpuLimits;
-    private static readonly GpuThermalLimits Silent = FakeRuntimeTelemetry.ReferenceGpuLimits;
+    private protected static readonly GpuThermalLimits Silent =
+        FakeRuntimeTelemetry.ReferenceGpuLimits;
+
+    private protected abstract SessionKind Kind { get; }
 
     // --- A session started just after a change ------------------------------------------------
 
@@ -41,6 +46,7 @@ public sealed class PerformanceChangeDuringSessionTests
     public async Task StartOutsideBalancedHoldsTheStrictestKnownLimitsAtFirst(bool silent)
     {
         await using Rig rig = Rig.Running(
+            Kind,
             silent ? RazerPerformanceMode.Silent : RazerPerformanceMode.Custom,
             Balanced);
 
@@ -50,12 +56,12 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task StaleLimitsAtTheStartAreReplacedWhenTheDriverCatchesUp()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Balanced);
         await rig.RunFor(2);
         rig.Telemetry.GpuThermalLimits = Silent;
         await rig.RunFor(20);
 
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         await rig.AssertLimitsInForceAre(Silent);
     }
 
@@ -63,7 +69,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task HigherLimitsOutsideBalancedApplyOnceConfirmed()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Custom, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Custom, Balanced);
         await rig.RunFor(5.5);
 
         await rig.AssertLimitsInForceAre(Balanced);
@@ -76,7 +82,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task StartInBalancedUsesBalancedLimitsAtOnce()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
 
         await rig.AssertLimitsInForceAre(Balanced);
     }
@@ -84,7 +90,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task StartInBalancedWithLimitsLeftOverFromSilentRelaxesOnceConfirmed()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Silent);
         rig.Telemetry.GpuThermalLimits = Balanced;
         await rig.RunFor(5.5);
         Assert.AreEqual(2, rig.Telemetry.QualificationReads);
@@ -100,11 +106,11 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task HotCpuDoesNotRepeatAConfirmationThatWouldChangeNothing()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Silent);
         rig.Telemetry.FixedCpuTemperature = 92;
         await rig.RunFor(30);
 
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         Assert.AreEqual(2, rig.Telemetry.QualificationReads);
     }
 
@@ -113,10 +119,10 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task ObservedChangeToLowerLimitsAppliesThemAtOnce()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
         rig.ChangeOutside(RazerPerformanceMode.Silent, Silent);
         await rig.RunFor(5.5);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
 
         await rig.AssertLimitsInForceAre(Silent);
     }
@@ -125,10 +131,10 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task ObservedChangeToHigherLimitsKeepsTheLowerOnesAtFirst()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Silent);
         rig.ChangeOutside(RazerPerformanceMode.Balanced, Balanced);
         await rig.RunFor(5.5);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
 
         await rig.AssertLimitsInForceAre(Silent);
     }
@@ -136,7 +142,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task HigherLimitsApplyAfterTwoMatchingDiscoveries()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Silent);
         rig.ChangeOutside(RazerPerformanceMode.Balanced, Balanced);
         await rig.RunFor(11);
 
@@ -150,7 +156,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task LowerLimitsThatArriveLateAreStillAdopted()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
         rig.ChangeOutside(RazerPerformanceMode.Silent, Balanced);
         await rig.RunFor(5.5);
         rig.Telemetry.GpuThermalLimits = Silent;
@@ -162,7 +168,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task DisagreeingDiscoveriesRestartTheConfirmation()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Silent);
         rig.ChangeOutside(RazerPerformanceMode.Balanced, Balanced);
         await rig.RunFor(5.5);
         rig.Telemetry.GpuThermalLimits = Silent;
@@ -177,7 +183,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task ConfirmedLimitsAreNotReadAgain()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
         await rig.RunFor(20);
         Assert.AreEqual(
             2,
@@ -195,7 +201,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task ChangeThroughTheRuntimeAppliesLowerLimitsBeforeTheNextCycle()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
         await rig.RunFor(1);
         rig.Telemetry.GpuThermalLimits = Silent;
 
@@ -209,7 +215,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task ChangeThroughTheRuntimeRelaxesAtOnceAndIsConfirmedAfterFiveSeconds()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Silent);
 
         // One second before a watchdog is due. That one must not count as the second
         // discovery: it would come a second after the first, not five.
@@ -228,7 +234,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task ChangeThroughTheRuntimeDoesRelaxInTheEnd()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Silent);
         rig.Telemetry.GpuThermalLimits = Balanced;
         _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Balanced);
         await rig.RunFor(11);
@@ -243,7 +249,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task CustomLevelChangeRediscoversTheLimits()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Custom, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Custom, Balanced);
         rig.Telemetry.GpuThermalLimits = Silent;
 
         _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Custom(
@@ -257,7 +263,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task ReapplyingTheCurrentProfileChangesNothing()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
 
         PerformanceApplyResult result =
             rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Balanced);
@@ -273,7 +279,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task FailedChangeIsReExaminedOnTheNextCycle()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
         await rig.RunFor(1);
         rig.Telemetry.GpuThermalLimits = Silent;
 
@@ -287,9 +293,37 @@ public sealed class PerformanceChangeDuringSessionTests
 
         await rig.RunFor(0.5);
 
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         Assert.AreEqual(2, rig.Telemetry.QualificationReads);
         await rig.AssertLimitsInForceAre(Silent);
+    }
+
+    /// <summary>
+    /// Something gives a fan back to the laptop in the middle of a change. The undoing of such a
+    /// change takes the fan mode from fan 1, because the session holds the fans.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true, DisplayName = "fan 1, and the session ends")]
+    [DataRow(false, DisplayName = "fan 2, and the session goes on")]
+    public async Task AFanFoundInAutoInAFailedChangeIsTreatedAsEver(bool fan1)
+    {
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
+        await rig.RunFor(1);
+        int writes = rig.Transport.WriteCount;
+        rig.Transport.DisturbTheChangeTo(
+            RazerPerformanceMode.Silent,
+            RazerFanMode.Auto,
+            fan1,
+            fan2: !fan1);
+
+        Assert.IsFalse(rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Silent).Succeeded);
+        await rig.RunFor(1);
+
+        Assert.AreEqual(writes + 4, rig.Transport.WriteCount);
+        Assert.AreEqual(fan1 ? RuntimeState.Faulted : RuntimeState.Running, rig.State);
+        rig.AssertMachineIs(
+            RazerPerformanceMode.Balanced,
+            fan1 ? RazerFanMode.Auto : RazerFanMode.Manual);
     }
 
     // --- Higher limits after a change made through BladeControl ---------------------------------
@@ -309,7 +343,7 @@ public sealed class PerformanceChangeDuringSessionTests
         string from,
         string to)
     {
-        await using Rig rig = Rig.Running(Profile(from).PerformanceMode, Silent);
+        await using Rig rig = Rig.Running(Kind, Profile(from).PerformanceMode, Silent);
         rig.Telemetry.FixedGpuTemperature = 74;
         await rig.RunFor(6);
         rig.Telemetry.GpuThermalLimits = Balanced;
@@ -322,11 +356,11 @@ public sealed class PerformanceChangeDuringSessionTests
         {
             rig.Telemetry.FixedGpuTemperature = celsius;
             await rig.RunFor(0.5);
-            Assert.AreEqual(RuntimeState.Running, rig.Runtime.State, $"At {celsius} C.");
+            Assert.AreEqual(RuntimeState.Running, rig.State, $"At {celsius} C.");
         }
 
         await rig.RunFor(20);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         rig.AssertStatusNames(Balanced);
     }
 
@@ -334,7 +368,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task AGpuThatIsAlreadyWarmerInTheLookAfterTheChangeDoesNotEndTheSession()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Silent);
         rig.Telemetry.FixedGpuTemperature = 74;
         await rig.RunFor(1);
         rig.Telemetry.GpuThermalLimits = Balanced;
@@ -343,7 +377,7 @@ public sealed class PerformanceChangeDuringSessionTests
         _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Balanced);
         await rig.RunFor(20);
 
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         rig.AssertStatusNames(Balanced);
     }
 
@@ -357,7 +391,7 @@ public sealed class PerformanceChangeDuringSessionTests
         double seconds,
         bool handsOver)
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Silent);
         await rig.RunFor(1);
         rig.Telemetry.GpuThermalLimits = Balanced;
         _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Balanced);
@@ -367,37 +401,44 @@ public sealed class PerformanceChangeDuringSessionTests
 
         Assert.AreEqual(
             handsOver ? RuntimeState.EmergencyHandoff : RuntimeState.Running,
-            rig.Runtime.State);
+            rig.State);
     }
 
-    /// <summary>The driver is late. Until it names the higher limits, nothing relaxes.</summary>
+    /// <summary>
+    /// The driver is late. Until it names the higher limits, nothing relaxes. Then they count the
+    /// first time, because the change that was written here is the other half of the proof.
+    /// </summary>
     [TestMethod]
     public async Task HigherLimitsTheDriverDoesNotNameYetDoNotCount()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        await using Rig rig =
+            Rig.Running(Kind, RazerPerformanceMode.Silent, Known(silent: true).Limits);
         await rig.RunFor(1);
 
         _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Balanced);
-        rig.Telemetry.GpuThermalLimits = Balanced;
-        await rig.RunFor(10);
-
-        Assert.AreEqual(3, rig.Telemetry.QualificationReads);
+        rig.Telemetry.GpuThermalLimits = Known(silent: false).Limits;
+        await rig.RunFor(8.5);
+        Assert.AreEqual(2, rig.Telemetry.QualificationReads);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         rig.AssertStatusNames(Silent);
-        await rig.AssertLimitsInForceAre(Silent);
+
+        await rig.RunUntilLooks(3);
+        rig.AssertStatusNames(Balanced);
+        await rig.AssertLimitsInForceAre(Balanced);
     }
 
     /// <summary>The second look still comes, and still tightens.</summary>
     [TestMethod]
     public async Task TheSecondLookAfterAChangeToHigherLimitsStillTightens()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Silent);
         await rig.RunFor(1);
         rig.Telemetry.GpuThermalLimits = Balanced;
         _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Balanced);
         rig.Telemetry.GpuThermalLimits = Silent;
         await rig.RunFor(10);
 
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         rig.AssertStatusNames(Silent);
         await rig.AssertLimitsInForceAre(Silent);
     }
@@ -413,7 +454,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [DataRow("Custom Low/Low", "Custom Medium/Low")]
     public async Task HigherLimitsNamedAfterAChangeToALowLevelDoNotCount(string from, string to)
     {
-        await using Rig rig = Rig.Running(Profile(from).PerformanceMode, Silent);
+        await using Rig rig = Rig.Running(Kind, Profile(from).PerformanceMode, Silent);
         await rig.RunFor(1);
         rig.Telemetry.GpuThermalLimits = Balanced;
 
@@ -431,7 +472,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task HigherLimitsOfAModeSetOutsideDoNotCountWhenItIsAskedForHere()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Silent);
         await rig.RunFor(1);
         rig.ChangeOutside(RazerPerformanceMode.Balanced, Balanced);
 
@@ -448,7 +489,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task HigherLimitsAfterAChangeThatFailedDoNotCountAtOnce()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Silent);
         await rig.RunFor(1);
 
         // The two mode writes of the change itself, then the first of the attempt to undo it.
@@ -467,20 +508,20 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task UnknownLimitsAfterAChangeToBalancedStillEndTheSession()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Silent);
         await rig.RunFor(1);
         rig.Telemetry.GpuThermalLimits = null;
         rig.Telemetry.GpuName = "Fake GPU";
 
         _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Balanced);
 
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
     }
 
     [TestMethod]
     public async Task GoingBackToSilentBringsTheLowLimitsBackAtOnce()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Silent);
         await rig.RunFor(1);
         rig.Telemetry.GpuThermalLimits = Balanced;
         _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Balanced);
@@ -500,7 +541,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task TheStatusNamesTheStricterGpuLimitsWhileTheyCount()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Silent);
         rig.ChangeOutside(RazerPerformanceMode.Balanced, Balanced);
         await rig.RunFor(5.5);
 
@@ -511,7 +552,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task TheStatusNamesTheHigherGpuLimitsOnceTheyAreConfirmed()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Silent);
         rig.ChangeOutside(RazerPerformanceMode.Balanced, Balanced);
         await rig.RunFor(11);
 
@@ -522,7 +563,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task TheStatusNamesLowerGpuLimitsAtOnce()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
         rig.AssertStatusNames(Balanced);
         rig.Telemetry.GpuThermalLimits = Silent;
         _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Silent);
@@ -535,7 +576,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task TheStatusNamesTheStrictestGpuLimitsAfterAStartOutsideBalanced()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Balanced);
 
         rig.AssertStatusNames(Silent);
         await rig.AssertLimitsInForceAre(Silent);
@@ -547,7 +588,7 @@ public sealed class PerformanceChangeDuringSessionTests
     {
         GpuThermalLimits first = FakeRuntimeTelemetry.Build(80, 88, 92);
         GpuThermalLimits second = FakeRuntimeTelemetry.Build(83, 85, 94);
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, first);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, first);
         rig.ChangeOutside(RazerPerformanceMode.Custom, second);
         await rig.RunFor(5.5);
 
@@ -558,14 +599,14 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task TheStatusNamesNoGpuLimitsWithoutARunningSession()
     {
-        await using Rig rig = new(RazerPerformanceMode.Balanced, Balanced);
+        await using Rig rig = new(Kind, RazerPerformanceMode.Balanced, Balanced);
         Assert.IsNull(rig.Status.GpuLimits);
-        rig.Runtime.StartThermalControl();
+        rig.Start();
         rig.AssertStatusNames(Balanced);
         _ = await rig.Runtime.StopThermalControlAsync();
         Assert.IsNull(rig.Status.GpuLimits, "Stopped.");
 
-        rig.Runtime.StartThermalControl();
+        rig.Start();
         rig.Telemetry.FixedCpuTemperature = 100;
         await rig.RunFor(1);
         Assert.AreEqual("EmergencyHandoff", rig.Status.State);
@@ -576,16 +617,16 @@ public sealed class PerformanceChangeDuringSessionTests
     public async Task TheStatusNamesTheCpuLimitsInEveryState()
     {
         var expected = new HandoverLimits(90, 95, 100);
-        await using Rig rig = new(RazerPerformanceMode.Balanced, Balanced);
+        await using Rig rig = new(Kind, RazerPerformanceMode.Balanced, Balanced);
         Assert.AreEqual(expected, rig.Status.CpuLimits, "Stopped.");
-        rig.Runtime.StartThermalControl();
+        rig.Start();
         Assert.AreEqual(expected, rig.Status.CpuLimits, "Running.");
         rig.Telemetry.FixedCpuTemperature = 100;
         await rig.RunFor(1);
         Assert.AreEqual("EmergencyHandoff", rig.Status.State);
         Assert.AreEqual(expected, rig.Status.CpuLimits, "After an emergency.");
 
-        await using Rig faulted = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await using Rig faulted = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
         await faulted.RunFor(4);
         faulted.Transport.Zone1FanMode = RazerFanMode.Auto;
         faulted.Transport.Zone2FanMode = RazerFanMode.Auto;
@@ -606,7 +647,7 @@ public sealed class PerformanceChangeDuringSessionTests
         double seconds,
         bool handsOver)
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
         HandoverLimits? limits = rig.Status.CpuLimits;
         Assert.IsNotNull(limits);
 
@@ -616,7 +657,7 @@ public sealed class PerformanceChangeDuringSessionTests
 
         Assert.AreEqual(
             handsOver ? RuntimeState.EmergencyHandoff : RuntimeState.Running,
-            rig.Runtime.State);
+            rig.State);
     }
 
     // --- A mode that does not qualify ----------------------------------------------------------
@@ -626,7 +667,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [DataRow(false, DisplayName = "changed outside")]
     public async Task UnqualifiedModeHandsBackAndLatches(bool throughRuntime)
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
         rig.Telemetry.GpuThermalLimits = null;
         if (throughRuntime)
         {
@@ -639,7 +680,7 @@ public sealed class PerformanceChangeDuringSessionTests
 
         await rig.RunFor(16);
 
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
         rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Auto);
         rig.Telemetry.GpuThermalLimits = Silent;
         Assert.ThrowsException<RuntimeOwnershipException>(rig.Runtime.StartThermalControl);
@@ -649,13 +690,13 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task LosingTheLimitsDuringConfirmationHandsBack()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Silent);
         rig.ChangeOutside(RazerPerformanceMode.Balanced, Balanced);
         await rig.RunFor(5.5);
         rig.Telemetry.GpuThermalLimits = null;
         await rig.RunFor(15.5);
 
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
         rig.AssertMachineIs(RazerPerformanceMode.Balanced, RazerFanMode.Auto);
     }
 
@@ -666,12 +707,12 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task HotCpuDuringConfirmationDoesNotPostponeRelaxing()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Silent, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Silent);
         rig.ChangeOutside(RazerPerformanceMode.Balanced, Balanced);
         await rig.RunFor(5.5);
         rig.Telemetry.FixedCpuTemperature = 91;
         await rig.RunFor(5);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         rig.AssertStatusNames(Balanced);
 
         rig.Telemetry.FixedCpuTemperature = 50;
@@ -693,18 +734,18 @@ public sealed class PerformanceChangeDuringSessionTests
     public async Task ASlipAfterTheStartOnlyAsksAgain(bool silent, int slips)
     {
         (RazerPerformanceMode mode, GpuThermalLimits limits) = Known(silent);
-        await using Rig rig = Rig.Running(mode, limits);
+        await using Rig rig = Rig.Running(Kind, mode, limits);
         List<string> lines = rig.CollectSlipLines();
 
         rig.Telemetry.GpuThermalLimits = null;
         await rig.RunUntilLooks(1 + slips);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         Assert.AreEqual(slips, lines.Count, "One line for each.");
 
         rig.Telemetry.GpuThermalLimits = limits;
         await rig.RunFor(20);
         Assert.AreEqual(2 + slips, rig.Telemetry.QualificationReads, "The next good one confirms.");
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         await rig.AssertLimitsInForceAre(silent ? Silent : Balanced);
     }
 
@@ -728,7 +769,7 @@ public sealed class PerformanceChangeDuringSessionTests
 
         rig.Change(toSilent, throughRuntime, limits: null);
         await rig.RunUntilLooks(2 + slips);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         Assert.AreEqual(slips, lines.Count, "One line for each.");
         StringAssert.Contains(lines[0], "Performance mode changed from");
         StringAssert.Contains(lines[^1], $"attempt {slips} of 3");
@@ -736,7 +777,7 @@ public sealed class PerformanceChangeDuringSessionTests
 
         rig.Telemetry.GpuThermalLimits = Known(toSilent).Limits;
         await rig.RunFor(20);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         await rig.AssertLimitsInForceAre(toSilent ? Silent : Balanced);
     }
 
@@ -762,13 +803,13 @@ public sealed class PerformanceChangeDuringSessionTests
         await rig.RunUntilLooks(3);
         rig.Telemetry.GpuThermalLimits = null;
         await rig.RunUntilLooks(3 + slips);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         Assert.AreEqual(slips, lines.Count, "One line for each.");
 
         rig.Telemetry.GpuThermalLimits = Known(toSilent).Limits;
         await rig.RunFor(20);
         Assert.AreEqual(4 + slips, rig.Telemetry.QualificationReads, "The next good one confirms.");
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         await rig.AssertLimitsInForceAre(toSilent ? Silent : Balanced);
     }
 
@@ -791,7 +832,7 @@ public sealed class PerformanceChangeDuringSessionTests
         await using Rig rig = await ConfirmedIn(silent: !toSilent);
         rig.Change(toSilent, throughRuntime, limits: null);
         await rig.RunUntilLooks(2 + slips);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
 
         await rig.AssertLimitsInForceAre(Silent);
     }
@@ -807,7 +848,7 @@ public sealed class PerformanceChangeDuringSessionTests
         await rig.RunUntilLooks(3);
         rig.Telemetry.GpuThermalLimits = null;
         await rig.RunUntilLooks(4);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
 
         await rig.AssertLimitsInForceAre(Silent);
     }
@@ -840,13 +881,13 @@ public sealed class PerformanceChangeDuringSessionTests
         rig.AssertStatusNames(Balanced);
         rig.Telemetry.GpuThermalLimits = null;
         await rig.RunUntilLooks(4);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         rig.AssertStatusNames(toSilent ? Silent : Balanced);
 
         rig.Telemetry.GpuThermalLimits = Known(toSilent).Limits;
         await rig.RunFor(5);
         Assert.AreEqual(5, rig.Telemetry.QualificationReads);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         rig.AssertStatusNames(toSilent ? Silent : Balanced);
     }
 
@@ -857,10 +898,10 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task ASlipAfterAStartInBalancedKeepsItsLimits()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
         rig.Telemetry.GpuThermalLimits = null;
         await rig.RunUntilLooks(2);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
 
         await rig.AssertLimitsInForceAre(Balanced);
     }
@@ -876,7 +917,7 @@ public sealed class PerformanceChangeDuringSessionTests
     public async Task ASlipAtAConfirmationIsAskedAgainAtTheVeryNextCheck(bool silent)
     {
         (RazerPerformanceMode mode, GpuThermalLimits limits) = Known(silent);
-        await using Rig rig = Rig.Running(mode, limits);
+        await using Rig rig = Rig.Running(Kind, mode, limits);
         List<string> lines = rig.CollectSlipLines();
         rig.Telemetry.WorkDuration = TimeSpan.FromMilliseconds(400);
         rig.Telemetry.GpuThermalLimits = null;
@@ -884,37 +925,135 @@ public sealed class PerformanceChangeDuringSessionTests
         // A little over twelve seconds: the checks at five and at ten, not the one at fifteen.
         await rig.Runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 24);
 
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         Assert.AreEqual(2, lines.Count);
     }
 
     [TestMethod]
     public async Task TheThirdLookInARowWithoutLimitsEndsTheSession()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
         rig.Telemetry.GpuThermalLimits = null;
         await rig.RunFor(30);
 
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
         Assert.AreEqual(4, rig.Telemetry.QualificationReads, "One to start, then three.");
         rig.AssertMachineIs(RazerPerformanceMode.Balanced, RazerFanMode.Auto);
         rig.Telemetry.GpuThermalLimits = Balanced;
         Assert.ThrowsException<RuntimeOwnershipException>(rig.Runtime.StartThermalControl);
     }
 
-    /// <summary>A further change does not start a new count. Only good limits do.</summary>
+    /// <summary>
+    /// A further change does not start a new count. Only good limits do. So after three quick
+    /// changes a driver that stays silent ends the session at the next regular look.
+    /// </summary>
     [TestMethod]
-    public async Task AThirdSlipOnAnotherChangeEndsTheSession()
+    [DataRow(0, DisplayName = "all at once")]
+    [DataRow(2, DisplayName = "two seconds apart")]
+    public async Task AfterThreeSlipsOnQuickChangesTheNextRegularOneEndsTheSession(double apart)
     {
         await using Rig rig = await ConfirmedIn(silent: false);
         rig.Change(toSilent: true, throughRuntime: true, limits: null);
+        await rig.RunFor(apart);
         rig.Change(toSilent: false, throughRuntime: true, limits: null);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        await rig.RunFor(apart);
+        rig.Change(toSilent: true, throughRuntime: true, limits: null);
+        Assert.AreEqual(5, rig.Telemetry.QualificationReads);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+
+        await rig.RunUntilLooks(6);
+
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
+        rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Auto);
+    }
+
+    /// <summary>
+    /// The app can ask for the next change as soon as the last one is answered. One slip of the
+    /// driver can then spoil three looks, and that says nothing against a cool laptop.
+    /// </summary>
+    [TestMethod]
+    public async Task ThreeQuickChangesDuringOneSlipDoNotEndTheSession()
+    {
+        await using Rig rig = await ConfirmedIn(silent: false);
+        List<string> lines = rig.CollectSlipLines();
+        rig.Telemetry.WorkDuration = TimeSpan.FromMilliseconds(400);
+        rig.Telemetry.GpuThermalLimits = null;
+
+        TimeSpan first = rig.Now;
+        rig.ChangeHere("Silent");
+        await rig.RunFor(0.5);
+        rig.ChangeHere("Custom Low/High");
+        await rig.RunFor(0.5);
+        Assert.IsTrue(rig.Now - first < BladeRuntime.GpuLimitConfirmationInterval);
+        rig.ChangeHere("Balanced");
+
+        Assert.AreEqual(5, rig.Telemetry.QualificationReads);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        rig.AssertStatusNames(Silent);
+        Assert.AreEqual(3, lines.Count, "One line for each.");
+        StringAssert.Contains(lines[0], "(attempt 1 of 3)");
+        StringAssert.Contains(lines[1], "(attempt 2 of 3)");
+        StringAssert.Contains(lines[2], "within five seconds, so the next regular one decides");
+        Assert.IsFalse(lines[2].Contains("attempt", StringComparison.Ordinal), lines[2]);
+
+        rig.Telemetry.GpuThermalLimits = Known(silent: false).Limits;
+        await rig.RunUntilLooks(6);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        rig.AssertStatusNames(Balanced);
+        await rig.AssertLimitsInForceAre(Balanced);
+    }
+
+    /// <summary>Counted from the beginning of the first change to that of the third.</summary>
+    [TestMethod]
+    [DataRow(4.5, true)]
+    [DataRow(5, false)]
+    public async Task TheThirdSlipEndsTheSessionOnlyFiveSecondsAfterTheFirst(
+        double seconds,
+        bool goesOn)
+    {
+        await using Rig rig = await ConfirmedIn(silent: false);
+        TimeSpan first = rig.Now;
+        rig.Change(toSilent: true, throughRuntime: true, limits: null);
+        await rig.RunFor(2);
+        rig.Change(toSilent: false, throughRuntime: true, limits: null);
+        await rig.RunFor(seconds - 2);
+        Assert.AreEqual(4, rig.Telemetry.QualificationReads);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        Assert.AreEqual(TimeSpan.FromSeconds(seconds), rig.Now - first);
 
         rig.Change(toSilent: true, throughRuntime: true, limits: null);
 
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
-        rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Auto);
+        Assert.AreEqual(
+            goesOn ? RuntimeState.Running : RuntimeState.EmergencyHandoff,
+            rig.State);
+    }
+
+    /// <summary>
+    /// However quick the changes are, a GPU temperature that is missing a second time leaves
+    /// nothing to go by.
+    /// </summary>
+    [TestMethod]
+    [DataRow("missing, missing")]
+    [DataRow("slip, missing, missing")]
+    [DataRow("missing, slip, missing")]
+    [DataRow("slip, slip, missing, missing")]
+    public async Task QuickChangesThatMissTheGpuTemperatureTwiceEndTheSession(string row)
+    {
+        string[] looks = row.Split(", ");
+        await using Rig rig = await ConfirmedIn(silent: false);
+        bool toSilent = true;
+        foreach (string look in looks)
+        {
+            Assert.AreEqual(RuntimeState.Running, rig.State, "Before the last one.");
+
+            // Without a good reading since the last look, a change is refused.
+            await rig.RunFor(0.5);
+            rig.ChangeHere(toSilent ? "Silent" : "Balanced", look);
+            toSilent = !toSilent;
+        }
+
+        Assert.AreEqual(2 + looks.Length, rig.Telemetry.QualificationReads);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
     }
 
     [TestMethod]
@@ -927,7 +1066,7 @@ public sealed class PerformanceChangeDuringSessionTests
         await rig.RunUntilLooks(5);
         rig.Telemetry.GpuThermalLimits = null;
         await rig.RunUntilLooks(7);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State, "Two, a good one, two more.");
+        Assert.AreEqual(RuntimeState.Running, rig.State, "Two, a good one, two more.");
 
         rig.Telemetry.GpuThermalLimits = Balanced;
         await rig.RunFor(5.5);
@@ -957,7 +1096,7 @@ public sealed class PerformanceChangeDuringSessionTests
 
         rig.Change(toSilent: true, throughRuntime: true, limits: null);
 
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
     }
 
     /// <summary>
@@ -972,11 +1111,11 @@ public sealed class PerformanceChangeDuringSessionTests
     public async Task ASlipAfterTheStartOnAHotLaptopOnlyAsksAgain(bool cpu, int slips)
     {
         (RazerPerformanceMode mode, GpuThermalLimits limits) = Known(silent: false);
-        await using Rig rig = Rig.Running(mode, limits);
+        await using Rig rig = Rig.Running(Kind, mode, limits);
         rig.Heat(cpu);
         rig.Telemetry.GpuThermalLimits = null;
         await rig.RunUntilLooks(1 + slips);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
 
         rig.Telemetry.GpuThermalLimits = limits;
         await rig.RunFor(20);
@@ -997,7 +1136,7 @@ public sealed class PerformanceChangeDuringSessionTests
         rig.Heat(cpu);
         rig.Telemetry.GpuThermalLimits = null;
         await rig.RunUntilLooks(3 + slips);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
 
         rig.Telemetry.GpuThermalLimits = limits;
         await rig.RunFor(20);
@@ -1011,7 +1150,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [DataRow(false, DisplayName = "an old CPU temperature")]
     public async Task AConfirmationWithoutLimitsOrACpuTemperatureEndsTheSession(bool missing)
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
         rig.Telemetry.GpuThermalLimits = null;
         rig.OnlyDuringLooks(looking =>
         {
@@ -1020,11 +1159,74 @@ public sealed class PerformanceChangeDuringSessionTests
         });
         await rig.RunFor(7);
 
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
         Assert.AreEqual(2, rig.Telemetry.QualificationReads);
         StringAssert.Contains(
             rig.Runtime.GetStatus().EmergencyStatus,
             "no longer available");
+    }
+
+    /// <summary>
+    /// In a look without limits, a GPU temperature that is too old counts as a missing one: that is
+    /// forgiven once in a row, and not after a change from outside.
+    /// </summary>
+    /// <remarks>
+    /// The real service gives both readings of a look the same time, so this guards the rule and
+    /// not a case that was seen on the laptop.
+    /// </remarks>
+    [TestMethod]
+    [DataRow("at a confirmation")]
+    [DataRow("twice in a row")]
+    [DataRow("after a change here")]
+    [DataRow("after a change from outside")]
+    public async Task ALookWithoutLimitsAndWithAnOldGpuTemperatureIsForgivenOnce(string when)
+    {
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
+        await rig.RunFor(1);
+        rig.OnlyDuringLooks(looking =>
+            rig.Telemetry.GpuAge = TimeSpan.FromSeconds(looking ? 3 : 0));
+        List<string> lines = rig.CollectLines("The GPU temperature could not be read");
+        rig.Telemetry.GpuThermalLimits = null;
+        if (when.StartsWith("after a change", StringComparison.Ordinal))
+        {
+            rig.Change(
+                toSilent: true,
+                throughRuntime: when == "after a change here",
+                limits: null);
+        }
+
+        await rig.RunUntilLooks(2);
+
+        if (when == "after a change from outside")
+        {
+            Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
+            return;
+        }
+
+        // The same limits as after a missing one: the lowest once the mode is another.
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        Assert.AreEqual(1, lines.Count);
+        rig.AssertStatusNames(when == "after a change here" ? Silent : Balanced);
+        if (when == "twice in a row")
+        {
+            await rig.RunUntilLooks(3);
+            Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
+            StringAssert.Contains(
+                rig.Runtime.GetStatus().EmergencyStatus,
+                "no longer available");
+        }
+
+        if (when != "at a confirmation")
+        {
+            return;
+        }
+
+        rig.Telemetry.BeforeRead = null;
+        rig.Telemetry.GpuAge = TimeSpan.Zero;
+        rig.Telemetry.GpuThermalLimits = Balanced;
+        await rig.RunFor(20);
+        Assert.AreEqual(3, rig.Telemetry.QualificationReads, "The next good one confirms.");
+        await rig.AssertLimitsInForceAre(Balanced);
     }
 
     /// <summary>
@@ -1050,7 +1252,7 @@ public sealed class PerformanceChangeDuringSessionTests
 
         Assert.AreEqual(
             throughRuntime ? RuntimeState.Running : RuntimeState.EmergencyHandoff,
-            rig.Runtime.State);
+            rig.State);
     }
 
     /// <summary>
@@ -1073,7 +1275,7 @@ public sealed class PerformanceChangeDuringSessionTests
 
         // Three readings from 77 C end a session under the strictest limits.
         await rig.RunFor(3);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
 
         rig.Telemetry.GpuThermalLimits = Known(silent: false).Limits;
         await rig.RunFor(20);
@@ -1101,12 +1303,12 @@ public sealed class PerformanceChangeDuringSessionTests
         };
         rig.Telemetry.GpuThermalLimits = null;
         await rig.RunUntilLooks(3);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         rig.AssertStatusNames(Silent);
 
         rig.Telemetry.GpuThermalLimits = Known(silent: true).Limits;
         await rig.RunFor(16);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         await rig.AssertLimitsInForceAre(Silent);
     }
 
@@ -1145,29 +1347,311 @@ public sealed class PerformanceChangeDuringSessionTests
             await rig.RunFor(5 * slips);
         }
 
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         rig.AssertStatusNames(throughRuntime || toHigh ? Silent : Balanced);
 
         rig.Telemetry.GpuThermalLimits = Known(silent: !toHigh).Limits;
         await rig.RunFor(16);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         await rig.AssertLimitsInForceAre(toHigh ? Balanced : Silent);
     }
 
-    /// <summary>Coming from lower limits, one good look is not enough to relax.</summary>
+    /// <summary>
+    /// Coming from lower limits, those hold until the driver names Balanced's. Once is enough,
+    /// because the change was written here and read back.
+    /// </summary>
     [TestMethod]
     [DataRow(1)]
     [DataRow(2)]
-    public async Task AfterASlipOnTheWayToBalancedTheLowerLimitsHoldUntilConfirmed(int slips)
+    public async Task AfterASlipOnTheWayToBalancedTheLowerLimitsHoldUntilTheFirstGoodAnswer(
+        int slips)
     {
         await using Rig rig = await ConfirmedIn(silent: true);
         rig.Change(toSilent: false, throughRuntime: true, limits: null);
         await rig.RunUntilLooks(2 + slips);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        rig.AssertStatusNames(Silent);
+
         rig.Telemetry.GpuThermalLimits = Known(silent: false).Limits;
         await rig.RunUntilLooks(3 + slips);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        rig.AssertStatusNames(Balanced);
+        await rig.AssertLimitsInForceAre(Balanced);
+    }
 
+    /// <summary>
+    /// The warm game. The change gives the GPU more power, and the look right after it brings no
+    /// high limits: the driver answers one degree off, without a temperature, or still with those
+    /// of the state that was left. The next answer names them, before the card is too warm for
+    /// the low ones.
+    /// </summary>
+    [TestMethod]
+    [DataRow("Silent", "Balanced", "slip")]
+    [DataRow("Silent", "Custom Low/Medium", "slip")]
+    [DataRow("Silent", "Custom Low/High", "slip")]
+    [DataRow("Custom Low/Low", "Balanced", "slip")]
+    [DataRow("Custom Low/Low", "Custom Low/Medium", "slip")]
+    [DataRow("Custom Low/Low", "Custom Low/High", "slip")]
+    [DataRow("Silent", "Balanced", "missing")]
+    [DataRow("Silent", "Custom Low/Medium", "missing")]
+    [DataRow("Silent", "Custom Low/High", "missing")]
+    [DataRow("Custom Low/Low", "Custom Low/High", "missing")]
+    [DataRow("Silent", "Balanced", "late")]
+    [DataRow("Silent", "Custom Low/Medium", "late")]
+    [DataRow("Silent", "Custom Low/High", "late")]
+    [DataRow("Custom Low/Low", "Custom Low/High", "late")]
+    public async Task AWarmGpuGoesOnWhenTheHighLimitsAreNamedOnlyAtTheNextLook(
+        string from,
+        string to,
+        string firstLook)
+    {
+        await using Rig rig = await ConfirmedAtTheLowLimitsOf(from);
+        rig.Telemetry.FixedGpuTemperature = 74;
+        await rig.RunFor(1);
+        rig.ChangeHere(to, firstLook);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        rig.AssertStatusNames(Silent);
+
+        rig.Telemetry.FixedGpuTemperature = 76;
+        rig.Telemetry.GpuThermalLimits = Known(silent: false).Limits;
+        await rig.RunUntilLooks(4);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+
+        rig.Telemetry.FixedGpuTemperature = 82;
+        await rig.RunFor(20);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        rig.AssertStatusNames(Balanced);
+    }
+
+    /// <summary>
+    /// The change alone raises nothing. A card that is too warm for the low limits before the
+    /// driver has named the high ones ends the session, as it does without a change.
+    /// </summary>
+    [TestMethod]
+    [DataRow("Balanced", "slip", 76.9, 5, false)]
+    [DataRow("Balanced", "slip", 77, 1, false)]
+    [DataRow("Balanced", "slip", 77, 1.5, true)]
+    [DataRow("Balanced", "slip", 79, 0.5, true)]
+    [DataRow("Balanced", "missing", 77, 1.5, true)]
+    [DataRow("Balanced", "missing", 79, 0.5, true)]
+    [DataRow("Balanced", "late", 77, 1.5, true)]
+    [DataRow("Balanced", "late", 79, 0.5, true)]
+    [DataRow("Custom Low/High", "slip", 77, 1, false)]
+    [DataRow("Custom Low/High", "slip", 77, 1.5, true)]
+    [DataRow("Custom Low/High", "slip", 79, 0.5, true)]
+    [DataRow("Custom Low/High", "missing", 79, 0.5, true)]
+    [DataRow("Custom Low/High", "late", 79, 0.5, true)]
+    public async Task UntilTheHighLimitsAreNamedTheLowOnesEndTheSession(
+        string to,
+        string firstLook,
+        double celsius,
+        double seconds,
+        bool handsOver)
+    {
+        await using Rig rig = await ConfirmedAtTheLowLimitsOf("Silent");
+        rig.ChangeHere(to, firstLook);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+
+        // The driver would name them now, but it has not been asked again.
+        rig.Telemetry.GpuThermalLimits = Known(silent: false).Limits;
+        rig.Telemetry.FixedGpuTemperature = celsius;
+        await rig.RunFor(seconds);
+
+        Assert.AreEqual(3, rig.Telemetry.QualificationReads);
+        Assert.AreEqual(
+            handsOver ? RuntimeState.EmergencyHandoff : RuntimeState.Running,
+            rig.State);
+    }
+
+    /// <summary>
+    /// Only a change that was written here and read back is half of the proof. After any other one
+    /// the driver has to name the high limits twice.
+    /// </summary>
+    [TestMethod]
+    [DataRow("Balanced outside")]
+    [DataRow("Custom with GPU High outside")]
+    [DataRow("GPU High outside, inside Custom")]
+    [DataRow("Balanced here, failed")]
+    public async Task AfterASlipOnAnyOtherChangeOneGoodAnswerRaisesNothing(string change)
+    {
+        bool insideCustom = change == "GPU High outside, inside Custom";
+        await using Rig rig = insideCustom
+            ? await ConfirmedInCustom(gpuHigh: false)
+            : await ConfirmedIn(silent: true);
+        rig.Telemetry.GpuThermalLimits = null;
+        switch (change)
+        {
+            case "Balanced outside":
+                rig.SetMode(RazerPerformanceMode.Balanced);
+                break;
+            case "Custom with GPU High outside":
+                rig.SetMode(RazerPerformanceMode.Custom);
+                rig.Transport.GpuLevel = RazerGpuPerformanceLevel.High;
+                break;
+            case "GPU High outside, inside Custom":
+                rig.Transport.GpuLevel = RazerGpuPerformanceLevel.High;
+                break;
+            default:
+                // The two mode writes of the change itself, then the first of the attempt to
+                // undo it.
+                rig.Transport.FailWriteNumbers.Add(rig.Transport.WriteCount + 2);
+                rig.Transport.FailWriteNumbers.Add(rig.Transport.WriteCount + 3);
+                Assert.IsFalse(rig.Runtime.ApplyPerformanceProfile(
+                    PerformanceProfile.Balanced).Succeeded);
+                rig.SetMode(RazerPerformanceMode.Balanced);
+                break;
+        }
+
+        if (insideCustom)
+        {
+            // Only the limits are asked for there: once without an answer, then once with one.
+            await rig.RunUntilLimitQuestions(1);
+            rig.Telemetry.GpuThermalLimits = Known(silent: false).Limits;
+            await rig.RunUntilLimitQuestions(2);
+        }
+        else
+        {
+            await rig.RunUntilLooks(3);
+            rig.Telemetry.GpuThermalLimits = Known(silent: false).Limits;
+            await rig.RunUntilLooks(4);
+        }
+
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        rig.AssertStatusNames(Silent);
         await rig.AssertLimitsInForceAre(Silent);
+    }
+
+    /// <summary>An answer that comes without a sound CPU temperature is not the one that counts.</summary>
+    [TestMethod]
+    [DataRow("Balanced", true, DisplayName = "Balanced, no CPU temperature")]
+    [DataRow("Balanced", false, DisplayName = "Balanced, an old CPU temperature")]
+    [DataRow("Custom Low/High", true, DisplayName = "GPU High, no CPU temperature")]
+    [DataRow("Custom Low/High", false, DisplayName = "GPU High, an old CPU temperature")]
+    public async Task HighLimitsWithoutASoundCpuTemperatureRaiseNothingAfterASlip(
+        string to,
+        bool missing)
+    {
+        await using Rig rig = await ConfirmedAtTheLowLimitsOf("Silent");
+        rig.ChangeHere(to, "slip");
+        rig.Telemetry.GpuThermalLimits = Known(silent: false).Limits;
+        rig.OnlyDuringLooks(looking =>
+        {
+            rig.Telemetry.MissingCpu = looking && missing;
+            rig.Telemetry.CpuAge = TimeSpan.FromSeconds(looking && !missing ? 3 : 0);
+        });
+        await rig.RunUntilLooks(4);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        rig.AssertStatusNames(Silent);
+
+        rig.Telemetry.BeforeRead = null;
+        rig.Telemetry.MissingCpu = false;
+        rig.Telemetry.CpuAge = TimeSpan.Zero;
+        await rig.RunFor(11);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        rig.AssertStatusNames(Balanced);
+    }
+
+    /// <summary>
+    /// The regular check does not read the GPU level, so only the driver shows that something else
+    /// has lowered it since. Then nothing is left of the change that was made here.
+    /// </summary>
+    [TestMethod]
+    [DataRow("slip")]
+    [DataRow("missing")]
+    [DataRow("late")]
+    public async Task AGpuLevelLoweredOutsideAfterASlipKeepsTheLowLimits(string firstLook)
+    {
+        await using Rig rig = await ConfirmedAtTheLowLimitsOf("Custom Low/Low");
+        List<string> notYet = rig.CollectLines(NotNamedYet);
+        List<string> other = rig.CollectLines(NamesOther);
+        rig.ChangeHere("Custom Low/High", firstLook);
+        rig.Transport.GpuLevel = RazerGpuPerformanceLevel.Low;
+        rig.Telemetry.GpuThermalLimits = Known(silent: true).Limits;
+
+        for (int check = 0; check < 5; check++)
+        {
+            await rig.RunFor(5);
+            Assert.AreEqual(RuntimeState.Running, rig.State);
+            rig.AssertStatusNames(Silent);
+        }
+
+        Assert.AreEqual(1, notYet.Count, "They are the ones in force, so nothing is other.");
+        Assert.AreEqual(0, other.Count);
+        await rig.AssertLimitsInForceAre(Silent);
+    }
+
+    /// <summary>The driver has named the high ones here, so the low ones are other limits.</summary>
+    [TestMethod]
+    public async Task LowLimitsAfterTheDriverNamedTheHighOnesAreToldAsOther()
+    {
+        await using Rig rig = await ConfirmedIn(silent: true);
+        List<string> notYet = rig.CollectLines(NotNamedYet);
+        List<string> other = rig.CollectLines(NamesOther);
+        rig.ChangeOutside(RazerPerformanceMode.Custom, Known(silent: false).Limits);
+        await rig.RunUntilLooks(3);
+        rig.Telemetry.GpuThermalLimits = Known(silent: true).Limits;
+        await rig.RunUntilLooks(4);
+
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        rig.AssertStatusNames(Silent);
+        Assert.AreEqual(1, other.Count);
+        Assert.AreEqual(0, notYet.Count);
+    }
+
+    /// <summary>
+    /// The wait for the high limits belongs to the change that began it. After a later one to
+    /// Silent, a driver that is late raises nothing by naming them once.
+    /// </summary>
+    [TestMethod]
+    [DataRow(true, DisplayName = "Silent chosen in BladeControl")]
+    [DataRow(false, DisplayName = "Silent chosen outside")]
+    public async Task ALaterChangeToSilentEndsTheWaitForTheHighLimits(bool throughRuntime)
+    {
+        await using Rig rig = await ConfirmedAtTheLowLimitsOf("Silent");
+        rig.ChangeHere("Balanced", "slip");
+        await rig.RunFor(1);
+        rig.Change(toSilent: true, throughRuntime, Known(silent: false).Limits);
+        await rig.RunUntilLooks(4);
+
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        rig.AssertStatusNames(Silent);
+        await rig.AssertLimitsInForceAre(Silent);
+    }
+
+    /// <summary>
+    /// Only the very next answer completes the proof. If it names the low limits, the high ones
+    /// have to be named twice, as after any other change.
+    /// </summary>
+    [TestMethod]
+    [DataRow("Balanced")]
+    [DataRow("Custom Low/High")]
+    public async Task AfterASlipAndALowAnswerTheHighLimitsHaveToBeNamedTwice(string to)
+    {
+        await using Rig rig = await ConfirmedAtTheLowLimitsOf("Silent");
+        rig.ChangeHere(to, "slip");
+        rig.Telemetry.GpuThermalLimits = Known(silent: true).Limits;
+        await rig.RunUntilLooks(4);
+        await rig.RunFor(0.5);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        rig.AssertStatusNames(Silent);
+
+        // From here on one regular check every five seconds, and each of them asks the driver.
+        rig.Telemetry.GpuThermalLimits = Known(silent: false).Limits;
+        int asked = rig.Telemetry.QualificationReads + rig.Telemetry.LimitQuestions;
+        await rig.RunFor(5);
+        Assert.AreEqual(
+            asked + 1,
+            rig.Telemetry.QualificationReads + rig.Telemetry.LimitQuestions);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        rig.AssertStatusNames(Silent);
+
+        await rig.RunFor(5);
+        Assert.AreEqual(
+            asked + 2,
+            rig.Telemetry.QualificationReads + rig.Telemetry.LimitQuestions);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        rig.AssertStatusNames(Balanced);
+        await rig.AssertLimitsInForceAre(Balanced);
     }
 
     [TestMethod]
@@ -1190,22 +1674,21 @@ public sealed class PerformanceChangeDuringSessionTests
         }
 
         await rig.RunUntilLooks(3);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
 
         await rig.AssertLimitsInForceAre(Silent);
     }
 
     /// <summary>
     /// The limits of a change written here to GPU High count at once when they are named. A slip
-    /// names none, and then the strictest known ones count until the driver has named the high
-    /// ones twice.
+    /// names none, and then the strictest known ones count until the driver names the high ones.
     /// </summary>
     [TestMethod]
     [DataRow(true, 1, DisplayName = "GPU High, once")]
     [DataRow(true, 2, DisplayName = "GPU High, twice")]
     [DataRow(false, 1, DisplayName = "GPU Medium, once")]
     [DataRow(false, 2, DisplayName = "GPU Medium, twice")]
-    public async Task ASlipOnAChangeHereToAHighLevelCountsTheStrictestUntilConfirmed(
+    public async Task ASlipOnAChangeHereToAHighLevelCountsTheStrictestUntilTheFirstGoodAnswer(
         bool high,
         int slips)
     {
@@ -1215,14 +1698,14 @@ public sealed class PerformanceChangeDuringSessionTests
             RazerCpuPerformanceLevel.Low,
             high ? RazerGpuPerformanceLevel.High : RazerGpuPerformanceLevel.Medium)).Succeeded);
         await rig.RunUntilLooks(2 + slips);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         rig.AssertStatusNames(Silent);
 
         rig.Telemetry.GpuThermalLimits = Known(silent: false).Limits;
         await rig.RunUntilLooks(3 + slips);
-        rig.AssertStatusNames(Silent);
+        rig.AssertStatusNames(Balanced);
         await rig.RunFor(11);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
         rig.AssertStatusNames(Balanced);
     }
 
@@ -1245,7 +1728,7 @@ public sealed class PerformanceChangeDuringSessionTests
     {
         string[] looks = row.Split(", ");
         (RazerPerformanceMode mode, GpuThermalLimits limits) = Known(silent: true);
-        await using Rig rig = Rig.Running(mode, limits);
+        await using Rig rig = Rig.Running(Kind, mode, limits);
 
         // A good look in between names other limits, so that they are still to be confirmed.
         rig.OnlyDuringLooks(looking =>
@@ -1259,12 +1742,12 @@ public sealed class PerformanceChangeDuringSessionTests
         });
 
         await rig.RunUntilLooks(looks.Length);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State, "Before the last one.");
+        Assert.AreEqual(RuntimeState.Running, rig.State, "Before the last one.");
         await rig.RunUntilLooks(1 + looks.Length);
 
         Assert.AreEqual(
             goesOn ? RuntimeState.Running : RuntimeState.EmergencyHandoff,
-            rig.Runtime.State);
+            rig.State);
     }
 
     // --- What stopping restores ----------------------------------------------------------------
@@ -1272,21 +1755,21 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task StopKeepsAModeChosenDuringTheSession()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Custom, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Custom, Silent);
         _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Silent);
         await rig.RunFor(1);
 
         ThermalSessionResult? result = await rig.Runtime.StopThermalControlAsync();
 
         Assert.IsTrue(result!.Succeeded, result.Message);
-        Assert.AreEqual(RuntimeState.Stopped, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Stopped, rig.State);
         rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Auto);
     }
 
     [TestMethod]
     public async Task StopKeepsALevelChosenDuringTheSession()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Custom, Silent);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Custom, Silent);
         _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Custom(
             RazerCpuPerformanceLevel.Medium,
             RazerGpuPerformanceLevel.Low));
@@ -1305,7 +1788,7 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task StopKeepsAModeChangedOutside()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
         rig.ChangeOutside(RazerPerformanceMode.Custom, Silent);
         rig.Transport.CpuLevel = RazerCpuPerformanceLevel.Medium;
         await rig.RunFor(5.5);
@@ -1323,13 +1806,13 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task EmergencyKeepsAModeChosenDuringTheSession()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
         rig.Telemetry.GpuThermalLimits = Silent;
         _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Silent);
         rig.Telemetry.FixedCpuTemperature = 100;
         await rig.RunFor(1);
 
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
         rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Auto);
     }
 
@@ -1340,40 +1823,16 @@ public sealed class PerformanceChangeDuringSessionTests
     [TestMethod]
     public async Task StateThatCannotBeWrittenBackLeavesTheEarlierRestorationState()
     {
-        await using Rig rig = Rig.Running(RazerPerformanceMode.Balanced, Balanced);
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
         rig.ChangeOutside(RazerPerformanceMode.Custom, Silent);
         rig.Transport.CpuLevel = RazerCpuPerformanceLevel.Overclock;
         await rig.RunFor(5.5);
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Running, rig.State);
 
         ThermalSessionResult? result = await rig.Runtime.StopThermalControlAsync();
 
         Assert.IsNotNull(result);
         rig.AssertMachineIs(RazerPerformanceMode.Balanced, RazerFanMode.Auto);
-    }
-
-    [TestMethod]
-    [DataRow(true, DisplayName = "ended by applying Auto")]
-    [DataRow(false, DisplayName = "ended by stopping")]
-    public async Task FixedKeepsAModeChosenWhileItWasActive(bool applyAuto)
-    {
-        await using Rig rig = new(RazerPerformanceMode.Custom, Silent);
-        _ = rig.Runtime.ApplyFanProfile(
-            FanControlProfile.Fixed(new FanRpm(3000), new FanRpm(3000)));
-        _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Silent);
-        rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Manual);
-
-        if (applyAuto)
-        {
-            _ = rig.Runtime.ApplyFanProfile(FanControlProfile.Auto);
-        }
-        else
-        {
-            _ = await rig.Runtime.StopThermalControlAsync();
-        }
-
-        Assert.AreEqual(RuntimeState.Stopped, rig.Runtime.State);
-        rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Auto);
     }
 
     private static PerformanceProfile Profile(string name) => name switch
@@ -1413,33 +1872,43 @@ public sealed class PerformanceChangeDuringSessionTests
     }
 
     /// <summary>A session whose limits have been confirmed: two looks so far.</summary>
-    private static async Task<Rig> ConfirmedIn(bool silent)
+    private async Task<Rig> ConfirmedIn(bool silent)
     {
         (RazerPerformanceMode mode, GpuThermalLimits limits) = Known(silent);
-        Rig rig = Rig.Running(mode, limits);
+        Rig rig = Rig.Running(Kind, mode, limits);
+        await rig.RunFor(6);
+        Assert.AreEqual(2, rig.Telemetry.QualificationReads);
+        return rig;
+    }
+
+    /// <summary>In a state with the low limits, and those confirmed: two looks so far.</summary>
+    private async Task<Rig> ConfirmedAtTheLowLimitsOf(string from)
+    {
+        Rig rig = Rig.Running(Kind, Profile(from).PerformanceMode, Known(silent: true).Limits);
         await rig.RunFor(6);
         Assert.AreEqual(2, rig.Telemetry.QualificationReads);
         return rig;
     }
 
     /// <summary>Custom with the limits of its GPU level confirmed: two looks so far.</summary>
-    private static async Task<Rig> ConfirmedInCustom(bool gpuHigh)
+    private async Task<Rig> ConfirmedInCustom(bool gpuHigh)
     {
-        Rig rig = new(RazerPerformanceMode.Custom, Known(silent: !gpuHigh).Limits);
+        Rig rig = new(Kind, RazerPerformanceMode.Custom, Known(silent: !gpuHigh).Limits);
         rig.Transport.GpuLevel = gpuHigh ? RazerGpuPerformanceLevel.High : RazerGpuPerformanceLevel.Low;
-        rig.Runtime.StartThermalControl();
+        rig.Start();
         await rig.RunFor(6);
         Assert.AreEqual(2, rig.Telemetry.QualificationReads);
         rig.AssertStatusNames(gpuHigh ? Balanced : Silent);
         return rig;
     }
 
-    private sealed class Rig : IAsyncDisposable
+    private protected sealed class Rig : IAsyncDisposable
     {
         private readonly VirtualRuntimeClock _clock = new();
 
-        internal Rig(RazerPerformanceMode mode, GpuThermalLimits limits)
+        internal Rig(SessionKind kind, RazerPerformanceMode mode, GpuThermalLimits limits)
         {
+            Kind = kind;
             Transport = new StatefulPerformanceTransport(
                 mode,
                 RazerCpuPerformanceLevel.Low,
@@ -1465,10 +1934,23 @@ public sealed class PerformanceChangeDuringSessionTests
 
         internal BladeRuntime Runtime { get; }
 
-        internal static Rig Running(RazerPerformanceMode mode, GpuThermalLimits limits)
+        internal SessionKind Kind { get; }
+
+        /// <summary>See <see cref="SessionKind.StateOf"/>.</summary>
+        internal RuntimeState State => Kind.StateOf(Runtime);
+
+        /// <summary>The time the runtime measures by.</summary>
+        internal TimeSpan Now => _clock.MonotonicNow;
+
+        internal void Start() => Kind.Start(Runtime);
+
+        internal static Rig Running(
+            SessionKind kind,
+            RazerPerformanceMode mode,
+            GpuThermalLimits limits)
         {
-            Rig rig = new(mode, limits);
-            rig.Runtime.StartThermalControl();
+            Rig rig = new(kind, mode, limits);
+            rig.Start();
             return rig;
         }
 
@@ -1499,6 +1981,21 @@ public sealed class PerformanceChangeDuringSessionTests
             }
         }
 
+        /// <summary>
+        /// Makes a change through the runtime. The look right after it finds no limits (slip), no
+        /// GPU temperature either (missing), or the low limits (late).
+        /// </summary>
+        internal void ChangeHere(string to, string firstLook = "slip")
+        {
+            Telemetry.GpuThermalLimits =
+                firstLook == "late" ? Known(silent: true).Limits : null;
+            Telemetry.MissingGpu = firstLook == "missing";
+            Assert.AreEqual(
+                PerformanceApplyOutcome.Applied,
+                Runtime.ApplyPerformanceProfile(Profile(to)).Outcome);
+            Telemetry.MissingGpu = false;
+        }
+
         /// <summary>Too hot for a start, and ordinary under load in Balanced.</summary>
         internal void Heat(bool cpu)
         {
@@ -1524,14 +2021,16 @@ public sealed class PerformanceChangeDuringSessionTests
         }
 
         /// <summary>The event lines about limits that were not established.</summary>
-        internal List<string> CollectSlipLines()
+        internal List<string> CollectSlipLines() =>
+            CollectLines("The session continues and asks again.");
+
+        /// <summary>The event lines from now on that contain this.</summary>
+        internal List<string> CollectLines(string part)
         {
             List<string> lines = [];
             Runtime.EventPublished += published =>
             {
-                if (published.Message.Contains(
-                        "could not be established (attempt",
-                        StringComparison.Ordinal))
+                if (published.Message.Contains(part, StringComparison.Ordinal))
                 {
                     lines.Add(published.Message);
                 }
@@ -1547,14 +2046,28 @@ public sealed class PerformanceChangeDuringSessionTests
                 await RunFor(0.5);
             }
 
-            Assert.AreEqual(count, Telemetry.QualificationReads, Runtime.State.ToString());
+            Assert.AreEqual(count, Telemetry.QualificationReads, State.ToString());
+        }
+
+        /// <summary>
+        /// Runs until the driver has been asked this often for nothing but its limits, as it is
+        /// at the regular checks in Custom.
+        /// </summary>
+        internal async Task RunUntilLimitQuestions(int count)
+        {
+            for (int cycle = 0; cycle < 60 && Telemetry.LimitQuestions < count; cycle++)
+            {
+                await RunFor(0.5);
+            }
+
+            Assert.AreEqual(count, Telemetry.LimitQuestions, State.ToString());
         }
 
         /// <summary>Runs the control loop across a stretch of virtual time.</summary>
         internal async Task RunFor(double seconds)
         {
             TimeSpan until = _clock.MonotonicNow + TimeSpan.FromSeconds(seconds);
-            while (_clock.MonotonicNow < until && Runtime.State == RuntimeState.Running)
+            while (_clock.MonotonicNow < until && State == RuntimeState.Running)
             {
                 _clock.Advance(BladeRuntime.DefaultControlPeriod);
                 await Runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 1);
@@ -1577,7 +2090,7 @@ public sealed class PerformanceChangeDuringSessionTests
             await RunFor(0.5);
             Assert.AreEqual(
                 expected == Silent ? RuntimeState.EmergencyHandoff : RuntimeState.Running,
-                Runtime.State,
+                State,
                 $"Expected {expected.Describe()} to govern {BetweenTheTwoLadders} C.");
         }
 
@@ -1591,4 +2104,42 @@ public sealed class PerformanceChangeDuringSessionTests
 
         public ValueTask DisposeAsync() => Runtime.DisposeAsync();
     }
+}
+
+/// <summary>With Dynamic.</summary>
+[TestClass]
+public sealed class PerformanceChangeDuringSessionTests : PerformanceChangeDuringSessionCases
+{
+    private protected override SessionKind Kind => SessionKind.Dynamic;
+
+    [TestMethod]
+    [DataRow(true, DisplayName = "ended by applying Auto")]
+    [DataRow(false, DisplayName = "ended by stopping")]
+    public async Task FixedKeepsAModeChosenWhileItWasActive(bool applyAuto)
+    {
+        await using Rig rig = new(Kind, RazerPerformanceMode.Custom, Silent);
+        _ = rig.Runtime.ApplyFanProfile(
+            FanControlProfile.Fixed(new FanRpm(3000), new FanRpm(3000)));
+        _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Silent);
+        rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Manual);
+
+        if (applyAuto)
+        {
+            _ = rig.Runtime.ApplyFanProfile(FanControlProfile.Auto);
+        }
+        else
+        {
+            _ = await rig.Runtime.StopThermalControlAsync();
+        }
+
+        Assert.AreEqual(RuntimeState.Stopped, rig.State);
+        rig.AssertMachineIs(RazerPerformanceMode.Silent, RazerFanMode.Auto);
+    }
+}
+
+/// <summary>With a Fixed of 2000 RPM on both fans.</summary>
+[TestClass]
+public sealed class FixedPerformanceChangeDuringSessionTests : PerformanceChangeDuringSessionCases
+{
+    private protected override SessionKind Kind => SessionKind.Fixed;
 }

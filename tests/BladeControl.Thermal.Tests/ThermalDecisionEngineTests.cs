@@ -199,6 +199,28 @@ public sealed class ThermalDecisionEngineTests
     }
 
     [TestMethod]
+    public void AClockThatIsSetBackDoesNotHoldAHigherSpeedBack()
+    {
+        ThermalDecisionEngine engine = NewEngine();
+        engine.RecordSuccessfulWrite(engine.Evaluate(Snapshot(50, 40, Start), Start));
+        DateTimeOffset now = Start.AddHours(-1);
+
+        ThermalDecision warmer = engine.Evaluate(Snapshot(60, 40, now), now);
+
+        Assert.AreEqual(4000, warmer.EffectiveTarget.Value);
+        Assert.IsTrue(warmer.ShouldWrite, warmer.Reason);
+        engine.RecordSuccessfulWrite(warmer);
+
+        now = now.AddMilliseconds(500);
+        ThermalDecision tooSoon = engine.Evaluate(Snapshot(70, 40, now), now);
+        Assert.AreEqual(4500, tooSoon.EffectiveTarget.Value);
+        Assert.IsFalse(tooSoon.ShouldWrite, "One second between two writes counts again.");
+
+        now = now.AddMilliseconds(500);
+        Assert.IsTrue(engine.Evaluate(Snapshot(70, 40, now), now).ShouldWrite);
+    }
+
+    [TestMethod]
     public void EmergencyStateCannotReenter()
     {
         ThermalDecisionEngine engine = NewEngine();

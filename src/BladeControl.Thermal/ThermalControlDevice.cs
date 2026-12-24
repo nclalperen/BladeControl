@@ -158,6 +158,11 @@ public interface IThermalControlDevice
     /// </summary>
     ThermalFanModeObservation ReadFanModeObservation();
 
+    /// <summary>Takes the fans and sets both to the speed every session begins with.</summary>
+    /// <remarks>
+    /// A last look at the laptop comes first. If that fails, the answer says that neither a write
+    /// nor a recovery was attempted. An exception leaves open what was written.
+    /// </remarks>
     ThermalControlOperationResult EnterManualBaseline(FanRpm baseline);
 
     ThermalControlOperationResult SetBothFans(FanRpm target);
@@ -173,7 +178,18 @@ public interface IThermalControlDevice
     ThermalControlOperationResult RestorePerformance(ThermalMachineState originalState);
 }
 
-public sealed class RazerThermalControlDevice : IThermalControlDevice
+/// <summary>A laptop whose fans can also be set to two different speeds, as Fixed needs it.</summary>
+public interface IFixedFanControlDevice : IThermalControlDevice
+{
+    /// <summary>
+    /// Sets each fan to its own speed, from 2000 RPM up. Like
+    /// <see cref="IThermalControlDevice.SetBothFans"/> it writes nothing when both fans are found
+    /// in Auto, and never takes them.
+    /// </summary>
+    ThermalControlOperationResult SetFans(FanSpeeds speeds);
+}
+
+public sealed class RazerThermalControlDevice : IFixedFanControlDevice
 {
     private readonly RazerClient _client;
 
@@ -206,12 +222,39 @@ public sealed class RazerThermalControlDevice : IThermalControlDevice
                 "Thermal Control V1 Manual entry requires the exact 3000 RPM baseline.");
         }
 
-        return ApplyFanProfile(FanControlProfile.Fixed(baseline, baseline));
+        FanControlProfile profile = FanControlProfile.Fixed(baseline, baseline);
+        FanControlState initialState;
+        try
+        {
+            initialState = _client.ReadBeforeFanControlProfile(profile);
+        }
+        catch (Exception exception) when (
+            exception is not OutOfMemoryException and
+            not StackOverflowException and
+            not AccessViolationException)
+        {
+            return new ThermalControlOperationResult(
+                Succeeded: false,
+                AnyWriteAttempted: false,
+                AutoRecoveryAttempted: false,
+                AutoActive: false,
+                exception.Message,
+                FinalState: null,
+                Exchanges: []);
+        }
+
+        return ConvertFanApply(_client.ApplyFanControlProfile(profile, initialState));
     }
 
-    public ThermalControlOperationResult SetBothFans(FanRpm target)
+    public ThermalControlOperationResult SetBothFans(FanRpm target) =>
+        Convert(_client.ApplyThermalFanTarget(target));
+
+    /// <inheritdoc/>
+    public ThermalControlOperationResult SetFans(FanSpeeds speeds) =>
+        Convert(_client.ApplyFixedFanTargets(speeds.Fan1, speeds.Fan2));
+
+    private static ThermalControlOperationResult Convert(ThermalFanTargetResult result)
     {
-        ThermalFanTargetResult result = _client.ApplyThermalFanTarget(target);
         return new ThermalControlOperationResult(
             result.Succeeded,
             result.AnyWriteAttempted,

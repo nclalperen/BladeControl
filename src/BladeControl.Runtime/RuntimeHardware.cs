@@ -47,7 +47,7 @@ public sealed record RuntimeRazerModeState(
         $"Zone 2 {Zone2PerformanceMode} + {Zone2FanMode}";
 }
 
-public interface IRuntimeHardwareController : IThermalControlDevice
+public interface IRuntimeHardwareController : IFixedFanControlDevice
 {
     event Action<RazerExchangeTrace>? ExchangeCompleted;
 
@@ -101,6 +101,8 @@ public sealed class RazerRuntimeHardwareController : IRuntimeHardwareController
 
     public ThermalControlOperationResult SetBothFans(FanRpm target) =>
         _thermal.SetBothFans(target);
+
+    public ThermalControlOperationResult SetFans(FanSpeeds speeds) => _thermal.SetFans(speeds);
 
     public ThermalControlOperationResult ReturnToFirmwareAuto() =>
         _thermal.ReturnToFirmwareAuto();

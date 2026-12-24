@@ -63,6 +63,32 @@ public sealed class StricterGpuLimitsTests
     public void AnUnknownPartHasNoStrictestSet() =>
         Assert.IsNull(ValidatedGpuThermalSignatures.StrictestFor("Some other GPU"));
 
+    /// <summary>Compared with answers of the driver, so the source has to be the same too.</summary>
+    [TestMethod]
+    public void TheHighestKnownSetOfTheReferencePartIsBalanceds()
+    {
+        Assert.AreEqual(
+            Limits(87, 89, 92),
+            ValidatedGpuThermalSignatures.HighestFor(
+                ValidatedGpuThermalSignatures.Rtx4090Laptop.DeviceName));
+    }
+
+    /// <summary>A null here would silently leave a change waiting for a second answer.</summary>
+    [TestMethod]
+    public void EveryValidatedPartHasAHighestSet()
+    {
+        foreach (ValidatedGpuThermalSignature signature in ValidatedGpuThermalSignatures.All)
+        {
+            Assert.IsNotNull(
+                ValidatedGpuThermalSignatures.HighestFor(signature.DeviceName),
+                signature.DeviceName);
+        }
+    }
+
+    [TestMethod]
+    public void AnUnknownPartHasNoHighestSet() =>
+        Assert.IsNull(ValidatedGpuThermalSignatures.HighestFor("Some other GPU"));
+
     private static GpuThermalLimits Limits(
         double maximum,
         double slowdown,

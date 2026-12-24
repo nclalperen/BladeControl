@@ -61,7 +61,9 @@ public sealed record RuntimeStatus(
     /// The state a completed emergency handoff read back last. Null when there was none, and also
     /// when this start of the service only found the lock of an earlier emergency.
     /// </summary>
-    /// <remarks>Reads are refused after a handoff, so this is the only account of it.</remarks>
+    /// <remarks>
+    /// The performance state cannot be read after a handoff, so this is the only account of it.
+    /// </remarks>
     public ThermalMachineState? StateAfterEmergency { get; init; }
 
     /// <summary>Where a session acts on the CPU. The same in every state.</summary>
@@ -90,6 +92,15 @@ public sealed record RuntimeStatus(
     /// only a restart helps.
     /// </remarks>
     public bool StopWouldHandOver { get; init; }
+
+    /// <summary>What is done about the temperatures while Fixed is on. Never null.</summary>
+    public FixedProtection FixedProtection { get; init; } = new(IsWatching: false);
+
+    /// <summary>
+    /// When and why BladeControl ended Dynamic by itself and without an emergency, until the next
+    /// Dynamic, Fixed or Firmware. Null when the user ended it.
+    /// </summary>
+    public DynamicEnding? DynamicEnding { get; init; }
 }
 
 public sealed class RuntimeOwnershipException : Exception
@@ -233,11 +244,19 @@ public sealed class BladeRuntime : IAsyncDisposable
 
     /// <summary>
     /// What the last discovery reported, at the start of a session or after a performance
-    /// change, until a later one agrees.
+    /// change, until a later one agrees. After a change that was written here to a state with the
+    /// highest limits, those, although the driver has not named them yet: see
+    /// <see cref="AwaitTheHighestGpuLimits"/>.
     /// Null when nothing is waiting to be confirmed.
     /// </summary>
     private GpuThermalLimits? _unconfirmedGpuLimits;
     private TimeSpan _unconfirmedGpuLimitsAt;
+
+    /// <summary>
+    /// True while those are the highest limits and the driver has not named them since the change.
+    /// Only for what the event list says.
+    /// </summary>
+    private bool _awaitedLimitsNotNamedYet;
 
     /// <summary>
     /// What the driver named last inside Custom without a change of the mode, while it does not
@@ -288,7 +307,10 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </summary>
     private bool _lastChangeCameFromOutside;
 
-    /// <summary>How many looks in a row without GPU limits a session puts up with.</summary>
+    /// <summary>
+    /// How many looks in a row without GPU limits a session puts up with. Further ones only while
+    /// the first of them is less than <see cref="GpuLimitConfirmationInterval"/> ago.
+    /// </summary>
     private const int LooksWithoutLimitsAllowed = 2;
 
     /// <summary>
@@ -317,11 +339,38 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <summary>What the controller has found in this cycle or start, already judged.</summary>
     private JudgedTrouble? _found;
 
+    /// <summary>How long BladeControl waits between two tries of its own.</summary>
+    private static readonly TimeSpan TimeBetweenOwnTries = TimeSpan.FromSeconds(2);
+
     /// <summary>
-    /// True when the last session ended without a lock and the laptop has the fans. A stop then
-    /// has nothing to do, as if none had been started.
+    /// When a pause ended something and the laptop did not confirm that it has the fans. Null once
+    /// it did, and after any other trouble: then only a request is a try.
+    /// </summary>
+    private TimeSpan? _endedByAPauseAt;
+
+    /// <summary>When a stop was last over, or what a pause ended.</summary>
+    private TimeSpan _lastTryAt;
+
+    /// <summary>
+    /// True when the last session ended without a lock and the laptop has the fans, or when the
+    /// watch over Fixed ended with its controller still in Manual. A stop then has nothing to do
+    /// for it, as if none had been started.
     /// </summary>
     private bool _sessionIsOver;
+
+    /// <summary>
+    /// When BladeControl ended the last Fixed by itself and without an emergency, until the next
+    /// Fixed, Firmware or Dynamic.
+    /// </summary>
+    private DateTimeOffset? _fixedEndedAt;
+
+    /// <summary>
+    /// Why: <see cref="FixedProtection.Heat"/> or <see cref="FixedProtection.Pause"/>.
+    /// </summary>
+    private string? _fixedEndedBecause;
+
+    /// <inheritdoc cref="RuntimeStatus.DynamicEnding"/>
+    private DynamicEnding? _dynamicEnding;
 
     /// <summary>Whether a performance change may be made now, from the session's readings.</summary>
     private readonly PerformanceChangeJudge _changeJudge = new();
@@ -666,28 +715,16 @@ public sealed class BladeRuntime : IAsyncDisposable
                 _emergencyStatus = null;
             }
 
+            ThermalRuntimeController? starting = null;
             try
             {
                 // The GPU ladder is built from limits the device reported at qualification.
                 // Passing them per-session keeps the engine free of provider concerns and
                 // keeps discovery off the telemetry path.
-                _sessionGpuLimits = qualification.GpuThermalLimits;
-                _unconfirmedGpuLimits = null;
-                _driverNamedNoLimits = false;
-                _levelsNotTakenIn = false;
-                _performanceStateUncertain = false;
-                _uncertainAfterOwnChange = false;
-                _lastChangeCameFromOutside = false;
-                _looksWithoutLimits = 0;
-                _aLookMissedTheGpuTemperature = false;
-
+                //
                 // Before the start takes its own reading, which is the first of this session.
-                _changeJudge.Forget();
-                _lockJudge.Forget();
-                _readingsFailSince = null;
-                _found = null;
-                _sessionIsOver = false;
-                _controller = new ThermalRuntimeController(
+                ForgetLastSession(qualification.GpuThermalLimits);
+                starting = new ThermalRuntimeController(
                     _telemetryAdapter,
                     _hardware,
                     _profile,
@@ -698,19 +735,19 @@ public sealed class BladeRuntime : IAsyncDisposable
                     clock: new ThermalClockAdapter(_clock),
                     startingGpuLimits: mode =>
                         StartingGpuLimits(mode, qualification.GpuThermalLimits!),
-                    troubleFound: trouble =>
-                        _found = new JudgedTrouble(trouble, ExcuseFor(trouble.Kind)));
+                    troubleFound: OnTroubleFound);
+                _controller = starting;
                 _controller.Start();
 
                 // The performance mode the session qualified and took ownership in. The GPU
                 // thermal limits above were derived from that mode's thermal anchor, so if the
                 // mode changes underneath the session those limits stop describing the machine.
-                _sessionPerformanceMode =
-                    _controller.OriginalState?.Zone1PerformanceMode;
-                HoldStartingLimitsUntilConfirmed(qualification.GpuThermalLimits!);
+                BeginLoop(
+                    _controller.OriginalState?.Zone1PerformanceMode,
+                    qualification.GpuThermalLimits!);
                 _currentTarget = ThermalCurve.MinimumDynamicRpm;
                 _currentProfile = "Thermal/default";
-                _nextWatchdog = _clock.MonotonicNow + _watchdogInterval;
+                ForgetWhatEnded();
                 lock (_sync)
                 {
                     _state = RuntimeState.Running;
@@ -757,6 +794,19 @@ public sealed class BladeRuntime : IAsyncDisposable
 
                 throw;
             }
+            catch (Exception exception) when (starting is { StartWroteNothing: true })
+            {
+                // Also only a prerequisite: the laptop did not answer before the first write, so
+                // nothing was changed, and the next start may work. After a pause the case above
+                // comes first, because its words say more.
+                PublishCapturedRestorationState(accepted: false);
+                LetEveryStopTryAgainUnless(laptopHasTheFans: true);
+                string refusal = exception.Message.Contains("No SET ", StringComparison.Ordinal)
+                    ? exception.Message
+                    : $"{exception.Message.TrimEnd('.')}. No SET was sent.";
+                RejectStart($"Thermal session start rejected: {refusal}");
+                throw new ThermalPreflightException(refusal);
+            }
             catch (Exception exception)
             {
                 Fault($"Thermal session start failed: {exception.Message}");
@@ -767,6 +817,49 @@ public sealed class BladeRuntime : IAsyncDisposable
         {
             _operationGate.Release();
         }
+    }
+
+    /// <summary>
+    /// The clean start that Dynamic and a watched Fixed share: nothing of the session before
+    /// counts for the next one.
+    /// </summary>
+    /// <param name="limits">The GPU limits the driver has just named.</param>
+    private void ForgetLastSession(GpuThermalLimits? limits)
+    {
+        _sessionGpuLimits = limits;
+        _unconfirmedGpuLimits = null;
+        _driverNamedNoLimits = false;
+        _levelsNotTakenIn = false;
+        _performanceStateUncertain = false;
+        _uncertainAfterOwnChange = false;
+        _lastChangeCameFromOutside = false;
+        _looksWithoutLimits = 0;
+        _aLookMissedTheGpuTemperature = false;
+        _changeJudge.Forget();
+        _lockJudge.Forget();
+        _readingsFailSince = null;
+        _found = null;
+        _sessionIsOver = false;
+    }
+
+    /// <summary>The other half of it, once the controller holds the fans.</summary>
+    /// <param name="mode">The performance mode in which it holds them.</param>
+    /// <param name="discovered">The GPU limits the driver has just named.</param>
+    private void BeginLoop(RazerPerformanceMode? mode, GpuThermalLimits discovered)
+    {
+        _sessionPerformanceMode = mode;
+        HoldStartingLimitsUntilConfirmed(discovered);
+        _nextWatchdog = _clock.MonotonicNow + _watchdogInterval;
+    }
+
+    private void OnTroubleFound(ThermalTrouble trouble) =>
+        _found = new JudgedTrouble(trouble, ExcuseFor(trouble.Kind));
+
+    private void ForgetWhatEnded()
+    {
+        _dynamicEnding = null;
+        _fixedEndedAt = null;
+        _fixedEndedBecause = null;
     }
 
     public ThermalOwnershipQualification QualifyThermalOwnership()
@@ -783,12 +876,16 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Runs the control loop of Dynamic, or of a Fixed that is watched, until it ends.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Neither of the two is on.</exception>
     public async ValueTask RunScheduledAsync(
         CancellationToken cancellationToken,
         long? maximumCycles = null)
     {
         ThrowIfDisposed();
-        if (State != RuntimeState.Running)
+        if (!HasALoop)
         {
             throw new InvalidOperationException("Thermal control is not running.");
         }
@@ -812,8 +909,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <summary>Gives the fans back to the laptop, whoever took them last.</summary>
     /// <remarks>
     /// A handover is one try. If it was not confirmed, each new call here is a new request and
-    /// tries once more; the runtime never does so by itself. After an emergency a try that works
-    /// gives the fans back but does not open the lock.
+    /// tries once more. The runtime does so by itself only for a short time after a pause: see
+    /// <see cref="HandOverByItselfAsync"/>. After an emergency a try that works gives the fans
+    /// back but does not open the lock.
     /// </remarks>
     public ValueTask<ThermalSessionResult?> StopThermalControlAsync() =>
         StopAsync(handOverAgain: true);
@@ -830,13 +928,108 @@ public sealed class BladeRuntime : IAsyncDisposable
         return StopAsync(handOverAgain: first);
     }
 
-    private async ValueTask<ThermalSessionResult?> StopAsync(bool handOverAgain)
+    /// <summary>
+    /// When a pause ended something without an answer of the laptop, or null when there is nothing
+    /// of that kind left to hand over.
+    /// </summary>
+    internal TimeSpan? EndedByAPauseAt
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _endedByAPauseAt;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether BladeControl may repeat the handover by itself now: a pause ended something, the
+    /// laptop has not confirmed that it has the fans, and neither the ending nor the end of the
+    /// last standstill is longer ago than a pause counts.
+    /// </summary>
+    internal bool TriesByItself
+    {
+        get
+        {
+            lock (_sync)
+            {
+                TimeSpan now = _clock.MonotonicNow;
+                return !_disposed &&
+                    _state == RuntimeState.Faulted &&
+                    !_emergencyLatched &&
+                    _endedByAPauseAt is { } endedAt &&
+                    (now - endedAt <= StandstillWatch.CountsFor ||
+                     _standstills.Find(now, now) is not null);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Repeats a handover that the laptop did not confirm after a pause, until it does or
+    /// <see cref="TriesByItself"/> ends. Returns at once when there is nothing of that kind.
+    /// </summary>
+    /// <remarks>
+    /// A laptop that has just woken may take some seconds to answer. Each try is the stop that a
+    /// press would be. It waits only for the operation gate, never for a press, so a press can end
+    /// this and wait for it.
+    /// </remarks>
+    /// <param name="cancellationToken">Ends the waiting. A try that has begun is finished.</param>
+    internal async Task HandOverByItselfAsync(CancellationToken cancellationToken)
+    {
+        while (TriesByItself && !cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                TimeSpan wait = _lastTryAt + TimeBetweenOwnTries - _clock.MonotonicNow;
+                await _clock.DelayAsync(wait, cancellationToken).ConfigureAwait(false);
+                _ = await StopAsync(
+                    handOverAgain: true,
+                    byItself: true,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception exception) when (
+                exception is not OutOfMemoryException and
+                not StackOverflowException and
+                not AccessViolationException)
+            {
+                // It is a try that failed. The next one comes after the same wait.
+                _lastTryAt = _clock.MonotonicNow;
+                AddEvent((sequence, timestamp) => new RecoveryResultEvent(
+                    sequence,
+                    timestamp,
+                    DescribeTry(exception.Message, byItself: true),
+                    false));
+            }
+        }
+    }
+
+    private static string DescribeTry(string message, bool byItself) =>
+        byItself ? $"BladeControl tried again by itself. {message}" : message;
+
+    /// <param name="byItself">
+    /// Whether nobody asked for it. Then it does nothing if that has become needless while it
+    /// waited for its turn.
+    /// </param>
+    private async ValueTask<ThermalSessionResult?> StopAsync(
+        bool handOverAgain,
+        bool byItself = false,
+        CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        await _operationGate.WaitAsync().ConfigureAwait(false);
-        _workBegan = _clock.MonotonicNow;
+        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (byItself && !TriesByItself)
+            {
+                return null;
+            }
+
+            _workBegan = _clock.MonotonicNow;
             // The controller outlives its session so that diagnostics can still describe it, so
             // its existence says nothing about who holds the fans. Only one in Manual does. A
             // Fixed profile applied after a finished or refused session used to be skipped here,
@@ -845,12 +1038,12 @@ public sealed class BladeRuntime : IAsyncDisposable
             {
                 return _sessionIsOver && _standaloneManualOriginal is null
                     ? null
-                    : StopStandaloneManual(handOverAgain);
+                    : StopStandaloneManual(handOverAgain, byItself);
             }
 
             if (controller.TriesUntilTheLaptopHasTheFans)
             {
-                return StopAfterAnEndWithoutLock(controller, handOverAgain);
+                return StopAfterAnEndWithoutLock(controller, handOverAgain, byItself);
             }
 
             RuntimeState stateBeforeStop;
@@ -871,7 +1064,11 @@ public sealed class BladeRuntime : IAsyncDisposable
             {
                 // Here the trouble is the handover itself, so a pause anywhere in this stop
                 // counts.
-                EndDynamicWithoutLock(excuse, controller.LaptopHasTheFans, result.Message);
+                EndSessionWithoutLock(
+                    excuse,
+                    controller.LaptopHasTheFans,
+                    result.Message,
+                    wasAskedFor: true);
                 return result with { Succeeded = controller.LaptopHasTheFans };
             }
 
@@ -902,7 +1099,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                 _sessionPerformanceMode = null;
                 _currentTarget = null;
 
-                if (!result.Succeeded)
+                if (!result.Succeeded && !result.NothingToHandOver)
                 {
                     _lastFailure = result.Message;
                 }
@@ -922,6 +1119,15 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
         finally
         {
+            lock (_sync)
+            {
+                _lastTryAt = _clock.MonotonicNow;
+                if (_state != RuntimeState.Faulted)
+                {
+                    _endedByAPauseAt = null;
+                }
+            }
+
             _operationGate.Release();
         }
     }
@@ -935,7 +1141,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </remarks>
     private ThermalSessionResult StopAfterAnEndWithoutLock(
         ThermalRuntimeController controller,
-        bool handOverAgain)
+        bool handOverAgain,
+        bool byItself)
     {
         ThermalSessionResult result = controller.Stop(handOverAgain);
         bool over = controller.LaptopHasTheFans;
@@ -945,25 +1152,40 @@ public sealed class BladeRuntime : IAsyncDisposable
         lock (_sync)
         {
             _state = over ? RuntimeState.Stopped : RuntimeState.Faulted;
-            _lastFailure = over ? null : message;
+            SetFailureAfterAStop(over ? null : message, byItself);
         }
 
         _sessionIsOver = over;
         AddEvent((sequence, timestamp) => new SessionStoppedEvent(
             sequence,
             timestamp,
-            message,
+            DescribeTry(message, byItself),
             _sessionId));
         return result with { Succeeded = over, Message = message };
     }
 
+    /// <summary>
+    /// A try that nobody asked for and that failed says nothing new. What the pause ended stays the
+    /// failure then.
+    /// </summary>
+    private void SetFailureAfterAStop(string? failure, bool byItself)
+    {
+        if (failure is null || !byItself)
+        {
+            _lastFailure = failure;
+        }
+    }
+
     /// <summary>The session a stop is about, or null when it is about a Fixed profile.</summary>
+    /// <remarks>
+    /// A stop of Fixed goes its own way also while a controller watches it. Only once that
+    /// controller has ended Fixed by itself, the stop is about the controller.
+    /// </remarks>
     private ThermalRuntimeController? SessionToStop() =>
         !_sessionIsOver &&
         _controller is { } controller &&
         controller.State != ThermalControllerStateKind.Created &&
-        (controller.State == ThermalControllerStateKind.Manual ||
-         _standaloneManualOriginal is null)
+        _standaloneManualOriginal is null
             ? controller
             : null;
 
@@ -1023,11 +1245,13 @@ public sealed class BladeRuntime : IAsyncDisposable
                         ? _controller?.FinalState
                         : null,
                     CpuLimits = HandoverLimits.Cpu,
-                    GpuLimits = _state == RuntimeState.Running
+                    GpuLimits = HasALoop
                         ? HandoverLimits.From(_sessionGpuLimits)
                         : null,
                     PerformanceChange = JudgePerformanceChange(),
-                    StopWouldHandOver = StopWouldHandOver()
+                    StopWouldHandOver = StopWouldHandOver(),
+                    FixedProtection = DescribeFixedProtection(),
+                    DynamicEnding = _dynamicEnding
                 };
             }
         }
@@ -1036,6 +1260,25 @@ public sealed class BladeRuntime : IAsyncDisposable
             _operationGate.Release();
         }
     }
+
+    private FixedProtection DescribeFixedProtection() =>
+        WatchedFixed?.Fixed is { } now
+            ? new FixedProtection(
+                IsWatching: true,
+                now.Chosen.Fan1.Value,
+                now.Chosen.Fan2.Value,
+                now.RaisedToRpm,
+                now.RaisedBecause switch
+                {
+                    ThermalDemandSource.Cpu => FixedProtection.Cpu,
+                    ThermalDemandSource.Gpu => FixedProtection.Gpu,
+                    ThermalDemandSource.Equal => FixedProtection.Both,
+                    _ => null
+                })
+            : new FixedProtection(
+                IsWatching: false,
+                EndedAt: _fixedEndedAt,
+                EndedBecause: _fixedEndedBecause);
 
     public TelemetrySnapshot GetDiagnosticSnapshot()
     {
@@ -1052,8 +1295,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     }
 
     /// <summary>
-    /// Returns the provider sample used by monitoring clients. While thermal control is
-    /// running, the controller's latest authoritative sample is reused so the UI cannot
+    /// Returns the provider sample used by monitoring clients. While thermal control or a watched
+    /// Fixed is running, the controller's latest authoritative sample is reused so the UI cannot
     /// introduce a second provider acquisition into the control cadence. While it is not
     /// running, an acquisition is performed on demand and briefly reused.
     /// </summary>
@@ -1079,7 +1322,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         WaitForTurn();
         try
         {
-            if (State == RuntimeState.Running && _telemetryAdapter.Latest is { } latest)
+            if (HasALoop && _telemetryAdapter.Latest is { } latest)
             {
                 return latest;
             }
@@ -1252,9 +1495,17 @@ public sealed class BladeRuntime : IAsyncDisposable
                 PerformanceChangeJudge.DescribeRefusal(verdict));
     }
 
+    /// <summary>Asks the laptop who has the fans, also in <c>EmergencyHandoff</c>.</summary>
+    /// <remarks>
+    /// <para>Other software can take a fan at any time after the handover, and nobody looks by
+    /// then. So whoever wants to say that the laptop has the fans has to ask. Nothing is written.
+    /// </para>
+    /// <para>The performance state and the full diagnostic reading stay refused in that state, and
+    /// the temperatures are read as before. In <c>Faulted</c> this question is refused too.</para>
+    /// </remarks>
     public FanControlState GetFanState()
     {
-        EnsureReadOperationAllowed();
+        EnsureReadOperationAllowed(alsoAfterAnEmergency: true);
         WaitForTurn();
         try
         {
@@ -1266,6 +1517,18 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
     }
 
+    /// <summary>Applies Fixed or gives the fans back to the laptop.</summary>
+    /// <remarks>
+    /// <para>A new Fixed is refused before the first write when nobody could watch it, or when the
+    /// laptop is too warm for it. The result then says
+    /// <see cref="FanControlApplyOutcome.Refused"/> and why. A Fixed that is watched already takes
+    /// a new speed at any temperature; while heat holds the fans up it is not written before the
+    /// laptop is cooler.</para>
+    /// <para>If the laptop does not confirm what was asked for and perhaps still holds a fan in
+    /// Manual, Fixed is remembered but not watched any more, and nothing is written for it until
+    /// somebody asks. If a pause cut it, Fixed ends like at a stop that was cut, and BladeControl
+    /// tries by itself.</para>
+    /// </remarks>
     public FanControlApplyResult ApplyFanProfile(FanControlProfile profile)
     {
         EnsureStaticOperationAllowed();
@@ -1277,7 +1540,32 @@ public sealed class BladeRuntime : IAsyncDisposable
             // of Dynamic, or a handover that ended in an emergency or a fault.
             EnsureStaticOperationAllowed();
 
+            ThermalRuntimeController? watched = WatchedFixed;
+            StartLook? look = null;
+            if (profile.IsFixed)
+            {
+                if (watched?.Fixed is { RaisedToRpm: not null })
+                {
+                    return TakeInSpeedsForLater(watched, profile);
+                }
+
+                if (watched is null && RefuseFixed(profile, out look) is { } refused)
+                {
+                    return refused;
+                }
+            }
+
+            // It throws only before its first write. A Fixed that is on then stays watched.
             FanControlApplyResult result = _hardware.ApplyFanProfile(profile);
+            if (watched is not null && !StillHoldsFixed(result))
+            {
+                _sessionIsOver = true;
+            }
+
+            if (profile.IsFixed || result.Succeeded)
+            {
+                ForgetWhatEnded();
+            }
 
             // A Fixed that failed and could not be taken back may still hold the fans. It is
             // remembered like one that is on, or nothing would hand them back later, but
@@ -1295,6 +1583,14 @@ public sealed class BladeRuntime : IAsyncDisposable
                         profile.Fan1Rpm!.Value.Value,
                         profile.Fan2Rpm!.Value.Value)
                     : null;
+                if (result.Succeeded && watched is not null)
+                {
+                    watched.ChangeFixedSpeeds(SpeedsOf(profile), HeldState(result));
+                }
+                else if (result.Succeeded && look is not null)
+                {
+                    WatchFixed(SpeedsOf(profile), HeldState(result), look);
+                }
             }
             else if (profile.IsFixed &&
                      result.Outcome == FanControlApplyOutcome.AutoRestored)
@@ -1386,12 +1682,204 @@ public sealed class BladeRuntime : IAsyncDisposable
                 ForgetStandaloneManual();
             }
 
+            EndFixedThatAPauseLeftUnwatched(result, wasWatched: watched is not null);
             return result;
         }
         finally
         {
             _operationGate.Release();
         }
+    }
+
+    /// <summary>
+    /// Ends a Fixed that may hold the fans while nobody watches them, because a pause cut the
+    /// profile that was just written. Without a pause it stays noted until somebody asks.
+    /// </summary>
+    private void EndFixedThatAPauseLeftUnwatched(FanControlApplyResult result, bool wasWatched)
+    {
+        if (result.Outcome != FanControlApplyOutcome.AutoRestorationFailed ||
+            _standaloneManualOriginal is not { } original ||
+            WatchedFixed is not null ||
+            ExcuseFor(ThermalTroubleKind.LaptopAnswer) is not { } excuse)
+        {
+            return;
+        }
+
+        ThermalMachineState? last = HandedOverState(result);
+        _ = EndFixedWithoutLock(
+            excuse,
+            original,
+            last,
+            LastAnswerIsAuto(last, restore: null, failure: null),
+            result.Verification.Message);
+        if (result.RequestedProfile.IsFixed && wasWatched)
+        {
+            // The user asked for another speed and not for the end.
+            NoteThatFixedEnded(FixedProtection.Pause);
+        }
+    }
+
+    private static FanSpeeds SpeedsOf(FanControlProfile profile) =>
+        new(profile.Fan1Rpm!.Value, profile.Fan2Rpm!.Value);
+
+    /// <summary>What the laptop was read in last by a fan profile that worked.</summary>
+    private static ThermalMachineState HeldState(FanControlApplyResult result) =>
+        Convert(result.FinalState ?? result.InitialState);
+
+    /// <summary>
+    /// Whether a Fixed that was watched is still on after another fan profile was written.
+    /// </summary>
+    /// <remarks>
+    /// Yes after a new speed that worked, and after a Firmware that failed while the last answer
+    /// of the laptop is both fans in Manual. Once Firmware has read both fans in Auto the answer
+    /// is no, whatever becomes of the performance state afterwards.
+    /// </remarks>
+    private static bool StillHoldsFixed(FanControlApplyResult result) =>
+        result.RequestedProfile.IsFixed
+            ? result.Succeeded
+            : HandedOverState(result)?.IsOwnedManual == true;
+
+    /// <summary>The reading a new Fixed was allowed on. It becomes its first one.</summary>
+    /// <param name="Began">When it began, by the clock that cannot jump.</param>
+    /// <param name="BeganAtTimeOfDay">The same as a time of day.</param>
+    /// <param name="Done">When it was judged.</param>
+    /// <param name="DoneAtTimeOfDay">The same as a time of day.</param>
+    private sealed record StartLook(
+        ThermalOwnershipQualification Found,
+        TimeSpan Began,
+        DateTimeOffset BeganAtTimeOfDay,
+        TimeSpan Done,
+        DateTimeOffset DoneAtTimeOfDay);
+
+    /// <summary>
+    /// Refuses a new Fixed that could not be watched or would begin too warm, before anything is
+    /// written.
+    /// </summary>
+    /// <param name="look">The reading it may start on, or null when it is refused.</param>
+    /// <returns>The refusal, or null when Fixed may start.</returns>
+    private FanControlApplyResult? RefuseFixed(FanControlProfile profile, out StartLook? look)
+    {
+        look = LookBeforeFixed();
+
+        // After the look, which takes a moment: the mode can change during it.
+        FanControlState state = _hardware.GetFanState();
+        string? reason = WhyFixedCannotStart(look?.Found, Convert(state));
+        if (reason is null)
+        {
+            return null;
+        }
+
+        look = null;
+        return FanControlApplyResult.Refuse(state, profile, $"{reason} Nothing was changed.");
+    }
+
+    /// <summary>Asks the sensors once, or says null when they throw.</summary>
+    private StartLook? LookBeforeFixed()
+    {
+        TimeSpan began = _clock.MonotonicNow;
+        DateTimeOffset beganAtTimeOfDay = _clock.UtcNow;
+        try
+        {
+            ThermalOwnershipQualification found = _controlTelemetry.QualifyThermalOwnership();
+            return new StartLook(
+                found,
+                began,
+                beganAtTimeOfDay,
+                _clock.MonotonicNow,
+                _clock.UtcNow);
+        }
+        catch (Exception exception) when (
+            exception is not OutOfMemoryException and
+            not StackOverflowException and
+            not AccessViolationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>A sentence for the person who asked for Fixed, or null when it may start.</summary>
+    /// <remarks>
+    /// The numbers are those of a start of Dynamic. A look without limits is not forgiven, but the
+    /// next one may well find them, so the sentence says nothing about later.
+    /// </remarks>
+    private string? WhyFixedCannotStart(
+        ThermalOwnershipQualification? look,
+        ThermalMachineState state)
+    {
+        const string CannotTell =
+            "Fixed was not started, because the temperatures cannot be read reliably right now.";
+        if (look is null || !OnlyReadingsFail(look) || !HasSoundTemperatures(look))
+        {
+            return CannotTell;
+        }
+
+        double cpu = look.Sample!.CpuPackageTemperatureCelsius.Value!.Value;
+        double gpu = look.Sample.GpuTemperatureCelsius.Value!.Value;
+        RazerPerformanceMode? mode = state.ZonesAgree ? state.Zone1PerformanceMode : null;
+        double gpuWorksBelow = TelemetryHealthEvaluator.GpuEmergencyTemperatureCelsius;
+        if (look.GpuThermalLimits is { } limits)
+        {
+            gpuWorksBelow = Math.Min(
+                gpuWorksBelow,
+                StartingGpuLimits(mode, limits).CriticalCoolingCelsius);
+        }
+
+        string warm = PerformanceChangeJudge.DescribeWarmChips(
+        [
+            new WarmChip("CPU", cpu, TelemetryHealthEvaluator.CpuEmergencyTemperatureCelsius),
+            new WarmChip("GPU", gpu, gpuWorksBelow)
+        ]);
+        if (warm.Length > 0)
+        {
+            return $"Too warm to start Fixed now: {warm}.";
+        }
+
+        if (look.GpuThermalLimits is null)
+        {
+            return "Fixed was not started, because the graphics card did not name its " +
+                "temperature limits just now.";
+        }
+
+        return look.ThermalOwnershipReady ? null : CannotTell;
+    }
+
+    /// <summary>Has the control loop watch a Fixed that was just written.</summary>
+    /// <param name="held">What the laptop was read in after it.</param>
+    private void WatchFixed(FanSpeeds speeds, ThermalMachineState held, StartLook look)
+    {
+        GpuThermalLimits limits = look.Found.GpuThermalLimits!;
+        ForgetLastSession(limits);
+        _telemetryAdapter.Forget();
+        _lockJudge.Add(look.Found.Sample!, look.Began, look.BeganAtTimeOfDay);
+        _changeJudge.Add(look.Found.Sample!, look.DoneAtTimeOfDay, look.Done);
+        _controller = ThermalRuntimeController.HoldFixed(
+            _telemetryAdapter,
+            _hardware,
+            speeds,
+            held,
+            _standaloneManualOriginal!,
+            new ThermalPolicy { GpuLimits = limits },
+            new ThermalClockAdapter(_clock),
+            OnTroubleFound);
+        BeginLoop(held.Zone1PerformanceMode, limits);
+    }
+
+    /// <summary>
+    /// Takes in new speeds while heat holds the fans up. They are written as soon as the laptop is
+    /// cooler.
+    /// </summary>
+    private FanControlApplyResult TakeInSpeedsForLater(
+        ThermalRuntimeController watched,
+        FanControlProfile profile)
+    {
+        FanControlState state = _hardware.GetFanState();
+        FanSpeeds speeds = SpeedsOf(profile);
+        watched.ChangeFixedSpeeds(speeds, held: null);
+        _currentTarget = speeds.Higher.Value;
+        return FanControlApplyResult.TakeInForLater(
+            state,
+            profile,
+            "The new speed counts as soon as the laptop is cooler.");
     }
 
     public async ValueTask DisposeAsync()
@@ -1422,7 +1910,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (State != RuntimeState.Running || _controller is null)
+            if (!HasALoop || _controller is null)
             {
                 return false;
             }
@@ -1461,7 +1949,11 @@ public sealed class BladeRuntime : IAsyncDisposable
 
             if (decision.ShouldWrite)
             {
-                _currentTarget = decision.EffectiveTarget.Value;
+                // For Fixed the target stays the speed the user chose, also while heat holds the
+                // fans up. The protection says what they are raised to.
+                _currentTarget = _controller.Fixed is { } inFixed
+                    ? inFixed.Chosen.Higher.Value
+                    : decision.EffectiveTarget.Value;
                 AddEvent((sequence, timestamp) => new FanTargetChangedEvent(
                     sequence,
                     timestamp,
@@ -1471,7 +1963,7 @@ public sealed class BladeRuntime : IAsyncDisposable
 
             if (_found is { Excuse: { } excuse } found)
             {
-                EndDynamicWithoutLock(
+                EndSessionWithoutLock(
                     excuse,
                     _controller.LaptopHasTheFans,
                     found.Trouble.Reason);
@@ -1500,12 +1992,19 @@ public sealed class BladeRuntime : IAsyncDisposable
                     _lastFailure = decision.Reason;
                 }
 
+                ForgetFixedAfterItsController();
                 AddEvent((sequence, timestamp) => new EmergencyHandoffEvent(
                     sequence,
                     timestamp,
                     decision.Reason,
                     auto));
                 SaveEmergencyLock();
+                return false;
+            }
+
+            if (_controller.Fixed is { RaisedTooOften: true })
+            {
+                EndFixedForHeat(decision.Reason);
                 return false;
             }
 
@@ -1717,7 +2216,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         _lastWatchdogAt = _clock.UtcNow;
         if (excuse is not null)
         {
-            return EndDynamicWithoutLock(excuse, laptopHasTheFans: true, message);
+            return EndSessionWithoutLock(excuse, laptopHasTheFans: true, message);
         }
 
         _emergencyLatched = true;
@@ -1729,6 +2228,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             _sessionPerformanceMode = null;
         }
 
+        ForgetFixedAfterItsController();
         AddEvent((sequence, timestamp) => new OwnershipLostEvent(
             sequence,
             timestamp,
@@ -1736,10 +2236,36 @@ public sealed class BladeRuntime : IAsyncDisposable
         return false;
     }
 
+    /// <summary>
+    /// The controller of a Fixed that is on and watched, otherwise null.
+    /// </summary>
+    /// <remarks>
+    /// Null as well for a Fixed that only may be on: after a write or a handover that the laptop
+    /// did not confirm, and in every fault. Nobody looks at the temperatures then, and nothing is
+    /// written until somebody asks, except for a short time after a pause: see
+    /// <see cref="HandOverByItselfAsync"/>.
+    /// </remarks>
+    private ThermalRuntimeController? WatchedFixed =>
+        State == RuntimeState.Stopped &&
+        !_sessionIsOver &&
+        _standaloneManualOriginal is not null &&
+        _controller is
+        {
+            Fixed: not null,
+            State: ThermalControllerStateKind.Manual
+        } controller
+            ? controller
+            : null;
+
+    /// <summary>
+    /// True while there are cycles to run: for Dynamic, or for a Fixed that is watched. The state
+    /// of the runtime names only the first of them Running.
+    /// </summary>
+    internal bool HasALoop => State == RuntimeState.Running || WatchedFixed is not null;
+
     /// <summary>True while a session holds the fans, as distinct from a finished one.</summary>
     private bool SessionHoldsFans =>
-        State == RuntimeState.Running &&
-        _controller?.State == ThermalControllerStateKind.Manual;
+        HasALoop && _controller?.State == ThermalControllerStateKind.Manual;
 
     /// <summary>
     /// Has the next control cycle read the machine, after a change whose outcome is unknown.
@@ -1815,6 +2341,12 @@ public sealed class BladeRuntime : IAsyncDisposable
     {
         bool taken = _controller!.TryAdoptRestorationState(state, out rejection);
         _levelsNotTakenIn = !taken;
+        if (taken && _standaloneManualOriginal is not null)
+        {
+            // Stop and Firmware of a watched Fixed do not go through its controller.
+            _standaloneManualOriginal = _controller.OriginalState;
+        }
+
         return taken;
     }
 
@@ -1866,7 +2398,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </param>
     /// <param name="limitsCountAtOnce">
     /// Whether the limits that are reported now replace the old ones without waiting to be
-    /// confirmed. Only for a state that was written here, read back, and has the highest limits.
+    /// confirmed. If they are not the highest ones, those do so too, provided that the next answer
+    /// with limits names them. Only for a state that was written here, read back, and has the
+    /// highest limits.
     /// </param>
     /// <remarks>
     /// <para>This used to hand off to firmware and latch an emergency. That was wrong twice
@@ -1884,14 +2418,17 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// the driver may still report from another state is lower or the same, so the report can be
     /// too strict there but never too high, as at a start in Balanced. Such a change gives the GPU
     /// more power. Holding the low limits would end the session at 77 C, which is ordinary in the
-    /// new state. The second look still comes, and can still tighten.</para>
+    /// new state. The second look still comes, and can still tighten. If this look does not name the
+    /// highest limits, the next one that names them is enough: the change itself, written and read
+    /// back, is the other half of the proof. Asking for two would hold the low limits for about
+    /// twenty seconds, over one bad answer.</para>
     /// <para>A look that finds no limits is repeated, see <see cref="JudgeLook"/>. Nothing has been
     /// reported for the new state yet, so the limits in force may be too high for it, and the lowest
     /// known ones count. They act early, never late. That includes a level with the highest limits
-    /// that was written here: its limits count at once when they are named, and not before. Only a
-    /// slip in Balanced leaves the limits in force as they are, if the full state agrees that it is
-    /// Balanced. None are higher than its own, so whatever is in force is right or too strict, and
-    /// the lowest would end the session of a GPU at 78 C.</para>
+    /// that was written here: its limits count if the next answer with limits names them, and not
+    /// before. Only a slip in Balanced leaves the limits in force as they are, if the full state
+    /// agrees that it is Balanced. None are higher than its own, so whatever is in force is right
+    /// or too strict, and the lowest would end the session of a GPU at 78 C.</para>
     /// <para>It still fails closed. If the new mode does not qualify — an anchor nobody has
     /// validated, telemetry gone — there are no thresholds to run against and the fans go back to
     /// firmware, which is the one case that genuinely warrants a handoff.</para>
@@ -1934,6 +2471,11 @@ public sealed class BladeRuntime : IAsyncDisposable
             if (found == LimitsLook.MissedTheGpuTemperature)
             {
                 TightenGpuLimits(lowest);
+                if (limitsCountAtOnce)
+                {
+                    AwaitTheHighestGpuLimits();
+                }
+
                 AddMissedGpuTemperatureEvent($"{change}. {restoration}");
                 return true;
             }
@@ -1942,6 +2484,11 @@ public sealed class BladeRuntime : IAsyncDisposable
             {
                 bool isBalanced = current == RazerPerformanceMode.Balanced && state is not null;
                 TightenGpuLimits(isBalanced ? _sessionGpuLimits! : lowest);
+                if (limitsCountAtOnce)
+                {
+                    AwaitTheHighestGpuLimits();
+                }
+
                 AddGpuLimitSlipEvent(look, $"{change}. ", $" {restoration}");
                 return true;
             }
@@ -1959,6 +2506,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         if (limitsCountAtOnce)
         {
             HoldGpuLimitsUntilConfirmed(discovered, discovered);
+            AwaitTheHighestGpuLimits();
         }
         else
         {
@@ -1979,18 +2527,21 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// Asks for the limits a second time, and only then lets the ladder relax to them.
     /// </summary>
     /// <remarks>
-    /// A discovery that does not qualify hands off like any other. One that finds limits while the
-    /// machine is too hot to <i>start</i> a session does not, and it counts: the running ladder is
-    /// already answering that heat, and it says nothing against the limits. Without two sound
-    /// temperatures nothing relaxes, and confirmation waits for the next look. If the
+    /// After a change that was written here to a state with the highest limits, it can be the first
+    /// time that the driver names them, and they count then: see
+    /// <see cref="AwaitTheHighestGpuLimits"/>.
+    /// A discovery that finds no limits, and is not forgiven, hands off. One that finds limits
+    /// while the machine is too hot to <i>start</i> a session does not, and it counts: the running
+    /// ladder is already answering that heat, and it says nothing against the limits. Without two
+    /// sound temperatures nothing relaxes, and confirmation waits for the next look. If the
     /// ladder already uses the limits that were found, there is nothing to wait for. One that
     /// finds none, but is forgiven by <see cref="JudgeLook"/>, changes nothing: the limits in
     /// force stay, which are no higher than those reported, and the report still waits for one
     /// that agrees. The lowest known limits would be wrong here. In Balanced they would end the
     /// session at an ordinary 77 C, over one failed look. Only in Silent they are the only right
-    /// ones, so a slip puts them in force there. One that finds other limits than the
-    /// first look in Custom is over, and <see cref="TakeInGpuLimits"/> goes on from there: the
-    /// level may have been changed since, and the mode does not show that.
+    /// ones, so a slip puts them in force there. One that finds other limits than those it waits
+    /// for is over in Custom, and <see cref="TakeInGpuLimits"/> goes on from there: the level may
+    /// have been changed since, and the mode does not show that.
     /// </remarks>
     private bool ConfirmGpuLimits()
     {
@@ -2035,9 +2586,11 @@ public sealed class BladeRuntime : IAsyncDisposable
         {
             // Another level since the first look, or a driver that was late. Either way it is what
             // the regular check would find from now on, so it goes the same way.
+            bool nothingIsOther =
+                _awaitedLimitsNotNamedYet && discovered == _sessionGpuLimits;
             _namedGpuLimits = _unconfirmedGpuLimits;
             _unconfirmedGpuLimits = null;
-            TakeInGpuLimits(discovered, askedAt: _clock.MonotonicNow);
+            TakeInGpuLimits(discovered, askedAt: _clock.MonotonicNow, nothingIsOther);
             return true;
         }
 
@@ -2089,6 +2642,10 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </summary>
     /// <param name="named">What the driver names now, or null when it did not answer.</param>
     /// <param name="askedAt">When it was asked.</param>
+    /// <param name="higherOnesAwaited">
+    /// Whether these are in force already and the service was waiting for higher ones that the
+    /// driver has not named since the change. Only for what the event list says.
+    /// </param>
     /// <remarks>
     /// <para>The answer is compared with what the driver named last, and not with the limits in
     /// force. So a level that is changed there and back is noticed both times.</para>
@@ -2100,7 +2657,10 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <para>The levels are read because a stop or an emergency would otherwise put the old ones
     /// back, and with them the higher power of the GPU.</para>
     /// </remarks>
-    private void TakeInGpuLimits(GpuThermalLimits? named, TimeSpan askedAt)
+    private void TakeInGpuLimits(
+        GpuThermalLimits? named,
+        TimeSpan askedAt,
+        bool higherOnesAwaited = false)
     {
         GpuThermalLimits inForce = _sessionGpuLimits!;
         string? step = null;
@@ -2118,10 +2678,14 @@ public sealed class BladeRuntime : IAsyncDisposable
             _levelsToBeRead = true;
             _levelsNotTakenIn = true;
             UseNamedGpuLimits(named, WithFullFansNoLaterThan(inForce, named));
-            step = $"The driver names other GPU thermal limits in Custom: {named.Describe()}.";
+            step = higherOnesAwaited
+                ? "The driver does not name the higher GPU thermal limits yet. It names: " +
+                    $"{named.Describe()}."
+                : $"The driver names other GPU thermal limits in Custom: {named.Describe()}.";
             if (_namedGpuLimits is not null)
             {
-                step += " The temperatures at which Dynamic ends stay until it names them again.";
+                step += $" The temperatures at which {SessionName} ends stay until it names them " +
+                    "again.";
             }
         }
         else if (_namedGpuLimits is not null)
@@ -2267,8 +2831,12 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// loop puts up with a single missing reading as well. This is forgiven once in a row, and not
     /// after a change that something else made: a second one leaves nothing to go by.</para>
     /// <para>The third look in a row without limits ends the session, whichever of the two each of
-    /// them was. Only limits that are found start the count anew. A part without known limits, a
-    /// CPU temperature that is missing with a slip and an unsafe driver end it at once.</para>
+    /// them was, if the first of them began at least <see cref="GpuLimitConfirmationInterval"/>
+    /// before. With regular looks that is always so. Several quick changes can ask more often than
+    /// that during one slip, and such a look is forgiven like the second one. The next look is then
+    /// judged in the same way. Only limits that are found start the count anew. A part without known
+    /// limits, a CPU temperature that is missing with a slip and an unsafe driver end it at
+    /// once.</para>
     /// </remarks>
     private LimitsLook JudgeLook(ThermalOwnershipQualification look, bool heatCounts)
     {
@@ -2290,7 +2858,9 @@ public sealed class BladeRuntime : IAsyncDisposable
                 HasSoundTemperatures(look) &&
                 (!heatCounts ||
                  (look.CpuPackageTemperatureHealthy && look.GpuTemperatureHealthy));
-        if (!forgiven || !OnlyReadingsFail(look) || _looksWithoutLimits == LooksWithoutLimitsAllowed)
+        bool tooMany = _looksWithoutLimits >= LooksWithoutLimitsAllowed &&
+            _workBegan - _looksFailSince >= GpuLimitConfirmationInterval;
+        if (!forgiven || !OnlyReadingsFail(look) || tooMany)
         {
             return LimitsLook.Ends;
         }
@@ -2330,6 +2900,10 @@ public sealed class BladeRuntime : IAsyncDisposable
         string before = "",
         string after = "")
     {
+        string which = _looksWithoutLimits <= LooksWithoutLimitsAllowed
+            ? $" (attempt {_looksWithoutLimits} of {LooksWithoutLimitsAllowed + 1})."
+            : ". The last looks at them came within five seconds, so the next regular one decides.";
+
         // The reason is worded for a refused start. Here the session has written to the laptop.
         string reason = look.GpuThermalLimitDiagnostic.Replace(
             " No SET was sent.",
@@ -2338,8 +2912,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         AddEvent((sequence, timestamp) => new RecoveryResultEvent(
             sequence,
             timestamp,
-            $"{before}GPU thermal limits could not be established (attempt {_looksWithoutLimits} of " +
-            $"{LooksWithoutLimitsAllowed + 1}). In force until they are: " +
+            $"{before}GPU thermal limits could not be established{which} In force until they are: " +
             $"{_sessionGpuLimits!.Describe()}. The session continues and asks again.{after} " +
             $"Reason: {reason}",
             true));
@@ -2408,6 +2981,13 @@ public sealed class BladeRuntime : IAsyncDisposable
     private GpuThermalLimits? LowestKnownGpuLimits => ValidatedGpuThermalSignatures.StrictestFor(
         _controlTelemetry.Capabilities.SelectedGpu?.Name);
 
+    /// <summary>
+    /// The highest limits this part is known to run under in any mode, or null when nobody has
+    /// looked. Only to compare an answer of the driver with.
+    /// </summary>
+    private GpuThermalLimits? HighestKnownGpuLimits => ValidatedGpuThermalSignatures.HighestFor(
+        _controlTelemetry.Capabilities.SelectedGpu?.Name);
+
     /// <summary>These limits, or the lowest known ones at every rung where those are lower.</summary>
     private GpuThermalLimits StricterWithLowestKnown(GpuThermalLimits limits) =>
         LowestKnownGpuLimits is { } lowest
@@ -2464,10 +3044,29 @@ public sealed class BladeRuntime : IAsyncDisposable
         _controller!.AdoptGpuThermalLimits(inForce);
         _unconfirmedGpuLimits = discovered;
         _unconfirmedGpuLimitsAt = _clock.MonotonicNow;
+        _awaitedLimitsNotNamedYet = false;
 
         // What the driver named before belongs to the state that was left, and so do its levels.
         _namedGpuLimits = null;
         _levelsToBeRead = false;
+    }
+
+    /// <summary>
+    /// After a change that was written here to a state with the highest limits, but whose first
+    /// look did not name them: waits for exactly those instead of a second report of what it found.
+    /// </summary>
+    /// <remarks>
+    /// What is in force does not change. If the next look names anything else, the usual rule goes
+    /// on from there, and two reports in a row have to agree.
+    /// </remarks>
+    private void AwaitTheHighestGpuLimits()
+    {
+        if (HighestKnownGpuLimits is { } highest &&
+            _unconfirmedGpuLimits!.MaxOperatingCelsius < highest.MaxOperatingCelsius)
+        {
+            _unconfirmedGpuLimits = highest;
+            _awaitedLimitsNotNamedYet = true;
+        }
     }
 
     /// <summary>
@@ -2480,7 +3079,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         _controller!.EmergencyHandoff(reason);
         if (excuse is not null)
         {
-            return EndDynamicWithoutLock(excuse, _controller.LaptopHasTheFans, reason);
+            return EndSessionWithoutLock(excuse, _controller.LaptopHasTheFans, reason);
         }
 
         bool auto = _controller.FinalState?.IsAuto == true;
@@ -2503,6 +3102,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             _lastFailure = reason;
         }
 
+        ForgetFixedAfterItsController();
         AddEvent((sequence, timestamp) => new EmergencyHandoffEvent(
             sequence,
             timestamp,
@@ -2557,7 +3157,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <returns>What the event list says about it.</returns>
     /// <remarks>
     /// Stopped if the laptop has the fans. Otherwise Faulted, and then the caller has to see to it
-    /// that every new stop tries once more.
+    /// that every new stop tries once more. After a pause BladeControl then also tries by itself.
+    /// Only here that is allowed, and not after a change of the clock, because the laptop did not
+    /// sleep then.
     /// </remarks>
     private string EndWithoutLock(
         LockExcuse excuse,
@@ -2576,6 +3178,10 @@ public sealed class BladeRuntime : IAsyncDisposable
             _currentProfile = null;
             _sessionPerformanceMode = null;
             _currentTarget = null;
+            _lastTryAt = _clock.MonotonicNow;
+            _endedByAPauseAt = laptopHasTheFans || excuse.Interruption is null
+                ? null
+                : _lastTryAt;
         }
 
         AddEvent((sequence, timestamp) => new SessionStoppedEvent(
@@ -2587,8 +3193,13 @@ public sealed class BladeRuntime : IAsyncDisposable
     }
 
     /// <summary>Ends the running session without a lock.</summary>
+    /// <param name="wasAskedFor">Whether it is the stop of a user that was cut.</param>
     /// <returns>False, for a control loop that is over.</returns>
-    private bool EndDynamicWithoutLock(LockExcuse excuse, bool laptopHasTheFans, string reason)
+    private bool EndSessionWithoutLock(
+        LockExcuse excuse,
+        bool laptopHasTheFans,
+        string reason,
+        bool wasAskedFor = false)
     {
         // Fans that something else has were not handed over, so nothing was to be put back.
         string? notPutBack = _controller!.LaptopHasTheFans
@@ -2597,10 +3208,80 @@ public sealed class BladeRuntime : IAsyncDisposable
         LetEveryStopTryAgainUnless(laptopHasTheFans);
         _ = EndWithoutLock(
             excuse,
-            "Dynamic ended",
+            $"{SessionName} ended",
             laptopHasTheFans,
             notPutBack is null ? reason : $"{notPutBack} {reason}");
+        if (_controller.Fixed is not null)
+        {
+            ForgetFixedAfterItsController();
+            NoteThatFixedEnded(FixedProtection.Pause);
+        }
+        else if (!wasAskedFor)
+        {
+            _dynamicEnding = new DynamicEnding(_clock.UtcNow, DynamicEnding.Pause);
+        }
+
         return false;
+    }
+
+    /// <summary>What the event list calls the session of the current controller.</summary>
+    private string SessionName => _controller?.Fixed is null ? "Dynamic" : "Fixed";
+
+    /// <summary>
+    /// Ends a Fixed whose speed is too low for the work: heat raised the fans too often. This is
+    /// no emergency, so nothing is locked.
+    /// </summary>
+    /// <param name="reading">What the last decision said, with the temperatures.</param>
+    /// <remarks>
+    /// It is a stop like one the user asks for. If the laptop does not confirm that it has the
+    /// fans, that is a fault, and every new stop tries again.
+    /// </remarks>
+    private void EndFixedForHeat(string reading)
+    {
+        ThermalSessionResult result = _controller!.Stop();
+        bool laptopHasTheFans = _controller.LaptopHasTheFans;
+        LetEveryStopTryAgainUnless(laptopHasTheFans);
+        ForgetFixedAfterItsController();
+        NoteThatFixedEnded(FixedProtection.Heat);
+
+        string message = "Fixed ended, because it got too hot three times within 10 minutes. " +
+            (laptopHasTheFans
+                ? "The laptop has the fans. Nothing is locked. "
+                : "It is not confirmed that the laptop has the fans. Stop tries again. " +
+                    $"Nothing is locked. {result.Message} ") +
+            (laptopHasTheFans && DescribeStateNotPutBack(_controller) is { } notPutBack
+                ? $"{notPutBack} "
+                : string.Empty) +
+            reading;
+        lock (_sync)
+        {
+            _state = laptopHasTheFans ? RuntimeState.Stopped : RuntimeState.Faulted;
+            _lastFailure = laptopHasTheFans ? null : message;
+        }
+
+        AddEvent((sequence, timestamp) => new SessionStoppedEvent(
+            sequence,
+            timestamp,
+            message,
+            _sessionId));
+    }
+
+    private void NoteThatFixedEnded(string because)
+    {
+        _fixedEndedAt = _clock.UtcNow;
+        _fixedEndedBecause = because;
+    }
+
+    /// <summary>
+    /// The controller that watched Fixed has ended it, so a stop is about that controller now.
+    /// Nothing changes when it was Dynamic's.
+    /// </summary>
+    private void ForgetFixedAfterItsController()
+    {
+        if (_controller?.Fixed is not null)
+        {
+            ForgetStandaloneManual();
+        }
     }
 
     /// <summary>Ends a start that was cut, without a lock.</summary>
@@ -2719,7 +3400,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         await _operationGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_controller?.State == ThermalControllerStateKind.Manual)
+            if (!_sessionIsOver && _controller?.State == ThermalControllerStateKind.Manual)
             {
                 EmergencyHandoff(
                     ThermalTroubleKind.OwnError,
@@ -2873,7 +3554,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
     }
 
-    private void EnsureReadOperationAllowed()
+    private void EnsureReadOperationAllowed(bool alsoAfterAnEmergency = false)
     {
         ThrowIfDisposed();
         if (!InitializeHost())
@@ -2881,11 +3562,12 @@ public sealed class BladeRuntime : IAsyncDisposable
             throw new InvalidOperationException(_lastFailure ?? "Runtime host initialization failed.");
         }
 
-        if (State is RuntimeState.Starting or RuntimeState.Stopping or
-            RuntimeState.EmergencyHandoff)
+        RuntimeState state = State;
+        if (state is RuntimeState.Starting or RuntimeState.Stopping ||
+            (state is RuntimeState.EmergencyHandoff && !alsoAfterAnEmergency))
         {
             throw new RuntimeOwnershipException(
-                $"Runtime read rejected during the {State} transition.");
+                $"Runtime read rejected during the {state} transition.");
         }
     }
 
@@ -2935,7 +3617,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
     }
 
-    private void EnsureStaticOperationAllowed()
+    internal void EnsureStaticOperationAllowed()
     {
         ThrowIfDisposed();
         if (!InitializeHost())
@@ -3044,7 +3726,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         _standaloneShutdownAttempted &&
         !(handOverAgain && _standaloneHandoverUnconfirmed);
 
-    private ThermalSessionResult? StopStandaloneManual(bool handOverAgain)
+    private ThermalSessionResult? StopStandaloneManual(bool handOverAgain, bool byItself)
     {
         if (StandaloneStopIsOver(handOverAgain))
         {
@@ -3057,14 +3739,24 @@ public sealed class BladeRuntime : IAsyncDisposable
             return null;
         }
 
+        if (_controller?.Fixed is not null)
+        {
+            // From here on this stop has the fans, and the controller has nothing to do any more.
+            _sessionIsOver = true;
+        }
+
         // Set by a pause that cut an earlier try.
         bool onlyTheLastAnswerCounts = _standaloneTriesUntilTheLaptopHasTheFans;
         _standaloneShutdownAttempted = true;
         _standaloneHandoverUnconfirmed = true;
 
-        lock (_sync)
+        if (!byItself)
         {
-            _state = RuntimeState.Stopping;
+            // Without a request the fault stays what everybody sees until it is over.
+            lock (_sync)
+            {
+                _state = RuntimeState.Stopping;
+            }
         }
 
         ThermalControlOperationResult auto = _hardware.ReturnToFirmwareAuto();
@@ -3127,7 +3819,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         lock (_sync)
         {
             _state = succeeded ? RuntimeState.Stopped : RuntimeState.Faulted;
-            _lastFailure = succeeded ? null : message;
+            SetFailureAfterAStop(succeeded ? null : message, byItself);
         }
 
         if (succeeded)
@@ -3138,7 +3830,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         AddEvent((sequence, timestamp) => new SessionStoppedEvent(
             sequence,
             timestamp,
-            message,
+            DescribeTry(message, byItself),
             _sessionId));
         return _standaloneStopResult = FixedStopResult(succeeded, message, original, last);
     }
@@ -3229,6 +3921,9 @@ public sealed class BladeRuntime : IAsyncDisposable
         internal ThermalTelemetrySample? Latest { get; private set; }
 
         internal TimeSpan LastAcquisitionDuration { get; private set; }
+
+        /// <summary>The latest reading was one of the session before.</summary>
+        internal void Forget() => Latest = null;
 
         public string Name => $"{_provider.Name} fast control path";
 

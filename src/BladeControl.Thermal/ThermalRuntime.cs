@@ -35,7 +35,15 @@ public sealed record ThermalSessionResult(
     ThermalMachineState? OriginalState,
     ThermalMachineState? FinalState,
     IReadOnlyList<ThermalDecision> Decisions,
-    IReadOnlyList<ThermalTraceEntry> Trace);
+    IReadOnlyList<ThermalTraceEntry> Trace)
+{
+    /// <summary>
+    /// True when this stop had nothing to do: both fans had been read in Auto before it, no later
+    /// read took that back, and no earlier handover is open. Whatever ended the session is still
+    /// the reason then.
+    /// </summary>
+    public bool NothingToHandOver { get; init; }
+}
 
 /// <summary>What kind of thing went wrong, so that nobody has to read it out of a text.</summary>
 public enum ThermalTroubleKind
@@ -79,6 +87,10 @@ public sealed class ThermalRuntimeController
 
     private readonly ITelemetryProvider _telemetry;
     private readonly IThermalControlDevice _control;
+
+    /// <summary>The same laptop, when this controller watches Fixed. Null for Dynamic.</summary>
+    private readonly IFixedFanControlDevice? _fixedControl;
+    private readonly FixedFanWatch? _fixedFans;
     private readonly IThermalClock _clock;
     private readonly ThermalDecisionEngine _engine;
     private readonly Func<RazerPerformanceMode, GpuThermalLimits>? _startingGpuLimits;
@@ -98,6 +110,15 @@ public sealed class ThermalRuntimeController
     /// or when the read before it no longer showed what the handover had confirmed.
     /// </summary>
     private bool _confirmationTakenBack;
+
+    /// <summary>
+    /// True when both fans were read in Auto at the end: something else had taken them, or a start
+    /// that failed gave them back.
+    /// </summary>
+    private bool _endedWithFansInAuto;
+
+    /// <summary>True when taking the fans failed, and its answer says that nothing was written.</summary>
+    private bool _entryWroteNothing;
 
     /// <param name="startingGpuLimits">
     /// The GPU limits a session begins with in a performance mode. A start is refused at or above
@@ -130,6 +151,109 @@ public sealed class ThermalRuntimeController
         }
 
         _historyCapacity = historyCapacity;
+    }
+
+    private ThermalRuntimeController(
+        ITelemetryProvider telemetry,
+        IFixedFanControlDevice control,
+        FixedFanWatch fixedFans,
+        ThermalPolicy policy,
+        IThermalClock? clock,
+        Action<ThermalTrouble>? troubleFound)
+    {
+        _telemetry = telemetry;
+        _control = control;
+        _fixedControl = control;
+        _fixedFans = fixedFans;
+        _engine = new ThermalDecisionEngine(fixedFans, policy);
+        _clock = clock ?? new SystemThermalClock();
+        _troubleFound = troubleFound;
+        _historyCapacity = DefaultHistoryCapacity;
+    }
+
+    /// <summary>
+    /// A controller for Fixed: it begins as already holding the fans, at the speeds the user
+    /// chose.
+    /// </summary>
+    /// <remarks>
+    /// <para>Fixed is written before this, so nothing is asked, read or written here, and
+    /// <see cref="Start"/> is not called. From then on <see cref="RunCycle"/> raises both fans to
+    /// 5000 RPM when it gets too hot and goes back to the chosen speeds when it is cooler; see
+    /// <see cref="Fixed"/>. Readings, limits, emergencies and the handover are those of
+    /// Dynamic.</para>
+    /// <para>A performance state that BladeControl cannot write, such as CPU Overclock, is no
+    /// reason to refuse. A handover keeps it, so there is nothing to put back.</para>
+    /// </remarks>
+    /// <param name="speeds">The speeds the user chose.</param>
+    /// <param name="held">What the laptop was read in after they were written.</param>
+    /// <param name="original">What ending Fixed puts back. Its fan mode does not matter.</param>
+    /// <param name="policy">Must name the GPU limits.</param>
+    /// <param name="troubleFound">As for Dynamic.</param>
+    public static ThermalRuntimeController HoldFixed(
+        ITelemetryProvider telemetry,
+        IFixedFanControlDevice control,
+        FanSpeeds speeds,
+        ThermalMachineState held,
+        ThermalMachineState original,
+        ThermalPolicy policy,
+        IThermalClock? clock = null,
+        Action<ThermalTrouble>? troubleFound = null)
+    {
+        ArgumentNullException.ThrowIfNull(telemetry);
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(held);
+        ArgumentNullException.ThrowIfNull(original);
+        ArgumentNullException.ThrowIfNull(policy);
+        if (policy.GpuLimits is null)
+        {
+            throw new ArgumentException("Fixed cannot be watched without GPU limits.", nameof(policy));
+        }
+
+        if (!held.IsOwnedManual)
+        {
+            throw new ArgumentException(
+                $"The fans are not held: {held.Describe()}.",
+                nameof(held));
+        }
+
+        var controller = new ThermalRuntimeController(
+            telemetry,
+            control,
+            new FixedFanWatch(speeds, FanSpeedReport.Of(held)),
+            policy,
+            clock,
+            troubleFound)
+        {
+            OriginalState = InAuto(original),
+            FinalState = held,
+            State = ThermalControllerStateKind.Manual
+        };
+        controller._engine.InitializeBaseline(controller._clock.UtcNow);
+        return controller;
+    }
+
+    /// <summary>What Fixed is doing, or null for Dynamic. Can be read from any thread.</summary>
+    public FixedFanStatus? Fixed => _fixedFans?.Status;
+
+    /// <summary>
+    /// Has Fixed go on with new speeds of the user. The count of the times it was raised starts
+    /// anew. Writes nothing.
+    /// </summary>
+    /// <param name="speeds">The new speeds.</param>
+    /// <param name="held">
+    /// While the fans are not raised, the new speeds have to be written before this call, and this
+    /// is what the laptop was read in afterwards. While they are raised it has to be null: nothing
+    /// may be written then, and the new speeds count as soon as it is cooler.
+    /// </param>
+    public void ChangeFixedSpeeds(FanSpeeds speeds, ThermalMachineState? held)
+    {
+        if (_fixedFans is null || State != ThermalControllerStateKind.Manual)
+        {
+            throw new InvalidOperationException("This controller does not hold the fans for Fixed.");
+        }
+
+        _engine.ChangeFixedSpeeds(speeds, held is null ? null : FanSpeedReport.Of(held));
+        FinalState = held ?? FinalState;
     }
 
     public ThermalControllerStateKind State { get; private set; } =
@@ -195,6 +319,16 @@ public sealed class ThermalRuntimeController
     /// and every change.
     /// </remarks>
     public bool LaptopHasTheFans => FinalState?.IsAuto == true && !_confirmationTakenBack;
+
+    /// <summary>
+    /// Whether it is certain that <see cref="Start"/> has written nothing so far: it did not get as
+    /// far as taking the fans, or the answer to that says that no write was attempted.
+    /// </summary>
+    /// <remarks>
+    /// An exception while the fans are being taken says nothing about that, so this is false then.
+    /// </remarks>
+    public bool StartWroteNothing =>
+        State == ThermalControllerStateKind.Created || _entryWroteNothing;
 
     public IReadOnlyList<ThermalDecision> Decisions => _decisions.ToArray();
 
@@ -411,7 +545,10 @@ public sealed class ThermalRuntimeController
                 ? ThermalControllerStateKind.EmergencyStopped
                 : ThermalControllerStateKind.Stopped;
             _autoAttempted = entry.AutoRecoveryAttempted;
-            HandoverUnconfirmed = entry.AnyWriteAttempted && entry.FinalState?.IsAuto != true;
+            // The recovery counts for itself: it also writes when the plan had nothing to write.
+            _entryWroteNothing = !entry.AnyWriteAttempted && !entry.AutoRecoveryAttempted;
+            _endedWithFansInAuto = entry.FinalState?.IsAuto == true;
+            HandoverUnconfirmed = !_entryWroteNothing && !_endedWithFansInAuto;
             Found(ThermalTroubleKind.LaptopAnswer, entry.Message, entry.FinalState);
             throw new InvalidOperationException(
                 $"Manual baseline entry failed: {entry.Message}");
@@ -487,7 +624,9 @@ public sealed class ThermalRuntimeController
         ThermalControlOperationResult apply;
         try
         {
-            apply = _control.SetBothFans(decision.EffectiveTarget);
+            apply = decision.FixedWrite is { } speeds
+                ? _fixedControl!.SetFans(speeds)
+                : _control.SetBothFans(decision.EffectiveTarget);
         }
         catch (Exception exception) when (IsRecoverable(exception))
         {
@@ -497,7 +636,11 @@ public sealed class ThermalRuntimeController
             return decision;
         }
 
-        AddProtocolTrace(apply.Exchanges, $"Set both fans to {decision.EffectiveTarget.Value} RPM");
+        AddProtocolTrace(
+            apply.Exchanges,
+            decision.FixedWrite is { } written
+                ? $"Set the fans to {written}"
+                : $"Set both fans to {decision.EffectiveTarget.Value} RPM");
         if (apply.FansWereInAuto)
         {
             LastOwnershipObservation = apply.Ownership;
@@ -562,7 +705,8 @@ public sealed class ThermalRuntimeController
     public ThermalSessionResult Stop(bool handOverAgain = false)
     {
         bool holdsFans = State == ThermalControllerStateKind.Manual;
-        if (WouldHandOver(handOverAgain))
+        bool handsOver = WouldHandOver(handOverAgain);
+        if (handsOver)
         {
             _autoAttempted = false;
             _restoreAttempted &= !TriesUntilTheLaptopHasTheFans;
@@ -582,6 +726,8 @@ public sealed class ThermalRuntimeController
             State = ThermalControllerStateKind.Stopped;
         }
 
+        bool nothingToHandOver = !handsOver && !HandoverUnconfirmed &&
+            (_endedWithFansInAuto || LaptopHasTheFans);
         return new ThermalSessionResult(
             State,
             restored,
@@ -593,11 +739,17 @@ public sealed class ThermalRuntimeController
                     : FinalState?.IsAuto == true
                         ? "Thermal session stopped in Auto, but performance restoration was " +
                             "incomplete."
-                        : "FAN AUTO RESTORATION FAILED",
+                        : nothingToHandOver
+                            ? "Nothing was handed over, because BladeControl had already found " +
+                                "both fans in Auto."
+                            : "FAN AUTO RESTORATION FAILED",
             OriginalState,
             FinalState,
             _decisions.ToArray(),
-            _trace.ToArray());
+            _trace.ToArray())
+        {
+            NothingToHandOver = nothingToHandOver
+        };
     }
 
     public void EmergencyHandoff(string reason)
@@ -611,6 +763,10 @@ public sealed class ThermalRuntimeController
         EmergencyAutoAndRestore(reason);
     }
 
+    /// <summary>
+    /// Ends the session without a write, because both fans were read in Auto and so are not ours
+    /// any more.
+    /// </summary>
     public void AbandonAfterOwnershipLoss(string reason)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
@@ -620,6 +776,7 @@ public sealed class ThermalRuntimeController
         }
 
         _engine.MarkEmergencyStopped();
+        _endedWithFansInAuto = true;
         State = ThermalControllerStateKind.EmergencyStopped;
         AddTrace(new ThermalTraceEntry(
             ThermalTraceKind.State,
@@ -659,13 +816,15 @@ public sealed class ThermalRuntimeController
         }
 
         // Read while this session holds Manual, which is never something to put back.
-        OriginalState = state with
-        {
-            Zone1FanMode = RazerFanMode.Auto,
-            Zone2FanMode = RazerFanMode.Auto
-        };
+        OriginalState = InAuto(state);
         return true;
     }
+
+    private static ThermalMachineState InAuto(ThermalMachineState state) => state with
+    {
+        Zone1FanMode = RazerFanMode.Auto,
+        Zone2FanMode = RazerFanMode.Auto
+    };
 
     private TelemetrySnapshot CollectTelemetry()
     {
@@ -749,8 +908,10 @@ public sealed class ThermalRuntimeController
 
         AddProtocolTrace(restore.Exchanges, "Restore captured performance state after Auto verification");
 
-        // A restore that could not read the laptop back says nothing about the fans. It never
-        // changes the fan mode, so the Auto that was read before it still stands.
+        // A restore that began in Auto, as it normally does, writes no other fan mode, also when
+        // it undoes its own write. If it could not read the laptop back, the Auto from before it is
+        // kept as the last state that was reported here. The next line says whether that
+        // still counts as confirmed.
         FinalState = restore.FinalState ?? FinalState;
         _confirmationTakenBack = restore.AnyWriteAttempted && restore.FinalState is null;
         if (!restore.Succeeded)

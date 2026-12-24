@@ -385,6 +385,108 @@ public sealed class PerformanceControlTests
         Assert.AreEqual(3, transport.WriteCount);
     }
 
+    /// <summary>
+    /// Another program takes a fan right after our first write. The write that undoes the change
+    /// carries a fan mode as well, and that must not be what this program has just set.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true, false, DisplayName = "fan 1")]
+    [DataRow(true, true, DisplayName = "both fans")]
+    [DataRow(false, true, DisplayName = "fan 2")]
+    public void TheUndoingOfAFailedChangeNeverTakesAFan(bool fan1, bool fan2)
+    {
+        using var transport = CreateTransport(
+            RazerPerformanceMode.Balanced,
+            RazerCpuPerformanceLevel.Medium,
+            RazerGpuPerformanceLevel.Low);
+        transport.DisturbTheChangeTo(
+            RazerPerformanceMode.Silent,
+            RazerFanMode.Manual,
+            fan1,
+            fan2);
+        var client = new RazerClient(transport);
+
+        PerformanceApplyResult result = client.ApplyPerformanceProfile(
+            PerformanceProfile.Silent);
+
+        AssertModeAndFanWrites(
+            transport,
+            (0x01, 0x05, 0x00),
+            (0x02, 0x05, 0x00),
+            (0x01, 0x00, 0x00),
+            (0x02, 0x00, 0x00));
+        Assert.AreEqual(RazerFanMode.Auto, transport.Zone1FanMode);
+        Assert.AreEqual(RazerFanMode.Auto, transport.Zone2FanMode);
+        Assert.AreEqual(PerformanceApplyOutcome.Restored, result.Outcome);
+    }
+
+    /// <summary>
+    /// Both halves are still in the old mode, so the undoing writes no mode and no fan mode. The
+    /// fans that the other program has taken were in Auto before, so that is not the old state.
+    /// </summary>
+    [TestMethod]
+    public void AnUndoingThatWritesNoModeDoesNotCallTakenFansRestored()
+    {
+        using var transport = CreateTransport(
+            RazerPerformanceMode.Custom,
+            RazerCpuPerformanceLevel.Medium,
+            RazerGpuPerformanceLevel.Low);
+        transport.AfterRequest = packet =>
+        {
+            if (packet.CommandId == RazerCommands.WriteBackPerformanceLevelCommandId)
+            {
+                transport.Zone1FanMode = RazerFanMode.Manual;
+                transport.Zone2FanMode = RazerFanMode.Manual;
+            }
+        };
+        var client = new RazerClient(transport);
+
+        PerformanceApplyResult result = client.ApplyPerformanceProfile(
+            PerformanceProfile.Custom(
+                RazerCpuPerformanceLevel.Low,
+                RazerGpuPerformanceLevel.Low));
+
+        AssertWriteSequence(transport, (0x07, 0x01, 0x00), (0x07, 0x01, 0x01));
+        Assert.AreEqual(PerformanceApplyOutcome.RestorationFailed, result.Outcome);
+    }
+
+    /// <summary>
+    /// A change in a running session begins in Manual. Its undoing goes on taking the fan mode
+    /// from fan 1.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true, false, (byte)0x00, DisplayName = "fan 1 is found in Auto")]
+    [DataRow(false, true, (byte)0x01, DisplayName = "fan 2 is found in Auto")]
+    public void AChangeThatBeganInManualIsUndoneWithWhatFan1Shows(
+        bool fan1,
+        bool fan2,
+        byte fanModeOfTheUndoing)
+    {
+        using var transport = CreateTransport(
+            RazerPerformanceMode.Balanced,
+            RazerCpuPerformanceLevel.Medium,
+            RazerGpuPerformanceLevel.Low);
+        transport.Zone1FanMode = RazerFanMode.Manual;
+        transport.Zone2FanMode = RazerFanMode.Manual;
+        transport.DisturbTheChangeTo(
+            RazerPerformanceMode.Silent,
+            RazerFanMode.Auto,
+            fan1,
+            fan2);
+        var client = new RazerClient(transport);
+
+        PerformanceApplyResult result = client.ApplyPerformanceProfile(
+            PerformanceProfile.Silent);
+
+        AssertModeAndFanWrites(
+            transport,
+            (0x01, 0x05, 0x01),
+            (0x02, 0x05, 0x01),
+            (0x01, 0x00, fanModeOfTheUndoing),
+            (0x02, 0x00, fanModeOfTheUndoing));
+        Assert.AreEqual(PerformanceApplyOutcome.Restored, result.Outcome);
+    }
+
     [TestMethod]
     public void CompleteSelfTestUsesExpectedOrderedStateTransitions()
     {
@@ -449,6 +551,21 @@ public sealed class PerformanceControlTests
         RazerPerformanceMode mode,
         RazerCpuPerformanceLevel cpu,
         RazerGpuPerformanceLevel gpu) => new(mode, cpu, gpu);
+
+    /// <summary>Every write, all of them of a performance mode with a fan mode.</summary>
+    private static void AssertModeAndFanWrites(
+        StatefulPerformanceTransport transport,
+        params (byte Zone, byte Mode, byte FanMode)[] expected)
+    {
+        Assert.IsTrue(transport.WriteRequests.All(packet =>
+            packet.CommandId == RazerCommands.WriteBackPerformanceAndFanModeCommandId));
+        CollectionAssert.AreEqual(
+            expected,
+            transport.WriteRequests
+                .Select(packet =>
+                    (packet.Arguments[1], packet.Arguments[2], packet.Arguments[3]))
+                .ToArray());
+    }
 
     private static void AssertWriteSequence(
         StatefulPerformanceTransport transport,

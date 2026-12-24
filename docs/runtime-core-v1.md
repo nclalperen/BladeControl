@@ -11,6 +11,18 @@ next cycle starts immediately and the lateness/overrun metrics are recorded. The
 watchdog reads only `0x0D82` for zones 1 and 2 every five seconds. In Custom it also asks NVML for the
 GPU thermal limits, and reads the whole state from the laptop only when they have changed.
 
+When a pause of the laptop ended Dynamic or Fixed and the laptop did not confirm that it has the fans,
+the task of the control loop goes on after its last cycle and repeats the stop, 2 seconds after the try
+before, for about 15 seconds. It also starts only for that, after a Stop, a start of Dynamic, a Fixed
+or a Firmware that the pause cut. There is still never more than one such task. Every press that may write
+ends it first or is refused, and the end of the service ends it. The rules are in
+[safety-model.md](safety-model.md).
+
+`RuntimeStatus` and its IPC form carry `DynamicEnding`, with `EndedAt` and `EndedBecause`, when a pause
+or a change of the computer's clock ended a running Dynamic without a lock. The only word so far is
+`Pause`, and it stands for both. It is null when the user or anything else ended Dynamic, and again
+after the next Dynamic or Firmware that worked and after any Fixed that got as far as writing.
+
 The runtime publishes typed, bounded events and observes every exchange at the single
 `RazerClient` boundary. Its named pipe accepts strict, versioned JSON requests for the
 documented typed operations only. The pipe has an explicit access list (described in
@@ -60,9 +72,10 @@ embedded signer is diagnostic and cannot make an untrusted driver safe.
 
 `thermal run --curve default [--verbose]` is an IPC client for the already-running
 `BladeControl.Runtime.v1` host. It never opens Razer HID, PawnIO, NVML, or the named
-hardware-ownership semaphore and never falls back to a standalone controller. If the
-host is unavailable, the command tells the user to start `BladeControl.Cli service
-console` and exits.
+hardware-ownership semaphore and never falls back to a standalone controller. If it gets no
+connection, it says that it did not start Dynamic, that the service may be busy or not running, and
+what to do then, and exits. If the contact breaks after that, the start may have arrived, so it says
+that Dynamic may be running. It never sends the start a second time.
 
 The client sends one typed `StartThermalControl` request, then follows cursor-based event
 batches from the runtime's bounded event log. Verbose rendering includes structured
@@ -79,15 +92,18 @@ gives up on the events or the stop, it says that Dynamic may still be running. C
 stop even if the request for events that is under way fails. If the session has ended meanwhile
 and more events are open than one answer holds, the client fetches them before it ends, within the
 same five seconds. It does not when the retained log has a gap or the service has restarted.
-Retention gaps,
+After the answer to a stop, the client asks once more who has the fans. The summary calls the handoff
+completed only if the stop succeeded and both are in Auto then. If they are not, the client says so and
+names what helps, unless a new session has begun, and the exit code is 1. If the session ended in
+`EmergencyHandoff`, it says that fan control stays locked. If it ended in `Faulted` without a stop, the
+client says that the service cannot confirm who has the fans, and names what helps. Retention gaps,
 cursor resets, session transitions, timeouts, and disconnects are reported explicitly;
 the client does not accumulate an unbounded event history.
 
-The completion summary uses only the already-returned Runtime status and streamed IPC
-events. When Runtime state is `Stopped`, telemetry health, watchdog mode, and scheduler
-statistics are labeled as last-session history rather than current hardware state. No
-extra hardware read is performed for presentation. Stopping a thermal session does not
-stop the service host; Ctrl+C in the service-console terminal remains the separate
+Apart from that one question who has the fans, the completion summary uses only the
+already-returned Runtime status and streamed IPC events. When Runtime state is `Stopped`,
+telemetry health, watchdog mode, and scheduler statistics are labeled as last-session history
+rather than current hardware state. Stopping a thermal session does not stop the service host; Ctrl+C in the service-console terminal remains the separate
 host-shutdown action.
 
 ## Windows Service

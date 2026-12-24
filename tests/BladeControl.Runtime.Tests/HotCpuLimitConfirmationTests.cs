@@ -104,6 +104,7 @@ public sealed class HotCpuLimitConfirmationTests
     [DataRow("no CPU temperature")]
     [DataRow("an old CPU temperature")]
     [DataRow("no GPU temperature")]
+    [DataRow("no GPU temperature, but limits")]
     [DataRow("an unsafe driver")]
     public async Task ALookThatCannotBeTrustedLoosensNothing(string wrong)
     {
@@ -118,6 +119,8 @@ public sealed class HotCpuLimitConfirmationTests
             rig.Telemetry.CpuAge = TimeSpan.FromSeconds(
                 spoiled && wrong == "an old CPU temperature" ? 3 : 0);
             rig.Telemetry.MissingGpu = spoiled && wrong == "no GPU temperature";
+            rig.Telemetry.MissingGpuInSample =
+                spoiled && wrong == "no GPU temperature, but limits";
             rig.Telemetry.CpuProviderProvenanceSafe = !spoiled || wrong != "an unsafe driver";
         };
 

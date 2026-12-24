@@ -187,6 +187,48 @@ internal sealed class StatefulPerformanceTransport : IRazerTransport
     /// </summary>
     internal Action<RazerPacket>? AfterRequest { get; set; }
 
+    /// <summary>
+    /// Another program holds fans in one fan mode, from the exchange after our first write of a
+    /// performance mode until the first write that undoes it.
+    /// </summary>
+    /// <param name="mode">The performance mode of the change that is disturbed.</param>
+    /// <param name="fanMode">The fan mode that the other program writes.</param>
+    /// <param name="againAfterwards">Whether it does so once more after the undoing.</param>
+    internal void DisturbTheChangeTo(
+        RazerPerformanceMode mode,
+        RazerFanMode fanMode,
+        bool fan1,
+        bool fan2,
+        bool againAfterwards = false)
+    {
+        Action<RazerPacket>? first = AfterRequest;
+        int modeWrites = 0;
+        AfterRequest = packet =>
+        {
+            first?.Invoke(packet);
+            bool writesMode =
+                packet.CommandId == RazerCommands.WriteBackPerformanceAndFanModeCommandId;
+            if (writesMode && (modeWrites > 0 || packet.Arguments[2] == mode.Value))
+            {
+                modeWrites++;
+            }
+
+            // Two writes make the change, and the next two undo it.
+            bool disturbs = modeWrites == 2 || (modeWrites == 1 && !writesMode) ||
+                (againAfterwards && modeWrites == 4 && !writesMode);
+            if (disturbs && fan1)
+            {
+                Zone1FanMode = fanMode;
+            }
+
+            // The second write of the change would put this one back at once.
+            if (disturbs && fan2 && !writesMode)
+            {
+                Zone2FanMode = fanMode;
+            }
+        };
+    }
+
     internal IReadOnlyList<RazerPacket> WriteRequests => Requests
         .Where(packet => packet.CommandId is
             RazerCommands.SetFanRpmCommandId or

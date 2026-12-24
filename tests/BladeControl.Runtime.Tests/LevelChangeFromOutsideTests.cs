@@ -8,7 +8,7 @@ using BladeControl.Thermal;
 namespace BladeControl.Runtime.Tests;
 
 /// <summary>
-/// Another program changes the graphics level inside Custom while Dynamic runs.
+/// Another program changes the graphics level inside Custom while Dynamic, or Fixed, is on.
 /// </summary>
 /// <remarks>
 /// <para>The regular check reads the mode, which stays Custom. What gives the change away is the
@@ -17,8 +17,7 @@ namespace BladeControl.Runtime.Tests;
 /// <para>These drive the production Razer client over a simulated HID device. The simulated driver
 /// names the limits that belong to the graphics level, as measured on the reference machine.</para>
 /// </remarks>
-[TestClass]
-public sealed class LevelChangeFromOutsideTests
+public abstract class LevelChangeFromOutsideCases
 {
     private const string Fails = "fails";
     private const string IsCut = "is cut";
@@ -36,6 +35,8 @@ public sealed class LevelChangeFromOutsideTests
     private static readonly GpuThermalLimits NamedForLow = FakeRuntimeTelemetry.ReferenceGpuLimits;
     private static readonly GpuThermalLimits NamedForHigh = FakeRuntimeTelemetry.BalancedGpuLimits;
 
+    private protected abstract SessionKind Kind { get; }
+
     // --- From High to Low ----------------------------------------------------------------------
 
     [DataTestMethod]
@@ -43,21 +44,23 @@ public sealed class LevelChangeFromOutsideTests
     [DataRow(true, DisplayName = "between a change made here and its second look")]
     public async Task AfterAChangeToLowBothFansGoToFullAndDynamicGoesOn(bool rightAfterAChangeHere)
     {
-        await using Rig rig = await Rig.Settled(High);
+        await using Rig rig = await Rig.Settled(Kind, High);
         if (rightAfterAChangeHere)
         {
             rig.ChangeHere(RazerCpuPerformanceLevel.Medium, High);
         }
 
+        // Fixed stays at its own speed until the limit is lower.
+        int quiet = Kind.IsFixed ? 2000 : 4800;
         rig.Telemetry.FixedGpuTemperature = 76;
         await rig.Cycles(4);
-        rig.AssertFansAreAt(4800);
+        rig.AssertFansAreAt(quiet);
         rig.AssertStatusNames(HighLimits);
 
         rig.SetOutside(Low);
         await rig.ToTheNextCheck();
         rig.AssertStatusNames(FirstStep);
-        rig.AssertFansAreAt(4800);
+        rig.AssertFansAreAt(quiet);
         await rig.Cycles(1);
         rig.AssertFansAreAt(5000);
 
@@ -80,7 +83,7 @@ public sealed class LevelChangeFromOutsideTests
         double afterwards,
         bool ends)
     {
-        await using Rig rig = await Rig.Settled(High);
+        await using Rig rig = await Rig.Settled(Kind, High);
         if (rightAfterAChangeHere)
         {
             rig.ChangeHere(RazerCpuPerformanceLevel.Medium, High);
@@ -99,7 +102,7 @@ public sealed class LevelChangeFromOutsideTests
         await rig.Cycles(1);
         if (ends)
         {
-            Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+            Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
             rig.AssertLaptopHasTheFansAt(
                 Low,
                 rightAfterAChangeHere ? RazerCpuPerformanceLevel.Medium : null);
@@ -116,7 +119,7 @@ public sealed class LevelChangeFromOutsideTests
     [TestMethod]
     public async Task HigherLimitsCountOnlyOnceTheDriverHasNamedThemTwice()
     {
-        await using Rig rig = await Rig.Settled(Low);
+        await using Rig rig = await Rig.Settled(Kind, Low);
         rig.AssertStatusNames(LowLimits);
         rig.SetOutside(High);
 
@@ -134,7 +137,7 @@ public sealed class LevelChangeFromOutsideTests
     [TestMethod]
     public async Task HigherLimitsWaitForFiveSecondsAfterALateFirstAnswer()
     {
-        await using Rig rig = await Rig.Settled(Low);
+        await using Rig rig = await Rig.Settled(Kind, Low);
         rig.SetOutside(High);
         rig.Telemetry.AnswerLimitQuestion = () =>
         {
@@ -156,7 +159,7 @@ public sealed class LevelChangeFromOutsideTests
     [TestMethod]
     public async Task HighLowHighLoosensNothing()
     {
-        await using Rig rig = await Rig.Settled(High);
+        await using Rig rig = await Rig.Settled(Kind, High);
         rig.DriverNames(NamedForLow, NamedForHigh);
 
         await rig.ToTheNextCheck();
@@ -171,7 +174,7 @@ public sealed class LevelChangeFromOutsideTests
     [TestMethod]
     public async Task LowHighLowHighLoosensNothing()
     {
-        await using Rig rig = await Rig.Settled(Low);
+        await using Rig rig = await Rig.Settled(Kind, Low);
         rig.DriverNames(NamedForHigh, NamedForLow, NamedForHigh, NamedForHigh);
 
         for (int check = 0; check < 3; check++)
@@ -187,7 +190,7 @@ public sealed class LevelChangeFromOutsideTests
     [TestMethod]
     public async Task OneWrongAnswerAtEightyFiveDoesNotEndDynamic()
     {
-        await using Rig rig = await Rig.Settled(High);
+        await using Rig rig = await Rig.Settled(Kind, High);
         rig.Telemetry.FixedGpuTemperature = 85;
         rig.DriverNames(NamedForLow);
 
@@ -212,7 +215,7 @@ public sealed class LevelChangeFromOutsideTests
     [DataRow("late", 12)]
     public async Task ADriverThatDoesNotAnswerWellEndsAndMovesNothing(string answer, int checks)
     {
-        await using Rig rig = await Rig.Settled(High);
+        await using Rig rig = await Rig.Settled(Kind, High);
         rig.Telemetry.FixedCpuTemperature = 91;
         rig.Telemetry.FixedGpuTemperature = 85;
         int asked = rig.Telemetry.LimitQuestions;
@@ -251,7 +254,7 @@ public sealed class LevelChangeFromOutsideTests
     [TestMethod]
     public async Task ACheckWithoutAnAnswerIsLeftOut()
     {
-        await using Rig rig = await Rig.Settled(High);
+        await using Rig rig = await Rig.Settled(Kind, High);
         rig.DriverNames(NamedForLow, null, NamedForLow);
 
         await rig.ToTheNextCheck();
@@ -276,7 +279,7 @@ public sealed class LevelChangeFromOutsideTests
     [DataRow(ShowsAnotherMode, 12)]
     public async Task LevelsThatCannotBeReadEndNothingAndAreReadAgain(string trouble, int checks)
     {
-        await using Rig rig = await Rig.Settled(High);
+        await using Rig rig = await Rig.Settled(Kind, High);
         rig.Telemetry.FixedCpuTemperature = 91;
         rig.Telemetry.FixedGpuTemperature = 76;
 
@@ -314,7 +317,7 @@ public sealed class LevelChangeFromOutsideTests
     [TestMethod]
     public async Task LevelsThatCannotBeWrittenAreNamedAndTheEarlierOnesStay()
     {
-        await using Rig rig = await Rig.Settled(High);
+        await using Rig rig = await Rig.Settled(Kind, High);
         rig.SetOutside(Low, RazerCpuPerformanceLevel.Overclock);
 
         await rig.ToTheNextCheck();
@@ -341,7 +344,7 @@ public sealed class LevelChangeFromOutsideTests
     [DataRow(false, DisplayName = "GPU Low")]
     public async Task ChoosingTheEarlierLevelsHereBringsTheirLimitsAtOnce(bool high)
     {
-        await using Rig rig = await Rig.Settled(high ? High : Low);
+        await using Rig rig = await Rig.Settled(Kind, high ? High : Low);
         rig.SetOutside(high ? Low : High, RazerCpuPerformanceLevel.Overclock);
         await rig.ToTheNextCheck();
         await rig.ToTheNextCheck();
@@ -354,7 +357,7 @@ public sealed class LevelChangeFromOutsideTests
         await rig.Cycles(60);
         Assert.AreEqual(
             high ? RuntimeState.Running : RuntimeState.EmergencyHandoff,
-            rig.Runtime.State);
+            rig.State);
     }
 
     /// <summary>
@@ -365,7 +368,7 @@ public sealed class LevelChangeFromOutsideTests
     [DataRow(false, DisplayName = "GPU Low")]
     public async Task ChoosingTheEarlierLevelsAfterAFailedChangeBringsTheirLimitsAtOnce(bool high)
     {
-        await using Rig rig = await Rig.Settled(high ? High : Low);
+        await using Rig rig = await Rig.Settled(Kind, high ? High : Low);
         await rig.Cycles(2);
         rig.SetOutside(high ? Low : High, RazerCpuPerformanceLevel.Overclock);
         rig.FailAChangeHere();
@@ -383,7 +386,7 @@ public sealed class LevelChangeFromOutsideTests
     [TestMethod]
     public async Task AChangeMadeHereEndsAnOpenFirstStep()
     {
-        await using Rig rig = await Rig.Settled(High);
+        await using Rig rig = await Rig.Settled(Kind, High);
         rig.SetOutside(Low, RazerCpuPerformanceLevel.Medium);
         rig.TroubleWithLevels = Fails;
         await rig.ToTheNextCheck();
@@ -416,8 +419,8 @@ public sealed class LevelChangeFromOutsideTests
     public async Task TheEndKeepsWhatIsReallyOn(string when, bool emergency)
     {
         await using Rig rig = when == "3 seconds after the start"
-            ? Rig.JustStarted(High)
-            : await Rig.Settled(High);
+            ? Rig.JustStarted(Kind, High)
+            : await Rig.Settled(Kind, High);
         await rig.Cycles(when == "3 seconds after the start" ? 6 : 0);
         rig.SetOutside(Low, RazerCpuPerformanceLevel.Medium);
         if (when == "and the first read of the levels fails")
@@ -435,7 +438,7 @@ public sealed class LevelChangeFromOutsideTests
         {
             rig.Telemetry.FixedCpuTemperature = 100;
             await rig.Cycles(1);
-            Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.Runtime.State);
+            Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
             rig.AssertLaptopHasTheFansAt(Low, RazerCpuPerformanceLevel.Medium);
             return;
         }
@@ -447,7 +450,7 @@ public sealed class LevelChangeFromOutsideTests
     [TestMethod]
     public async Task ThereAndBackWithinTwoChecksKeepsTheLevelThatIsOn()
     {
-        await using Rig rig = await Rig.Settled(Low);
+        await using Rig rig = await Rig.Settled(Kind, Low);
         rig.SetOutside(High);
         await rig.ToTheNextCheck();
         rig.SetOutside(Low);
@@ -464,7 +467,7 @@ public sealed class LevelChangeFromOutsideTests
     [TestMethod]
     public async Task EachStepIsOneLineInTheEventList()
     {
-        await using Rig rig = await Rig.Settled(High);
+        await using Rig rig = await Rig.Settled(Kind, High);
         rig.SetOutside(Low);
 
         await rig.ToTheNextCheck();
@@ -485,7 +488,7 @@ public sealed class LevelChangeFromOutsideTests
     [DataRow("the GPU to Medium")]
     public async Task WithTheSameLimitsNothingHappens(string changed)
     {
-        await using Rig rig = await Rig.Settled(High);
+        await using Rig rig = await Rig.Settled(Kind, High);
         switch (changed)
         {
             case "the CPU level":
@@ -517,7 +520,7 @@ public sealed class LevelChangeFromOutsideTests
         foreach (RazerPerformanceMode mode in
                  new[] { RazerPerformanceMode.Balanced, RazerPerformanceMode.Silent })
         {
-            await using Rig rig = await Rig.Settled(High, mode);
+            await using Rig rig = await Rig.Settled(Kind, High, mode);
             for (int check = 0; check < 12; check++)
             {
                 await rig.ToTheNextCheck();
@@ -528,15 +531,16 @@ public sealed class LevelChangeFromOutsideTests
         }
     }
 
-    private sealed class Rig : IAsyncDisposable
+    private protected sealed class Rig : IAsyncDisposable
     {
         /// <summary>The mode of both zones.</summary>
         internal const int CallsPerCheck = 2;
 
         private int _checks;
 
-        private Rig(RazerGpuPerformanceLevel gpu, RazerPerformanceMode mode)
+        private Rig(SessionKind kind, RazerGpuPerformanceLevel gpu, RazerPerformanceMode mode)
         {
+            Kind = kind;
             Transport = new StatefulPerformanceTransport(mode, RazerCpuPerformanceLevel.Low, gpu)
             {
                 AfterRequest = DisturbTheLevels
@@ -566,6 +570,13 @@ public sealed class LevelChangeFromOutsideTests
 
         internal BladeRuntime Runtime { get; }
 
+        internal SessionKind Kind { get; }
+
+        /// <summary>See <see cref="SessionKind.StateOf"/>.</summary>
+        internal RuntimeState State => Kind.StateOf(Runtime);
+
+        internal void Start() => Kind.Start(Runtime);
+
         /// <summary>The lines that make the app read the levels, since the session settled.</summary>
         internal List<RecoveryResultEvent> Lines { get; } = [];
 
@@ -573,11 +584,12 @@ public sealed class LevelChangeFromOutsideTests
         internal string? TroubleWithLevels { get; set; }
 
         internal static Rig JustStarted(
+            SessionKind kind,
             RazerGpuPerformanceLevel gpu,
             RazerPerformanceMode? mode = null)
         {
-            Rig rig = new(gpu, mode ?? RazerPerformanceMode.Custom);
-            rig.Runtime.StartThermalControl();
+            Rig rig = new(kind, gpu, mode ?? RazerPerformanceMode.Custom);
+            rig.Start();
             return rig;
         }
 
@@ -586,10 +598,11 @@ public sealed class LevelChangeFromOutsideTests
         /// Custom, whatever the level is.
         /// </summary>
         internal static async Task<Rig> Settled(
+            SessionKind kind,
             RazerGpuPerformanceLevel gpu,
             RazerPerformanceMode? mode = null)
         {
-            Rig rig = JustStarted(gpu, mode);
+            Rig rig = JustStarted(kind, gpu, mode);
             await rig.ToTheNextCheck();
             Assert.AreEqual(2, rig.Telemetry.QualificationReads);
             rig.Lines.Clear();
@@ -647,7 +660,7 @@ public sealed class LevelChangeFromOutsideTests
 
         internal async Task Cycles(int count)
         {
-            for (int cycle = 0; cycle < count && Runtime.State == RuntimeState.Running; cycle++)
+            for (int cycle = 0; cycle < count && State == RuntimeState.Running; cycle++)
             {
                 Clock.Advance(BladeRuntime.DefaultControlPeriod);
                 await Runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 1);
@@ -670,7 +683,7 @@ public sealed class LevelChangeFromOutsideTests
 
         internal void AssertDynamicRuns() => Assert.AreEqual(
             RuntimeState.Running,
-            Runtime.State,
+            State,
             Runtime.GetStatus().RecentEvents.LastOrDefault()?.Message);
 
         /// <summary>What a client is told about the limits that count.</summary>
@@ -702,7 +715,7 @@ public sealed class LevelChangeFromOutsideTests
         {
             ThermalSessionResult? result = await Runtime.StopThermalControlAsync();
             Assert.IsTrue(result!.Succeeded, result.Message);
-            Assert.AreEqual(RuntimeState.Stopped, Runtime.State);
+            Assert.AreEqual(RuntimeState.Stopped, State);
             AssertLaptopHasTheFansAt(gpu, cpu);
         }
 
@@ -755,4 +768,18 @@ public sealed class LevelChangeFromOutsideTests
             }
         }
     }
+}
+
+/// <summary>With Dynamic.</summary>
+[TestClass]
+public sealed class LevelChangeFromOutsideTests : LevelChangeFromOutsideCases
+{
+    private protected override SessionKind Kind => SessionKind.Dynamic;
+}
+
+/// <summary>With a Fixed of 2000 RPM on both fans.</summary>
+[TestClass]
+public sealed class FixedLevelChangeFromOutsideTests : LevelChangeFromOutsideCases
+{
+    private protected override SessionKind Kind => SessionKind.Fixed;
 }

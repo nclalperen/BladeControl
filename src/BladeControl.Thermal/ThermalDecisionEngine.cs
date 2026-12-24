@@ -59,7 +59,14 @@ public sealed record ThermalDecision(
     ThermalDemandSource? DemandSource,
     bool ShouldWrite,
     bool EmergencyAuto,
-    string Reason);
+    string Reason)
+{
+    /// <summary>
+    /// What a write for Fixed sets, one speed for each fan. Null for Dynamic, which sets both to
+    /// <see cref="EffectiveTarget"/>.
+    /// </summary>
+    public FanSpeeds? FixedWrite { get; init; }
+}
 
 public enum ThermalControllerStateKind
 {
@@ -72,7 +79,11 @@ public enum ThermalControllerStateKind
 
 public sealed class ThermalDecisionEngine
 {
-    private readonly ThermalProfile _profile;
+    private readonly ThermalProfile? _profile;
+
+    /// <summary>What Fixed does with the temperatures instead of a curve. Null for Dynamic.</summary>
+    private readonly FixedFanWatch? _fixed;
+
     // Not readonly: the GPU thermal limits are derived from the performance mode's thermal
     // anchor, and the mode can change under a running session. Rebuilding the engine to adopt
     // new limits would discard the ladder's sustained-sample counters and hysteresis state,
@@ -117,6 +128,16 @@ public sealed class ThermalDecisionEngine
         _policy = policy ?? new ThermalPolicy();
     }
 
+    /// <summary>
+    /// An engine for Fixed. The readings, the limits and the emergencies are those of Dynamic;
+    /// only the curve and its slow way down are not there.
+    /// </summary>
+    internal ThermalDecisionEngine(FixedFanWatch fixedFans, ThermalPolicy policy)
+    {
+        _fixed = fixedFans;
+        _policy = policy;
+    }
+
     public FanRpm CurrentTarget => _writtenTarget;
 
     public bool IsEmergencyStopped => _emergencyStopped;
@@ -146,7 +167,8 @@ public sealed class ThermalDecisionEngine
             throw new InvalidOperationException("The thermal decision engine is already initialized.");
         }
 
-        _writtenTarget = new FanRpm(ThermalCurve.MinimumDynamicRpm);
+        _writtenTarget = _fixed?.InForce.Higher ?? new FanRpm(ThermalCurve.MinimumDynamicRpm);
+        _fixed?.Tick(timestamp);
         _lastWrite = timestamp;
         _lastDecision = timestamp;
         _initialized = true;
@@ -156,6 +178,7 @@ public sealed class ThermalDecisionEngine
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         EnsureOperational();
+        _fixed?.Tick(now);
         // Control-loop health deliberately treats a hot-but-valid CPU reading as healthy, so
         // that heat reaches the severity ladder below instead of skipping straight to handoff.
         // Missing, invalid, stale and GPU-critical telemetry are unchanged.
@@ -183,7 +206,12 @@ public sealed class ThermalDecisionEngine
             return gpuEmergency;
         }
 
-        FanRpm cpuTarget = _profile.CpuCurve.Evaluate(cpuTemperature);
+        if (_fixed is not null)
+        {
+            return EvaluateFixed(_fixed, cpuTemperature, gpuTemperature, health, now);
+        }
+
+        FanRpm cpuTarget = _profile!.CpuCurve.Evaluate(cpuTemperature);
         FanRpm gpuTarget = _profile.GpuCurve.Evaluate(gpuTemperature);
         ThermalDemandSource source = cpuTarget.Value == gpuTarget.Value
             ? ThermalDemandSource.Equal
@@ -217,8 +245,10 @@ public sealed class ThermalDecisionEngine
                 cpuTemperature,
                 gpuTemperature,
                 now);
+            // A last write in the future means that the clock was set back since. How long ago it
+            // was is not known then, and that must not hold a higher speed back.
             canWrite = effective != _writtenTarget &&
-                now - _lastWrite >= _policy.MinimumWriteInterval;
+                (now < _lastWrite || now - _lastWrite >= _policy.MinimumWriteInterval);
         }
         _lastDecision = now;
         return new ThermalDecision(
@@ -240,6 +270,7 @@ public sealed class ThermalDecisionEngine
     public ThermalDecision EvaluateProviderFailure(string reason, DateTimeOffset now)
     {
         EnsureOperational();
+        _fixed?.Tick(now);
         return EvaluateUnhealthy(
             new TelemetryHealth(TelemetryHealthKind.Missing, $"Telemetry provider failure: {reason}"),
             now);
@@ -276,6 +307,12 @@ public sealed class ThermalDecisionEngine
 
         _writtenTarget = decision.EffectiveTarget;
         _lastWrite = decision.Timestamp;
+        if (_fixed is not null)
+        {
+            _fixed.RecordWrite(decision.FixedWrite!.Value);
+            return;
+        }
+
         _lowerSamples = 0;
         _triggerSource = decision.DemandSource ?? ThermalDemandSource.Equal;
         _triggerTemperature = _triggerSource switch
@@ -291,6 +328,54 @@ public sealed class ThermalDecisionEngine
     }
 
     public void MarkEmergencyStopped() => _emergencyStopped = true;
+
+    /// <summary>Takes in new speeds for Fixed; see <see cref="FixedFanWatch.Change"/>.</summary>
+    internal void ChangeFixedSpeeds(FanSpeeds chosen, FanSpeedReport? held)
+    {
+        EnsureOperational();
+        _fixed!.Change(chosen, held);
+        _writtenTarget = _fixed.InForce.Higher;
+    }
+
+    private ThermalDecision EvaluateFixed(
+        FixedFanWatch fixedFans,
+        double cpuTemperature,
+        double gpuTemperature,
+        TelemetryHealth health,
+        DateTimeOffset now)
+    {
+        GpuThermalLimits limits = _policy.GpuLimits!;
+        bool cpuHot = TelemetryHealthEvaluator.ClassifyCpuThermalSeverity(cpuTemperature) !=
+            CpuThermalSeverity.Normal;
+        bool gpuHot = TelemetryHealthEvaluator.ClassifyGpuThermalSeverity(gpuTemperature, limits) !=
+            GpuThermalSeverity.Normal;
+        bool cool =
+            cpuTemperature <= TelemetryHealthEvaluator.CpuCriticalCoolingRecoveryTemperatureCelsius &&
+            gpuTemperature <= limits.CriticalRecoveryCelsius;
+
+        FanSpeeds? write = fixedFans.Judge(
+            cpuHot,
+            gpuHot,
+            cool,
+            _policy.CriticalCoolingRecoverySamples);
+        FanRpm target = fixedFans.InForce.Higher;
+        _lastDecision = now;
+        return new ThermalDecision(
+            ++_sequence,
+            now,
+            health,
+            null,
+            null,
+            target,
+            target,
+            fixedFans.Status.RaisedBecause,
+            write is not null,
+            false,
+            fixedFans.Describe(cpuTemperature, gpuTemperature))
+        {
+            FixedWrite = write
+        };
+    }
 
     private double _lastCpuTemperature;
     private double _lastGpuTemperature;

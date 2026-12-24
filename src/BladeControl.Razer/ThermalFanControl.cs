@@ -154,6 +154,30 @@ public sealed partial class RazerClient
                 "Thermal Control V1 fan targets must be 3000..5000 RPM in 100-RPM increments.");
         }
 
+        return WriteHeldFans(target, target, keepMode: false);
+    }
+
+    /// <summary>
+    /// Sets each fan to its own speed while Fixed holds them, from 2000 RPM up.
+    /// </summary>
+    /// <remarks>
+    /// The same exchanges and checks as <see cref="ApplyThermalFanTarget"/>, so it never takes
+    /// fans that it finds in Auto. <see cref="ApplyFanControlProfile"/> does, and is for the
+    /// moment when the user chooses Fixed. If the write fails, the handover keeps the performance
+    /// mode: Fixed also works in states that could not be written back afterwards.
+    /// </remarks>
+    internal ThermalFanTargetResult ApplyFixedFanTargets(FanRpm fan1, FanRpm fan2)
+    {
+        if (!fan1.IsValid || !fan2.IsValid)
+        {
+            throw new ArgumentException("Both fan speeds must be valid FanRpm values.");
+        }
+
+        return WriteHeldFans(fan1, fan2, keepMode: true);
+    }
+
+    private ThermalFanTargetResult WriteHeldFans(FanRpm fan1, FanRpm fan2, bool keepMode)
+    {
         var exchanges = new List<RazerExchangeTrace>(8);
 
         // --- Precondition: ownership only ---------------------------------------------------
@@ -179,16 +203,18 @@ public sealed partial class RazerClient
         if (!before.IsOwnedManual)
         {
             throw new FanControlStateException(
-                "A dynamic thermal target requires verified Manual fan mode in both zones, " +
+                "A fan target requires verified Manual fan mode in both zones, " +
                 $"in a known performance mode; firmware reported {before.Describe()}. " +
                 "No SET was sent.");
         }
 
+        RazerPerformanceMode? recoveryMode = keepMode ? before.Zone1PerformanceMode : null;
+
         // --- The write ------------------------------------------------------------------------
         FanControlOperation[] operations =
         [
-            new(FanControlOperationKind.SetFan1Rpm, target),
-            new(FanControlOperationKind.SetFan2Rpm, target)
+            new(FanControlOperationKind.SetFan1Rpm, fan1),
+            new(FanControlOperationKind.SetFan2Rpm, fan2)
         ];
         foreach (FanControlOperation operation in operations)
         {
@@ -200,6 +226,7 @@ public sealed partial class RazerClient
             {
                 return Recover(
                     exchanges,
+                    recoveryMode,
                     $"{operation.Description} failed: {exception.Message}");
             }
         }
@@ -216,13 +243,17 @@ public sealed partial class RazerClient
         }
         catch (Exception exception) when (IsOperationalFailure(exception))
         {
-            return Recover(exchanges, $"Thermal target readback failed: {exception.Message}");
+            return Recover(
+                exchanges,
+                recoveryMode,
+                $"Thermal target readback failed: {exception.Message}");
         }
 
         if (!after.IsOwnedManual)
         {
             return Recover(
                 exchanges,
+                recoveryMode,
                 "Fan ownership was lost during the target write; firmware reported " +
                 $"{after.Describe()}.");
         }
@@ -236,16 +267,18 @@ public sealed partial class RazerClient
         {
             return Recover(
                 exchanges,
+                recoveryMode,
                 "The performance mode changed during the target write; firmware reported " +
                 $"{before.Describe()} before and {after.Describe()} after.");
         }
 
-        if (fanState.Zone1FirmwareReportedRpm != target.Value ||
-            fanState.Zone2FirmwareReportedRpm != target.Value)
+        if (fanState.Zone1FirmwareReportedRpm != fan1.Value ||
+            fanState.Zone2FirmwareReportedRpm != fan2.Value)
         {
             return Recover(
                 exchanges,
-                $"Exact thermal target validation failed: expected {target.Value}/{target.Value}, " +
+                recoveryMode,
+                $"Exact thermal target validation failed: expected {fan1.Value}/{fan2.Value}, " +
                 $"received {fanState.Zone1FirmwareReportedRpm}/" +
                 $"{fanState.Zone2FirmwareReportedRpm}.");
         }
@@ -255,7 +288,9 @@ public sealed partial class RazerClient
             true,
             false,
             false,
-            $"Firmware reported the exact {target.Value} RPM target for both fans.",
+            fan1 == fan2
+                ? $"Firmware reported the exact {fan1.Value} RPM target for both fans."
+                : $"Firmware reported the exact targets of {fan1.Value}/{fan2.Value} RPM.",
             after,
             null,
             exchanges);
@@ -270,9 +305,10 @@ public sealed partial class RazerClient
     /// </remarks>
     private ThermalFanTargetResult Recover(
         List<RazerExchangeTrace> exchanges,
+        RazerPerformanceMode? mode,
         string message)
     {
-        FanAutoRecoveryResult recovery = AttemptEmergencyAuto();
+        FanAutoRecoveryResult recovery = AttemptEmergencyAuto(mode);
         exchanges.AddRange(recovery.Operations
             .Where(operation => operation.Exchange is not null)
             .Select(operation => operation.Exchange!));

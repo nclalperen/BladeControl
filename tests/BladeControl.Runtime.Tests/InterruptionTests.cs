@@ -8,7 +8,8 @@ using BladeControl.Thermal;
 namespace BladeControl.Runtime.Tests;
 
 /// <summary>
-/// What becomes of Dynamic when the laptop stands still for a while, as it does when it sleeps.
+/// What becomes of Dynamic, or of Fixed, when the laptop stands still for a while, as it does when it
+/// sleeps.
 /// </summary>
 /// <remarks>
 /// <para>A reading that is cut in two by a sleep is minutes or hours old when it is judged, and a
@@ -18,15 +19,18 @@ namespace BladeControl.Runtime.Tests;
 /// <para>These drive the production Razer client over a simulated HID device. The simulated
 /// sensors give a reading the time at which it began, as the real session does.</para>
 /// </remarks>
-[TestClass]
-public sealed class InterruptionTests
+public abstract class InterruptionCases
 {
-    private const string Interrupted2Min = "BladeControl was interrupted for 2 min. ";
+    private protected const string Interrupted2Min = "BladeControl was interrupted for 2 min. ";
 
-    private static readonly TimeSpan TwoMinutes = TimeSpan.FromMinutes(2);
+    private protected static readonly TimeSpan TwoMinutes = TimeSpan.FromMinutes(2);
 
-    private static readonly RazerPerformanceMode OnBalanced = RazerPerformanceMode.Balanced;
-    private static readonly RazerPerformanceMode OnSilent = RazerPerformanceMode.Silent;
+    private protected static readonly RazerPerformanceMode OnBalanced =
+        RazerPerformanceMode.Balanced;
+
+    private protected static readonly RazerPerformanceMode OnSilent = RazerPerformanceMode.Silent;
+
+    private protected abstract SessionKind Kind { get; }
 
     // --- A pause does not lock: the sensors ----------------------------------------------------
 
@@ -40,7 +44,7 @@ public sealed class InterruptionTests
         int secondsUntilTheDriverAnswers,
         string inWords)
     {
-        await using Rig rig = await Rig.RunningFor(2);
+        await using Rig rig = await Rig.RunningFor(Kind, 2);
         rig.InNextReading = () =>
         {
             rig.Clock.Pause(TimeSpan.FromMinutes(minutesAsleep));
@@ -65,21 +69,21 @@ public sealed class InterruptionTests
     [DataRow("the provider", true, DisplayName = "the provider, Dynamic started after waking")]
     public async Task ASensorThatFailsRightAfterWakingDoesNotLock(string sensor, bool startAfter)
     {
-        await using Rig rig = new();
+        await using Rig rig = new(Kind);
         if (startAfter)
         {
             Assert.IsTrue(rig.Runtime.InitializeHost());
         }
         else
         {
-            rig.Runtime.StartThermalControl();
+            rig.Start();
             await rig.RunFor(2);
         }
 
         rig.Clock.Pause(TwoMinutes);
         if (startAfter)
         {
-            rig.Runtime.StartThermalControl();
+            rig.Start();
         }
 
         rig.BreakSensor(sensor);
@@ -92,7 +96,7 @@ public sealed class InterruptionTests
     [TestMethod]
     public async Task AHotReadingThatIsCutInTwoDoesNotLock()
     {
-        await using Rig rig = await Rig.RunningFor(2);
+        await using Rig rig = await Rig.RunningFor(Kind, 2);
         rig.Cpu = 96;
         rig.InNextReading = () => rig.Clock.Pause(TwoMinutes);
 
@@ -112,7 +116,7 @@ public sealed class InterruptionTests
         double secondsWithout,
         bool locks)
     {
-        await using Rig rig = await Rig.RunningFor(2);
+        await using Rig rig = await Rig.RunningFor(Kind, 2);
         rig.Clock.Pause(TwoMinutes);
         TimeSpan awakeAgain = rig.Clock.MonotonicNow;
         await rig.RunFor(secondsWithout);
@@ -140,12 +144,12 @@ public sealed class InterruptionTests
     [TestMethod]
     public async Task ALookThatFailedOnceDoesNotExcuseASensorThatFailsLater()
     {
-        await using Rig rig = new();
+        await using Rig rig = new(Kind);
         Assert.IsTrue(rig.Runtime.InitializeHost());
         rig.Clock.Pause(TwoMinutes);
         TimeSpan awakeAgain = rig.Clock.MonotonicNow;
         rig.Clock.Advance(TimeSpan.FromSeconds(8));
-        rig.Runtime.StartThermalControl();
+        rig.Start();
         rig.Looks[2] = (50, null);
         await rig.RunFor(7.5);
         Assert.AreEqual(2, rig.Telemetry.QualificationReads);
@@ -161,7 +165,7 @@ public sealed class InterruptionTests
     [TestMethod]
     public async Task ASensorThatIsSlowRightAfterWakingDoesNotLock()
     {
-        await using Rig rig = await Rig.RunningFor(2);
+        await using Rig rig = await Rig.RunningFor(Kind, 2);
         rig.Clock.Pause(TwoMinutes);
         rig.Telemetry.WorkDuration = TimeSpan.FromSeconds(3);
 
@@ -177,7 +181,7 @@ public sealed class InterruptionTests
     [DataRow(2)]
     public async Task ARegularCheckThatIsCutDoesNotLock(int call)
     {
-        await using Rig rig = await Rig.RunningFor(4.5);
+        await using Rig rig = await Rig.RunningFor(Kind, 4.5);
         rig.PauseInCall(call);
 
         await rig.RunFor(1);
@@ -190,7 +194,7 @@ public sealed class InterruptionTests
     [DataRow(false, DisplayName = "in performance mode")]
     public async Task HalvesThatDifferAfterWakingDoNotLock(bool inFanMode)
     {
-        await using Rig rig = await Rig.RunningFor(2);
+        await using Rig rig = await Rig.RunningFor(Kind, 2);
         rig.Clock.Pause(TwoMinutes);
         rig.MakeZonesDiffer(inFanMode);
 
@@ -214,7 +218,7 @@ public sealed class InterruptionTests
     [DataRow("GPU at 81 C")]
     public async Task ALookAfterAChangeFromOutsideDoesNotLockAfterAPause(string trouble)
     {
-        await using Rig rig = await Rig.RunningFor(4.5);
+        await using Rig rig = await Rig.RunningFor(Kind, 4.5);
         rig.ChangeOutside(OnSilent);
         RazerPerformanceMode left = OnSilent;
         switch (trouble)
@@ -262,7 +266,7 @@ public sealed class InterruptionTests
     [DataRow(false, DisplayName = "it finds none")]
     public async Task ASecondLookAtTheLimitsDoesNotLockAfterAPause(bool throws)
     {
-        await using Rig rig = await Rig.RunningFor(4.5);
+        await using Rig rig = await Rig.RunningFor(Kind, 4.5);
         rig.DriverNamesNoLimits = !throws;
         rig.InLook[2] = () =>
         {
@@ -284,11 +288,11 @@ public sealed class InterruptionTests
     [TestMethod]
     public async Task TwoLooksWithoutAGpuTemperatureCountFromTheFirst()
     {
-        await using Rig rig = new();
+        await using Rig rig = new(Kind);
         Assert.IsTrue(rig.Runtime.InitializeHost());
         rig.Clock.Pause(TwoMinutes);
         rig.Clock.Advance(TimeSpan.FromSeconds(8));
-        rig.Runtime.StartThermalControl();
+        rig.Start();
         rig.Looks[2] = (50, null);
         rig.Looks[3] = (50, null);
 
@@ -311,7 +315,7 @@ public sealed class InterruptionTests
         double gpuInTheLastLook,
         bool locks)
     {
-        await using Rig rig = new();
+        await using Rig rig = new(Kind);
         Assert.IsTrue(rig.Runtime.InitializeHost());
         if (afterAPause)
         {
@@ -319,7 +323,7 @@ public sealed class InterruptionTests
         }
 
         rig.Clock.Advance(TimeSpan.FromSeconds(8));
-        rig.Runtime.StartThermalControl();
+        rig.Start();
         rig.DriverNamesNoLimits = true;
         rig.Looks[4] = (50, gpuInTheLastLook);
 
@@ -343,7 +347,7 @@ public sealed class InterruptionTests
     [TestMethod]
     public async Task ALookAfterAnOwnChangeDoesNotLockAfterAPause()
     {
-        await using Rig rig = await Rig.RunningFor(2);
+        await using Rig rig = await Rig.RunningFor(Kind, 2);
         rig.Clock.Pause(TwoMinutes);
         await rig.RunFor(1);
         rig.LoseTheLimitsForGood();
@@ -359,7 +363,7 @@ public sealed class InterruptionTests
     [DataRow(false, DisplayName = "in a write")]
     public async Task AnOwnChangeThatIsCutNeverLocks(bool inTheLook)
     {
-        await using Rig rig = await Rig.RunningFor(2);
+        await using Rig rig = await Rig.RunningFor(Kind, 2);
         if (inTheLook)
         {
             rig.InLook[2] = () => rig.Clock.Pause(TwoMinutes);
@@ -373,7 +377,7 @@ public sealed class InterruptionTests
         _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Silent);
         await rig.RunFor(10);
 
-        Assert.AreEqual(RuntimeState.Running, rig.Runtime.State, rig.Describe());
+        Assert.AreEqual(RuntimeState.Running, rig.State, rig.Describe());
         rig.AssertNothingSaved();
     }
 
@@ -389,8 +393,8 @@ public sealed class InterruptionTests
     [DataRow(8)]
     public async Task AFanWriteThatIsCutDoesNotLock(int call)
     {
-        await using Rig rig = await Rig.RunningFor(2, OnSilent);
-        rig.Cpu = 75;
+        await using Rig rig = await Rig.RunningFor(Kind, 2, OnSilent);
+        rig.Cpu = Kind.CpuForAFanWrite;
         rig.PauseInCall(call);
 
         await rig.RunFor(0.5);
@@ -408,10 +412,10 @@ public sealed class InterruptionTests
     [DataRow(false, DisplayName = "the regular check finds it")]
     public async Task FansThatTheLaptopHasAfterWakingAreNoFault(bool byFanWrite)
     {
-        await using Rig rig = await Rig.RunningFor(2);
+        await using Rig rig = await Rig.RunningFor(Kind, 2);
         rig.Clock.Pause(TwoMinutes);
         rig.LaptopTakesTheFans();
-        rig.Cpu = byFanWrite ? 75 : 50;
+        rig.Cpu = byFanWrite ? Kind.CpuForAFanWrite : 50;
         int writes = rig.Transport.WriteCount;
 
         await rig.RunFor(0.5);
@@ -429,61 +433,15 @@ public sealed class InterruptionTests
     [DataRow(false, DisplayName = "the regular check finds it")]
     public async Task FansThatOtherSoftwareTookAreAFaultUntilTheServiceStartsAnew(bool byFanWrite)
     {
-        await using Rig rig = await Rig.RunningFor(byFanWrite ? 2 : 4.5);
+        await using Rig rig = await Rig.RunningFor(Kind, byFanWrite ? 2 : 4.5);
         rig.LaptopTakesTheFans();
-        rig.Cpu = byFanWrite ? 75 : 50;
+        rig.Cpu = byFanWrite ? Kind.CpuForAFanWrite : 50;
         int writes = rig.Transport.WriteCount;
 
         await rig.RunFor(0.5);
 
         Assert.AreEqual(writes, rig.Transport.WriteCount, "Nothing is written.");
         rig.AssertTakenByOtherSoftware();
-    }
-
-    // --- The start of Dynamic ------------------------------------------------------------------
-
-    /// <summary>
-    /// Reads until call 20, then two writes of the fan mode, two of the speed and six reads.
-    /// </summary>
-    [DataTestMethod]
-    [DataRow(1, DisplayName = "the first read of the laptop")]
-    [DataRow(7, DisplayName = "the second one")]
-    [DataRow(13, DisplayName = "the read of the fan mode")]
-    [DataRow(15, DisplayName = "the read before the first write")]
-    [DataRow(21, DisplayName = "the first write")]
-    [DataRow(22, DisplayName = "the second write")]
-    [DataRow(23, DisplayName = "the first fan speed")]
-    [DataRow(25, DisplayName = "the read after the writes")]
-    public async Task AStartThatIsCutIsRefused(int call)
-    {
-        await using Rig rig = new(OnSilent);
-        Assert.IsTrue(rig.Runtime.InitializeHost());
-        rig.PauseInCall(call);
-
-        Assert.ThrowsException<ThermalPreflightException>(rig.Runtime.StartThermalControl);
-
-        RuntimeStatus status = rig.Runtime.GetStatus();
-        Assert.AreEqual(RuntimeState.Stopped, status.State, rig.Describe());
-        StringAssert.Contains(status.LastStartRejectionReason, "Thermal session start rejected");
-        Assert.IsNull(status.LastFailureReason);
-        Assert.IsNull(status.EmergencyStatus);
-        rig.AssertMachineIs(OnSilent, RazerFanMode.Auto);
-        rig.AssertNoEmergencyInTheEvents();
-        rig.AssertNothingSaved();
-        await rig.AssertAStopChangesNothing();
-        await rig.AssertDynamicStartsAgain();
-    }
-
-    [TestMethod]
-    public async Task AStartThatIsCutWithoutAnAnswerLetsStopTryAgain()
-    {
-        await using Rig rig = new(OnSilent);
-        Assert.IsTrue(rig.Runtime.InitializeHost());
-        rig.PauseInCall(23, forGood: true);
-
-        Assert.ThrowsException<InvalidOperationException>(rig.Runtime.StartThermalControl);
-
-        await rig.AssertStopTriesUntilTheLaptopHasTheFans(OnSilent);
     }
 
     // --- The time of day -----------------------------------------------------------------------
@@ -493,7 +451,7 @@ public sealed class InterruptionTests
     [DataRow(false, DisplayName = "in the control loop")]
     public async Task AClockThatIsSetForwardInsideAReadingDoesNotLock(bool inALook)
     {
-        await using Rig rig = await Rig.RunningFor(4.5);
+        await using Rig rig = await Rig.RunningFor(Kind, 4.5);
         Action setForward = () => rig.Clock.ClockChange = TimeSpan.FromHours(1);
         if (inALook)
         {
@@ -523,7 +481,7 @@ public sealed class InterruptionTests
     [DataRow("a value is missing in the same reading", "is stale")]
     public async Task AClockThatWasChangedExcusesNothingElse(string trouble, string reason)
     {
-        await using Rig rig = await Rig.RunningFor(2);
+        await using Rig rig = await Rig.RunningFor(Kind, 2);
         void SetForward() => rig.Clock.ClockChange = TimeSpan.FromHours(1);
         switch (trouble)
         {
@@ -568,14 +526,14 @@ public sealed class InterruptionTests
     [DataRow(0, false, DisplayName = "readings that are never cut")]
     public async Task AwakeForOneSecondInThirtyAllNight(int readingMilliseconds, bool ends)
     {
-        await using Rig rig = new();
+        await using Rig rig = new(Kind);
         rig.Telemetry.WorkDuration = TimeSpan.FromMilliseconds(readingMilliseconds);
-        rig.Runtime.StartThermalControl();
+        rig.Start();
         await rig.RunFor(5);
         rig.Clock.Nap(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(29));
         TimeSpan morning = rig.Clock.MonotonicNow + TimeSpan.FromHours(8);
 
-        while (rig.Clock.MonotonicNow < morning && rig.Runtime.State == RuntimeState.Running)
+        while (rig.Clock.MonotonicNow < morning && rig.State == RuntimeState.Running)
         {
             await rig.Runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 100);
         }
@@ -591,7 +549,7 @@ public sealed class InterruptionTests
         else
         {
             Assert.AreEqual(0, cut);
-            Assert.AreEqual(RuntimeState.Running, rig.Runtime.State, rig.Describe());
+            Assert.AreEqual(RuntimeState.Running, rig.State, rig.Describe());
             rig.AssertNothingSaved();
         }
     }
@@ -609,7 +567,7 @@ public sealed class InterruptionTests
     [DataRow("CPU at 96 C in the look after a change from outside", "does not qualify")]
     public async Task HeatRightAfterAPauseLocks(string trouble, string reason)
     {
-        await using Rig rig = await Rig.RunningFor(2);
+        await using Rig rig = await Rig.RunningFor(Kind, 2);
         rig.Clock.Pause(TwoMinutes);
         switch (trouble)
         {
@@ -661,7 +619,7 @@ public sealed class InterruptionTests
         bool asleepInTheHandover,
         string reason)
     {
-        await using Rig rig = await Rig.RunningFor(2);
+        await using Rig rig = await Rig.RunningFor(Kind, 2);
         if (sensor == "a sensor is slow")
         {
             rig.Telemetry.WorkDuration = TimeSpan.FromSeconds(3);
@@ -682,21 +640,9 @@ public sealed class InterruptionTests
     }
 
     [TestMethod]
-    public async Task ABrokenRuleRightAfterAPauseLocks()
-    {
-        await using Rig rig = new(profile: new ThermalProfile("broken", null!, null!));
-        rig.Runtime.StartThermalControl();
-        rig.Clock.Pause(TwoMinutes);
-
-        await rig.RunFor(0.5);
-
-        rig.AssertLocked("internal invariant failure");
-    }
-
-    [TestMethod]
     public async Task AnUnexpectedErrorRightAfterAPauseLocks()
     {
-        await using Rig rig = await Rig.RunningFor(2);
+        await using Rig rig = await Rig.RunningFor(Kind, 2);
         rig.Clock.Pause(TwoMinutes);
         rig.Clock.BeforeDelay = () => throw new InvalidOperationException("injected own error");
 
@@ -711,7 +657,7 @@ public sealed class InterruptionTests
     [DataRow(16, true)]
     public async Task ACheckThatFailsLocksOnlyLongerAfterAPause(double secondsAfter, bool locks)
     {
-        await using Rig rig = await Rig.RunningFor(2);
+        await using Rig rig = await Rig.RunningFor(Kind, 2);
         rig.Clock.Pause(TwoMinutes);
         await rig.RunFor(secondsAfter);
         rig.AtCall(1, rig.FailThisCall);
@@ -735,7 +681,7 @@ public sealed class InterruptionTests
         double secondsAfter,
         bool isAFault)
     {
-        await using Rig rig = await Rig.RunningFor(2);
+        await using Rig rig = await Rig.RunningFor(Kind, 2);
         rig.Clock.Pause(TwoMinutes);
         await rig.RunFor(secondsAfter);
         rig.LaptopTakesTheFans();
@@ -767,18 +713,24 @@ public sealed class InterruptionTests
     [DataRow("the handover fails")]
     public async Task TheHandoverIsTheSameWithAndWithoutAPause(string trouble)
     {
-        (string calls, int readings) = await HandOver(trouble, withPause: false);
+        double hot = Kind.CpuForAFanWrite;
+        (string calls, int readings) = await HandOver(Kind, trouble, withPause: false, hot);
         (string callsAfterAPause, int readingsAfterAPause) =
-            await HandOver(trouble, withPause: true);
+            await HandOver(Kind, trouble, withPause: true, hot);
 
         Assert.AreEqual(calls, callsAfterAPause);
         Assert.AreEqual(readings, readingsAfterAPause);
         StringAssert.Contains(calls, "02:01", "It did hand over.");
     }
 
-    private static async Task<(string Calls, int Readings)> HandOver(string trouble, bool withPause)
+    /// <param name="hot">The CPU temperature that brings about the fan write.</param>
+    private protected static async Task<(string Calls, int Readings)> HandOver(
+        SessionKind kind,
+        string trouble,
+        bool withPause,
+        double hot)
     {
-        await using Rig rig = await Rig.RunningFor(4.5, OnSilent);
+        await using Rig rig = await Rig.RunningFor(kind, 4.5, OnSilent);
         if (trouble != "a sensor fails")
         {
             // So that there is a mode to put back. The second failing reading of a sensor comes
@@ -821,7 +773,7 @@ public sealed class InterruptionTests
             case "a fan write fails":
             case "a fan write fails before it writes":
                 rig.InNextReading = null;
-                rig.Cpu = 75;
+                rig.Cpu = hot;
                 rig.AtCall(trouble == "a fan write fails" ? 3 : 1, () =>
                 {
                     Pause();
@@ -838,7 +790,7 @@ public sealed class InterruptionTests
         await rig.RunFor(2);
         await rig.RunFor(2);
 
-        Assert.AreNotEqual(RuntimeState.Running, rig.Runtime.State);
+        Assert.AreNotEqual(RuntimeState.Running, rig.State);
         return (
             string.Join(" ", rig.Transport.Requests.Skip(calls).Select(Describe)),
             rig.Telemetry.ControlReads - readings);
@@ -855,7 +807,7 @@ public sealed class InterruptionTests
     [DataRow("the look after a change from outside is cut")]
     public async Task WithoutAnAnswerAfterAPauseEveryStopTriesAgain(string trouble)
     {
-        await using Rig rig = await Rig.RunningFor(4.5);
+        await using Rig rig = await Rig.RunningFor(Kind, 4.5);
         RazerPerformanceMode chosen = OnBalanced;
         switch (trouble)
         {
@@ -867,11 +819,11 @@ public sealed class InterruptionTests
                 rig.PauseInCall(1, forGood: true);
                 break;
             case "a fan write is cut":
-                rig.Cpu = 75;
+                rig.Cpu = Kind.CpuForAFanWrite;
                 rig.PauseInCall(3, forGood: true);
                 break;
             case "a fan write is cut before it writes":
-                rig.Cpu = 75;
+                rig.Cpu = Kind.CpuForAFanWrite;
                 rig.PauseInCall(1, forGood: true);
                 break;
             default:
@@ -898,7 +850,7 @@ public sealed class InterruptionTests
     [DataRow(false, DisplayName = "the read before it fails")]
     public async Task AModeThatCouldNotBePutBackIsNamedAndIsNoFault(bool inTheWrite)
     {
-        await using Rig rig = await Rig.RunningFor(2, OnSilent);
+        await using Rig rig = await Rig.RunningFor(Kind, 2, OnSilent);
         rig.ChangeOutside(OnBalanced);
         rig.InNextReading = () => rig.Clock.Pause(TwoMinutes);
         if (inTheWrite)
@@ -927,7 +879,7 @@ public sealed class InterruptionTests
     [DataRow(false, DisplayName = "they differ in performance mode")]
     public async Task HalvesThatDifferAfterTheHandoverAreNotConfirmed(bool inFanMode)
     {
-        await using Rig rig = await Rig.RunningFor(2, OnSilent);
+        await using Rig rig = await Rig.RunningFor(Kind, 2, OnSilent);
         rig.InNextReading = () => rig.Clock.Pause(TwoMinutes);
 
         // Six reads, two writes, and six reads that confirm it.
@@ -966,7 +918,7 @@ public sealed class InterruptionTests
         bool silentAfterwards,
         bool stopCannotPutItBack)
     {
-        await using Rig rig = await Rig.RunningFor(2, OnSilent);
+        await using Rig rig = await Rig.RunningFor(Kind, 2, OnSilent);
         rig.ChangeOutside(OnBalanced);
         rig.InNextReading = () => rig.Clock.Pause(TwoMinutes);
         int writes = rig.Transport.WriteCount;
@@ -1006,7 +958,7 @@ public sealed class InterruptionTests
     [DataRow(true, DisplayName = "the mode is put back halfway")]
     public async Task AStopThatIsCutLeavesNoFaultThatStopCannotClear(bool halfway)
     {
-        await using Rig rig = await Rig.RunningFor(2, OnSilent);
+        await using Rig rig = await Rig.RunningFor(Kind, 2, OnSilent);
         rig.ChangeOutside(OnBalanced);
         int writes = rig.Transport.WriteCount;
         rig.Transport.FailWriteNumbers.Add(writes + (halfway ? 4 : 3));
@@ -1021,7 +973,7 @@ public sealed class InterruptionTests
         if (halfway)
         {
             Assert.IsFalse(result!.Succeeded);
-            rig.AssertNotConfirmed();
+            rig.AssertNotConfirmed(inAStop: true);
             rig.LetEverythingWork();
             Assert.IsTrue((await rig.Runtime.StopThermalControlAsync())!.Succeeded);
             rig.AssertMachineIs(OnSilent, RazerFanMode.Auto);
@@ -1044,7 +996,7 @@ public sealed class InterruptionTests
     [DataRow(false, DisplayName = "a Stop is cut and they differ in performance mode")]
     public async Task AStopThatIsCutBeforeHalvesDifferIsNotConfirmed(bool inFanMode)
     {
-        await using Rig rig = await Rig.RunningFor(2, OnSilent);
+        await using Rig rig = await Rig.RunningFor(Kind, 2, OnSilent);
 
         // Eight calls give the fans back, and the next six confirm it. The one after them is the
         // first of the read before the mode is put back.
@@ -1068,7 +1020,7 @@ public sealed class InterruptionTests
 
         Assert.IsFalse(cut!.Succeeded, cut.Message);
         StringAssert.Contains(cut.Message, "a later read did not confirm it");
-        rig.AssertNotConfirmed();
+        rig.AssertNotConfirmed(inAStop: true);
         rig.LetEverythingWork();
         int writes = rig.Transport.WriteCount;
         ThermalSessionResult? result = await rig.Runtime.StopThermalControlAsync();
@@ -1079,12 +1031,115 @@ public sealed class InterruptionTests
         await rig.AssertOverAndFree();
     }
 
+    // --- Another program takes a fan while the mode is put back --------------------------------
+
+    /// <summary>
+    /// Two writes give the fans back, two put the mode back, and because another program has taken
+    /// fan 1 meanwhile, two undo that. The last two carry Auto for both fans.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("a Stop")]
+    [DataRow("a Stop in a pause")]
+    [DataRow("the end of the service")]
+    public async Task AnEndNeverPutsAFanIntoManual(string end)
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2, OnSilent);
+        rig.ChangeOutside(OnBalanced);
+        int writes = rig.Transport.WriteCount;
+        if (end == "a Stop in a pause")
+        {
+            // Eight calls give the fans back, and the next six confirm it.
+            rig.AtCall(12, () => rig.Clock.Pause(TwoMinutes));
+        }
+
+        rig.Transport.DisturbTheChangeTo(
+            OnSilent,
+            RazerFanMode.Manual,
+            fan1: true,
+            fan2: false);
+        if (end == "the end of the service")
+        {
+            await new RuntimeIpcDispatcher(rig.Runtime).DisposeAsync();
+        }
+        else
+        {
+            ThermalSessionResult? result = await rig.Runtime.StopThermalControlAsync();
+            Assert.AreEqual(end == "a Stop in a pause", result!.Succeeded, result.Message);
+        }
+
+        rig.AssertMachineIs(OnBalanced, RazerFanMode.Auto);
+        Assert.AreEqual(writes + 6, rig.Transport.WriteCount);
+        rig.AssertNothingSaved();
+        if (end == "a Stop")
+        {
+            await AssertFaultedAndAStopWritesNothing(
+                rig,
+                Kind.IsFixed
+                    ? "Standalone Manual fan profile reached Auto, but performance restoration failed."
+                    : "Thermal session stopped in Auto, but performance restoration was incomplete.");
+        }
+        else if (end == "a Stop in a pause")
+        {
+            StringAssert.Contains(
+                rig.Events.OfType<SessionStoppedEvent>().Single().Message,
+                "Not put back: zone 1 Silent, zone 2 Silent, CPU Low, GPU Low. " +
+                "Now: zone 1 Balanced, zone 2 Balanced, CPU Low, GPU Low.");
+            await rig.AssertOverAndFree();
+        }
+    }
+
+    /// <summary>
+    /// The other program takes fan 1 once more after the undoing. That is not answered: nothing
+    /// more is written, and the last read shows it. Fan 2 stays with the laptop.
+    /// </summary>
+    [TestMethod]
+    public async Task AFanThatIsTakenAgainAfterTheUndoingIsLeftAlone()
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2, OnSilent);
+        rig.ChangeOutside(OnBalanced);
+        int writes = rig.Transport.WriteCount;
+        rig.Transport.DisturbTheChangeTo(
+            OnSilent,
+            RazerFanMode.Manual,
+            fan1: true,
+            fan2: false,
+            againAfterwards: true);
+
+        ThermalSessionResult? result = await rig.Runtime.StopThermalControlAsync();
+
+        Assert.IsFalse(result!.Succeeded, result.Message);
+        Assert.AreEqual(RazerFanMode.Manual, rig.Transport.Zone1FanMode);
+        Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone2FanMode);
+        Assert.AreEqual(writes + 6, rig.Transport.WriteCount);
+        rig.AssertNothingSaved();
+        await AssertFaultedAndAStopWritesNothing(
+            rig,
+            Kind.IsFixed
+                ? "Standalone Manual fan profile reached Auto, but performance restoration failed."
+                : "FAN AUTO RESTORATION FAILED");
+    }
+
+    private static async Task AssertFaultedAndAStopWritesNothing(Rig rig, string reason)
+    {
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual(RuntimeState.Faulted, status.State, rig.Describe());
+        Assert.AreEqual(reason, status.LastFailureReason);
+        Assert.IsNull(status.EmergencyStatus);
+        Assert.IsFalse(status.StopWouldHandOver);
+        int writes = rig.Transport.WriteCount;
+
+        _ = await rig.Runtime.StopThermalControlAsync();
+
+        Assert.AreEqual(writes, rig.Transport.WriteCount);
+        Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State, rig.Describe());
+    }
+
     // --- The end of the service ----------------------------------------------------------------
 
     [TestMethod]
     public async Task TheEndOfTheServiceChangesNothingAfterAPauseEndedDynamic()
     {
-        Rig rig = await Rig.RunningFor(2);
+        Rig rig = await Rig.RunningFor(Kind, 2);
         rig.InNextReading = () => rig.Clock.Pause(TwoMinutes);
         await rig.RunFor(0.5);
         rig.AssertStoppedWithoutLock(Interrupted2Min, "is stale");
@@ -1100,7 +1155,7 @@ public sealed class InterruptionTests
     [TestMethod]
     public async Task TheEndOfTheServiceTriesOnceAfterAHandoverThatWasNotConfirmed()
     {
-        Rig rig = await Rig.RunningFor(4.5);
+        Rig rig = await Rig.RunningFor(Kind, 4.5);
         rig.PauseInCall(1, forGood: true);
         await rig.RunFor(0.5);
         rig.AssertNotConfirmed();
@@ -1111,15 +1166,19 @@ public sealed class InterruptionTests
         Assert.AreEqual(writes + 1, rig.Transport.WriteCount);
     }
 
-    private sealed class Rig : IAsyncDisposable
+    private protected sealed class Rig : IAsyncDisposable
     {
         private readonly RuntimeIpcDispatcher _dispatcher;
         private bool _providerFails;
         private bool _isLook;
         private int _looksSeen;
 
-        internal Rig(RazerPerformanceMode? mode = null, ThermalProfile? profile = null)
+        internal Rig(
+            SessionKind kind,
+            RazerPerformanceMode? mode = null,
+            ThermalProfile? profile = null)
         {
+            Kind = kind;
             Transport = new StatefulPerformanceTransport(
                 mode ?? RazerPerformanceMode.Balanced,
                 RazerCpuPerformanceLevel.Low,
@@ -1151,6 +1210,13 @@ public sealed class InterruptionTests
 
         internal BladeRuntime Runtime { get; }
 
+        internal SessionKind Kind { get; }
+
+        /// <summary>See <see cref="SessionKind.StateOf"/>.</summary>
+        internal RuntimeState State => Kind.StateOf(Runtime);
+
+        internal void Start() => Kind.Start(Runtime);
+
         internal SavedLock Lock { get; } = new();
 
         internal List<RuntimeEvent> Events { get; } = [];
@@ -1176,13 +1242,14 @@ public sealed class InterruptionTests
         internal Action? InNextReading { get; set; }
 
         internal static async Task<Rig> RunningFor(
+            SessionKind kind,
             double seconds,
             RazerPerformanceMode? mode = null)
         {
-            Rig rig = new(mode);
-            rig.Runtime.StartThermalControl();
+            Rig rig = new(kind, mode);
+            rig.Start();
             await rig.RunFor(seconds);
-            Assert.AreEqual(RuntimeState.Running, rig.Runtime.State, rig.Describe());
+            Assert.AreEqual(RuntimeState.Running, rig.State, rig.Describe());
             return rig;
         }
 
@@ -1294,7 +1361,7 @@ public sealed class InterruptionTests
         internal async Task RunFor(double seconds)
         {
             TimeSpan until = Clock.MonotonicNow + TimeSpan.FromSeconds(seconds);
-            while (Clock.MonotonicNow < until && Runtime.State == RuntimeState.Running)
+            while (Clock.MonotonicNow < until && State == RuntimeState.Running)
             {
                 Clock.Advance(BladeRuntime.DefaultControlPeriod);
                 await Runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 1);
@@ -1304,7 +1371,8 @@ public sealed class InterruptionTests
         internal string Describe()
         {
             RuntimeStatus status = Runtime.GetStatus();
-            return $"{status.State}; emergency: {status.EmergencyStatus ?? "none"}; " +
+            return $"{status.State}; {status.FixedProtection}; " +
+                $"emergency: {status.EmergencyStatus ?? "none"}; " +
                 $"failure: {status.LastFailureReason ?? "none"}";
         }
 
@@ -1359,11 +1427,31 @@ public sealed class InterruptionTests
             StringAssert.StartsWith(line, beginning);
             StringAssert.Contains(
                 line,
-                "Dynamic ended and the laptop has the fans. Nothing is locked.");
+                $"{Kind.Name} ended and the laptop has the fans. Nothing is locked.");
             StringAssert.Contains(line, technicalReason);
+            AssertThePauseEndedIt();
         }
 
-        /// <summary>A later Stop has nothing to do, and Dynamic can be started again.</summary>
+        /// <summary>
+        /// For Fixed the status has the reason and a time, and says that nobody watches any more.
+        /// </summary>
+        private void AssertThePauseEndedIt()
+        {
+            FixedProtection now = Runtime.GetStatus().FixedProtection;
+            if (Kind.IsFixed)
+            {
+                Assert.IsNotNull(now.EndedAt);
+                Assert.IsTrue(now.EndedAt > DateTimeOffset.MinValue && now.EndedAt <= Clock.UtcNow);
+            }
+
+            Assert.AreEqual(
+                Kind.IsFixed
+                    ? new FixedProtection(false, EndedAt: now.EndedAt, EndedBecause: "Pause")
+                    : new FixedProtection(false),
+                now);
+        }
+
+        /// <summary>A later Stop has nothing to do, and it can be started again.</summary>
         internal async Task AssertOverAndFree()
         {
             RuntimeStatus status = Runtime.GetStatus();
@@ -1372,7 +1460,7 @@ public sealed class InterruptionTests
             Assert.IsNull(status.EmergencyStatus);
             AssertNothingSaved();
             await AssertAStopChangesNothing();
-            await AssertDynamicStartsAgain();
+            await AssertItStartsAgain();
         }
 
         internal async Task AssertAStopChangesNothing()
@@ -1396,21 +1484,32 @@ public sealed class InterruptionTests
             Assert.AreEqual(events, Events.Count);
         }
 
-        internal async Task AssertDynamicStartsAgain()
+        internal async Task AssertItStartsAgain()
         {
             LetEverythingWork();
-            Runtime.StartThermalControl();
+            Start();
             await RunFor(20);
-            Assert.AreEqual(RuntimeState.Running, Runtime.State, Describe());
+            Assert.AreEqual(RuntimeState.Running, State, Describe());
         }
 
         /// <summary>
         /// The laptop did not answer, so nobody knows who has the fans. Not locked, and Stop is
         /// what helps.
         /// </summary>
-        internal void AssertNotConfirmed()
+        /// <param name="inAStop">The user had asked for the end, so BladeControl did not end it.</param>
+        internal void AssertNotConfirmed(bool inAStop = false)
         {
             RuntimeStatus status = Runtime.GetStatus();
+            Assert.IsFalse(status.FixedProtection.IsWatching);
+            if (inAStop)
+            {
+                Assert.AreEqual(new FixedProtection(false), status.FixedProtection);
+            }
+            else
+            {
+                AssertThePauseEndedIt();
+            }
+
             Assert.AreEqual(RuntimeState.Faulted, status.State, Describe());
             Assert.IsNull(status.EmergencyStatus);
             Assert.IsNull(status.CurrentProfile);
@@ -1463,7 +1562,8 @@ public sealed class InterruptionTests
             Assert.AreEqual(RazerFanMode.Auto, Transport.Zone1FanMode);
             Assert.AreEqual(RazerFanMode.Auto, Transport.Zone2FanMode);
             LetEverythingWork();
-            Assert.ThrowsException<RuntimeOwnershipException>(Runtime.StartThermalControl);
+            Assert.AreEqual(new FixedProtection(false), status.FixedProtection);
+            AssertNeitherStarts<RuntimeOwnershipException>();
         }
 
         internal void AssertTakenByOtherSoftware()
@@ -1480,8 +1580,17 @@ public sealed class InterruptionTests
                 Events.OfType<OwnershipLostEvent>().Single().Message);
             Assert.AreEqual(0, Events.OfType<EmergencyHandoffEvent>().Count());
             AssertNothingSaved();
+            Assert.AreEqual(new FixedProtection(false), status.FixedProtection);
             LetEverythingWork();
-            Assert.ThrowsException<InvalidOperationException>(Runtime.StartThermalControl);
+            AssertNeitherStarts<InvalidOperationException>();
+        }
+
+        private void AssertNeitherStarts<TRefusal>()
+            where TRefusal : Exception
+        {
+            Assert.ThrowsException<TRefusal>(Runtime.StartThermalControl);
+            Assert.ThrowsException<TRefusal>(
+                () => Runtime.ApplyFanProfile(SessionKind.Fixed2000));
         }
 
         /// <summary>In the order in which the service host does it.</summary>
@@ -1531,12 +1640,337 @@ public sealed class InterruptionTests
         }
     }
 
-    private sealed class SavedLock : IEmergencyLock
+    private protected sealed class SavedLock : IEmergencyLock
     {
         internal List<string> Saved { get; } = [];
 
         public string? Read() => null;
 
         public void Save(string reason) => Saved.Add(reason);
+    }
+}
+
+/// <summary>With Dynamic.</summary>
+[TestClass]
+public sealed class InterruptionTests : InterruptionCases
+{
+    private protected override SessionKind Kind => SessionKind.Dynamic;
+
+    /// <summary>
+    /// Reads until call 20, then two writes of the fan mode, two of the speed and six reads.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(1, DisplayName = "the first read of the laptop")]
+    [DataRow(7, DisplayName = "the second one")]
+    [DataRow(13, DisplayName = "the read of the fan mode")]
+    [DataRow(15, DisplayName = "the read before the first write")]
+    [DataRow(21, DisplayName = "the first write")]
+    [DataRow(22, DisplayName = "the second write")]
+    [DataRow(23, DisplayName = "the first fan speed")]
+    [DataRow(25, DisplayName = "the read after the writes")]
+    public async Task AStartThatIsCutIsRefused(int call)
+    {
+        await using Rig rig = new(Kind, OnSilent);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.PauseInCall(call);
+
+        Assert.ThrowsException<ThermalPreflightException>(rig.Runtime.StartThermalControl);
+
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual(RuntimeState.Stopped, status.State, rig.Describe());
+        StringAssert.Contains(status.LastStartRejectionReason, "Thermal session start rejected");
+        Assert.IsNull(status.LastFailureReason);
+        Assert.IsNull(status.EmergencyStatus);
+        rig.AssertMachineIs(OnSilent, RazerFanMode.Auto);
+        rig.AssertNoEmergencyInTheEvents();
+        rig.AssertNothingSaved();
+        await rig.AssertAStopChangesNothing();
+        await rig.AssertItStartsAgain();
+    }
+
+    /// <summary>
+    /// Without a pause. Calls 1 to 12 read what is to be put back, 13 and 14 the fan modes, 15 to
+    /// 20 are the last look before the first write.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(1, DisplayName = "the first read of the laptop")]
+    [DataRow(7, DisplayName = "the second one")]
+    [DataRow(13, DisplayName = "the read of the fan mode")]
+    [DataRow(15, DisplayName = "the read before the first write")]
+    [DataRow(20, DisplayName = "the last call before the first write")]
+    public async Task AnUnansweredReadBeforeTheFirstWriteOnlyRefusesTheStart(int call)
+    {
+        await using Rig rig = new(Kind, OnSilent);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        int calls = rig.Transport.Requests.Count;
+        rig.AtCall(call, rig.FailThisCall);
+
+        ThermalPreflightException refusal =
+            Assert.ThrowsException<ThermalPreflightException>(rig.Runtime.StartThermalControl);
+
+        Assert.AreEqual(calls + call, rig.Transport.Requests.Count, "Nothing after that call.");
+        StringAssert.EndsWith(refusal.Message, ". No SET was sent.");
+        await AssertRefusedWithoutAWrite(rig, refusal);
+        await rig.AssertItStartsAgain();
+    }
+
+    [TestMethod]
+    public async Task ALastLookThatFindsTheZonesDifferentOnlyRefusesTheStart()
+    {
+        await using Rig rig = new(Kind, OnSilent);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.AtCall(15, () => rig.MakeZonesDiffer(inFanMode: false));
+
+        ThermalPreflightException refusal =
+            Assert.ThrowsException<ThermalPreflightException>(rig.Runtime.StartThermalControl);
+
+        rig.ChangeOutside(OnSilent);
+        await AssertRefusedWithoutAWrite(rig, refusal);
+        await rig.AssertItStartsAgain();
+    }
+
+    /// <summary>
+    /// The four writes of a start and the read after them. The laptop has its fans back every time,
+    /// but something was written.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(21, DisplayName = "the first write")]
+    [DataRow(22, DisplayName = "the second write")]
+    [DataRow(23, DisplayName = "the first fan speed")]
+    [DataRow(24, DisplayName = "the second fan speed")]
+    [DataRow(25, DisplayName = "the read after the writes")]
+    public async Task AStartThatFailsFromTheFirstWriteOnIsAFault(int call)
+    {
+        await using Rig rig = new(Kind, OnSilent);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.AtCall(call, rig.FailThisCall);
+
+        Assert.ThrowsException<InvalidOperationException>(rig.Runtime.StartThermalControl);
+
+        AssertFaultedStart(rig);
+    }
+
+    /// <summary>
+    /// Other software holds both fans at 3000 RPM just before the first write. The start then has
+    /// nothing to write, but giving the fans back after a failed read does write.
+    /// </summary>
+    [TestMethod]
+    public async Task AStartThatOnlyWroteTheHandoverIsAFault()
+    {
+        await using Rig rig = new(Kind, OnSilent);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.AtCall(15, () => TakeBothFansAt3000(rig));
+        rig.Transport.FailCallNumbers.Add(rig.Transport.Requests.Count + 21);
+
+        Assert.ThrowsException<InvalidOperationException>(rig.Runtime.StartThermalControl);
+
+        AssertFaultedStart(rig);
+        Assert.AreEqual(2, rig.Transport.WriteCount);
+        Assert.IsFalse(rig.Runtime.GetStatus().StopWouldHandOver, "The laptop has confirmed it.");
+        _ = await rig.Runtime.StopThermalControlAsync();
+        await new RuntimeIpcDispatcher(rig.Runtime).DisposeAsync();
+        Assert.AreEqual(2, rig.Transport.WriteCount, "No second handover.");
+    }
+
+    /// <summary>
+    /// The same, but the first write of the handover fails too. The fans are still in Manual, so
+    /// the handover is open.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(false, DisplayName = "a Stop")]
+    [DataRow(true, DisplayName = "the end of the service")]
+    public async Task AHandoverThatFailsInAStartWithoutOwnWritesIsTriedAgain(bool serviceEnds)
+    {
+        await using Rig rig = new(Kind, OnSilent);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.AtCall(15, () => TakeBothFansAt3000(rig));
+        rig.Transport.FailCallNumbers.Add(rig.Transport.Requests.Count + 21);
+        rig.Transport.FailWriteNumbers.Add(1);
+
+        Assert.ThrowsException<InvalidOperationException>(rig.Runtime.StartThermalControl);
+
+        Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State, rig.Describe());
+        rig.AssertMachineIs(OnSilent, RazerFanMode.Manual);
+        Assert.AreEqual(1, rig.Transport.WriteCount);
+        Assert.IsTrue(rig.Runtime.GetStatus().StopWouldHandOver);
+        rig.LetEverythingWork();
+
+        if (serviceEnds)
+        {
+            await new RuntimeIpcDispatcher(rig.Runtime).DisposeAsync();
+        }
+        else
+        {
+            ThermalSessionResult? result = await rig.Runtime.StopThermalControlAsync();
+            Assert.IsTrue(result!.Succeeded, result.Message);
+            Assert.AreEqual(RuntimeState.Stopped, rig.Runtime.State, rig.Describe());
+        }
+
+        rig.AssertMachineIs(OnSilent, RazerFanMode.Auto);
+        Assert.AreEqual(3, rig.Transport.WriteCount);
+        _ = await rig.Runtime.StopThermalControlAsync();
+        Assert.AreEqual(3, rig.Transport.WriteCount, "Nothing is left to hand back.");
+    }
+
+    /// <summary>The same with a pause, after which the laptop does not answer any more.</summary>
+    [TestMethod]
+    public async Task ACutStartWithoutOwnWritesDoesNotSayThatTheLaptopHasTheFans()
+    {
+        await using Rig rig = new(Kind, OnSilent);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.AtCall(15, () =>
+        {
+            TakeBothFansAt3000(rig);
+            rig.PauseInCall(6, forGood: true);
+        });
+
+        Assert.ThrowsException<InvalidOperationException>(rig.Runtime.StartThermalControl);
+
+        rig.AssertMachineIs(OnSilent, RazerFanMode.Manual);
+        await rig.AssertStopTriesUntilTheLaptopHasTheFans(OnSilent);
+    }
+
+    private static void TakeBothFansAt3000(Rig rig)
+    {
+        rig.Transport.Zone1FanMode = RazerFanMode.Manual;
+        rig.Transport.Zone2FanMode = RazerFanMode.Manual;
+        rig.Transport.Fan1Rpm = 3000;
+        rig.Transport.Fan2Rpm = 3000;
+    }
+
+    private static async Task AssertRefusedWithoutAWrite(
+        Rig rig,
+        ThermalPreflightException refusal)
+    {
+        StringAssert.Contains(refusal.Message, ". No SET ");
+        Assert.AreEqual(0, rig.Transport.WriteCount);
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual(RuntimeState.Stopped, status.State, rig.Describe());
+        Assert.AreEqual(
+            $"Thermal session start rejected: {refusal.Message}",
+            status.LastStartRejectionReason);
+        Assert.IsNull(status.LastFailureReason);
+        Assert.IsNull(status.EmergencyStatus);
+        Assert.IsFalse(status.StopWouldHandOver);
+        rig.AssertMachineIs(OnSilent, RazerFanMode.Auto);
+        rig.AssertNoEmergencyInTheEvents();
+        rig.AssertNothingSaved();
+        await rig.AssertAStopChangesNothing();
+    }
+
+    private static void AssertFaultedStart(Rig rig)
+    {
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual(RuntimeState.Faulted, status.State, rig.Describe());
+        StringAssert.StartsWith(status.LastFailureReason, "Thermal session start failed: ");
+        Assert.IsNull(status.LastStartRejectionReason);
+        rig.AssertMachineIs(OnSilent, RazerFanMode.Auto);
+        rig.AssertNothingSaved();
+    }
+
+    [TestMethod]
+    public async Task AStartThatIsCutWithoutAnAnswerLetsStopTryAgain()
+    {
+        await using Rig rig = new(Kind, OnSilent);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.PauseInCall(23, forGood: true);
+
+        Assert.ThrowsException<InvalidOperationException>(rig.Runtime.StartThermalControl);
+
+        await rig.AssertStopTriesUntilTheLaptopHasTheFans(OnSilent);
+    }
+
+    /// <summary>
+    /// A fan write of Dynamic that fails hands over in Balanced, so Silent really has to be written
+    /// back. Fixed keeps the mode there. On a laptop that may be hot, another program takes fan 1
+    /// in that moment.
+    /// </summary>
+    [TestMethod]
+    public async Task AnEmergencyLeavesTheFansWithTheLaptop()
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2, OnSilent);
+        rig.Cpu = Kind.CpuForAFanWrite;
+
+        // Two reads come before the write.
+        rig.AtCall(3, rig.FailThisCall);
+        rig.Transport.DisturbTheChangeTo(
+            OnSilent,
+            RazerFanMode.Manual,
+            fan1: true,
+            fan2: false);
+        int writes = rig.Transport.WriteCount;
+
+        await rig.RunFor(0.5);
+
+        // The one that failed, two of the handover, two of Silent and two that undo it.
+        Assert.AreEqual(writes + 7, rig.Transport.WriteCount);
+        rig.AssertMachineIs(OnBalanced, RazerFanMode.Auto);
+        // The reason is that of the cycle in which the write failed, so it names no write.
+        rig.AssertLocked("Temperature demand increased");
+        Assert.IsFalse(rig.Runtime.GetStatus().StopWouldHandOver);
+    }
+
+    [TestMethod]
+    public async Task ABrokenRuleRightAfterAPauseLocks()
+    {
+        await using Rig rig = new(Kind, profile: new ThermalProfile("broken", null!, null!));
+        rig.Start();
+        rig.Clock.Pause(TwoMinutes);
+
+        await rig.RunFor(0.5);
+
+        rig.AssertLocked("internal invariant failure");
+    }
+}
+
+/// <summary>With a Fixed of 2000 RPM on both fans.</summary>
+[TestClass]
+public sealed class FixedInterruptionTests : InterruptionCases
+{
+    private protected override SessionKind Kind => SessionKind.Fixed;
+
+    /// <summary>
+    /// Fixed gives the fans back with the same calls to the laptop as Dynamic. At 90 C both write
+    /// the same speed.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("a sensor fails")]
+    [DataRow("a sensor is slow")]
+    [DataRow("the check fails")]
+    [DataRow("the halves differ")]
+    [DataRow("a fan write fails")]
+    [DataRow("a fan write fails before it writes")]
+    [DataRow("the handover fails")]
+    public async Task TheHandoverIsTheSameAsOfDynamic(string trouble)
+    {
+        foreach (bool withPause in new[] { false, true })
+        {
+            (string calls, int readings) =
+                await HandOver(SessionKind.Dynamic, trouble, withPause, hot: 90);
+            (string callsOfFixed, int readingsOfFixed) =
+                await HandOver(SessionKind.Fixed, trouble, withPause, hot: 90);
+
+            Assert.AreEqual(calls, callsOfFixed);
+            Assert.AreEqual(readings, readingsOfFixed);
+        }
+    }
+
+    /// <summary>
+    /// A pause in the check before the start of Fixed. The reading is too old then, so nothing is
+    /// written, and nothing is locked either.
+    /// </summary>
+    [TestMethod]
+    public async Task AStartCheckThatIsCutRefusesFixed()
+    {
+        await using Rig rig = new(Kind);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.InLook[1] = () => rig.Clock.Pause(TwoMinutes);
+
+        FanControlApplyResult result = rig.Runtime.ApplyFanProfile(SessionKind.Fixed2000);
+
+        Assert.AreEqual(FanControlApplyOutcome.Refused, result.Outcome);
+        Assert.AreEqual(0, rig.Transport.WriteCount);
+        Assert.AreEqual(new FixedProtection(false), rig.Runtime.GetStatus().FixedProtection);
+        await rig.AssertOverAndFree();
     }
 }

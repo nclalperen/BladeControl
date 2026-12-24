@@ -214,6 +214,34 @@ public sealed class PerformanceLevelPathTests
         Assert.IsFalse((await rig.Apply("Silent", null, null)).Succeeded, "The lock stays.");
     }
 
+    /// <summary>
+    /// Nothing runs, and another program takes a fan in the middle of a change. The change is
+    /// undone, and the laptop has both fans again.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(false, DisplayName = "fan 1")]
+    [DataRow(true, DisplayName = "both fans")]
+    public async Task AChangeWithNothingRunningNeverPutsAFanIntoManual(bool both)
+    {
+        await using Rig rig = new(RazerPerformanceMode.Balanced);
+        rig.Transport.DisturbTheChangeTo(
+            RazerPerformanceMode.Silent,
+            RazerFanMode.Manual,
+            fan1: true,
+            fan2: both);
+
+        PerformanceApplyResult result =
+            rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Silent);
+
+        Assert.IsFalse(result.Succeeded);
+        Assert.AreEqual(4, rig.Transport.WriteCount);
+        Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone1FanMode);
+        Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone2FanMode);
+        Assert.AreEqual(RazerPerformanceMode.Balanced, rig.Transport.Zone1Mode);
+        Assert.AreEqual(RazerPerformanceMode.Balanced, rig.Transport.Zone2Mode);
+        Assert.AreEqual(RuntimeState.Stopped, rig.Runtime.State);
+    }
+
     /// <summary>Without a session this count is the only sign of a change for other clients.</summary>
     [TestMethod]
     public async Task EveryAttemptedChangeIsCountedInTheStatus()

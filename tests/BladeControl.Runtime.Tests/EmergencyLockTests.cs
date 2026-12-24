@@ -9,9 +9,10 @@ namespace BladeControl.Runtime.Tests;
 /// simulated laptop, with a stand-in for the registry key. The key itself is tested in
 /// BladeControl.Service.Tests.
 /// </summary>
-[TestClass]
-public sealed class EmergencyLockTests
+public abstract class EmergencyLockCases
 {
+    private protected abstract SessionKind Kind { get; }
+
     [DataTestMethod]
     [DataRow(true, DisplayName = "handover confirmed")]
     [DataRow(false, DisplayName = "handover not confirmed")]
@@ -44,6 +45,37 @@ public sealed class EmergencyLockTests
         }
     }
 
+    /// <summary>The lock hides nothing: who has the fans can be asked after a new start too.</summary>
+    [TestMethod]
+    public async Task AfterAStartThatFoundTheLockTheServiceTellsWhoHasTheFans()
+    {
+        RuntimeLifecycleTests.RuntimeRig rig = new();
+        var memory = new MemoryLock();
+        _ = await OverheatAsync(rig, memory, confirmed: true);
+        await using BladeRuntime next = rig.CreateRuntime(emergencyLock: memory);
+        Assert.IsTrue(next.InitializeHost());
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, next.State);
+        string? emergency = next.GetStatus().EmergencyStatus;
+        int operations = rig.Hardware.Operations.Count;
+
+        PerformanceState handedOver = next.GetFanState().PerformanceState;
+        Assert.AreEqual(RazerFanMode.Auto, handedOver.Zone1Mode.FanMode);
+        Assert.AreEqual(RazerFanMode.Auto, handedOver.Zone2Mode.FanMode);
+
+        rig.Hardware.SetMode(
+            RazerPerformanceMode.Custom,
+            RazerFanMode.Manual,
+            RazerPerformanceMode.Custom,
+            RazerFanMode.Auto);
+        PerformanceState taken = next.GetFanState().PerformanceState;
+        Assert.AreEqual(RazerFanMode.Manual, taken.Zone1Mode.FanMode);
+        Assert.AreEqual(RazerFanMode.Auto, taken.Zone2Mode.FanMode);
+
+        Assert.AreEqual(operations, rig.Hardware.Operations.Count, "Nothing was written.");
+        Assert.AreEqual(emergency, next.GetStatus().EmergencyStatus);
+        AssertRefusesEverything(rig, next);
+    }
+
     /// <summary>The watchdog reports its emergencies in another place than the controller.</summary>
     [TestMethod]
     public async Task ANewStartAfterAnEmergencyOfTheWatchdogIsLocked()
@@ -52,7 +84,7 @@ public sealed class EmergencyLockTests
         var memory = new MemoryLock();
         await using (BladeRuntime runtime = rig.CreateRuntime(emergencyLock: memory))
         {
-            runtime.StartThermalControl();
+            Kind.Start(runtime);
             rig.Hardware.SetMode(
                 RazerPerformanceMode.Balanced,
                 RazerFanMode.Manual,
@@ -96,20 +128,6 @@ public sealed class EmergencyLockTests
         AssertRefusesEverything(rig, next);
     }
 
-    [TestMethod]
-    public async Task ALockWhoseCauseIsLostIsStillALock()
-    {
-        RuntimeLifecycleTests.RuntimeRig rig = new();
-        await using BladeRuntime runtime = rig.CreateRuntime(
-            emergencyLock: new MemoryLock { Reason = string.Empty });
-
-        Assert.IsTrue(runtime.InitializeHost());
-
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, runtime.State);
-        StringAssert.Contains(runtime.GetStatus().EmergencyStatus, "not known");
-        AssertRefusesEverything(rig, runtime);
-    }
-
     // --- Remembering never stands in the way ---------------------------------------------------
 
     [DataTestMethod]
@@ -122,7 +140,7 @@ public sealed class EmergencyLockTests
         var memory = new MemoryLock();
         memory.WhenSaved = () => autoWhenSaved ??= rig.Hardware.ModeState.IsKnownAuto;
         await using BladeRuntime runtime = rig.CreateRuntime(emergencyLock: memory);
-        runtime.StartThermalControl();
+        Kind.Start(runtime);
         if (tooHot)
         {
             rig.Telemetry.FixedCpuTemperature = 100;
@@ -147,7 +165,7 @@ public sealed class EmergencyLockTests
         RuntimeLifecycleTests.RuntimeRig rig = new();
         var memory = new MemoryLock { SaveFails = true };
         await using BladeRuntime runtime = rig.CreateRuntime(emergencyLock: memory);
-        runtime.StartThermalControl();
+        Kind.Start(runtime);
         rig.Telemetry.FixedCpuTemperature = 100;
 
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
@@ -169,7 +187,7 @@ public sealed class EmergencyLockTests
         rig.Hardware.AutoSucceeds = false;
         await using BladeRuntime runtime = rig.CreateRuntime(emergencyLock: memory);
         rig.Telemetry.FixedCpuTemperature = 50;
-        runtime.StartThermalControl();
+        Kind.Start(runtime);
         rig.Telemetry.FixedCpuTemperature = 100;
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
         Assert.AreEqual(RuntimeState.Faulted, runtime.State);
@@ -181,6 +199,124 @@ public sealed class EmergencyLockTests
 
         Assert.AreEqual(RuntimeState.EmergencyHandoff, runtime.State);
         StringAssert.Contains(runtime.GetStatus().EmergencyStatus, memory.Reason ?? "not saved");
+    }
+
+    /// <summary>Runs one service into an emergency, ends it and lets the laptop cool down.</summary>
+    /// <returns>The cause as that service reported it.</returns>
+    private async Task<string> OverheatAsync(
+        RuntimeLifecycleTests.RuntimeRig rig,
+        MemoryLock memory,
+        bool confirmed)
+    {
+        await using BladeRuntime runtime = rig.CreateRuntime(emergencyLock: memory);
+        Kind.Start(runtime);
+        rig.Hardware.AutoSucceeds = confirmed;
+        rig.Telemetry.FixedCpuTemperature = 100;
+        await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
+
+        Assert.AreEqual(
+            confirmed ? RuntimeState.EmergencyHandoff : RuntimeState.Faulted,
+            runtime.State);
+        string? reason = runtime.GetStatus().EmergencyStatus;
+        StringAssert.Contains(reason, "temperature reached");
+        rig.Telemetry.FixedCpuTemperature = 50;
+        return reason!;
+    }
+
+    // After a fault the refusal is an InvalidOperationException, otherwise a
+    // RuntimeOwnershipException.
+    private protected static void AssertRefusesEverything(
+        RuntimeLifecycleTests.RuntimeRig rig,
+        BladeRuntime runtime)
+    {
+        RuntimeState state = runtime.State;
+        int fanWrites = rig.Hardware.FanWrites;
+        int performanceWrites = rig.Hardware.PerformanceApplies;
+        RuntimeRazerModeState mode = rig.Hardware.ModeState;
+
+        AssertRefused(runtime.StartThermalControl, "Dynamic");
+        AssertRefused(
+            () => runtime.ApplyFanProfile(
+                FanControlProfile.Fixed(new FanRpm(3000), new FanRpm(3000))),
+            "Fixed");
+        AssertRefused(
+            () => runtime.ApplyPerformanceProfile(PerformanceProfile.Silent),
+            "A mode change");
+
+        Assert.AreEqual(state, runtime.State);
+        Assert.AreEqual(fanWrites, rig.Hardware.FanWrites);
+        Assert.AreEqual(performanceWrites, rig.Hardware.PerformanceApplies);
+        Assert.AreEqual(mode.ToString(), rig.Hardware.ModeState.ToString());
+    }
+
+    private static void AssertRefused(Action action, string what)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception exception) when (
+            exception is RuntimeOwnershipException or InvalidOperationException)
+        {
+            return;
+        }
+
+        Assert.Fail($"{what} must be refused.");
+    }
+
+    private protected static void AssertEventSaysTheKeyFailed(BladeRuntime runtime, string what)
+    {
+        RecoveryResultEvent failure = runtime.GetStatus().RecentEvents
+            .OfType<RecoveryResultEvent>()
+            .Single(item => !item.Succeeded);
+        StringAssert.Contains(failure.Message, what);
+        StringAssert.Contains(failure.Message, "injected key failure");
+    }
+
+    private protected sealed class MemoryLock : IEmergencyLock
+    {
+        internal string? Reason { get; set; }
+
+        internal bool ReadFails { get; set; }
+
+        internal bool SaveFails { get; set; }
+
+        internal Action? WhenRead { get; set; }
+
+        internal Action? WhenSaved { get; set; }
+
+        public string? Read()
+        {
+            WhenRead?.Invoke();
+            return ReadFails ? throw new IOException("injected key failure") : Reason;
+        }
+
+        public void Save(string reason)
+        {
+            WhenSaved?.Invoke();
+            Reason = SaveFails ? throw new IOException("injected key failure") : reason;
+        }
+    }
+}
+
+/// <summary>With Dynamic, and all that is about one of the two only.</summary>
+[TestClass]
+public sealed class EmergencyLockTests : EmergencyLockCases
+{
+    private protected override SessionKind Kind => SessionKind.Dynamic;
+
+    [TestMethod]
+    public async Task ALockWhoseCauseIsLostIsStillALock()
+    {
+        RuntimeLifecycleTests.RuntimeRig rig = new();
+        await using BladeRuntime runtime = rig.CreateRuntime(
+            emergencyLock: new MemoryLock { Reason = string.Empty });
+
+        Assert.IsTrue(runtime.InitializeHost());
+
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, runtime.State);
+        StringAssert.Contains(runtime.GetStatus().EmergencyStatus, "not known");
+        AssertRefusesEverything(rig, runtime);
     }
 
     [DataTestMethod]
@@ -272,101 +408,11 @@ public sealed class EmergencyLockTests
         next.StartThermalControl();
         Assert.AreEqual(RuntimeState.Running, next.State);
     }
+}
 
-    /// <summary>Runs one service into an emergency, ends it and lets the laptop cool down.</summary>
-    /// <returns>The cause as that service reported it.</returns>
-    private static async Task<string> OverheatAsync(
-        RuntimeLifecycleTests.RuntimeRig rig,
-        MemoryLock memory,
-        bool confirmed)
-    {
-        await using BladeRuntime runtime = rig.CreateRuntime(emergencyLock: memory);
-        runtime.StartThermalControl();
-        rig.Hardware.AutoSucceeds = confirmed;
-        rig.Telemetry.FixedCpuTemperature = 100;
-        await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
-
-        Assert.AreEqual(
-            confirmed ? RuntimeState.EmergencyHandoff : RuntimeState.Faulted,
-            runtime.State);
-        string? reason = runtime.GetStatus().EmergencyStatus;
-        StringAssert.Contains(reason, "temperature reached");
-        rig.Telemetry.FixedCpuTemperature = 50;
-        return reason!;
-    }
-
-    // After a fault the refusal is an InvalidOperationException, otherwise a
-    // RuntimeOwnershipException.
-    private static void AssertRefusesEverything(
-        RuntimeLifecycleTests.RuntimeRig rig,
-        BladeRuntime runtime)
-    {
-        RuntimeState state = runtime.State;
-        int fanWrites = rig.Hardware.FanWrites;
-        int performanceWrites = rig.Hardware.PerformanceApplies;
-        RuntimeRazerModeState mode = rig.Hardware.ModeState;
-
-        AssertRefused(runtime.StartThermalControl, "Dynamic");
-        AssertRefused(
-            () => runtime.ApplyFanProfile(
-                FanControlProfile.Fixed(new FanRpm(3000), new FanRpm(3000))),
-            "Fixed");
-        AssertRefused(
-            () => runtime.ApplyPerformanceProfile(PerformanceProfile.Silent),
-            "A mode change");
-
-        Assert.AreEqual(state, runtime.State);
-        Assert.AreEqual(fanWrites, rig.Hardware.FanWrites);
-        Assert.AreEqual(performanceWrites, rig.Hardware.PerformanceApplies);
-        Assert.AreEqual(mode.ToString(), rig.Hardware.ModeState.ToString());
-    }
-
-    private static void AssertRefused(Action action, string what)
-    {
-        try
-        {
-            action();
-        }
-        catch (Exception exception) when (
-            exception is RuntimeOwnershipException or InvalidOperationException)
-        {
-            return;
-        }
-
-        Assert.Fail($"{what} must be refused.");
-    }
-
-    private static void AssertEventSaysTheKeyFailed(BladeRuntime runtime, string what)
-    {
-        RecoveryResultEvent failure = runtime.GetStatus().RecentEvents
-            .OfType<RecoveryResultEvent>()
-            .Single(item => !item.Succeeded);
-        StringAssert.Contains(failure.Message, what);
-        StringAssert.Contains(failure.Message, "injected key failure");
-    }
-
-    private sealed class MemoryLock : IEmergencyLock
-    {
-        internal string? Reason { get; set; }
-
-        internal bool ReadFails { get; set; }
-
-        internal bool SaveFails { get; set; }
-
-        internal Action? WhenRead { get; set; }
-
-        internal Action? WhenSaved { get; set; }
-
-        public string? Read()
-        {
-            WhenRead?.Invoke();
-            return ReadFails ? throw new IOException("injected key failure") : Reason;
-        }
-
-        public void Save(string reason)
-        {
-            WhenSaved?.Invoke();
-            Reason = SaveFails ? throw new IOException("injected key failure") : reason;
-        }
-    }
+/// <summary>With a Fixed of 2000 RPM on both fans.</summary>
+[TestClass]
+public sealed class FixedEmergencyLockTests : EmergencyLockCases
+{
+    private protected override SessionKind Kind => SessionKind.Fixed;
 }

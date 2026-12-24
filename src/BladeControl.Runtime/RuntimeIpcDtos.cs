@@ -198,6 +198,14 @@ public sealed record RuntimeStatusDto(
 
     /// <inheritdoc cref="RuntimeStatus.StopWouldHandOver"/>
     public bool StopWouldHandOver { get; init; }
+
+    /// <inheritdoc cref="RuntimeStatus.FixedProtection"/>
+    /// <remarks>Null from a service that is too old to watch Fixed.</remarks>
+    public FixedProtection? FixedProtection { get; init; }
+
+    /// <inheritdoc cref="RuntimeStatus.DynamicEnding"/>
+    /// <remarks>Also null from a service that is too old to say.</remarks>
+    public DynamicEnding? DynamicEnding { get; init; }
 }
 
 internal static class RuntimeIpcDtoMapper
@@ -296,7 +304,9 @@ internal static class RuntimeIpcDtoMapper
         CpuLimits = status.CpuLimits,
         GpuLimits = status.GpuLimits,
         PerformanceChange = status.PerformanceChange,
-        StopWouldHandOver = status.StopWouldHandOver
+        StopWouldHandOver = status.StopWouldHandOver,
+        FixedProtection = status.FixedProtection,
+        DynamicEnding = status.DynamicEnding
     };
 
     internal static PerformanceStateDto ToDto(PerformanceState state) => new(

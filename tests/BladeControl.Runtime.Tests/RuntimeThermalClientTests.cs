@@ -53,18 +53,81 @@ public sealed class RuntimeThermalClientTests
     [TestMethod]
     public async Task RuntimeUnavailableFailsWithoutDirectFallback()
     {
-        var ipc = new ScriptedIpcClient((_, _, _) => throw new IOException("no pipe"));
+        var ipc = new ScriptedIpcClient((_, _, _) => throw new TimeoutException("no pipe"));
         var client = new RuntimeThermalClient(ipc, TimeSpan.Zero);
 
         RuntimeThermalClientResult result = await client.RunAsync("default");
 
         Assert.AreEqual(RuntimeThermalClientOutcome.RuntimeUnavailable, result.Outcome);
-        StringAssert.Contains(result.Message, "Runtime Core is not running");
+        StringAssert.Contains(result.Message, "No connection to Runtime Core");
         CollectionAssert.AreEqual(
             new[] { RuntimeIpcOperation.StartThermalControl },
             ipc.Operations);
         Assert.IsFalse(result.StopRequested);
         AssertNoDirectHardwareDependencies(client);
+    }
+
+    /// <summary>A service that is busy gives no connection either, so both are named.</summary>
+    [TestMethod]
+    public async Task AStartWithoutAConnectionSaysThatNothingWasStarted()
+    {
+        RuntimeThermalClientResult result = await StartThatFailsWith(new TimeoutException("no pipe"));
+
+        Assert.AreEqual(RuntimeThermalClientOutcome.RuntimeUnavailable, result.Outcome);
+        Assert.AreEqual(
+            string.Join(
+                Environment.NewLine,
+                "No connection to Runtime Core, so this command did not start Dynamic. " +
+                "The service may be busy or not running.",
+                "Try again, or look with: runtime status",
+                "If it is not running, start the Windows service \"BladeControl Runtime\", " +
+                "or run: BladeControl.Cli service console"),
+            result.Message);
+    }
+
+    [DataTestMethod]
+    [DataRow("the pipe broke")]
+    [DataRow("no usable answer")]
+    public async Task AStartThatMayHaveArrivedSaysThatDynamicMayRun(string what)
+    {
+        RuntimeThermalClientResult result = await StartThatFailsWith(what is "the pipe broke"
+            ? new IOException(what)
+            : new System.Text.Json.JsonException(what));
+
+        Assert.AreEqual(RuntimeThermalClientOutcome.CommunicationFailed, result.Outcome);
+        Assert.AreEqual(
+            string.Join(
+                Environment.NewLine,
+                $"Contact with Runtime Core broke during the start: {what}",
+                "Dynamic may be running. Look with: runtime status. " +
+                "Stop it with: runtime stop-thermal."),
+            result.Message);
+    }
+
+    [TestMethod]
+    public async Task SomethingElseOnThePipeIsNamed()
+    {
+        RuntimeThermalClientResult result = await StartThatFailsWith(
+            new UnauthorizedAccessException("The process on the pipe is not the service."));
+
+        Assert.AreEqual(RuntimeThermalClientOutcome.RuntimeUnavailable, result.Outcome);
+        Assert.AreEqual(
+            "This command did not start Dynamic: The process on the pipe is not the service.",
+            result.Message);
+    }
+
+    /// <summary>The start is sent once, whatever becomes of it, and nothing follows it.</summary>
+    private static async Task<RuntimeThermalClientResult> StartThatFailsWith(Exception failure)
+    {
+        var ipc = new ScriptedIpcClient((_, _, _) => throw failure);
+        RuntimeThermalClientResult result =
+            await new RuntimeThermalClient(ipc, TimeSpan.Zero).RunAsync("default");
+        CollectionAssert.AreEqual(
+            new[] { RuntimeIpcOperation.StartThermalControl },
+            ipc.Operations);
+        Assert.IsFalse(result.Succeeded);
+        Assert.IsFalse(result.StopRequested);
+        return result;
     }
 
     [TestMethod]

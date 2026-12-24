@@ -43,7 +43,7 @@ public sealed partial class RazerClient
             catch (Exception exception) when (IsOperationalFailure(exception))
             {
                 PerformanceRestorationResult? restoration = stateChangedFromInitial
-                    ? AttemptRestoration(restorationTarget)
+                    ? AttemptRestoration(restorationTarget, initialState.Zone1Mode.FanMode)
                     : null;
                 apply = new PerformanceApplyResult(
                     lastVerifiedState,
@@ -96,7 +96,13 @@ public sealed partial class RazerClient
 
         PerformanceState initialState = GetPerformanceState();
         ValidatePerformanceState(initialState);
-        ApplyAttempt attempt = ExecutePerformanceApply(initialState, profile);
+
+        // The fan mode currently in force, carried through unchanged. Performance and cooling
+        // are independent: which power ceiling the machine runs at says nothing about who
+        // drives the fans, and a user who set a fixed fan or started Dynamic did not ask for
+        // that to end because they changed performance mode.
+        RazerFanMode fanMode = initialState.Zone1Mode.FanMode;
+        ApplyAttempt attempt = ExecutePerformanceApply(initialState, profile, fanMode);
 
         if (attempt.Succeeded)
         {
@@ -113,7 +119,7 @@ public sealed partial class RazerClient
             TryCreateRestorationProfile(initialState, out restoreProfile);
         if (attempt.AnyWriteAttempted && mayRestore)
         {
-            restoration = AttemptRestoration(restoreProfile!);
+            restoration = AttemptRestoration(restoreProfile!, fanMode);
             outcome = restoration.Succeeded
                 ? PerformanceApplyOutcome.Restored
                 : PerformanceApplyOutcome.RestorationFailed;
@@ -156,11 +162,15 @@ public sealed partial class RazerClient
         expected.CpuPerformanceLevel == actual.CpuPerformanceLevel &&
         expected.GpuPerformanceLevel == actual.GpuPerformanceLevel;
 
+    /// <param name="fanMode">
+    /// What every mode write carries for both fans, and what both have to be in afterwards.
+    /// </param>
     private ApplyAttempt ExecutePerformanceApply(
         PerformanceState currentState,
-        PerformanceProfile profile)
+        PerformanceProfile profile,
+        RazerFanMode fanMode)
     {
-        PerformanceApplyPlan plan = BuildPerformanceApplyPlan(currentState, profile);
+        PerformanceApplyPlan plan = BuildPerformanceApplyPlan(currentState, profile, fanMode);
         var results = new List<PerformanceOperationResult>(plan.Operations.Count);
         bool anyWriteAttempted = false;
 
@@ -216,7 +226,7 @@ public sealed partial class RazerClient
         }
 
         PerformanceVerificationResult verification =
-            VerifyPerformanceProfile(finalState, profile, currentState.Zone1Mode.FanMode);
+            VerifyPerformanceProfile(finalState, profile, fanMode);
         return new ApplyAttempt(
             plan,
             results,
@@ -244,8 +254,17 @@ public sealed partial class RazerClient
             restoration: null);
     }
 
+    /// <summary>Undoes a change that went wrong, once.</summary>
+    /// <param name="fanModeBefore">The fan mode in which the change began, in both zones.</param>
+    /// <remarks>
+    /// It carries Manual only if the change began in Manual and fan 1 still shows it, and Auto
+    /// otherwise. A fan that is found in Manual after a change that began in Auto was taken by
+    /// something else in that moment. To copy that to the other fan would take it from the
+    /// laptop, with nobody here to watch the temperature.
+    /// </remarks>
     private PerformanceRestorationResult AttemptRestoration(
-        PerformanceProfile restoreProfile)
+        PerformanceProfile restoreProfile,
+        RazerFanMode fanModeBefore)
     {
         PerformanceState currentState;
         try
@@ -263,7 +282,12 @@ public sealed partial class RazerClient
                 $"RESTORATION FAILED: state could not be read: {exception.Message}");
         }
 
-        ApplyAttempt restoration = ExecutePerformanceApply(currentState, restoreProfile);
+        RazerFanMode fanMode =
+            fanModeBefore == RazerFanMode.Manual &&
+            currentState.Zone1Mode.FanMode == RazerFanMode.Manual
+                ? RazerFanMode.Manual
+                : RazerFanMode.Auto;
+        ApplyAttempt restoration = ExecutePerformanceApply(currentState, restoreProfile, fanMode);
         PerformanceState? finalState = restoration.FinalState;
         if (!restoration.Succeeded && finalState is null)
         {
@@ -295,15 +319,10 @@ public sealed partial class RazerClient
 
     private static PerformanceApplyPlan BuildPerformanceApplyPlan(
         PerformanceState currentState,
-        PerformanceProfile profile)
+        PerformanceProfile profile,
+        RazerFanMode fanMode)
     {
         var operations = new List<PerformanceApplyOperation>(capacity: 4);
-
-        // The fan mode currently in force, carried through unchanged. Performance and cooling
-        // are independent: which power ceiling the machine runs at says nothing about who
-        // drives the fans, and a user who set a fixed fan or started Dynamic did not ask for
-        // that to end because they changed performance mode.
-        RazerFanMode fanMode = currentState.Zone1Mode.FanMode;
 
         bool modeMatches =
             currentState.Zone1Mode.PerformanceMode == profile.PerformanceMode &&
@@ -443,8 +462,9 @@ public sealed partial class RazerClient
     }
 
     /// <param name="expectedFanMode">
-    /// The fan mode that was in force before the write and must still be after it. Verifying
-    /// against Auto would have passed a write that quietly took the fans from the user.
+    /// The fan mode that the write carried and that must be in force after it. For a change that
+    /// is the one from before it: verifying against Auto would have passed a write that quietly
+    /// took the fans from the user.
     /// </param>
     private static PerformanceVerificationResult VerifyPerformanceProfile(
         PerformanceState state,
@@ -537,9 +557,9 @@ public sealed partial class RazerClient
 
     private static void ValidateRestorationState(PerformanceState state)
     {
-        // Fan mode is not required to be Auto. Restoration puts back the performance state, and
-        // whoever owns the fans keeps owning them; demanding Auto here meant a machine under a
-        // fixed target or a Dynamic session could not be restored at all.
+        // Fan mode is not required to be Auto. Demanding it here meant a machine under a fixed
+        // target or a Dynamic session could not be restored at all. Which one the writes carry
+        // is decided in AttemptRestoration.
         RazerPerformanceMode[] modes =
             [state.Zone1Mode.PerformanceMode, state.Zone2Mode.PerformanceMode];
         if (modes.Any(mode =>

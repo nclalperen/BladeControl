@@ -17,13 +17,33 @@ public sealed partial class RazerClient
 
     public FanControlState GetFanControlState() => new(GetPerformanceState());
 
-    public FanControlApplyResult ApplyFanControlProfile(FanControlProfile profile)
+    public FanControlApplyResult ApplyFanControlProfile(FanControlProfile profile) =>
+        ApplyFanControlProfile(profile, ReadBeforeFanControlProfile(profile));
+
+    /// <summary>
+    /// The first half of <see cref="ApplyFanControlProfile(FanControlProfile)"/>: reads the laptop
+    /// and refuses a state the profile cannot start from. It never writes, so whatever it throws,
+    /// nothing was written.
+    /// </summary>
+    internal FanControlState ReadBeforeFanControlProfile(FanControlProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ValidateFanProfile(profile);
 
         FanControlState initialState = GetFanControlState();
         ValidateFanControlState(initialState, profile);
+        return initialState;
+    }
+
+    /// <summary>The second half, which writes.</summary>
+    /// <param name="initialState">
+    /// What <see cref="ReadBeforeFanControlProfile"/> has just returned for the same profile. It is
+    /// not read again.
+    /// </param>
+    internal FanControlApplyResult ApplyFanControlProfile(
+        FanControlProfile profile,
+        FanControlState initialState)
+    {
         FanApplyAttempt attempt = ExecuteFanApply(initialState, profile);
         if (attempt.Succeeded)
         {
