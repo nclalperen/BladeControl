@@ -562,6 +562,103 @@ public sealed partial class AfterSleepTests
         bench.AssertLine(StatusTone.Neutral, "Dynamic controls the fans.", "Speed follows the temperature.");
     }
 
+    /// <summary>
+    /// The service can answer such a question late, with what it has found since: that it is giving the
+    /// fans back. That is as new as the end it names. The one message of Windows is still there when it
+    /// turns red, also when a window of the app was in front before.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("Dynamic", false)]
+    [DataRow("Dynamic", true)]
+    [DataRow("Fixed", false)]
+    [DataRow("Fixed", true)]
+    public async Task ALateAnswerThatTheFansAreOnTheirWayBackIsNoAlarm(string who, bool isAppInFront)
+    {
+        using Bench bench = await Bench.InAsync(who);
+        var someone = new Someone { IsWindowInFront = isAppInFront };
+        var told = new List<TroubleNotice>();
+        using var notifier = new EmergencyNotifier(bench.Shell.Connection, someone, told.Add);
+        List<StatusTone> tones = bench.RecordTones();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bench.Client.StatusGate = gate;
+        Task poll = bench.Shell.Connection.PollOnceAsync(CancellationToken.None);
+        await UiTestWait.UntilAsync(() => bench.Client.IsStatusHeld);
+        bench.Sleep(Night);
+        End(bench, who);
+        bench.Client.StatusGate = null;
+        gate.SetResult();
+        await poll;
+        AssertGivesBack(bench, who);
+        Assert.AreEqual(0, told.Count);
+
+        someone.IsWindowInFront = false;
+        await bench.PollFor(13);
+        AssertGivesBack(bench, who);
+        Assert.IsFalse(tones.Contains(StatusTone.Danger), string.Join(", ", tones));
+        await bench.PollFor(4);
+        AssertRed(bench, who, stopTriesAgain: true);
+        Assert.AreEqual(1, told.Count, "Windows says it once.");
+    }
+
+    /// <summary>
+    /// The laptop sleeps again while the fans are on their way back. That was no fault yet, and before
+    /// the service has answered nobody knows that it is one now.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("Dynamic", 28800)]
+    [DataRow("Dynamic", 14)]
+    [DataRow("Fixed", 28800)]
+    [DataRow("Fixed", 14)]
+    public async Task ASecondSleepDoesNotTurnTheWayBackIntoAFault(string who, int seconds)
+    {
+        using Bench bench = await Bench.InAsync(who);
+        var told = new List<TroubleNotice>();
+        using var notifier = new EmergencyNotifier(bench.Shell.Connection, new Someone(), told.Add);
+        List<StatusTone> tones = bench.RecordTones();
+        DateTimeOffset at = bench.Now();
+        End(bench, who);
+        await bench.PollFor(3);
+        AssertGivesBack(bench, who);
+
+        bench.Sleep(TimeSpan.FromSeconds(seconds));
+        bench.Client.IsOnline = false;
+        await bench.PollFor(0.5);
+        AssertAfterWaking(bench, hadDynamic: true);
+        Assert.AreEqual($"Stop {who}", bench.Shell.FirstLine.StopName);
+        Assert.AreEqual("Not known", bench.Shell.Performance.Note);
+        Assert.AreEqual("Not known", bench.Shell.FansThermal.Note);
+        Assert.AreEqual(
+            "The service does not answer right now.",
+            bench.Shell.Connection.StaticProfileBlockedReason);
+
+        bench.Client.IsOnline = true;
+        bench.Client.GiveBackByItself();
+        await bench.PollFor(0.5);
+        Assert.AreEqual(
+            $"{who} ended {Display.At(at, bench.Now())}. {Laptop}",
+            bench.Shell.FirstLine.Title);
+        Assert.IsFalse(tones.Contains(StatusTone.Danger), string.Join(", ", tones));
+        Assert.AreEqual(0, told.Count);
+    }
+
+    /// <summary>A fault that was red before the sleep stays red after it.</summary>
+    [DataTestMethod]
+    [DataRow(28800)]
+    [DataRow(5)]
+    public async Task AFaultThatWasRedStaysRedAfterASleep(int seconds)
+    {
+        using Bench bench = await Bench.InDynamicAsync();
+        End(bench, "Dynamic");
+        await bench.PollFor(17);
+        AssertRed(bench, "Dynamic", stopTriesAgain: true);
+        bench.Sleep(TimeSpan.FromSeconds(seconds));
+        bench.Client.IsOnline = false;
+        await bench.PollFor(0.5);
+        Assert.IsTrue(bench.Shell.Connection.IsOnline);
+        Assert.AreEqual(CannotConfirm, bench.Shell.FirstLine.Title);
+        Assert.AreEqual("Fault", bench.Shell.FirstLine.Sign);
+    }
+
     /// <summary>The status that a command brings back counts from when the command was sent.</summary>
     [TestMethod]
     public async Task TheAnswerToACommandFromBeforeTheNightIsOldToo()
@@ -1177,7 +1274,7 @@ public sealed partial class AfterSleepTests
     /// <summary>Somebody who sits there and looks at another program.</summary>
     private sealed class Someone : IUserAttention
     {
-        public bool IsWindowInFront => false;
+        public bool IsWindowInFront { get; set; }
 
         public bool CanSeeMessage => true;
     }

@@ -296,6 +296,76 @@ public sealed class EmergencyNotifierTests
         void Poll() => connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
     });
 
+    /// <summary>
+    /// After a sleep the icon says what the windows say, and not what was on in the evening. It has no
+    /// warning sign then, also when the fans were on their way back.
+    /// </summary>
+    [TestMethod]
+    public void AfterASleepTheIconDoesNotShowWhatWasOnBefore() => WithTheIcon(() =>
+    {
+        foreach ((string what, string before) in new[]
+        {
+            ("Dynamic", "Running"), ("Fixed", "Fixed"), ("way back", "Giving the fans back")
+        })
+        {
+            TimeSpan passed = TimeSpan.Zero;
+            var start = new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero);
+            var client = new FakeRuntimeUiClient(() => start + passed);
+            using var connection = new RuntimeConnection(
+                client,
+                new ImmediateUiDispatcher(),
+                now: () => start + passed,
+                steadyClock: () => passed);
+            using var area = new NotificationAreaService(connection);
+            Poll();
+            if (what == "Fixed")
+            {
+                client.Status = RuntimeUiSampleData.Status(
+                    currentProfile: "Fan/Fixed",
+                    effectiveFanTargetRpm: 3500);
+            }
+            else
+            {
+                client.StartThermalControlAsync("default", CancellationToken.None).GetAwaiter().GetResult();
+                Poll();
+            }
+
+            if (what == "way back")
+            {
+                _ = client.EndWithoutLock(laptopHasTheFans: false, "No answer.");
+            }
+
+            Poll();
+            Assert.AreEqual($"BladeControl \u00B7 {before}", ReadIcon(area, "Text"));
+
+            passed += TimeSpan.FromHours(8);
+            client.IsOnline = false;
+            Poll();
+            Assert.AreEqual(
+                "BladeControl \u00B7 Reading who controls the fans",
+                ReadIcon(area, "Text"),
+                what);
+            Assert.AreSame(Field("_iconIdle"), ((System.Windows.Forms.NotifyIcon)Field("_icon")).Icon, what);
+
+            client.IsOnline = true;
+            Poll();
+            Assert.AreNotEqual(
+                "BladeControl \u00B7 Reading who controls the fans",
+                ReadIcon(area, "Text"),
+                what);
+
+            void Poll()
+            {
+                passed += TimeSpan.FromSeconds(0.5);
+                connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
+            }
+
+            object Field(string name) => typeof(NotificationAreaService)
+                .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(area)!;
+        }
+    });
+
     /// <summary>The menu names the button as the windows do, in the words of its own entries.</summary>
     [TestMethod]
     public void TheMenuNamesWhatAStopEnds() => WithTheIcon(() =>
