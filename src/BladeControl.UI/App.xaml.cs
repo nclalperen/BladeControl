@@ -1,6 +1,4 @@
-using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Interop;
 using System.Windows.Threading;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
@@ -144,14 +142,10 @@ public partial class App : Application
             return false;
         }
 
-        // Windows may refuse the front to a program that nobody has just used. Then the window at
-        // least lies above the others, without the keyboard.
-        if (GetForegroundWindow() != new WindowInteropHelper(window).Handle)
-        {
-            window.Topmost = true;
-            window.Topmost = false;
-        }
-
+        // Windows may refuse the front to a program that nobody has just used, and does not raise a
+        // window that has the keyboard already. In both cases this lays it above the others.
+        window.Topmost = true;
+        window.Topmost = false;
         return true;
     }
 
@@ -255,7 +249,4 @@ public partial class App : Application
         _fullWindow?.CloseExplicitly();
         Shutdown();
     }
-
-    [DllImport("user32.dll")]
-    private static extern nint GetForegroundWindow();
 }

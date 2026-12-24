@@ -94,9 +94,11 @@ public sealed class OneAppProcessTests
     {
         Assert.IsTrue(again.WaitForExit(Patience), $"One more app is open, {when}.");
         Assert.AreEqual(0, again.ExitCode, when);
+        nint keyboard = GetForegroundWindow();
         WaitUntil(
             () => IsWindowVisible(panel) && IsAbove(panel, cover.Handle),
-            $"The panel is not in front, {when}.");
+            $"The panel is not in front, {when}. The keyboard is with " +
+            (keyboard == panel ? "the panel." : keyboard == cover.Handle ? "the test's window." : "another window."));
     }
 
     private Process StartTheApp(params string[] arguments)
@@ -330,6 +332,9 @@ public sealed class OneAppProcessTests
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindowVisible(nint window);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(nint window, out uint process);
