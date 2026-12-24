@@ -198,7 +198,9 @@ internal static partial class Program
                     error.WriteLine("The service applied the change, and then stopped for safety.");
                 }
 
-                error.WriteLine(status!.State is "EmergencyHandoff"
+                bool laptopHasTheFans = status!.State is "EmergencyHandoff" &&
+                    await LaptopHasTheFansAsync(ipc).ConfigureAwait(false);
+                error.WriteLine(laptopHasTheFans
                     ? "The laptop now controls the fans."
                     : "The service cannot confirm who controls the fans.");
                 error.WriteLine($"Reason: {status.EmergencyStatus ?? status.LastFailureReason}");
@@ -325,8 +327,8 @@ internal static partial class Program
     /// </summary>
     /// <remarks>
     /// The same operation the interface issues. The service answering proves nothing about the
-    /// fans: there may have been nothing to stop, or the stop may have failed. The laptop is
-    /// named only after a completed emergency handoff, which verified it, or a fresh read.
+    /// fans: there may have been nothing to stop, the stop may have failed, or other software may
+    /// have taken a fan since. The laptop is named only after a fresh read.
     /// </remarks>
     internal static async Task<int> RunThermalStopAsync(
         IRuntimeIpcClient ipc,
@@ -349,17 +351,7 @@ internal static partial class Program
                 (result.Succeeded ? output : error).WriteLine(result.Message);
             }
 
-            bool confirmed = result?.FinalStatus.State is "EmergencyHandoff";
-            if (!confirmed)
-            {
-                RuntimeIpcResponse read = await ipc.SendAsync(
-                    RuntimeIpcOperation.GetFanState).ConfigureAwait(false);
-                confirmed = read.Succeeded &&
-                    ReadRuntimeData<FanStateDto>(read).Mode is
-                    { Zone1FanMode: "Auto", Zone2FanMode: "Auto" };
-            }
-
-            if (!confirmed)
+            if (!await LaptopHasTheFansAsync(ipc).ConfigureAwait(false))
             {
                 error.WriteLine("The service did not confirm that the laptop controls the fans.");
                 if (result?.FinalStatus.StopWouldHandOver == true)
@@ -386,6 +378,31 @@ internal static partial class Program
             error.WriteLine(
                 $"BladeControl runtime service is unavailable: {exception.Message}");
             return 1;
+        }
+    }
+
+    /// <summary>
+    /// Has the service look at the laptop, and says whether both fans were in Auto just now.
+    /// </summary>
+    /// <remarks>
+    /// Everything but that answer is a no: a refusal, a service that is too busy, or a broken
+    /// connection. None of them may keep the caller from saying the rest.
+    /// </remarks>
+    private static async Task<bool> LaptopHasTheFansAsync(IRuntimeIpcClient ipc)
+    {
+        try
+        {
+            RuntimeIpcResponse read = await ipc.SendAsync(
+                RuntimeIpcOperation.GetFanState).ConfigureAwait(false);
+            return read.Succeeded &&
+                ReadRuntimeData<FanStateDto>(read) is
+                { Mode: { Zone1FanMode: "Auto", Zone2FanMode: "Auto" } };
+        }
+        catch (Exception exception) when (exception is IOException or TimeoutException or
+            OperationCanceledException or UnauthorizedAccessException or
+            JsonException or FormatException)
+        {
+            return false;
         }
     }
 

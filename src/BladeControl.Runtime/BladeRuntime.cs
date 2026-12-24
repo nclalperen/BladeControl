@@ -58,7 +58,10 @@ public sealed record RuntimeStatus(
     /// The state a completed emergency handoff read back last. Null when there was none, and also
     /// when this start of the service only found the lock of an earlier emergency.
     /// </summary>
-    /// <remarks>Reads are refused after a handoff, so this is the only account of it.</remarks>
+    /// <remarks>
+    /// After a handoff only <see cref="BladeRuntime.GetFanState"/> is still answered, so this is
+    /// the only account of the performance state.
+    /// </remarks>
     public ThermalMachineState? StateAfterEmergency { get; init; }
 
     /// <summary>Where a session acts on the CPU. The same in every state.</summary>
@@ -1488,9 +1491,14 @@ public sealed class BladeRuntime : IAsyncDisposable
                 PerformanceChangeJudge.DescribeRefusal(verdict));
     }
 
+    /// <summary>Asks the laptop who has the fans. The only read that an emergency leaves open.</summary>
+    /// <remarks>
+    /// Other software can take a fan at any time after the handover, and nobody looks by then. So
+    /// whoever wants to say that the laptop has the fans has to ask. Nothing is written.
+    /// </remarks>
     public FanControlState GetFanState()
     {
-        EnsureReadOperationAllowed();
+        EnsureReadOperationAllowed(alsoAfterAnEmergency: true);
         WaitForTurn();
         try
         {
@@ -3539,7 +3547,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
     }
 
-    private void EnsureReadOperationAllowed()
+    private void EnsureReadOperationAllowed(bool alsoAfterAnEmergency = false)
     {
         ThrowIfDisposed();
         if (!InitializeHost())
@@ -3547,11 +3555,12 @@ public sealed class BladeRuntime : IAsyncDisposable
             throw new InvalidOperationException(_lastFailure ?? "Runtime host initialization failed.");
         }
 
-        if (State is RuntimeState.Starting or RuntimeState.Stopping or
-            RuntimeState.EmergencyHandoff)
+        RuntimeState state = State;
+        if (state is RuntimeState.Starting or RuntimeState.Stopping ||
+            (state is RuntimeState.EmergencyHandoff && !alsoAfterAnEmergency))
         {
             throw new RuntimeOwnershipException(
-                $"Runtime read rejected during the {State} transition.");
+                $"Runtime read rejected during the {state} transition.");
         }
     }
 
