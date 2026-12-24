@@ -178,12 +178,19 @@ public sealed record PowerNoticeEvent(
 /// An event's number is its place in this log: the first is 1, and the highest number in the log
 /// is always the count. Clients rely on that to notice a service that has restarted, so a number
 /// is only ever given together with the place, and the count only ever read together with the list.
+/// <para>The numbers in the log rise, but some can be missing in between. While Dynamic runs, it
+/// writes hundreds of routine events a minute, and they make room for each other. Every other
+/// event is rare and stays until the rare ones have used up their share of the places. Then one of
+/// the kind that has the most goes, so that one busy kind cannot push out the others.</para>
 /// </remarks>
 public sealed class BoundedRuntimeEventLog
 {
     private readonly object _sync = new();
-    private readonly Queue<RuntimeEvent> _events;
+    private readonly Queue<RuntimeEvent> _routine;
+    private readonly List<RuntimeEvent> _rare = [];
+    private readonly Dictionary<RuntimeEventKind, int> _rareOfKind = [];
     private readonly int _capacity;
+    private readonly int _rareCapacity;
     private long _totalCount;
 
     public BoundedRuntimeEventLog(int capacity = 2048)
@@ -194,7 +201,8 @@ public sealed class BoundedRuntimeEventLog
         }
 
         _capacity = capacity;
-        _events = new Queue<RuntimeEvent>(Math.Min(capacity, 2048));
+        _rareCapacity = capacity / 8;
+        _routine = new Queue<RuntimeEvent>(Math.Min(capacity, 2048));
     }
 
     public int Capacity => _capacity;
@@ -211,12 +219,21 @@ public sealed class BoundedRuntimeEventLog
         lock (_sync)
         {
             RuntimeEvent item = factory(_totalCount + 1);
-            if (_events.Count == _capacity)
+            if (_rareCapacity == 0 || IsRoutine(item.Kind))
             {
-                _events.Dequeue();
+                _routine.Enqueue(item);
+            }
+            else
+            {
+                AddRare(item);
             }
 
-            _events.Enqueue(item);
+            // The rare events never fill the log, so there is a routine one whenever it is too long.
+            if (_routine.Count + _rare.Count > _capacity)
+            {
+                _routine.Dequeue();
+            }
+
             _totalCount++;
             return item;
         }
@@ -227,7 +244,53 @@ public sealed class BoundedRuntimeEventLog
     {
         lock (_sync)
         {
-            return (_totalCount, _events.ToArray());
+            return (_totalCount, InOrder());
         }
+    }
+
+    /// <summary>What Dynamic writes all the time. A kind that is not named here is rare.</summary>
+    private static bool IsRoutine(RuntimeEventKind kind) => kind is
+        RuntimeEventKind.TelemetrySample or
+        RuntimeEventKind.ThermalDecision or
+        RuntimeEventKind.FanTargetChanged or
+        RuntimeEventKind.RazerWatchdogCheck or
+        RuntimeEventKind.ProtocolExchange or
+        RuntimeEventKind.SchedulerOverrun;
+
+    private void AddRare(RuntimeEvent item)
+    {
+        _rare.Add(item);
+        _rareOfKind[item.Kind] = _rareOfKind.GetValueOrDefault(item.Kind) + 1;
+        if (_rare.Count <= _rareCapacity)
+        {
+            return;
+        }
+
+        // The oldest event of any kind that has the most. With two such kinds that is the older of
+        // their events, and so never the one that was just added.
+        int most = _rareOfKind.Values.Max();
+        int index = _rare.FindIndex(candidate => _rareOfKind[candidate.Kind] == most);
+        _rareOfKind[_rare[index].Kind]--;
+        _rare.RemoveAt(index);
+    }
+
+    /// <summary>Both parts as one list. Each is in order already, so nothing is sorted.</summary>
+    private RuntimeEvent[] InOrder()
+    {
+        var events = new RuntimeEvent[_routine.Count + _rare.Count];
+        int next = 0;
+        int rare = 0;
+        foreach (RuntimeEvent routine in _routine)
+        {
+            while (rare < _rare.Count && _rare[rare].Sequence < routine.Sequence)
+            {
+                events[next++] = _rare[rare++];
+            }
+
+            events[next++] = routine;
+        }
+
+        _rare.CopyTo(rare, events, next, _rare.Count - rare);
+        return events;
     }
 }

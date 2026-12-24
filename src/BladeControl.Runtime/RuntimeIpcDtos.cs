@@ -111,6 +111,16 @@ public sealed record ProtocolExchangeDto(
     string? RequestReportHex = null,
     string? ResponseReportHex = null);
 
+/// <summary>The events after the client's place, or the first of them.</summary>
+/// <param name="OldestAvailableSequence">
+/// The oldest event after the client's place, or the newest event when there is none after it. For
+/// a client that begins at 0 it is the oldest event of all.
+/// </param>
+/// <param name="GapDetected">
+/// Events after the client's place are no longer available, and neither is the event at that place.
+/// Numbers can also be missing without this: old events that are rare are kept far longer than the
+/// routine ones around them, and a client that begins gets them first.
+/// </param>
 public sealed record RuntimeEventBatchDto(
     RuntimeStatusDto Status,
     IReadOnlyList<RuntimeEventDto> Events,
@@ -201,12 +211,22 @@ internal static class RuntimeIpcDtoMapper
         long afterSequence,
         int maximumEvents)
     {
-        RuntimeEvent[] retained = status.RecentEvents.OrderBy(item => item.Sequence).ToArray();
-        long oldest = retained.Length == 0 ? 0 : retained[0].Sequence;
-        long latest = retained.Length == 0 ? 0 : retained[^1].Sequence;
-        bool gap = afterSequence > 0 && oldest > afterSequence + 1;
-        RuntimeEventDto[] events = retained
+        IReadOnlyList<RuntimeEvent> retained = status.RecentEvents;
+        long latest = retained.Count == 0 ? 0 : retained[^1].Sequence;
+        long wholeFrom = WholeFrom(retained);
+        RuntimeEvent[] after = retained
             .Where(item => item.Sequence > afterSequence)
+            .ToArray();
+        long oldest = after.Length == 0 ? latest : after[0].Sequence;
+        bool gap = afterSequence > 0 && wholeFrom > afterSequence + 1 &&
+            !retained.Any(item => item.Sequence == afterSequence);
+
+        // Old rare events and the part without missing numbers never share an answer. Otherwise a
+        // client would stand inside that part while its oldest events make room for new ones, and
+        // would be told about a gap although it only began.
+        bool beginsBeforeWhole = oldest < wholeFrom;
+        RuntimeEventDto[] events = after
+            .TakeWhile(item => !beginsBeforeWhole || item.Sequence < wholeFrom)
             .Take(maximumEvents)
             .Select(item => ToDto(item, includeProtocolHex: true))
             .ToArray();
@@ -216,6 +236,23 @@ internal static class RuntimeIpcDtoMapper
             oldest,
             latest,
             gap);
+    }
+
+    /// <summary>The lowest number from which on no event is missing.</summary>
+    private static long WholeFrom(IReadOnlyList<RuntimeEvent> retained)
+    {
+        if (retained.Count == 0)
+        {
+            return 0;
+        }
+
+        int index = retained.Count - 1;
+        while (index > 0 && retained[index - 1].Sequence == retained[index].Sequence - 1)
+        {
+            index--;
+        }
+
+        return retained[index].Sequence;
     }
 
     private static RuntimeStatusDto ToDto(RuntimeStatus status, bool includeEvents) => new(
