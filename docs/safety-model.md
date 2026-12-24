@@ -423,10 +423,15 @@ offers no Stop in `Stopped`.)
    `TwoMissingSensorSamplesCauseOneEmergencyHandoff`,
    `TjunctionTemperatureCausesImmediateEmergencyHandoff`, `AFailedWatchdogReadStillWritesAuto`.)
 2. **The fans come first.** The step that puts the performance state back runs only after both fans
-   were read in Auto.
+   were read in Auto. If that step still finds both in Auto and then has to undo its own write, the
+   undoing carries Auto for both fans, also if other software has taken one of them in that moment.
    (Dynamic: `AutoRecoveryFailurePreventsAllFurtherWrites`. Fixed:
    `FailedStandaloneAutoShutdownIsTriedOnceMoreDuringDispose`. Firmware:
-   `FirmwareThatFailsForASingleFanCanBeChosenAgain`.)
+   `FirmwareThatFailsForASingleFanCanBeChosenAgain`. The undoing:
+   `TheUndoingOfAFailedChangeNeverTakesAFan`, `AnEndNeverPutsAFanIntoManual`,
+   `AnEmergencyLeavesTheFansWithTheLaptop`, `FirmwareNeverPutsAFanIntoManual`,
+   `AnEndByHeatNeverPutsAFanIntoManual`, and with nothing running
+   `AChangeWithNothingRunningNeverPutsAFanIntoManual`.)
 3. **Completed means confirmed.** A handover is reported as completed only after both fans were read
    in Auto. It may be reported as failed although they are in Auto.
    (Dynamic: `FailedAutoHandoffEndsInFaulted`, `StoppingDynamicWithAFailingHandoverEndsFaulted`.
@@ -511,8 +516,8 @@ Levels that BladeControl cannot write are not kept; the event list says so. Rest
 left out, and the laptop may then stay in another mode, for example Balanced. After a handover that
 was not confirmed the fans may stay at their last speed, and BladeControl may not notice what other
 software does with them. A new try may then write over what that software has set, both the fan mode
-and the performance mode. After a crash the fans may stay in Manual until the service starts again and
-tries.
+and the performance mode. So may the undoing in rule 2. After a crash the fans may stay in Manual until
+the service starts again and tries.
 
 ### Emergency handoff is success, not failure
 
