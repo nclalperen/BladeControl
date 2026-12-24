@@ -436,10 +436,12 @@ offers no Stop in `Stopped`.)
    app does not offer Firmware, and the service refuses it.)
 5. **A new Stop is a new try.** After a handover of Fixed or Dynamic that was not confirmed, each new
    Stop tries once more, and so does an orderly end of the service, once in all. If a Stop of Fixed got
-   Auto confirmed and only restoring the performance state failed, a new Stop writes nothing. After a
-   pause ended Dynamic or Fixed, a new Stop goes on trying until the last answer of the laptop is both
-   fans in Auto and both zones in one mode. That also covers a performance state that was put back in
-   one zone only.
+   Auto confirmed and only restoring the performance state failed, a new Stop writes nothing. A Stop of
+   a session that has nothing to hand over keeps the reason that the status already gives, and does not
+   report a failed handover.
+   After a pause ended Dynamic or Fixed, a new Stop goes on trying until the last answer of the laptop
+   is both fans in Auto and both zones in one mode. That also covers a performance state that was put
+   back in one zone only.
    After a pause BladeControl also repeats that Stop by itself, every 2 seconds, until the laptop has
    the fans or until 15 seconds after the ending or the last pause, whichever is later. Tries that
    have run out do not begin again after a later pause. Such a try puts back what a Stop puts back, so
@@ -448,14 +450,17 @@ offers no Stop in `Stopped`.)
    Dynamic or Fixed again. See *A pause of the laptop does not lock*.
    (`EachNewStopTriesAFailedHandoverOnceMore`, `AStopTriesAgainAfterADynamicThatFailedToStart`,
    `TheEndOfTheServiceTriesOnceInAll`, `AFailedRestoreAfterAConfirmedHandoverIsNotTriedAgain`,
+   `AStopAfterAStartThatGaveTheFansBackKeepsTheReason`,
    `WithoutAnAnswerAfterAPauseEveryStopTriesAgain`, `AModeThatWasPutBackHalfwayIsRepairedByStop`,
    `EveryStopTriesAgainUntilTheLaptopHasTheFans`)
 6. **Neither Dynamic nor Fixed fights for the fans.** If the regular check, or the read before a fan
    write of the control loop, finds both fans in Auto, in one known performance mode, the session ends
-   without a handover, and a later Stop writes nothing. Only a new speed that the user chooses takes
+   without a handover, and a later Stop writes nothing. The status goes on naming the real reason, and
+   the Stop says that nothing was handed over. Only a new speed that the user chooses takes
    them again, if it comes before the loop has noticed: see *A new fan target is verified*.
    (`ExternalManualToAutoChangeStopsWithoutFightingController`,
    `AStopWritesNothingOnceOtherSoftwareHasTakenTheFans`,
+   `AStopAfterOtherSoftwareTookTheFansKeepsTheReason`,
    `FansThatOtherSoftwareTookAreAFaultUntilTheServiceStartsAnew`)
 7. **A Stop does not open the lock.** That also holds for a Stop that works after an emergency. A Fixed
    speed that was asked for earlier and had to wait for its turn is refused as well, and nothing is

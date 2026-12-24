@@ -1082,7 +1082,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                 _sessionPerformanceMode = null;
                 _currentTarget = null;
 
-                if (!result.Succeeded)
+                if (!result.Succeeded && !result.NothingToHandOver)
                 {
                     _lastFailure = result.Message;
                 }

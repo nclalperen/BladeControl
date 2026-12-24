@@ -35,7 +35,14 @@ public sealed record ThermalSessionResult(
     ThermalMachineState? OriginalState,
     ThermalMachineState? FinalState,
     IReadOnlyList<ThermalDecision> Decisions,
-    IReadOnlyList<ThermalTraceEntry> Trace);
+    IReadOnlyList<ThermalTraceEntry> Trace)
+{
+    /// <summary>
+    /// True when this stop had nothing to do: both fans had been read in Auto before it, and no
+    /// earlier handover is open. Whatever ended the session is still the reason then.
+    /// </summary>
+    public bool NothingToHandOver { get; init; }
+}
 
 /// <summary>What kind of thing went wrong, so that nobody has to read it out of a text.</summary>
 public enum ThermalTroubleKind
@@ -102,6 +109,12 @@ public sealed class ThermalRuntimeController
     /// or when the read before it no longer showed what the handover had confirmed.
     /// </summary>
     private bool _confirmationTakenBack;
+
+    /// <summary>
+    /// True when both fans were read in Auto at the end: something else had taken them, or a start
+    /// that failed gave them back.
+    /// </summary>
+    private bool _endedWithFansInAuto;
 
     /// <summary>True when taking the fans failed, and its answer says that nothing was written.</summary>
     private bool _entryWroteNothing;
@@ -532,6 +545,7 @@ public sealed class ThermalRuntimeController
                 : ThermalControllerStateKind.Stopped;
             _autoAttempted = entry.AutoRecoveryAttempted;
             HandoverUnconfirmed = entry.AnyWriteAttempted && entry.FinalState?.IsAuto != true;
+            _endedWithFansInAuto = entry.FinalState?.IsAuto == true;
             // The recovery counts for itself: it also writes when the plan had nothing to write.
             _entryWroteNothing = !entry.AnyWriteAttempted && !entry.AutoRecoveryAttempted;
             Found(ThermalTroubleKind.LaptopAnswer, entry.Message, entry.FinalState);
@@ -690,7 +704,8 @@ public sealed class ThermalRuntimeController
     public ThermalSessionResult Stop(bool handOverAgain = false)
     {
         bool holdsFans = State == ThermalControllerStateKind.Manual;
-        if (WouldHandOver(handOverAgain))
+        bool handsOver = WouldHandOver(handOverAgain);
+        if (handsOver)
         {
             _autoAttempted = false;
             _restoreAttempted &= !TriesUntilTheLaptopHasTheFans;
@@ -710,6 +725,8 @@ public sealed class ThermalRuntimeController
             State = ThermalControllerStateKind.Stopped;
         }
 
+        bool nothingToHandOver = !handsOver && !HandoverUnconfirmed &&
+            (_endedWithFansInAuto || FinalState?.IsAuto == true);
         return new ThermalSessionResult(
             State,
             restored,
@@ -721,11 +738,17 @@ public sealed class ThermalRuntimeController
                     : FinalState?.IsAuto == true
                         ? "Thermal session stopped in Auto, but performance restoration was " +
                             "incomplete."
-                        : "FAN AUTO RESTORATION FAILED",
+                        : nothingToHandOver
+                            ? "Nothing was handed over, because BladeControl had already found " +
+                                "both fans in Auto."
+                            : "FAN AUTO RESTORATION FAILED",
             OriginalState,
             FinalState,
             _decisions.ToArray(),
-            _trace.ToArray());
+            _trace.ToArray())
+        {
+            NothingToHandOver = nothingToHandOver
+        };
     }
 
     public void EmergencyHandoff(string reason)
@@ -739,6 +762,10 @@ public sealed class ThermalRuntimeController
         EmergencyAutoAndRestore(reason);
     }
 
+    /// <summary>
+    /// Ends the session without a write, because both fans were read in Auto and so are not ours
+    /// any more.
+    /// </summary>
     public void AbandonAfterOwnershipLoss(string reason)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
@@ -748,6 +775,7 @@ public sealed class ThermalRuntimeController
         }
 
         _engine.MarkEmergencyStopped();
+        _endedWithFansInAuto = true;
         State = ThermalControllerStateKind.EmergencyStopped;
         AddTrace(new ThermalTraceEntry(
             ThermalTraceKind.State,
