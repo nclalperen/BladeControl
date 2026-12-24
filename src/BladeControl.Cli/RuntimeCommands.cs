@@ -204,15 +204,15 @@ internal static partial class Program
                     ? "The laptop now controls the fans."
                     : "The service cannot confirm who controls the fans.");
                 error.WriteLine($"Reason: {status.EmergencyStatus ?? status.LastFailureReason}");
-
-                // A fault without an emergency is not a lock, and a Stop that tries again can
-                // end it.
-                bool stopHelps = status.State is "Faulted" &&
-                    string.IsNullOrWhiteSpace(status.EmergencyStatus) &&
-                    status.StopWouldHandOver;
-                error.WriteLine(stopHelps
-                    ? "Stop tries again to give the laptop the fans: runtime stop-thermal"
-                    : "Restart Windows. Choose Restart, not Shut down.");
+                if (laptopHasTheFans)
+                {
+                    // Only the lock is left.
+                    error.WriteLine(RestartWindows);
+                }
+                else
+                {
+                    NameWhatHelps(status, afterAStop: false, error);
+                }
             }
 
             // After a pause of the laptop either of them can end without a lock.
@@ -354,19 +354,7 @@ internal static partial class Program
             if (!await LaptopHasTheFansAsync(ipc).ConfigureAwait(false))
             {
                 error.WriteLine("The service did not confirm that the laptop controls the fans.");
-                if (result?.FinalStatus.StopWouldHandOver == true)
-                {
-                    // Also after an emergency: its lock stays until Windows restarts, but the laptop
-                    // may get its fans back now.
-                    error.WriteLine("Try again: runtime stop-thermal");
-                    error.WriteLine(
-                        "If that does not help, restart Windows. Choose Restart, not Shut down.");
-                }
-                else
-                {
-                    error.WriteLine("Restart Windows. Choose Restart, not Shut down.");
-                }
-
+                NameWhatHelps(result?.FinalStatus, afterAStop: true, error);
                 return 1;
             }
 
@@ -378,6 +366,58 @@ internal static partial class Program
             error.WriteLine(
                 $"BladeControl runtime service is unavailable: {exception.Message}");
             return 1;
+        }
+    }
+
+    private const string RestartWindows = "Restart Windows. Choose Restart, not Shut down.";
+
+    /// <summary>
+    /// Names what can help when it is not known that the laptop has the fans. One place for every
+    /// command, so that they cannot differ.
+    /// </summary>
+    /// <param name="status">What the service said last, or null if it said nothing.</param>
+    /// <param name="afterAStop">Whether the command has just sent a Stop itself.</param>
+    private static void NameWhatHelps(RuntimeStatusDto? status, bool afterAStop, TextWriter error)
+    {
+        const string OrRestartWindows =
+            "If that does not help, restart Windows. Choose Restart, not Shut down.";
+        bool emergency = status?.State is "EmergencyHandoff" ||
+            !string.IsNullOrWhiteSpace(status?.EmergencyStatus);
+        if (status is { StopWouldHandOver: true })
+        {
+            error.WriteLine(afterAStop
+                ? "Try again: runtime stop-thermal"
+                : "Stop tries again to give the laptop the fans: runtime stop-thermal");
+            if (emergency)
+            {
+                // The laptop may get its fans back now, but the lock stays.
+                error.WriteLine(
+                    "Fan control stays locked until you restart Windows. " +
+                    "Choose Restart, not Shut down.");
+            }
+            else if (afterAStop)
+            {
+                error.WriteLine(OrRestartWindows);
+            }
+
+            return;
+        }
+
+        if (!emergency && status?.State is "Stopped")
+        {
+            // Nothing is locked, so the app can give even a single fan back to the laptop.
+            error.WriteLine(
+                "Choose Firmware in the BladeControl app. It asks the laptop to take both fans.");
+            error.WriteLine(OrRestartWindows);
+            return;
+        }
+
+        error.WriteLine(RestartWindows);
+        if (!emergency && status?.State is "Faulted")
+        {
+            // Without an emergency nothing is saved, so a new start of the service is open.
+            error.WriteLine(
+                "Restarting only the Windows service \"BladeControl Runtime\" can be enough.");
         }
     }
 
