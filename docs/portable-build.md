@@ -90,9 +90,9 @@ next to the executables.
 
 ## PawnIO
 
-BladeControl does not bundle PawnIO. Without it, Firmware, Fixed and the performance modes work, but
-Dynamic does not start, because it needs the processor's temperature that PawnIO makes readable.
-**Fixed does not watch temperature**, with or without PawnIO.
+BladeControl does not bundle PawnIO. Without it, Firmware and the performance modes work, but
+Dynamic and Fixed do not start, because both need the processor's temperature that PawnIO makes
+readable.
 
 Get the normal, signed edition from <https://pawnio.eu>. The runtime looks for PawnIO only when it
 starts, so start the runtime again after you install it. See

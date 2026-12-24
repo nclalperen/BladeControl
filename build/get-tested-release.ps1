@@ -101,7 +101,7 @@ Windows will warn about an unknown publisher. Verify your download against
 ``SHA256SUMS.txt`` before installing.
 
 ### PawnIO is not bundled
-Fan and performance control work without it; closed-loop thermal control needs it.
+Firmware and the performance modes work without it; Dynamic and Fixed need it.
 See [THIRD-PARTY-NOTICES.md]($files/THIRD-PARTY-NOTICES.md) for why it is not redistributed.
 "@
 Set-Content -LiteralPath (Join-Path $Folder 'text.md') -Value $text

@@ -149,8 +149,10 @@ start.
   noticed. While Dynamic is not running, nothing watches for such changes, and the app can keep
   showing the old mode.
 - A cycle that writes a fan target takes about 125 ms longer than the 500 ms period. A new critical
-  temperature is acted on within about 1.1–1.25 seconds in the worst case. Documented rather than
-  fixed.
+  temperature for which one reading is enough is normally acted on within about 1.1–1.25 seconds.
+  That is worked out from measurements in earlier sessions, and it can take longer: on the validated
+  laptop one reading alone took up to 0.77 seconds, and once two readings were 1.4 seconds apart.
+  Documented rather than fixed.
 - After an emergency, fan control and performance changes stay locked until the service starts anew.
   The app tells you to restart Windows.
 - Actual fan speed is not available on this laptop. The app shows targets, and says so.

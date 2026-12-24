@@ -86,13 +86,13 @@
     -->
     <SetProperty Id="WIXUI_EXITDIALOGOPTIONALTEXT"
                  Action="SetPawnIoPresentMessage"
-                 Value="PawnIO was detected. Closed-loop thermal control becomes available once the runtime verifies its signature. Open Diagnostics in BladeControl for the full provenance report."
+                 Value="PawnIO was detected. Dynamic and Fixed become available once the runtime verifies its signature. Open Diagnostics in BladeControl for the full provenance report."
                  After="AppSearch"
                  Sequence="ui"
                  Condition="PAWNIOSERVICE" />
     <SetProperty Id="WIXUI_EXITDIALOGOPTIONALTEXT"
                  Action="SetPawnIoAbsentMessage"
-                 Value="PawnIO was not detected. Fan and performance control work normally; closed-loop thermal control stays unavailable, as it needs an authoritative CPU temperature. BladeControl does not bundle PawnIO - see THIRD-PARTY-NOTICES.md in the install folder."
+                 Value="PawnIO was not detected. Firmware and the performance modes work normally; Dynamic and Fixed stay unavailable, as they need an authoritative CPU temperature. BladeControl does not bundle PawnIO - see THIRD-PARTY-NOTICES.md in the install folder."
                  After="AppSearch"
                  Sequence="ui"
                  Condition="NOT PAWNIOSERVICE" />

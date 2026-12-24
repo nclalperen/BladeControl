@@ -128,7 +128,7 @@ This step needs the real controller; nothing can stand in for it.
 
 - [ ] Fixed mode: dragging sliders produces **no** audible fan change until Apply.
 - [ ] Apply changes fan speed once, audibly.
-- [ ] Dynamic Start is refused with a clear reason when PawnIO is absent.
+- [ ] Without PawnIO neither Dynamic nor Fixed can be started, and the panel says why.
 - [ ] With PawnIO present and verified, Dynamic Start enters Manual and tracks the curve.
 - [ ] Runtime state reads **Running**; telemetry stays live.
 
