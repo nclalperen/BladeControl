@@ -79,7 +79,7 @@ gives up on the events or the stop, it says that Dynamic may still be running. C
 stop even if the request for events that is under way fails. If the session has ended meanwhile
 and more events are open than one answer holds, the client fetches them before it ends, within the
 same five seconds. It does not when the retained log has a gap or the service has restarted.
-Retention gaps (when `GapDetected` says so, as described at the top),
+Retention gaps,
 cursor resets, session transitions, timeouts, and disconnects are reported explicitly;
 the client does not accumulate an unbounded event history.
 
