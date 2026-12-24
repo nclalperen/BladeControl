@@ -902,14 +902,143 @@ public abstract class OutsideChangeCases
     }
 
     /// <summary>
-    /// A start whose first read after its writes, call 17 for Fixed and 25 for Dynamic, already
-    /// finds what something else has just changed.
+    /// A whole change right after the driver has named the limits (0) and just before each call to
+    /// the laptop that a start makes. Whatever becomes of the start, nothing locks, except at the
+    /// calls named here, and nothing is a fault.
     /// </summary>
-    private Rig StartWithAChange(RazerPerformanceMode mode, Action<Rig> change)
+    /// <param name="stillLock">
+    /// Where the change goes to higher limits after the driver has named the low ones, and before
+    /// the first read of the mode or the level. No read ever shows the old one, so for BladeControl
+    /// the change came before the start.
+    /// </param>
+    [DataTestMethod]
+    [DataRow("down", "")]
+    [DataRow("up", "0 1 2 3")]
+    [DataRow("a level", "0 1 2 3 4 5 6")]
+    public async Task NoCallOfAStartLetsAChangeLock(string change, string stillLock)
+    {
+        List<int> locks = [];
+        List<string> others = [];
+        for (int call = 0; call <= CallsOfAStart; call++)
+        {
+            RazerPerformanceMode before = change switch
+            {
+                "down" => Balanced,
+                "up" => Silent,
+                _ => Custom
+            };
+            await using Rig rig = new(Kind, before) { Gpu = change == "down" ? 78 : 72 };
+            Assert.IsTrue(rig.Runtime.InitializeHost());
+            if (call == 0)
+            {
+                rig.InLook[1] = Change;
+            }
+            else
+            {
+                rig.AtCall(call, Change);
+            }
+
+            string? refusal = rig.TryToStart();
+            bool started = rig.State == RuntimeState.Running;
+            bool isInTheNewState = change switch
+            {
+                "down" => rig.IsIn(Silent),
+                "up" => rig.IsIn(Balanced),
+                _ => rig.Transport.GpuLevel == RazerGpuPerformanceLevel.High
+            };
+            if (isInTheNewState)
+            {
+                rig.Gpu = 78;
+            }
+
+            await rig.RunFor(12);
+
+            if (rig.Lock.Saved.Count > 0)
+            {
+                locks.Add(call);
+            }
+            else if (rig.Runtime.State is RuntimeState.Faulted or RuntimeState.EmergencyHandoff ||
+                (started && isInTheNewState && rig.EndedBecause != "OutsideChange"))
+            {
+                others.Add($"{call}: {refusal} {rig.Describe()}");
+            }
+
+            void Change()
+            {
+                switch (change)
+                {
+                    case "down":
+                        rig.ChangeOutside(Silent);
+                        break;
+                    case "up":
+                        rig.ChangeOutside(Balanced);
+                        break;
+                    default:
+                        rig.Transport.GpuLevel = RazerGpuPerformanceLevel.High;
+                        break;
+                }
+            }
+        }
+
+        Assert.AreEqual(
+            $"Locks at: {stillLock}. Other trouble: ",
+            $"Locks at: {string.Join(" ", locks)}. Other trouble: {string.Join(" | ", others)}");
+    }
+
+    /// <summary>The start itself shows the change here, and real heat locks all the same.</summary>
+    [DataTestMethod]
+    [DataRow("GPU at 89 C")]
+    [DataRow("CPU at 100 C")]
+    [DataRow("CPU at 96 C three times")]
+    public async Task RealHeatAfterAStartThatShowsAChangeLocks(string heat)
+    {
+        await using Rig rig = Kind.IsFixed
+            ? StartWithAChange(Balanced, laptop => laptop.ChangeOutside(Silent), call: 5)
+            : StartWithAChange(Silent, laptop => laptop.ChangeOutside(Balanced), call: 5);
+        switch (heat)
+        {
+            case "GPU at 89 C":
+                rig.Gpu = 89;
+                break;
+            case "CPU at 100 C":
+                rig.Cpu = 100;
+                break;
+            default:
+                rig.Cpu = 96;
+                break;
+        }
+
+        await rig.RunFor(2);
+
+        rig.AssertLocked();
+    }
+
+    [TestMethod]
+    public async Task AnOrdinaryStartMakesNoOtherCalls()
+    {
+        await using Rig rig = new(Kind, Balanced);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        int before = rig.Transport.Requests.Count;
+
+        rig.Start();
+
+        Assert.AreEqual(CallsOfAStart, rig.Transport.Requests.Count - before);
+    }
+
+    private int CallsOfAStart => Kind.IsFixed ? 22 : 30;
+
+    /// <summary>
+    /// A start into which something else changes the laptop just before one call. If no other is
+    /// named, that is its first read after its writes: call 17 for Fixed and 25 for Dynamic.
+    /// </summary>
+    private protected Rig StartWithAChange(
+        RazerPerformanceMode mode,
+        Action<Rig> change,
+        int? call = null)
     {
         Rig rig = new(Kind, mode);
         Assert.IsTrue(rig.Runtime.InitializeHost());
-        rig.AtCall(Kind.IsFixed ? 17 : 25, () => change(rig));
+        rig.AtCall(call ?? (Kind.IsFixed ? 17 : 25), () => change(rig));
         rig.Start();
         Assert.AreEqual(RuntimeState.Running, rig.State, rig.Describe());
         return rig;
@@ -1131,6 +1260,29 @@ public abstract class OutsideChangeCases
         }
 
         internal void Start() => Kind.Start(Runtime);
+
+        /// <summary>Starts it where that may be refused, and says why it was.</summary>
+        internal string? TryToStart()
+        {
+            try
+            {
+                if (!Kind.IsFixed)
+                {
+                    Runtime.StartThermalControl();
+                    return null;
+                }
+
+                FanControlApplyResult result = Runtime.ApplyFanProfile(SessionKind.Fixed2000);
+                return result.Succeeded ? null : result.Verification.Message;
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                return exception.Message;
+            }
+        }
+
+        internal bool IsIn(RazerPerformanceMode mode) =>
+            Transport.Zone1Mode == mode && Transport.Zone2Mode == mode;
 
         internal static async Task<Rig> RunningFor(
             SessionKind kind,
@@ -1472,5 +1624,42 @@ public sealed class FixedOutsideChangeTests : OutsideChangeCases
         Assert.AreEqual(RuntimeState.Stopped, rig.Runtime.State, rig.Describe());
         rig.AssertNothingSaved();
         await rig.AssertItStartsAgain();
+    }
+
+    /// <summary>
+    /// The change falls between the read that allows Fixed and the one before its writes. Once the
+    /// limits are confirmed and the GPU was read below them, it is over.
+    /// </summary>
+    [TestMethod]
+    public async Task HeatLongAfterAStartThatShowsAChangeLocks()
+    {
+        await using Rig rig = StartWithAChange(
+            Balanced,
+            laptop => laptop.ChangeOutside(Silent),
+            call: 5);
+        rig.Gpu = 70;
+        await rig.RunFor(12);
+        Assert.AreEqual(RuntimeState.Running, rig.State, rig.Describe());
+        rig.Gpu = 78;
+
+        await rig.RunFor(2);
+
+        rig.AssertLocked("GPU core temperature held");
+    }
+
+    /// <summary>Its writes began in the new mode, so that is what a Stop puts back.</summary>
+    [TestMethod]
+    public async Task AStopAfterAStartThatShowsAChangeKeepsIt()
+    {
+        await using Rig rig = StartWithAChange(
+            Balanced,
+            laptop => laptop.ChangeOutside(Silent),
+            call: 5);
+        await rig.RunFor(2);
+
+        Assert.IsTrue((await rig.Runtime.StopThermalControlAsync())!.Succeeded);
+
+        Assert.IsTrue(rig.IsIn(Silent));
+        rig.AssertNothingSaved();
     }
 }
