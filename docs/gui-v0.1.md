@@ -77,7 +77,15 @@ The UI is usable when Runtime Core is absent:
   reserved for an explicit Diagnostics refresh. The UI never acquires sensors itself.
 - A transport failure changes the UI to Offline, disables state-changing actions, and
   retains last-known values only with stale/offline presentation. Telemetry more than
-  three seconds old is marked stale.
+  three seconds old is marked stale. A status counts from when it was asked for, not from when it
+  arrived.
+- **After a pause of the app itself, such as a sleep, nothing old counts as new, and nothing is called
+  lost at once.** The UI notices by a clock that nobody can set that it did not run for more than three
+  seconds. The service then has ten seconds to answer. Until its first new answer a failed question is
+  asked again after half a second instead of moving the connection offline. When the last status is too old to
+  count, the first line, the header and the fan tile say meanwhile that the fans are being read, without yellow;
+  an emergency or a fault keeps its words. After the ten seconds it is as at any other time: offline,
+  or not known. With a service that sends no `FixedProtection` none of this applies.
 - Until the service has answered for the first time, and for at most 90 seconds, it counts as starting: every
   text says so, and none says offline.
 - Offline mode performs one conservative read-only reconnect probe every five seconds.
@@ -177,10 +185,17 @@ visible rather than being hidden.
   laptop takes over if it gets hotter.
 - **Fan control "normally" locks when the laptop takes over.** The exceptions are a pause and a change of the
   mode or a level outside BladeControl (see [safety-model.md](safety-model.md)).
-- **When Fixed ended by itself, the first line says when and why,** and what to do, until the next
-  Dynamic, Fixed or Firmware that worked: too hot again and again, an interruption such as a sleep, or a
-  change of the mode or a level outside BladeControl. It does so only once the fans were read in
-  Auto. For any other reason it points to the event list.
+- **When Dynamic or Fixed ended by itself without a lock, the first line says when and why,** and what
+  to do, until the next Dynamic, Fixed or Firmware that worked: an interruption such as a sleep, a
+  change of the mode or a level outside BladeControl, or for Fixed too hot again and again. It does so
+  only once the fans were read in Auto. For any other reason it points to the event list. The time is
+  when the service noticed it, which after a sleep is about when the laptop woke. No text says that the
+  laptop slept: a very busy moment looks the same to the service.
+- **While the service still gives the fans back by itself, that is no fault yet.** After an
+  interruption it tries for about 15 seconds. As long as it certainly does, the first line, the header
+  and the fan tile are yellow and say so, the choices wait, and there is no "What to do", no message of Windows and
+  nothing spoken by itself. Stop stays. If the laptop has not confirmed it after that, the fault comes with everything that belongs
+  to it. After a changed clock, a change from outside or a press that was cut, it is a fault at once.
 - **A protection that nobody confirms is not promised.** When the service falls silent or is lost while
   a Fixed was on, the first line says that it is not known if anything watches the temperature. In a
   fault, and after a change of the fans that failed, nobody watches, and it says that. It says nothing
@@ -235,12 +250,16 @@ visible rather than being hidden.
   a newer message in between ends the link. After a change that changed nothing, a later end of Dynamic is not put down to it.
 - **Dynamic can also end without a lock.** Such an end is put down to a change only while the change's
   message stands. If the laptop has just been paused, by a sleep for example,
-  or the mode or a level was changed outside BladeControl, the service ends Dynamic and locks nothing. If the laptop has the fans, the message of the change
-  says "Silent was applied, but Dynamic ended.", that nothing is locked, that Dynamic can be started
-  again, and that Diagnostics has the reason in its event list. The advice to start it goes once it
-  starts. If it is not confirmed that the laptop has the fans, that is a fault that Stop can end. When
-  a change failed and Dynamic ended without a lock, its message says "Dynamic ended." too. A Stop
-  pressed in either window is never put down to a change.
+  or the mode or a level was changed outside BladeControl, the service ends Dynamic and locks nothing. After
+  a pause the message of the change says "Silent was applied, but Dynamic ended." and then why, in the
+  words of the first line. The advice to start Dynamic again comes once the laptop has the fans, and
+  goes once Dynamic or Fixed is on. After a change from outside the message goes without an error: the change here did
+  not end Dynamic, and the first line says what did. If it is still not confirmed that the laptop has the fans when the
+  service stops trying, that is a fault that Stop can end. When a change failed and Dynamic ended
+  without a lock, its message says "Dynamic ended." too, but not after a change from outside. A Stop
+  is never put down to a change, whether pressed in either window or sent by the command line. A service that does not say
+  why Dynamic ended gets the older words: that nothing is locked, that Dynamic can be started again,
+  and that Diagnostics has the reason in its event list.
 - **A start that ends at once is an error, not a success.** While "Dynamic was started." stands, and for
   an end with a lock within 20 seconds of the start, an end makes it "Dynamic was started, but ended again.", with the same words after it as for a change
   of the mode. If the mode was changed since the start, the end is put down to that change.

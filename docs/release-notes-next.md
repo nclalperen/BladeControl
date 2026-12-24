@@ -114,8 +114,9 @@ To be safe, change the mode in BladeControl, or stop Dynamic first.
 
 **After a sleep Dynamic may be off.** If the sleep cut a temperature reading or a command in two,
 Dynamic ends and nothing is locked. Start it again. If the laptop does not answer right after waking,
-the fans may stay at their last speed, and BladeControl does not react to heat until a Stop has worked;
-the app then shows a fault and says to press Stop Dynamic. Too much heat still locks. None of this was
+the fans may stay at their last speed, and BladeControl does not react to heat until a Stop has worked.
+BladeControl tries again by itself for about 15 seconds, and the app says that it is giving the fans
+back; after that it shows a fault and says to press Stop Dynamic. Too much heat still locks. None of this was
 tried across a real sleep.
 
 **Fixed does not watch temperature.** The app says so for as long as Fixed is on.
@@ -203,8 +204,8 @@ start.
 - After an emergency, fan control and performance changes stay locked until Windows restarts, also
   when the service starts anew. The app tells you to restart Windows.
 - While Dynamic runs on a warm laptop, the modes and Apply are locked, with the reason beside them.
-- After a sleep Dynamic may be off. The event list in Diagnostics then says that BladeControl was
-  interrupted. The list also says what Windows told the service about sleep and the screen; nothing acts
+- After a sleep Dynamic may be off. The app then says when it ended, and that BladeControl was
+  interrupted. The event list in Diagnostics also says what Windows told the service about sleep and the screen; nothing acts
   on that.
 - If other software gives both fans back to the laptop while Dynamic runs, Dynamic ends, and fan control
   stays locked until the service starts anew, which restarting Windows does.
