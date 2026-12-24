@@ -213,6 +213,43 @@ public sealed class ThermalIpcCommandTests
         StringAssert.Contains(rendered, "no current hardware read was made");
     }
 
+    [DataTestMethod]
+    [DataRow(
+        true,
+        "Not confirmed (the stop request got no usable answer)",
+        DisplayName = "after Ctrl+C")]
+    [DataRow(
+        false,
+        "Not reported (this client did not request stop)",
+        DisplayName = "without Ctrl+C")]
+    public async Task TheSummarySaysWhetherAStopWasRequested(bool ctrlC, string expected)
+    {
+        var ipc = new FakeIpcClient((operation, _) =>
+            operation == RuntimeIpcOperation.StartThermalControl
+                ? Success(Status("Running"))
+                : throw new IOException("pipe disconnected"));
+        using var cancellation = new CancellationTokenSource();
+        if (ctrlC)
+        {
+            cancellation.Cancel();
+        }
+
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        int exitCode = await Program.RunThermalIpcClientAsync(
+            verbose: false,
+            ipc,
+            cancellation.Token,
+            output,
+            error);
+
+        Assert.AreEqual(1, exitCode);
+        string summary = output.ToString();
+        StringAssert.Contains(summary, $"Safe Auto handoff                {expected}");
+        StringAssert.Contains(summary, $"Original performance restoration {expected}");
+    }
+
     [TestMethod]
     public void StoppedRuntimeStatusLabelsDiagnosticValuesAsHistorical()
     {

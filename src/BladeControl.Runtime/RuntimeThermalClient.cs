@@ -156,8 +156,10 @@ public sealed class RuntimeThermalClient
                     requestToken: CancellationToken.None,
                     pauseToken: cancellationToken).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            catch (Exception exception) when (
+                IsCommunicationFailure(exception) && cancellationToken.IsCancellationRequested)
             {
+                // However this request ended, Ctrl+C asks for the Stop, and none was sent yet.
                 return await StopExactlyOnceAsync().ConfigureAwait(false);
             }
             catch (Exception exception) when (IsCommunicationFailure(exception))
@@ -170,6 +172,11 @@ public sealed class RuntimeThermalClient
                     $"Lost contact with Runtime Core: {WhyNoAnswer(exception)}" +
                     Environment.NewLine + DynamicMayStillRun,
                     status);
+            }
+
+            if (!response.Succeeded && cancellationToken.IsCancellationRequested)
+            {
+                return await StopExactlyOnceAsync().ConfigureAwait(false);
             }
 
             if (!response.Succeeded)
@@ -228,6 +235,17 @@ public sealed class RuntimeThermalClient
 
             if (!status.State.Equals(nameof(RuntimeState.Running), StringComparison.Ordinal))
             {
+                if (!batch.GapDetected && status.SessionId == targetSessionId)
+                {
+                    await FetchOpenEventsAsync(
+                        targetSessionId,
+                        afterSequence,
+                        batch.LatestAvailableSequence,
+                        targetSessionStopped,
+                        eventReceived,
+                        batchReceived).ConfigureAwait(false);
+                }
+
                 return TerminalResult(status, startRequested: true);
             }
 
@@ -307,6 +325,71 @@ public sealed class RuntimeThermalClient
                 targetSessionStopped,
                 eventReceived,
                 batchReceived).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Fetches the events of an ended session that did not fit into the answer that said so.
+    /// </summary>
+    /// <param name="lastSequence">The last event the service had then. Later ones do not count.</param>
+    /// <remarks>
+    /// How the session ended is known already, so nothing here changes the result. It gives up
+    /// after the time for the last events, at every error, and when events are missing or belong
+    /// to something else.
+    /// </remarks>
+    private async Task FetchOpenEventsAsync(
+        Guid? targetSessionId,
+        long afterSequence,
+        long lastSequence,
+        bool targetSessionStopped,
+        Action<RuntimeEventDto>? eventReceived,
+        Action<RuntimeEventBatchDto>? batchReceived)
+    {
+        using var timeout = new CancellationTokenSource(_finalEventDrainTimeout);
+        while (afterSequence < lastSequence)
+        {
+            RuntimeEventBatchDto batch;
+            try
+            {
+                RuntimeIpcResponse response = await SendOnceConnectedAsync(
+                    RuntimeIpcOperation.GetRuntimeEvents,
+                    new GetRuntimeEventsRequest(afterSequence),
+                    limit: null,
+                    requestToken: timeout.Token,
+                    pauseToken: timeout.Token).ConfigureAwait(false);
+                if (!response.Succeeded)
+                {
+                    return;
+                }
+
+                batch = ReadData<RuntimeEventBatchDto>(response);
+            }
+            catch (Exception exception) when (
+                IsCommunicationFailure(exception) || exception is JsonException or FormatException)
+            {
+                return;
+            }
+
+            if (batch.Status.SessionId != targetSessionId)
+            {
+                return;
+            }
+
+            EventBatchProgress progress = ProcessEventBatch(
+                batch,
+                afterSequence,
+                targetSessionId,
+                targetSessionStopped,
+                eventReceived,
+                batchReceived);
+            if (progress.FailureReason is not null || progress.SessionTransition ||
+                batch.GapDetected || progress.Cursor <= afterSequence)
+            {
+                return;
+            }
+
+            afterSequence = progress.Cursor;
+            targetSessionStopped = progress.TargetSessionStopped;
         }
     }
 
