@@ -277,7 +277,7 @@ public sealed class PerformanceStateException : Exception
     }
 
     /// <summary>The state that was refused, when it was read before the first write.</summary>
-    internal RazerPerformanceReading? Observed { get; }
+    public RazerPerformanceReading? Observed { get; }
 }
 
 /// <summary>
