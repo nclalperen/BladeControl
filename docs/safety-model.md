@@ -530,6 +530,13 @@ The runtime latches in that state and will not resume on its own
 If the emergency handoff itself was not confirmed, the state is `Faulted`. A later Stop that works
 turns that into `EmergencyHandoff`, and the lock stays (`AStopThatWorksAfterAnEmergencyKeepsTheLock`).
 
+After an emergency the service still answers one question about the laptop, who has the fans, and
+writes nothing for it; every other read stays refused
+(`AfterAnEmergencyTheServiceStillTellsWhoHasTheFans`,
+`AfterAStartThatFoundTheLockTheServiceTellsWhoHasTheFans`). `runtime stop-thermal` and `runtime perf`
+ask it before they say that the laptop controls the fans, because other software may have taken one
+since (`TheLaptopIsNamedOnlyWhenConfirmed`, `AfterAnEmergencyPerfNamesTheLaptopOnlyAfterALook`).
+
 A new start of the service is locked again for the same reason, whether the service failed, was
 restarted by hand or was updated (`ANewStartAfterAnEmergencyIsLockedForTheSameReason`). It first gives
 back a fan it finds in Manual. If it cannot read the laptop or give the fans back, it is `Faulted`,
