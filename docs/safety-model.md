@@ -665,7 +665,9 @@ sleep.
   seconds apart; right after it another program kept the laptop very busy. In a run that began on a
   quiet laptop it was up to 1.2 seconds. So where a single critical reading hands the fans back, it
   can come 1.4 seconds after the one before it. These are the longest times that were seen, not an
-  upper limit. A handoff that needs several readings takes longer still. Firmware slowdown and
+  upper limit. A handoff that needs several readings takes longer still. A question from the app or
+  the command line, and a change of the mode, can hold up a reading as well, with Dynamic and with
+  Fixed: see *Scheduler* in [known limitations](known-limitations.md). Firmware slowdown and
   shutdown remain the backstop.
 - **One validated machine.** See the hardware scope in the README. Everything above is validated
   on a single Razer Blade 16 (RZ09-0483).
