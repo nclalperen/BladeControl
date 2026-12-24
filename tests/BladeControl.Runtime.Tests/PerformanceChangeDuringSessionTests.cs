@@ -1167,6 +1167,69 @@ public abstract class PerformanceChangeDuringSessionCases
     }
 
     /// <summary>
+    /// In a look without limits, a GPU temperature that is too old counts as a missing one: that is
+    /// forgiven once in a row, and not after a change from outside.
+    /// </summary>
+    /// <remarks>
+    /// The real service gives both readings of a look the same time, so this guards the rule and
+    /// not a case that was seen on the laptop.
+    /// </remarks>
+    [TestMethod]
+    [DataRow("at a confirmation")]
+    [DataRow("twice in a row")]
+    [DataRow("after a change here")]
+    [DataRow("after a change from outside")]
+    public async Task ALookWithoutLimitsAndWithAnOldGpuTemperatureIsForgivenOnce(string when)
+    {
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
+        await rig.RunFor(1);
+        rig.OnlyDuringLooks(looking =>
+            rig.Telemetry.GpuAge = TimeSpan.FromSeconds(looking ? 3 : 0));
+        List<string> lines = rig.CollectLines("The GPU temperature could not be read");
+        rig.Telemetry.GpuThermalLimits = null;
+        if (when.StartsWith("after a change", StringComparison.Ordinal))
+        {
+            rig.Change(
+                toSilent: true,
+                throughRuntime: when == "after a change here",
+                limits: null);
+        }
+
+        await rig.RunUntilLooks(2);
+
+        if (when == "after a change from outside")
+        {
+            Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
+            return;
+        }
+
+        // The same limits as after a missing one: the lowest once the mode is another.
+        Assert.AreEqual(RuntimeState.Running, rig.State);
+        Assert.AreEqual(1, lines.Count);
+        rig.AssertStatusNames(when == "after a change here" ? Silent : Balanced);
+        if (when == "twice in a row")
+        {
+            await rig.RunUntilLooks(3);
+            Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
+            StringAssert.Contains(
+                rig.Runtime.GetStatus().EmergencyStatus,
+                "no longer available");
+        }
+
+        if (when != "at a confirmation")
+        {
+            return;
+        }
+
+        rig.Telemetry.BeforeRead = null;
+        rig.Telemetry.GpuAge = TimeSpan.Zero;
+        rig.Telemetry.GpuThermalLimits = Balanced;
+        await rig.RunFor(20);
+        Assert.AreEqual(3, rig.Telemetry.QualificationReads, "The next good one confirms.");
+        await rig.AssertLimitsInForceAre(Balanced);
+    }
+
+    /// <summary>
     /// Right after a change it is as with good limits: heat ends the session after one from
     /// outside, and not after one that was let through here.
     /// </summary>

@@ -199,6 +199,9 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
     /// <summary>How old the CPU temperature is when it is read.</summary>
     internal TimeSpan CpuAge { get; set; }
 
+    /// <summary>How old the GPU temperature is when it is read.</summary>
+    internal TimeSpan GpuAge { get; set; }
+
     internal bool CpuProviderProvenanceSafe { get; set; } = true;
 
     internal bool GpuSelectionDeterministic { get; set; } = true;
@@ -301,7 +304,7 @@ internal sealed class FakeRuntimeTelemetry : IControlTelemetryProvider, ITelemet
                 "injected GPU loss")
             : TelemetryMetric<double>.Available(
                 gpuValue,
-                stamp,
+                stamp - GpuAge,
                 TelemetrySources.GpuTemperature);
         return new ThermalTelemetrySample(stamp, cpu, gpu);
     }
