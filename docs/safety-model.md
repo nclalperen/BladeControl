@@ -452,6 +452,7 @@ offers no Stop in `Stopped`.)
    `TheEndOfTheServiceTriesOnceInAll`, `AFailedRestoreAfterAConfirmedHandoverIsNotTriedAgain`,
    `AStopAfterAStartThatGaveTheFansBackKeepsTheReason`,
    `AStopKeepsInTheStatusThatALaterReadDidNotConfirmAuto`,
+   `AHandoverThatFailsInAStartWithoutOwnWritesIsTriedAgain`,
    `WithoutAnAnswerAfterAPauseEveryStopTriesAgain`, `AModeThatWasPutBackHalfwayIsRepairedByStop`,
    `EveryStopTriesAgainUntilTheLaptopHasTheFans`)
 6. **Neither Dynamic nor Fixed fights for the fans.** If the regular check, or the read before a fan

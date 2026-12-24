@@ -545,10 +545,10 @@ public sealed class ThermalRuntimeController
                 ? ThermalControllerStateKind.EmergencyStopped
                 : ThermalControllerStateKind.Stopped;
             _autoAttempted = entry.AutoRecoveryAttempted;
-            HandoverUnconfirmed = entry.AnyWriteAttempted && entry.FinalState?.IsAuto != true;
-            _endedWithFansInAuto = entry.FinalState?.IsAuto == true;
             // The recovery counts for itself: it also writes when the plan had nothing to write.
             _entryWroteNothing = !entry.AnyWriteAttempted && !entry.AutoRecoveryAttempted;
+            _endedWithFansInAuto = entry.FinalState?.IsAuto == true;
+            HandoverUnconfirmed = !_entryWroteNothing && !_endedWithFansInAuto;
             Found(ThermalTroubleKind.LaptopAnswer, entry.Message, entry.FinalState);
             throw new InvalidOperationException(
                 $"Manual baseline entry failed: {entry.Message}");
