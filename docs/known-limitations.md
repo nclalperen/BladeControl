@@ -87,7 +87,7 @@ Consequences, measured rather than assumed:
   BladeControl's to defeat. They are the backstop; the ladder above is the first line, not the
   only one.
 
-**This is accepted for v0.1.6 and documented rather than fixed.** What follows is the
+**This is accepted for v0.1.7 and documented rather than fixed.** What follows is the
 distribution data this paragraph used to promise and could not deliver: the per-provider split
 was measured inside the Windows session from the start and discarded every cycle, so only the
 aggregate was ever visible. It is now recorded and surfaced. Over 86 consecutive control cycles
@@ -132,6 +132,21 @@ that can be verified.
 Telemetry acquisition is **variable, not constant**: observed between roughly 160 ms and 400 ms
 across sessions on the same machine. Any future redesign should rest on a distribution, not on a
 single snapshot.
+
+---
+
+## Sleep during Dynamic can look like an emergency
+
+**Found by reading the code; not tried on a real laptop.** A reading is stamped with the time before it
+starts, and its age is judged after it ends, both by the system clock. An age of more than two seconds
+is an emergency at once. Nothing in the service knows about sleep, so if the laptop falls asleep in the
+middle of a reading, the time asleep counts as age. The service then tries to hand the fans back to
+firmware Auto and sets the emergency lock. A sleep between two readings does not do this, but a reading
+takes roughly 160 to 400 ms of every 500 ms.
+
+The lock ends only when the service starts anew, which restarting Windows does. `runtime stop-thermal`
+does not end it. Until this is repaired, stop Dynamic before the laptop sleeps, for example before
+closing the lid.
 
 ---
 

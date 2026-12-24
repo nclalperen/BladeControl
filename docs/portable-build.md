@@ -2,7 +2,16 @@
 
 **The MSI installer is the normal way to install BladeControl.** This archive exists for
 developers and advanced users who want the binaries without an installer. If you are not
-sure which you want, use the installer.
+sure which you want, use the
+[installer](https://github.com/nclalperen/BladeControl/releases/latest).
+
+**It works only on the Razer Blade 16 of 2023, model RZ09-0483.** The runtime accepts no other laptop.
+
+These programs are not signed, so Windows may warn about them too. `SHA256SUMS.txt` on the release
+page covers the `.zip` this archive came in: compare it with what `Get-FileHash` prints in PowerShell.
+
+Six files in it are Microsoft's and come under Microsoft's own terms. By using this build you agree
+to them; `THIRD-PARTY-NOTICES.md` in this folder names the files and the terms.
 
 ## What the portable archive does not do
 
@@ -64,11 +73,14 @@ mistaken invocation cannot reconfigure the machine.
 Only one runtime host may own the hardware at a time. A machine-wide singleton is taken before
 the runtime serves any request or writes anything, so if the installed service is running, a
 console host exits with an explanatory message rather than fighting it for the controller. Stop
-the service first:
+the service first, in an elevated prompt:
 
 ```
-sc stop BladeControl.Runtime
+sc.exe stop BladeControl.Runtime
 ```
+
+Write `sc.exe`, not only `sc`. In Windows PowerShell `sc` is another command, which writes a file
+called `stop` and leaves the service running.
 
 ## Where settings live
 
@@ -78,8 +90,26 @@ next to the executables.
 
 ## PawnIO
 
-BladeControl does not bundle PawnIO. Without it, static performance and fan control work
-normally; closed-loop thermal control is refused because the authoritative CPU package
-temperature it depends on is unavailable. See
+BladeControl does not bundle PawnIO. Without it, Firmware, Fixed and the performance modes work, but
+Dynamic does not start, because it needs the processor's temperature that PawnIO makes readable.
+**Fixed does not watch temperature**, with or without PawnIO.
+
+Get the normal, signed edition from <https://pawnio.eu>. The runtime looks for PawnIO only when it
+starts, so start the runtime again after you install it. See
 [THIRD-PARTY-NOTICES.md](https://github.com/nclalperen/BladeControl/blob/main/THIRD-PARTY-NOTICES.md),
-which is also included in this archive, for the full reasoning and the provenance requirements.
+which is also included in this archive, for the reasons and for what the runtime checks.
+
+## Removing it
+
+In this order:
+
+1. In BladeControl, open Settings and switch off **Start BladeControl with Windows**.
+2. Exit BladeControl: right-click its icon in the notification area and choose **Exit**.
+3. If a runtime runs in a console window, stop it with `Ctrl+C`.
+4. Delete the folder.
+
+Your settings stay in `%LocalAppData%\BladeControl`.
+
+If the installed version is on this laptop too, open it afterwards and switch **Start BladeControl with
+Windows** on again there, if you want it. Both share one startup entry, and every start of a portable
+copy points an existing entry to that copy.
