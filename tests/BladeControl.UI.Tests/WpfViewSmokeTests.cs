@@ -567,6 +567,12 @@ public sealed partial class WpfViewSmokeTests
                 Try("Dot", AssertTheDotFollowsTheState);
                 Try("Too warm", AssertNothingIsSentWhileItIsTooWarm);
                 Try("Front", AssertAnOpenPanelStaysInItsPlace);
+                Try("Message hint", AssertTheHintOfAMessageGoesWithIt);
+                Try("Hint text", AssertAnOpenHintGoesWithItsText);
+                Try("Hint never", AssertAHintWithoutATextDoesNotOpen);
+                Try("Hint hidden", AssertAnOpenHintGoesWhenItsElementIsHidden);
+                Try("Hint taken", AssertAnOpenHintGoesWhenItsElementIsTakenAway);
+                Try("Hints", AssertEveryHintShowsItsText);
             }
             catch (Exception exception)
             {
