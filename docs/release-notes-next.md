@@ -32,6 +32,10 @@ The [changelog](../CHANGELOG.md) has the full list.
 - Settings says which version BladeControl is and whether the running service is the same one. "Copy
   diagnostics" is there too: it begins with the versions and replaces your user folder, the computer's
   name, and your user name in a path. Read it before you make it public.
+- The event list in Diagnostics keeps rare events, such as a start of Dynamic or a sleep, for hours of
+  Dynamic, and every line shows its day. It still ends with the service, so a restart of Windows
+  empties it.
+- On a busy laptop the app and the command line get their answers sooner while Dynamic catches up.
 - Both windows can be used with the keyboard and have names for screen readers.
 
 **Performance**
@@ -71,6 +75,10 @@ The [changelog](../CHANGELOG.md) has the full list.
   Stop Fixed after a fault that Fixed left behind.
 - A sleep while Dynamic is on normally no longer locks fan control. Dynamic may be off afterwards. A
   sleep in the middle of ending Fixed no longer leaves a fault that Stop cannot end.
+
+**The download**
+
+- `SHA256SUMS.txt` can be checked with `sha256sum -c` as it is.
 
 **Licence**
 

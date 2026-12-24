@@ -95,6 +95,16 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   only.
 - **While Dynamic is off and a window is open, the app reads the fans and the mode every ten
   seconds.** A change made with a key or by other software then shows up by itself.
+- **The event list in Diagnostics keeps rare events for hours of Dynamic**, for example a start or an
+  end of Dynamic, an emergency or a sleep. Dynamic writes several lines a second, and in 0.1.7 they
+  pushed everything older out of the app's list after two minutes at most, and out of the service's
+  after about seven at most. The app still shows up to 500 lines, but when they are full, the oldest
+  line of the most frequent kind normally goes first. The service keeps its newest 2,048 lines and,
+  from before them, the newest 256 of each rare kind. The list still ends with the service, so a
+  restart of Windows empties it.
+- **Every line of the event list shows its day**, and the copied text the whole date with the year.
+  Until now both had only the time. A screen reader now also gets the day, the time and the kind of
+  a line, not only its message.
 - **"Copy diagnostics" is ready for a bug report.** It is in Settings as well, works without the service
   and begins with the versions of the app, the service and Windows. It replaces the path of your user
   folder, the computer's name, and your user name in a path or in "computer\user". Read it all the same
@@ -184,6 +194,11 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 - Diagnostics no longer shows a warning because the fans are in Manual while Dynamic runs, and says when
   an older look at them was made. The event list no longer shows any event as good news.
 - With two different Fixed speeds, every place that shows the fan target names both.
+- **The app and the command line get their answers sooner while BladeControl catches up on a busy
+  laptop.** A waiting question now gets its turn after the running cycle of Dynamic. Before, several
+  cycles could go first. Tested with a simulated laptop only.
+- **`SHA256SUMS.txt` can be checked with `sha256sum -c` as it is.** In 0.1.7 its Windows line ends
+  made that fail.
 - **`runtime perf` says what the laptop is on after the change.** It reports a failure when the
   change was refused, when something else was read back, or when Dynamic had already ended when the
   command looked, right after the change.
