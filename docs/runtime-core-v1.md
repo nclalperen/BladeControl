@@ -21,11 +21,13 @@ shell, or arbitrary execution operation.
 
 The event list holds at most 2,048 events. Six kinds are routine, because the running control
 loop writes them all the time: `TelemetrySample`, `ThermalDecision`, `FanTargetChanged`,
-`RazerWatchdogCheck`, `ProtocolExchange`, and `SchedulerOverrun`. When the list is full, the
-oldest routine event goes. Every other kind is rare, for example a sleep, a start, or confirmed
-limits, and stays for hours. Rare events get at most one eighth of the places, 256. When there
-are more, the oldest event of the rare kind with the most events goes, so each of the eight
-rare kinds keeps at least its newest 32. An event's number is its place among all events since the
+`RazerWatchdogCheck`, `ProtocolExchange`, and `SchedulerOverrun`. Every other kind is rare, for
+example a sleep, a start, or confirmed limits. Nothing goes before the list is full, so while
+the control loop is not running, rare events may use every place. When the list is full, the
+oldest routine event goes, and the rare ones stay for hours. Only when more than one eighth of
+the places, 256, hold rare events, the oldest event of the rare kind with the most events goes
+instead. So each of the eight rare kinds keeps at least its newest 32, and routine events get
+their places back one by one. An event's number is its place among all events since the
 service started, and the newest event is always in the list, but numbers can be missing between
 older ones. A client gets old rare events first, in answers of their own, and then the part in
 which nothing is missing. `GapDetected` is true when events after the client's place are gone and

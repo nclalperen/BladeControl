@@ -178,10 +178,11 @@ public sealed record PowerNoticeEvent(
 /// An event's number is its place in this log: the first is 1, and the highest number in the log
 /// is always the count. Clients rely on that to notice a service that has restarted, so a number
 /// is only ever given together with the place, and the count only ever read together with the list.
-/// <para>The numbers in the log rise, but some can be missing in between. While Dynamic runs, it
-/// writes hundreds of routine events a minute, and they make room for each other. Every other
-/// event is rare and stays until the rare ones have used up their share of the places. Then one of
-/// the kind that has the most goes, so that one busy kind cannot push out the others.</para>
+/// <para>The numbers in the log rise, but some can be missing in between. Nothing goes before the
+/// log is full. While Dynamic runs, it writes hundreds of routine events a minute, and in a full
+/// log they make room for each other. Every other event is rare and stays, unless the rare ones
+/// have more than their share of a full log. Then one of the kind that has the most goes, so that
+/// one busy kind cannot push out the others.</para>
 /// </remarks>
 public sealed class BoundedRuntimeEventLog
 {
@@ -225,13 +226,21 @@ public sealed class BoundedRuntimeEventLog
             }
             else
             {
-                AddRare(item);
+                _rare.Add(item);
+                _rareOfKind[item.Kind] = _rareOfKind.GetValueOrDefault(item.Kind) + 1;
             }
 
-            // The rare events never fill the log, so there is a routine one whenever it is too long.
             if (_routine.Count + _rare.Count > _capacity)
             {
-                _routine.Dequeue();
+                // A log that is full without too many rare events always has a routine one.
+                if (_rare.Count > _rareCapacity)
+                {
+                    DropRare();
+                }
+                else
+                {
+                    _routine.Dequeue();
+                }
             }
 
             _totalCount++;
@@ -257,17 +266,12 @@ public sealed class BoundedRuntimeEventLog
         RuntimeEventKind.ProtocolExchange or
         RuntimeEventKind.SchedulerOverrun;
 
-    private void AddRare(RuntimeEvent item)
+    /// <summary>
+    /// Drops the oldest event of the rare kind that has the most. With two such kinds that is the
+    /// older of their events, and so never the one that was just added.
+    /// </summary>
+    private void DropRare()
     {
-        _rare.Add(item);
-        _rareOfKind[item.Kind] = _rareOfKind.GetValueOrDefault(item.Kind) + 1;
-        if (_rare.Count <= _rareCapacity)
-        {
-            return;
-        }
-
-        // The oldest event of any kind that has the most. With two such kinds that is the older of
-        // their events, and so never the one that was just added.
         int most = _rareOfKind.Values.Max();
         int index = _rare.FindIndex(candidate => _rareOfKind[candidate.Kind] == most);
         _rareOfKind[_rare[index].Kind]--;
