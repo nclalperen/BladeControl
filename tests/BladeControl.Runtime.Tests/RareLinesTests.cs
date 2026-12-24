@@ -5,8 +5,8 @@ using BladeControl.Runtime;
 namespace BladeControl.Runtime.Tests;
 
 /// <summary>
-/// The rare lines of the event list, such as a sleep or a start, while Dynamic writes hundreds of
-/// ordinary ones a minute, and what a client that reads the list is told.
+/// The rare lines of the event list, such as a sleep or a start, while Dynamic or a watched Fixed
+/// writes hundreds of ordinary ones a minute, and what a client that reads the list is told.
 /// </summary>
 [TestClass]
 public sealed class RareLinesTests
@@ -59,6 +59,51 @@ public sealed class RareLinesTests
             Assert.IsNotNull(found, $"The line of {line} is gone.");
             return found.Sequence;
         }
+    }
+
+    /// <summary>
+    /// A watched Fixed runs the same loop. A single hot reading every 50 seconds raises the fans and
+    /// never ends it, and neither that nor the hour itself writes a rare line again and again.
+    /// </summary>
+    [TestMethod]
+    public async Task AnHourOfFixedLeavesTheRareLinesInTheList()
+    {
+        const long CyclesOfAnHour = 7200;
+        const long ReadingsBetweenTwoJumps = 100;
+        var rig = new RuntimeLifecycleTests.RuntimeRig();
+        rig.Telemetry.BeforeRead = reading =>
+            rig.Telemetry.FixedCpuTemperature = reading % ReadingsBetweenTwoJumps == 0 ? 95 : 55;
+        await using BladeRuntime runtime = rig.CreateRuntime();
+        runtime.NotePowerNotice("Windows says the laptop is going to sleep.");
+        SessionKind.Fixed.Start(runtime);
+        var rare = new List<RuntimeEvent>();
+        int raised = 0;
+        runtime.EventPublished += item =>
+        {
+            if (!Routine.Contains(item.Kind))
+            {
+                rare.Add(item);
+            }
+
+            raised += item is FanTargetChangedEvent { TargetRpm: 5000 } ? 1 : 0;
+        };
+
+        await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: CyclesOfAnHour);
+
+        RuntimeStatus status = runtime.GetStatus();
+        Assert.IsTrue(status.FixedProtection.IsWatching, "Fixed must be on for the whole hour.");
+        Assert.IsTrue(status.TotalEventCount > 4 * Places, "The hour must fill the list.");
+        Assert.IsTrue(raised > 60, $"The fans were raised {raised} times.");
+        Assert.AreEqual(
+            1,
+            rare.Count,
+            string.Join(Environment.NewLine, rare.Take(10).Select(item => item.Message)));
+        StringAssert.Contains(rare[0].Message, "limits confirmed for");
+        RuntimeEvent[] kept = BothLists(status);
+        Assert.IsTrue(kept.Any(item => item is PowerNoticeEvent), "The line of the sleep is gone.");
+        Assert.IsTrue(
+            kept.Any(item => item.Sequence == rare[0].Sequence),
+            "The line of the confirmed limits is gone.");
     }
 
     [TestMethod]
