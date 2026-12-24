@@ -566,7 +566,9 @@ internal static partial class Program
         RuntimeStatusDto status = result.FinalStatus!;
         bool stopped = status.State.Equals(nameof(RuntimeState.Stopped), StringComparison.Ordinal);
         string shutdownState = result.StopResult is null
-            ? "Not reported (this client did not request stop)"
+            ? result.StopRequested
+                ? "Not confirmed (the stop request got no usable answer)"
+                : "Not reported (this client did not request stop)"
             : result.StopResult.Succeeded
                 ? "Completed"
                 : "Not confirmed by Runtime Core";
