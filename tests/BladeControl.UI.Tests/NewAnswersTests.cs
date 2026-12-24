@@ -177,10 +177,21 @@ public sealed class NewAnswersTests
         FirstLineViewModel line = bench.Shell.FirstLine;
         Assert.AreEqual("Fault", line.Sign);
         Assert.AreEqual(StopFixed, line.StopName);
-        Assert.IsNotNull(line.FixedWarning);
         Assert.IsTrue(line.HasOldReadings);
-        Assert.AreEqual(string.Empty, line.Note);
-        Assert.AreEqual(StatusTone.Neutral, line.NoteTone);
+        if (how.EndsWith("no Stop can end it", StringComparison.Ordinal))
+        {
+            // BladeControl found the fans in Auto, so no Fixed can be on, and there is room.
+            Assert.IsNull(line.FixedWarning);
+            Assert.AreEqual(Display.ReadingsTooOld, line.Note);
+            Assert.AreEqual(StatusTone.Warning, line.NoteTone);
+        }
+        else
+        {
+            Assert.IsNotNull(line.FixedWarning);
+            Assert.AreEqual(string.Empty, line.Note);
+            Assert.AreEqual(StatusTone.Neutral, line.NoteTone);
+        }
+
         foreach (CompactControlViewModel window in new[] { bench.Small, bench.Full })
         {
             StringAssert.StartsWith(window.ReadingsNote, "Old readings, from ");
@@ -233,6 +244,7 @@ public sealed class NewAnswersTests
 
         // Only the refusal of a command that was under way stays beside an emergency.
         bench.End("Faulted", null);
+        bench.Client.Status = bench.Client.Status with { StopWouldHandOver = true };
         bench.Client.RejectCommandsWith = Refusal;
         gate.SetResult();
         await firmware;

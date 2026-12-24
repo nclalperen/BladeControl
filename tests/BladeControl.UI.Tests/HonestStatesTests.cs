@@ -406,14 +406,28 @@ public sealed partial class HonestStatesTests
     }
 
     [TestMethod]
-    public async Task AStopThatFailsKeepsItsRedWords()
+    public async Task WithAnOlderServiceAStopThatFailsKeepsItsRedWords()
     {
         using Bench bench = await Bench.InAsync("fault");
+        bench.Client.IsOldService = true;
         await RunAsync(bench.Panel.StopDynamicCommand);
 
         Assert.AreEqual("Dynamic did not stop.", bench.Panel.OperationBrief);
         Assert.AreEqual(
             "Dynamic did not stop. FAN AUTO RESTORATION FAILED",
+            bench.Full.OperationMessage);
+        Assert.AreEqual(StatusTone.Danger, bench.Panel.OperationTone);
+    }
+
+    [TestMethod]
+    public async Task AStopWithNothingToHandOverIsRedAndSaysThatNothingWasChanged()
+    {
+        using Bench bench = await Bench.InAsync("fault");
+        await RunAsync(bench.Panel.StopDynamicCommand);
+
+        Assert.AreEqual("Nothing was changed.", bench.Panel.OperationBrief);
+        Assert.AreEqual(
+            $"Nothing was changed. {FakeRuntimeUiClient.NothingToHandOver}",
             bench.Full.OperationMessage);
         Assert.AreEqual(StatusTone.Danger, bench.Panel.OperationTone);
     }

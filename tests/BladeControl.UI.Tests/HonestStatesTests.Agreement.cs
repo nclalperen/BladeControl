@@ -84,13 +84,17 @@ public sealed partial class HonestStatesTests
 
     /// <summary>The service's status has the higher speed only, but the fans were read.</summary>
     [DataTestMethod]
-    [DataRow(3500, 3500, "3,500", "Dynamic's curve is not in use. The fans stay on the flat line.")]
+    [DataRow(
+        3500, 3500, "3,500",
+        "Dynamic's curve is not in use. The fans stay on the flat line until it gets too hot.")]
     [DataRow(
         3500, 4200, "3,500 and 4,200",
-        "Dynamic's curve is not in use. The fans stay on the flat lines: 3,500 and 4,200 RPM.")]
+        "Dynamic's curve is not in use. The fans stay on the flat lines until it gets too " +
+            "hot: 3,500 and 4,200 RPM.")]
     [DataRow(
         4200, 3500, "4,200 and 3,500",
-        "Dynamic's curve is not in use. The fans stay on the flat lines: 4,200 and 3,500 RPM.")]
+        "Dynamic's curve is not in use. The fans stay on the flat lines until it gets too " +
+            "hot: 4,200 and 3,500 RPM.")]
     public async Task WhereverTheFixedSpeedIsNamedBothAre(int fan1, int fan2, string speeds, string caption)
     {
         using Bench bench = await Bench.InAsync("fixed", change: status => status with

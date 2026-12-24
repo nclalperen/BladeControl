@@ -688,16 +688,27 @@ internal static partial class LayoutCheck
                 IsBoundTo(text, nameof(ChartSeriesViewModel.LatestText)) &&
                     text.DataContext is ChartSeriesViewModel { Line: ChartLine.FanTarget }))
             {
-                // Heat holds both fans at one speed then, and the tile shows that one.
-                if (connection.FixedRaisedTo is { } raisedTo &&
-                    IsBoundTo(text, nameof(CompactControlViewModel.FanValue)))
+                // Heat holds both fans at one speed then. The tile shows that one, and any other place
+                // may, but for the words about the flat lines.
+                string? raised = connection.FixedRaisedTo?.ToString("N0", CultureInfo.CurrentCulture);
+                if (raised is not null && IsBoundTo(text, nameof(CompactControlViewModel.FanValue)))
                 {
-                    if (text.Text != $"{raisedTo:N0}")
+                    if (text.Text != raised)
                     {
                         Found.Add($"{place}: heat has raised the fans, but \"{text.Text}\" is shown");
                     }
+
+                    continue;
                 }
-                else if (!text.Text.Contains($"{speeds.Fan1:N0}", StringComparison.Ordinal) ||
+
+                if (raised is not null &&
+                    !IsBoundTo(text, nameof(FansThermalViewModel.CurveNote)) &&
+                    text.Text.Contains(raised, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (!text.Text.Contains($"{speeds.Fan1:N0}", StringComparison.Ordinal) ||
                     !text.Text.Contains($"{speeds.Fan2:N0}", StringComparison.Ordinal))
                 {
                     Found.Add($"{place}: \"{text.Text}\" does not name both speeds");
