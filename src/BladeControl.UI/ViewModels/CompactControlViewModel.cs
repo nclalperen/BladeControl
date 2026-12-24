@@ -617,7 +617,8 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             {
                 if (IsRaisedByHeat && Connection.FixedRaisedTo is { } raisedTo)
                 {
-                    return (raisedTo.ToString("N0", CultureInfo.CurrentCulture), "RPM, raised by heat",
+                    return (raisedTo.ToString("N0", CultureInfo.CurrentCulture),
+                        FixedMessage.IsAlreadyThatFast(Connection) ? AskedFor : "RPM, raised by heat",
                         StatusTone.Warning);
                 }
 

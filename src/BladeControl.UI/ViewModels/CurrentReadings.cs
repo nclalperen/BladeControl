@@ -255,9 +255,9 @@ internal static class CurrentReadings
     /// <summary>Which chip holds the fans above what was chosen, or null.</summary>
     private static string? RaisedByHeat(RuntimeConnection connection)
     {
-        if (connection.FixedRaisedTo is not { } raisedTo ||
+        if (connection.FixedRaisedTo is null ||
             connection.FixedTargetsInForce is not { } chosen ||
-            Math.Min(chosen.Fan1, chosen.Fan2) >= raisedTo)
+            FixedMessage.IsAlreadyThatFast(connection))
         {
             return null;
         }

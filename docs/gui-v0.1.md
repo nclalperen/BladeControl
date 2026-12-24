@@ -68,7 +68,8 @@ The UI is usable when Runtime Core is absent:
   not made for the notification-area icon alone, nor in any other runtime state. After 25
   seconds without an answer the state counts as not known.
 - The GPU limits while Stopped come from the doctor report and count only when the looks
-  before and after it show the same mode and levels.
+  before and after it show the same mode and levels. While a Fixed is watched they come from the
+  status, as while Dynamic runs.
 - While a thermal session is Running, graphs use the authoritative telemetry embedded in
   runtime status and do not trigger a second provider acquisition. Otherwise telemetry
   comes from Runtime Core's `GetTelemetrySample` operation, which reads only the shared
@@ -171,7 +172,10 @@ visible rather than being hidden.
   once it is cooler. The panel says so while Fixed is chosen, and the first line while it is on. While
   heat holds the fans up, the first line, the header and the fan tile are yellow and name the higher
   speed; the sliders and the flat line keep the chosen ones. At 5000 RPM on both fans nothing can speed
-  up, and the first line says that the laptop takes over if it gets hotter.
+  up, so the header and the tile name the chosen speed, in yellow, and the first line says that the
+  laptop takes over if it gets hotter.
+- **Fan control "normally" locks when the laptop takes over.** The exceptions are a pause and a change of the
+  mode or a level outside BladeControl (see [safety-model.md](safety-model.md)).
 - **When Fixed ended by itself, the first line says when and why,** and what to do, until the next
   Dynamic, Fixed or Firmware that worked: too hot again and again, an interruption such as a sleep, or a
   change of the mode or a level outside BladeControl. It does so only once the fans were read in
@@ -230,7 +234,7 @@ visible rather than being hidden.
   a newer message in between ends the link. After a change that changed nothing, a later end of Dynamic is not put down to it.
 - **Dynamic can also end without a lock.** Such an end is put down to a change only while the change's
   message stands. If the laptop has just been paused, by a sleep for example,
-  the service ends Dynamic and locks nothing. If the laptop has the fans, the message of the change
+  or the mode or a level was changed outside BladeControl, the service ends Dynamic and locks nothing. If the laptop has the fans, the message of the change
   says "Silent was applied, but Dynamic ended.", that nothing is locked, that Dynamic can be started
   again, and that Diagnostics has the reason in its event list. The advice to start it goes once it
   starts. If it is not confirmed that the laptop has the fans, that is a fault that Stop can end. When
@@ -448,7 +452,7 @@ header is drag-movable.
 
 Under the name, as at the top right of the full window, stands who controls the fans: "Firmware · the
 laptop decides", "Fixed · 3,500 RPM" (or both speeds), "Fixed · raised to 5,000 RPM" while heat holds the
-fans up, "Fixed may still be on", "Reading who controls the
+fans above the chosen speed, "Fixed may still be on", "Reading who controls the
 fans", or "Not known who controls the fans". The last is also said
 whenever the service does not answer. While Dynamic runs, starts or stops, and after an emergency or a
 fault, the panel names the state in a few words and the full window by its name.

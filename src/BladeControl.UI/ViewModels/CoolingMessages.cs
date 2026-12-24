@@ -414,7 +414,7 @@ public static class FixedMessage
         $"{MayStillBeOn} Not known if anything watches the temperature.";
 
     /// <summary>What comes after the laptop itself had to take over.</summary>
-    internal const string Locks = "fan control locks";
+    internal const string Locks = "fan control normally locks";
 
     private const string SpeedsUp =
         "If the laptop gets too hot, both fans speed up until it is cooler.";
@@ -449,7 +449,7 @@ public static class FixedMessage
         string title = $"{InForce(connection)}.";
         if (connection.FixedRaisedTo is { } raisedTo)
         {
-            return Math.Min(chosen.Fan1, chosen.Fan2) >= raisedTo
+            return IsAlreadyThatFast(connection)
                 ? new CoolingWords(
                     $"{title} The laptop got too hot.",
                     $"The fans can't run faster. If it gets hotter, the laptop takes over and {Locks}.",
@@ -514,6 +514,14 @@ public static class FixedMessage
         };
         return new CoolingWords($"{who} ended{when}. The laptop controls the fans.", detail, tone);
     }
+
+    /// <summary>
+    /// It got too hot, but both fans were chosen as fast as heat would make them, so nothing was raised.
+    /// </summary>
+    internal static bool IsAlreadyThatFast(RuntimeConnection connection) =>
+        connection.FixedRaisedTo is { } raisedTo &&
+        connection.FixedTargetsInForce is { } chosen &&
+        Math.Min(chosen.Fan1, chosen.Fan2) >= raisedTo;
 
     internal static string Raised(int raisedTo) =>
         $"Heat has raised the fans to {Display.Rpm(raisedTo)}.";
