@@ -245,8 +245,10 @@ public sealed class ThermalDecisionEngine
                 cpuTemperature,
                 gpuTemperature,
                 now);
+            // A last write in the future means that the clock was set back since. How long ago it
+            // was is not known then, and that must not hold a higher speed back.
             canWrite = effective != _writtenTarget &&
-                now - _lastWrite >= _policy.MinimumWriteInterval;
+                (now < _lastWrite || now - _lastWrite >= _policy.MinimumWriteInterval);
         }
         _lastDecision = now;
         return new ThermalDecision(
