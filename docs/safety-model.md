@@ -26,8 +26,8 @@ Nobody watches in these cases:
   The status says so. See *Fixed* below. After a pause BladeControl tries for a short time to give
   them back by itself.
 - a Fixed that was set with the command line tool (`fan apply fixed`) while the service is stopped.
-- fans that a crash of the service left in Manual, from Fixed or from Dynamic, until the service starts
-  again and tries to give them back.
+- fans that the service left in Manual, from Fixed or from Dynamic, until it starts again and tries to
+  give them back. That happens after a crash, and after an orderly end whose handover failed.
 - whatever is on while the laptop sleeps.
 
 Only the first of these can be read in the status.
