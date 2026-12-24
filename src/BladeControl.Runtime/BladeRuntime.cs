@@ -763,7 +763,10 @@ public sealed class BladeRuntime : IAsyncDisposable
                 // The performance mode the session qualified and took ownership in. The GPU
                 // thermal limits above were derived from that mode's thermal anchor, so if the
                 // mode changes underneath the session those limits stop describing the machine.
-                BeginLoop(_controller.OriginalState!, qualification.GpuThermalLimits!);
+                BeginLoop(
+                    _controller.OriginalState!,
+                    qualification.GpuThermalLimits!,
+                    [.. _controller.RestorationCaptures, _controller.FinalState!]);
                 _currentTarget = ThermalCurve.MinimumDynamicRpm;
                 _currentProfile = "Thermal/default";
                 ForgetWhatEnded();
@@ -867,14 +870,21 @@ public sealed class BladeRuntime : IAsyncDisposable
 
     /// <summary>The other half of it, once the controller holds the fans.</summary>
     /// <param name="before">
-    /// The performance state that was read before its first write. If a later read shows another
-    /// one, something outside BladeControl has changed it, also in the middle of the start.
+    /// The performance state that was read before its first write. The session begins with it.
     /// </param>
     /// <param name="discovered">The GPU limits the driver has just named.</param>
-    private void BeginLoop(ThermalMachineState before, GpuThermalLimits discovered)
+    /// <param name="reads">
+    /// What else the start has read. If one of these shows another mode or GPU level, something
+    /// outside BladeControl has changed it in the middle of the start.
+    /// </param>
+    private void BeginLoop(
+        ThermalMachineState before,
+        GpuThermalLimits discovered,
+        IEnumerable<ThermalMachineState> reads)
     {
         _sessionPerformanceMode = before.Zone1PerformanceMode;
         _sessionLevels = (before.CpuLevel, before.GpuLevel);
+        _outsideChangeIsOpen = reads.Any(read => ShowsAnOutsideChange(ReadingOf(read)));
         HoldStartingLimitsUntilConfirmed(discovered);
         _nextWatchdog = _clock.MonotonicNow + _watchdogInterval;
     }
@@ -1887,7 +1897,11 @@ public sealed class BladeRuntime : IAsyncDisposable
         TimeSpan Began,
         DateTimeOffset BeganAtTimeOfDay,
         TimeSpan Done,
-        DateTimeOffset DoneAtTimeOfDay);
+        DateTimeOffset DoneAtTimeOfDay)
+    {
+        /// <summary>The state of the laptop it was judged for, read right after it.</summary>
+        internal ThermalMachineState? Judged { get; init; }
+    }
 
     /// <summary>
     /// Refuses a new Fixed that could not be watched or would begin too warm, before anything is
@@ -1901,9 +1915,11 @@ public sealed class BladeRuntime : IAsyncDisposable
 
         // After the look, which takes a moment: the mode can change during it.
         FanControlState state = _hardware.GetFanState();
-        string? reason = WhyFixedCannotStart(look?.Found, Convert(state));
+        ThermalMachineState judged = Convert(state);
+        string? reason = WhyFixedCannotStart(look?.Found, judged);
         if (reason is null)
         {
+            look = look! with { Judged = judged };
             return null;
         }
 
@@ -2009,7 +2025,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             new ThermalPolicy { GpuLimits = limits },
             new ThermalClockAdapter(_clock),
             OnTroubleFound);
-        BeginLoop(before, limits);
+        BeginLoop(before, limits, [look.Judged!, held]);
     }
 
     /// <summary>
