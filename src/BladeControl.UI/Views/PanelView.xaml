@@ -399,7 +399,7 @@
             </controls:RoomStack>
         </ScrollViewer>
 
-        <!-- The newest message, the warning about a Fixed not applied yet, and what applies it. -->
+        <!-- The newest message, what a Fixed not applied yet does with heat, and what applies it. -->
         <StackPanel Grid.Row="1" Margin="18,0,18,10">
             <Border Margin="0,6,0,0" Padding="11,3,3,3" CornerRadius="{StaticResource ControlCornerRadius}"
                     Background="{Binding OperationTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Background}"
@@ -423,12 +423,12 @@
                     Padding="11,7"
                     CornerRadius="{StaticResource ControlCornerRadius}"
                     BorderThickness="1"
-                    Background="{StaticResource WarningBackgroundBrush}"
-                    BorderBrush="{StaticResource WarningBrush}"
+                    Background="{Binding Fans.FixedNoticeTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Background}"
+                    BorderBrush="{Binding Fans.FixedNoticeTone, Converter={StaticResource StatusToneBrushConverter}}"
                     Visibility="{Binding Fans.HasFixedNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <StackPanel>
                     <TextBlock Text="{Binding Fans.FixedNoticeTitle}"
-                               Foreground="{StaticResource WarningTextBrush}"
+                               Foreground="{Binding Fans.FixedNoticeTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}"
                                FontWeight="SemiBold"
                                TextWrapping="Wrap" />
                     <TextBlock Text="{Binding Fans.FixedNoticeDetail}"

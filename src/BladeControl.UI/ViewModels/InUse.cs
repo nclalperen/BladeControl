@@ -23,6 +23,11 @@ public static class InUse
 
             // Reported only once the handover was confirmed. Nothing is read after it.
             "EmergencyHandoff" => CoolingMode.FirmwareAuto,
+
+            // The service checks the fans itself while it watches, more often than the app looks. So
+            // its word is enough, as with Dynamic, until a fresh look speaks against it.
+            "Stopped" when connection.IsFixedWatched =>
+                IsFixedDoubtful(connection) ? null : CoolingMode.Fixed,
             "Stopped" when connection.KnownState?.Mode is { } fans => connection.IsFixedInForce
                 ? connection.FixedTargetsInForce is not null && AreBoth(fans, "Manual")
                     ? CoolingMode.Fixed
@@ -91,10 +96,11 @@ public static class InUse
 
     /// <summary>
     /// The fan target in force, or both when the fans have two, and an em dash without one. The
-    /// service's status has the higher one only.
+    /// service's status has the higher one only. While heat holds the fans up it is that speed.
     /// </summary>
     public static string Target(RuntimeConnection connection) =>
         !HasCurrentTarget(connection) ? Display.Unavailable
+        : connection.FixedRaisedTo is { } raisedTo ? Display.Rpm(raisedTo)
         : connection.FixedTargetsInForce is { } fixedAt ? Display.Rpm(fixedAt.Fan1, fixedAt.Fan2)
         : Display.Rpm(connection.Status?.CurrentEffectiveFanTargetRpm);
 

@@ -570,6 +570,13 @@ public abstract class PageViewModel : ObservableObject
                 : $"{outcome} — {result.Message}");
         }
 
+        // Not green: the fans stay as they are for now. Heat can come between the last status and the
+        // press, so only the service's own sentence tells it.
+        if (result.Message == ServiceSentence.SpeedCountsLater)
+        {
+            return RuntimeCommandOutcome.Ok($"{what} was applied. {result.Message}") with { IsNews = true };
+        }
+
         return result.Outcome is "NoChangesRequired"
             ? RuntimeCommandOutcome.Ok($"{what} was already on. Nothing was changed.") with { ChangedNothing = true }
             : RuntimeCommandOutcome.Ok($"{what} was applied.");
@@ -645,6 +652,8 @@ public abstract class PageViewModel : ObservableObject
         {
             change = change with { CommandsSent = Connection.CommandsSent };
         }
+
+        failure = outcome.Failure ?? failure;
 
         // Publish severity before making the message visible. CompactControlViewModel listens to
         // each child notification; the opposite order briefly rendered a new failure in the

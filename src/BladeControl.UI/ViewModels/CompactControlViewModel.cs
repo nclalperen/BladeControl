@@ -236,7 +236,12 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     /// <summary>Two speeds of a Fixed stand there. They need smaller letters.</summary>
     public bool HasTwoFanValues => FanPresentation.Value != Display.Unavailable &&
+        !IsRaisedByHeat &&
         InUse.IsFixedAtTwoSpeeds(Connection);
+
+    /// <summary>One speed for both fans then, whatever was chosen for them.</summary>
+    private bool IsRaisedByHeat =>
+        Connection.FixedRaisedTo is not null && InUse.NamesFixed(Connection);
 
     /// <summary>What the number above it is, in the user's words rather than the protocol's.</summary>
     public string FanCaption => FanPresentation.Caption;
@@ -476,7 +481,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     private bool IsApplyNoteSaidAbove =>
         Connection.IsLocked &&
         Connection.ServiceAnswers &&
-        Connection.MayFixedBeOn &&
+        (Connection.MayFixedBeOn || (Connection.CanWatchFixed && Connection.StopEndsFixed)) &&
         string.IsNullOrWhiteSpace(Connection.Status?.EmergencyStatus) &&
         HasOperationMessage;
 
@@ -604,6 +609,12 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
             if (authoritativeFixed)
             {
+                if (IsRaisedByHeat && Connection.FixedRaisedTo is { } raisedTo)
+                {
+                    return (raisedTo.ToString("N0", CultureInfo.CurrentCulture), "RPM, raised by heat",
+                        StatusTone.Warning);
+                }
+
                 bool doubtful = !InUse.NamesFixed(Connection);
                 if (doubtful && isRead && Connection.FixedTargetsInForce is not null)
                 {

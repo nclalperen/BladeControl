@@ -320,6 +320,19 @@ public static class Display
     public static string WholeEventTimestamp(DateTimeOffset value, TimeZoneInfo? zone = null) =>
         LocalTime(value, zone).ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.CurrentCulture);
 
+    /// <summary>
+    /// When something was, in the middle of a sentence: "at 23:40", and on another day "on 23 Dec at
+    /// 23:40".
+    /// </summary>
+    public static string At(DateTimeOffset value, DateTimeOffset now, TimeZoneInfo? zone = null)
+    {
+        DateTimeOffset at = LocalTime(value, zone);
+        string time = $"at {at.ToString("HH:mm", CultureInfo.CurrentCulture)}";
+        return at.Date == LocalTime(now, zone).Date
+            ? time
+            : $"on {at.ToString("d MMM", CultureInfo.CurrentCulture)} {time}";
+    }
+
     private static DateTimeOffset LocalTime(DateTimeOffset value, TimeZoneInfo? zone) =>
         TimeZoneInfo.ConvertTime(value, zone ?? TimeZoneInfo.Local);
 }

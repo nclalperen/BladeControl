@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using BladeControl.Runtime;
+using BladeControl.UI.ViewModels;
 
 namespace BladeControl.UI.Ipc;
 
@@ -22,14 +23,13 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     /// What the service says when a new speed has to wait, because heat holds the fans up
     /// (BladeRuntime.TakeInSpeedsForLater).
     /// </summary>
-    public const string SpeedCountsLater = "The new speed counts as soon as the laptop is cooler.";
+    public const string SpeedCountsLater = ServiceSentence.SpeedCountsLater;
 
     /// <summary>
     /// What it says to a Stop in a fault in which the fans were found in Auto
     /// (ThermalRuntimeController.Stop).
     /// </summary>
-    public const string NothingToHandOver =
-        "Nothing was handed over, because BladeControl had already found both fans in Auto.";
+    public const string NothingToHandOver = ServiceSentence.NothingToHandOver;
 
     private readonly object _sync = new();
     private readonly Func<DateTimeOffset> _now;

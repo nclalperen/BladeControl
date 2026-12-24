@@ -27,7 +27,9 @@ public sealed record HeaderState(string Text, StatusTone Tone)
         bool isSettling = InUse.IsSettling(connection, isChanging);
         if (connection.IsFixedInForce)
         {
-            return InUse.NamesFixed(connection) && connection.FixedTargetsInForce is { } targets
+            return InUse.NamesFixed(connection) && connection.FixedRaisedTo is { } raisedTo
+                ? new HeaderState($"Fixed · raised to {Display.Rpm(raisedTo)}", StatusTone.Warning)
+                : InUse.NamesFixed(connection) && connection.FixedTargetsInForce is { } targets
                 ? new HeaderState($"Fixed · {Display.Rpm(targets.Fan1, targets.Fan2)}", StatusTone.Neutral)
                 : isSettling && connection.FixedTargetsInForce is not null ? reading
                 : new HeaderState("Fixed may still be on", StatusTone.Warning);

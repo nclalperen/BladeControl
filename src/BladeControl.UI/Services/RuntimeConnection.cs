@@ -42,6 +42,12 @@ public sealed record RuntimeCommandOutcome(bool Succeeded, string Message)
     /// </summary>
     public bool IsNews { get; init; }
 
+    /// <summary>
+    /// What to say in front of the reason instead of what did not happen, or null. A refusal can mean
+    /// that there was nothing to do.
+    /// </summary>
+    public string? Failure { get; init; }
+
     public static RuntimeCommandOutcome Ok(string message) => new(true, message);
 
     public static RuntimeCommandOutcome Fail(string message) => new(false, message);
@@ -178,6 +184,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private volatile bool _profilesRefreshRequired = true;
     private volatile bool _statusConnected;
     private string? _lastPolledState;
+    private bool _wasFixedWatched;
+    private DateTimeOffset? _lastFixedEndedAt;
+    private LastOn _lastOn;
     private long _lastPerformanceApplyCount;
     private DateTimeOffset _doctorAskedAt;
     private volatile bool _hasEverConnected;
@@ -334,21 +343,21 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     /// <summary>Where Dynamic acts on the GPU, in the mode that is on. Null means not known.</summary>
     /// <remarks>
-    /// While Dynamic runs these are the limits it uses. While stopped they come from the
-    /// readiness report, and only once the app's own looks tie them to a mode. In every other
-    /// state nothing is read, so they are not known. The service moves its limits before it
-    /// answers a change of the mode, so from the request until the next status nobody can say.
+    /// While Dynamic runs, or a Fixed is watched, these are the limits it uses. While nothing does
+    /// they come from the readiness report, and only once the app's own looks tie them to a mode. In
+    /// every other state nothing is read, so they are not known. The service moves its limits before
+    /// it answers a change of the mode, so from the request until the next status nobody can say.
     /// </remarks>
     public HandoverLimits? GpuLimits => !ServiceAnswers
         ? null
-        : RuntimeStateName switch
-        {
-            "Running" when !_isPerformanceChanging &&
+        : RuntimeStateName is "Running" || IsFixedWatched
+            ? !_isPerformanceChanging &&
                 Interlocked.Read(ref _statusAskedAfterCommands) ==
-                    Interlocked.Read(ref _performanceCommandsEnded) => _status?.GpuLimits,
-            "Stopped" => _looks.GpuLimits,
-            _ => null
-        };
+                    Interlocked.Read(ref _performanceCommandsEnded)
+                ? _status?.GpuLimits
+                : null
+        : RuntimeStateName is "Stopped" ? _looks.GpuLimits
+        : null;
 
     /// <summary>
     /// Whether the service says that a new Stop would hand the fans over or try to again. False
@@ -376,17 +385,19 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         string.IsNullOrWhiteSpace(_status.EmergencyStatus);
 
     /// <summary>
-    /// A fault, and no emergency, in which a Stop is about a Fixed: one may still be on, or the service
-    /// has run no Dynamic since it started.
+    /// A fault, and no emergency, in which a Stop is about a Fixed: that was on last.
     /// </summary>
     /// <remarks>
-    /// The service does not say which of the two failed. An app that starts during such a fault, after
-    /// an earlier Dynamic, cannot tell.
+    /// The service does not say which of the two failed. What the app saw before the fault does. An
+    /// older service does not say either when a Fixed ended: with it, one may still be on, or the
+    /// service has run no Dynamic since it started.
     /// </remarks>
     public bool StopEndsFixed =>
         RuntimeStateName is "Faulted" &&
         string.IsNullOrWhiteSpace(_status?.EmergencyStatus) &&
-        (MayFixedBeOn || _status?.SessionId is null);
+        (_status?.FixedProtection is null
+            ? MayFixedBeOn || _status?.SessionId is null
+            : WasFixedLast(_status));
 
     /// <summary>What the button that stops is called, in every text that names it in a fault.</summary>
     public string StopName => StopEndsFixed ? "Stop Fixed" : "Stop Dynamic";
@@ -553,6 +564,29 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         string.Equals(_status?.CurrentProfile, "Fan/Fixed", StringComparison.Ordinal);
 
     /// <summary>
+    /// The service watches the temperature while a Fixed holds the fans, and speeds them up when it
+    /// gets too hot. It is "Stopped" then: "Running" is only Dynamic.
+    /// </summary>
+    public bool IsFixedWatched => ServiceAnswers && WasFixedWatched;
+
+    /// <summary>
+    /// <see cref="IsFixedWatched"/> by the last word of a service that may be silent or gone since.
+    /// Whether anything watches now is not known then.
+    /// </summary>
+    public bool WasFixedWatched =>
+        RuntimeStateName is "Stopped" && _status?.FixedProtection?.IsWatching == true;
+
+    /// <summary>
+    /// The service is one that watches a Fixed. An older one never says so, and with it nothing may be
+    /// promised.
+    /// </summary>
+    public bool CanWatchFixed => _status?.FixedProtection is not null;
+
+    /// <summary>The speed heat has raised both fans to while a Fixed is watched, or null.</summary>
+    public int? FixedRaisedTo =>
+        IsFixedWatched ? _status?.FixedProtection?.RaisedToRpm : null;
+
+    /// <summary>
     /// True while a Fixed speed is in force, and after a fault or a lost connection for as long as
     /// nobody can say that it ended.
     /// </summary>
@@ -560,11 +594,18 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     /// <summary>The Fixed speeds in force, or null when there are none.</summary>
     /// <remarks>
-    /// Status carries one number, the higher of the two fans. The fan state has both, so it is
-    /// used whenever it agrees with that number.
+    /// The speeds that were chosen, as the service names them while it watches: what is read from the
+    /// laptop is higher while heat holds the fans up. When it does not watch, a change failed, and
+    /// nobody knows which speeds hold. An older service names one number, the higher of the two fans.
+    /// The fan state has both, so it is used whenever it agrees with that number.
     /// </remarks>
     public (int Fan1, int Fan2)? FixedTargetsInForce =>
-        !IsFixedInForce || _status?.CurrentEffectiveFanTargetRpm is not { } target
+        !IsFixedInForce ? null
+        : _status?.FixedProtection is { } protection
+            ? protection is { IsWatching: true, ChosenFan1Rpm: { } fan1, ChosenFan2Rpm: { } fan2 }
+                ? (fan1, fan2)
+                : null
+        : _status?.CurrentEffectiveFanTargetRpm is not { } target
             ? null
             : _fixedFan is { } fan && AreFixedSpeeds(fan, target)
                 ? (fan.Fan1Rpm, fan.Fan2Rpm)
@@ -832,9 +873,17 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             Performance = null;
         }
 
+        _lastOn = status.State switch
+        {
+            "Running" or "Starting" or "Stopping" => LastOn.Dynamic,
+            "Stopped" => status.CurrentProfile is "Fan/Fixed" ? LastOn.Fixed : LastOn.Nobody,
+            _ => _lastOn
+        };
         MayFixedBeOn = status.State is not ("Running" or "EmergencyHandoff") &&
-            (status.CurrentProfile is "Fan/Fixed" ||
-             (status.State is not "Stopped" && MayFixedBeOn));
+            (status is { State: "Faulted", FixedProtection: not null }
+                ? status.StopWouldHandOver && WasFixedLast(status)
+                : status.CurrentProfile is "Fan/Fixed" ||
+                    (status.State is not "Stopped" && MayFixedBeOn));
         Interlocked.Exchange(ref _statusAnsweredAtTicks, _now().UtcTicks);
         Interlocked.Exchange(ref _statusAskedAfterCommands, performanceCommands);
         Status = status;
@@ -852,6 +901,20 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             Locked?.Invoke();
         }
     }
+
+    /// <summary>
+    /// Whether a fault is about a Fixed. The app says who was on when it began. When it saw nobody,
+    /// the service's times tell: it names the last Dynamic also after a Fixed.
+    /// </summary>
+    private bool WasFixedLast(RuntimeStatusDto status) =>
+        status.CurrentProfile is "Fan/Fixed" ||
+        _lastOn switch
+        {
+            LastOn.Fixed => true,
+            LastOn.Dynamic => false,
+            _ => status.SessionId is null ||
+                status.FixedProtection?.EndedAt > status.StartTimestamp
+        };
 
     /// <summary>Re-reads the performance and fan state after a state change.</summary>
     /// <remarks>
@@ -1560,23 +1623,37 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 }
             }
 
+            // A Fixed begins and ends without leaving "Stopped". What was read before says nothing
+            // about who has the fans now.
+            bool isWatched =
+                status is { State: "Stopped", FixedProtection.IsWatching: true };
+            bool fixedEnded = !reconnected &&
+                status.State is "Stopped" &&
+                ((_wasFixedWatched && !isWatched) ||
+                 (status.FixedProtection?.EndedAt is { } endedAt && endedAt != _lastFixedEndedAt));
+            bool fixedChanged = fixedEnded ||
+                (!reconnected && isWatched && !_wasFixedWatched);
+            _wasFixedWatched = isWatched;
+            _lastFixedEndedAt = status.FixedProtection?.EndedAt;
+
             _lastPolledState = status.State;
             _lastPerformanceApplyCount = status.PerformanceApplyCount;
-            if ((sessionEnded || performanceChanged) && status.State is not "EmergencyHandoff")
+            if ((sessionEnded || performanceChanged || fixedChanged) &&
+                status.State is not "EmergencyHandoff")
             {
                 ReadAgainAfterChange();
             }
 
-            if (reconnected || performanceChanged || status.State is not "Stopped")
+            if (reconnected || performanceChanged || fixedChanged || status.State is not "Stopped")
             {
                 _looks.ForgetMode();
             }
 
             // Whether Dynamic may start depends on the performance state. Only asked while
-            // stopped: during a session it would hold up the control loop for an answer nobody
-            // needs.
-            if (status.State is "Stopped" &&
-                (sessionEnded || performanceChanged ||
+            // stopped: during a session, and while a Fixed is watched, it would hold up the control
+            // loop for an answer nobody needs.
+            if (status.State is "Stopped" && !isWatched &&
+                (sessionEnded || performanceChanged || fixedEnded ||
                  (!IsThermalOwnershipReady && _now() - _doctorAskedAt >= ReadinessRetryInterval)))
             {
                 _doctorRefreshRequired = true;
@@ -1599,7 +1676,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             await RefreshEventsAsync(tick, cancellationToken).ConfigureAwait(false);
             await FindNewChangeAsync(status, tick, cancellationToken).ConfigureAwait(false);
             await RefreshProfilesAsync(cancellationToken).ConfigureAwait(false);
-            if (status.State is "Stopped" && _looks.WantsReport)
+            if (status.State is "Stopped" && !isWatched && _looks.WantsReport)
             {
                 _doctorRefreshRequired = true;
             }
@@ -1656,6 +1733,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(PerformanceBlockedReason));
         Raise(nameof(PerformanceChangeBlockedReason));
         Raise(nameof(IsFixedInForce));
+        Raise(nameof(IsFixedWatched));
+        Raise(nameof(FixedRaisedTo));
         Raise(nameof(CanStartThermalControl));
         Raise(nameof(ThermalStartBlockedReason));
         Raise(nameof(WhyNotDynamic));
@@ -1691,6 +1770,14 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     private void Raise(string? name) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+
+    /// <summary>What held the fans when the service last said so. A fault does not say it.</summary>
+    private enum LastOn
+    {
+        Nobody,
+        Fixed,
+        Dynamic
+    }
 
     /// <summary>A reading of the laptop that was asked for, and what its answer will know of.</summary>
     /// <param name="Number">Counts them in the order in which they were asked for.</param>

@@ -241,14 +241,17 @@ public sealed class FansThermalViewModel : PageViewModel
     }
 
     /// <summary>
-    /// Fixed ignores heat, so say so while it is being chosen. Once it may be on, the first line
-    /// says it instead.
+    /// What Fixed does when the laptop gets hot is said while it is being chosen. Once it may be on,
+    /// the first line says it instead.
     /// </summary>
     public bool HasFixedNotice => _mode == CoolingMode.Fixed && !Connection.MayFixedBeOn;
 
-    public string FixedNoticeTitle => FixedMessage.Title(Connection);
+    public string FixedNoticeTitle => FixedMessage.Chosen(Connection).Title;
 
-    public string FixedNoticeDetail => FixedMessage.Detail;
+    public string FixedNoticeDetail => FixedMessage.Chosen(Connection).Detail;
+
+    /// <summary>A warning only with an older service, whose Fixed ignores heat.</summary>
+    public StatusTone FixedNoticeTone => FixedMessage.Chosen(Connection).Tone;
 
     // Live state ------------------------------------------------------------
     public string EffectiveFanTarget => InUse.Target(Connection);
@@ -266,7 +269,8 @@ public sealed class FansThermalViewModel : PageViewModel
         RaiseAll(
             nameof(EffectiveFanTarget),
             nameof(ProfileBlockedReason), nameof(StartBlockedReason),
-            nameof(HasFixedNotice), nameof(FixedNoticeTitle));
+            nameof(HasFixedNotice), nameof(FixedNoticeTitle),
+            nameof(FixedNoticeDetail), nameof(FixedNoticeTone));
         ApplyFirmwareAutoCommand.RaiseCanExecuteChanged();
         ApplyFixedCommand.RaiseCanExecuteChanged();
         StartDynamicCommand.RaiseCanExecuteChanged();
@@ -479,7 +483,12 @@ public sealed class FansThermalViewModel : PageViewModel
             Connection.AcceptCommandStatus(result.FinalStatus);
             return result.Succeeded
                 ? DescribeStop(before, result.FinalStatus.State)
-                : RuntimeCommandOutcome.Fail(result.Message);
+                : RuntimeCommandOutcome.Fail(result.Message) with
+                {
+                    Failure = result.Message == ServiceSentence.NothingToHandOver
+                        ? "Nothing was changed."
+                        : null
+                };
         }).ConfigureAwait(true);
     }
 

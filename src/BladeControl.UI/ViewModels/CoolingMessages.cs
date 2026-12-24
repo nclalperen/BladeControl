@@ -183,7 +183,9 @@ public sealed record FirstLineMessage(
             : line with
             {
                 Tone = line.Sign is null ? StatusTone.Warning : line.Tone,
-                FixedWarning = $"{FixedMessage.Title(connection)} {FixedMessage.Detail}",
+                FixedWarning = connection.WasFixedWatched
+                    ? FixedMessage.NobodyKnows
+                    : $"{FixedMessage.Title(connection)} {FixedMessage.Detail}",
                 MayFixedBeOn = true
             };
     }
@@ -236,9 +238,11 @@ public sealed record FirstLineMessage(
 
     private static FirstLineMessage Stopped(RuntimeConnection connection, bool isChanging) =>
         InUse.Cooling(connection) == CoolingMode.FirmwareAuto
-            ? new FirstLineMessage(
-                "The laptop controls the fans.",
-                "Firmware is on. BladeControl only shows the readings.")
+            ? FixedMessage.Ended(connection) is { } ended
+                ? new FirstLineMessage(ended.Title, ended.Detail, Tone: ended.Tone)
+                : new FirstLineMessage(
+                    "The laptop controls the fans.",
+                    "Firmware is on. BladeControl only shows the readings.")
         : connection.IsReadingFans || InUse.IsSettling(connection, isChanging)
             ? new FirstLineMessage(Reading)
         : new FirstLineMessage(
@@ -248,12 +252,25 @@ public sealed record FirstLineMessage(
 
     private static FirstLineMessage Fixed(RuntimeConnection connection, bool isChanging) =>
         InUse.NamesFixed(connection)
-            ? new FirstLineMessage(
-                FixedMessage.Title(connection),
-                FixedMessage.Detail,
-                Tone: StatusTone.Warning)
+            ? FixedMessage.Watched(connection) is { } watched
+                ? new FirstLineMessage(watched.Title, watched.Detail, Tone: watched.Tone)
+                : new FirstLineMessage(
+                    FixedMessage.Title(connection),
+                    FixedMessage.Detail,
+                    Tone: StatusTone.Warning)
+            : connection.WasFixedWatched && !connection.ServiceAnswers
+                ? new FirstLineMessage(
+                    NotKnown,
+                    FixedMessage.NobodyKnows,
+                    Tone: StatusTone.Warning)
             : InUse.IsSettling(connection, isChanging) && connection.FixedTargetsInForce is not null
                 ? new FirstLineMessage(Reading)
+            : connection.IsFixedWatched
+                ? new FirstLineMessage(
+                    NotKnown,
+                    FixedMessage.MayStillBeOn,
+                    PressFirmware,
+                    StatusTone.Warning)
             : new FirstLineMessage(
                 NotKnown,
                 "A Fixed speed may still be on, and it does not watch temperature.",
@@ -364,9 +381,44 @@ public sealed record WhatToDo(IReadOnlyList<WhatToDoStep> Steps, string? Note, S
         tone);
 }
 
-/// <summary>Says plainly that Fixed ignores heat, wherever Fixed is chosen or in force.</summary>
+/// <summary>
+/// Sentences of the service that the app looks for. Its answers carry nothing else that would tell
+/// these cases from others.
+/// </summary>
+public static class ServiceSentence
+{
+    /// <summary>A new speed of a Fixed was taken, but heat holds the fans up.</summary>
+    public const string SpeedCountsLater = "The new speed counts as soon as the laptop is cooler.";
+
+    /// <summary>A Stop in a fault in which nothing was left to stop.</summary>
+    public const string NothingToHandOver =
+        "Nothing was handed over, because BladeControl had already found both fans in Auto.";
+}
+
+/// <summary>What a first line, or a box, says about a cooling mode.</summary>
+public sealed record CoolingWords(string Title, string Detail, StatusTone Tone);
+
+/// <summary>
+/// Says plainly what Fixed does when the laptop gets hot, wherever Fixed is chosen, in force or over.
+/// </summary>
+/// <remarks>
+/// With a service that watches it, heat speeds both fans up. With an older one Fixed ignores heat, and
+/// so it does wherever the service says that it does not watch.
+/// </remarks>
 public static class FixedMessage
 {
+    internal const string MayStillBeOn = "A Fixed speed may still be on.";
+
+    /// <summary>The service watched it, but is silent or gone.</summary>
+    internal const string NobodyKnows =
+        $"{MayStillBeOn} Not known if anything watches the temperature.";
+
+    /// <summary>What comes after the laptop itself had to take over.</summary>
+    private const string Locks = "fan control locks";
+
+    private const string SpeedsUp =
+        "If the laptop gets too hot, both fans speed up until it is cooler.";
+
     public const string Detail =
         "The fans will not speed up if the laptop gets hot. Its own slowdown and shutdown " +
         "protection still works.";
@@ -375,6 +427,94 @@ public static class FixedMessage
         !connection.MayFixedBeOn
             ? "Fixed does not watch temperature."
             : $"{InForce(connection)}. Not watching temperature.";
+
+    /// <summary>While Fixed is chosen and not on.</summary>
+    public static CoolingWords Chosen(RuntimeConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return connection.CanWatchFixed
+            ? new CoolingWords("Fixed keeps one speed.", SpeedsUp, StatusTone.Neutral)
+            : new CoolingWords(Title(connection), Detail, StatusTone.Warning);
+    }
+
+    /// <summary>A Fixed that is on and watched. Null when it is not.</summary>
+    public static CoolingWords? Watched(RuntimeConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        if (!connection.IsFixedWatched || connection.FixedTargetsInForce is not { } chosen)
+        {
+            return null;
+        }
+
+        string title = $"{InForce(connection)}.";
+        if (connection.FixedRaisedTo is { } raisedTo)
+        {
+            return Math.Min(chosen.Fan1, chosen.Fan2) >= raisedTo
+                ? new CoolingWords(
+                    $"{title} The laptop got too hot.",
+                    $"The fans can't run faster. If it gets hotter, the laptop takes over and {Locks}.",
+                    StatusTone.Warning)
+                : new CoolingWords(
+                    Raised(raisedTo),
+                    $"They go back to {Display.Rpm(chosen.Fan1, chosen.Fan2)} once the laptop is cooler.",
+                    StatusTone.Warning);
+        }
+
+        return new CoolingWords(
+            title,
+            Math.Min(chosen.Fan1, chosen.Fan2) >= RuntimeUiPolicy.MaximumFanRpm
+                ? $"This is the highest speed. If the laptop still gets too hot, it takes over and {Locks}."
+                : SpeedsUp,
+            StatusTone.Neutral);
+    }
+
+    /// <summary>Fixed has ended without a lock, and nothing was started since. Null otherwise.</summary>
+    public static CoolingWords? Ended(RuntimeConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return connection.Status?.FixedProtection is { EndedBecause: { } because } protection
+            ? Ended("Fixed", because, protection.EndedAt, connection.Now)
+            : null;
+    }
+
+    /// <summary>
+    /// A cooling mode that ended without a lock, once the laptop was read with both fans in Auto.
+    /// </summary>
+    /// <param name="who">"Fixed" or "Dynamic".</param>
+    /// <param name="because">The service's one word for it. It may know more of them than the app.</param>
+    /// <param name="at">When, or null when the service does not say.</param>
+    /// <param name="now">The day is named when it is another one.</param>
+    /// <param name="zone">Null for the laptop's own.</param>
+    public static CoolingWords Ended(
+        string who,
+        string because,
+        DateTimeOffset? at,
+        DateTimeOffset now,
+        TimeZoneInfo? zone = null)
+    {
+        bool isDynamic = who is "Dynamic";
+        string when = at is { } time ? $" {Display.At(time, now, zone)}" : string.Empty;
+        (string detail, StatusTone tone) = because switch
+        {
+            FixedProtection.Heat when !isDynamic => (
+                "It got too hot for this speed again and again. Choose a higher speed or Dynamic once " +
+                    "it is cooler.",
+                StatusTone.Warning),
+            FixedProtection.Pause => (
+                "BladeControl was interrupted, for example by a sleep. " +
+                    (isDynamic ? "Start Dynamic again when you want it." : "Choose Fixed again if you want it."),
+                StatusTone.Neutral),
+            "OutsideChange" => (
+                "The mode or a level was changed outside BladeControl on a warm laptop. Nothing is " +
+                    $"locked. {(isDynamic ? "Start Dynamic" : "Choose Fixed")} again once it is cooler.",
+                StatusTone.Warning),
+            _ => ("Nothing is locked. Diagnostics has the reason in its event list.", StatusTone.Warning)
+        };
+        return new CoolingWords($"{who} ended{when}. The laptop controls the fans.", detail, tone);
+    }
+
+    internal static string Raised(int raisedTo) =>
+        $"Heat has raised the fans to {Display.Rpm(raisedTo)}.";
 
     /// <summary>"Fixed 3,500 RPM", or both speeds when they differ.</summary>
     public static string InForce(RuntimeConnection connection) =>
@@ -407,6 +547,8 @@ public static class CurrentStateMessage
         InUse.Cooling(connection) switch
         {
             CoolingMode.DynamicCurve => "Dynamic is running.",
+            CoolingMode.Fixed when connection.FixedRaisedTo is { } raisedTo =>
+                $"Fixed is on. {FixedMessage.Raised(raisedTo)}",
             CoolingMode.Fixed => $"The fans are on {FixedMessage.InForce(connection)}.",
             CoolingMode.FirmwareAuto => "The laptop controls the fans.",
             _ => null

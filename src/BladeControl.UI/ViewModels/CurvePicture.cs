@@ -96,6 +96,7 @@ public sealed record AskedFor(int Rpm, double? Temperature, string Words)
 /// <param name="GpuLimits">Where Dynamic acts on the GPU, or null.</param>
 /// <param name="Now">What is asked for now, or null when the service has not said.</param>
 /// <param name="Fixed">The speeds of a Fixed that is in use, or null.</param>
+/// <param name="IsFixedWatched">Heat speeds the fans up over <paramref name="Fixed"/>.</param>
 public sealed record CurvePicture(
     IReadOnlyList<StoredThermalCurvePoint> Cpu,
     IReadOnlyList<StoredThermalCurvePoint> Gpu,
@@ -103,11 +104,14 @@ public sealed record CurvePicture(
     HandoverLimits? CpuLimits = null,
     HandoverLimits? GpuLimits = null,
     AskedFor? Now = null,
-    (int Fan1, int Fan2)? Fixed = null)
+    (int Fan1, int Fan2)? Fixed = null,
+    bool IsFixedWatched = false)
 {
     internal const string NotKnownYet = "The curve is not known yet.";
 
-    private const string SameEverywhere = "The same at every temperature.";
+    /// <summary>For how long <see cref="Fixed"/> holds.</summary>
+    private string HowLong =>
+        IsFixedWatched ? "The same until it gets too hot." : "The same at every temperature.";
 
     /// <summary>"Fixed 3,500 RPM", or both speeds when they differ.</summary>
     public string? FixedWords => Fixed is not { } speeds ? null
@@ -119,7 +123,7 @@ public sealed record CurvePicture(
 
     /// <summary>What stands beside <see cref="Speed"/>.</summary>
     public string? Why => Now is { } now ? now.Words
-        : Fixed is not null ? SameEverywhere
+        : Fixed is not null ? HowLong
         : IsInUse ? "Not known what is asked for now."
         : null;
 
@@ -128,7 +132,7 @@ public sealed record CurvePicture(
     {
         $"Dynamic's curve. CPU: {Points(Cpu)}. GPU: {Points(Gpu)}.",
         Now is { } now ? $"Asked for now: {Display.Rpm(now.Rpm)}. {now.Words}" : null,
-        FixedWords is { } words ? $"{words}. {SameEverywhere}" : null
+        FixedWords is { } words ? $"{words}. {HowLong}" : null
     }.OfType<string>());
 
     /// <summary>What stands under the title: whether the curve is in use.</summary>
@@ -143,13 +147,19 @@ public sealed record CurvePicture(
                 "Starting" => "Dynamic's curve. Dynamic is starting.",
                 "Stopping" => "Dynamic's curve. Dynamic is stopping.",
                 "Stopped" when !InUse.NamesFixed(connection) => "Dynamic's curve. Not in use now.",
-                "Stopped" => connection.FixedTargetsInForce is { } speeds && speeds.Fan1 != speeds.Fan2
-                    ? "Dynamic's curve is not in use. The fans stay on the flat lines: " +
-                        $"{Display.Rpm(speeds.Fan1, speeds.Fan2)}."
-                    : "Dynamic's curve is not in use. The fans stay on the flat line.",
+                "Stopped" => WordsForFixed(connection),
                 "EmergencyHandoff" => "Dynamic's curve. Locked until you restart Windows.",
                 _ => NotKnown
             };
+    }
+
+    private static string WordsForFixed(RuntimeConnection connection)
+    {
+        string until = connection.IsFixedWatched ? " until it gets too hot" : string.Empty;
+        return connection.FixedTargetsInForce is { } speeds && speeds.Fan1 != speeds.Fan2
+            ? $"Dynamic's curve is not in use. The fans stay on the flat lines{until}: " +
+                $"{Display.Rpm(speeds.Fan1, speeds.Fan2)}."
+            : $"Dynamic's curve is not in use. The fans stay on the flat line{until}.";
     }
 
     /// <summary>
@@ -194,7 +204,8 @@ public sealed record CurvePicture(
                 curve.Gpu,
                 Fixed: connection.ServiceAnswers && InUse.NamesFixed(connection)
                     ? connection.FixedTargetsInForce
-                    : null);
+                    : null,
+                IsFixedWatched: connection.IsFixedWatched);
     }
 
     private const string NotKnown = "Dynamic's curve. Not known if it is in use.";
