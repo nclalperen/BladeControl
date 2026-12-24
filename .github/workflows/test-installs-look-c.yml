@@ -1,0 +1,39 @@
+name: Test installs, look C
+
+# A second look at the finished folder of run 51477560517, on throwaway machines. Never merged.
+on:
+  push:
+    branches: ['platform/test-installs-look-c']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  look:
+    name: Look ${{ matrix.part }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [service, clock]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get the finished folder and the installers
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p in/zips in/folder
+          gh run download 51477560517 -R "$GITHUB_REPOSITORY" -n 'BladeControl test installs' -D in/folder
+          find in/folder -type f -exec sha256sum {} +
+          for run in 51409537822 51364091659; do
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" --jq '.artifacts[] | select(.name == "installer-ci") | .id')
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "in/zips/$run.zip"
+          done
+      - name: Look
+        shell: cmd
+        run: |
+          C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\test-installs\look-c\Look.ps1 -In "%CD%\in" -Part ${{ matrix.part }}
