@@ -438,7 +438,8 @@ offers no Stop in `Stopped`.)
    Stop tries once more, and so does an orderly end of the service, once in all. If a Stop of Fixed got
    Auto confirmed and only restoring the performance state failed, a new Stop writes nothing. A Stop of
    a session that has nothing to hand over keeps the reason that the status already gives, and does not
-   report a failed handover. Only if a later read did not confirm Auto, the status says that.
+   report a failed handover. One exception: if the performance state from before was not put back and a
+   later read did not confirm Auto, the status says after the Stop that Auto was not confirmed.
    After a pause ended Dynamic or Fixed, a new Stop goes on trying until the last answer of the laptop
    is both fans in Auto and both zones in one mode. That also covers a performance state that was put
    back in one zone only.
