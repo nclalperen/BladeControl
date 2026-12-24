@@ -487,8 +487,7 @@ public sealed partial class WpfViewSmokeTests
             BladeControl.UI.CompactControlWindow? compactWindow = null;
             try
             {
-                application = new BladeControl.UI.App();
-                application.InitializeComponent();
+                application = LoadTheAppWithoutStartingIt();
                 var fake = new FakeRuntimeUiClient();
                 var connection = new RuntimeConnection(fake, new ImmediateUiDispatcher());
                 connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
@@ -596,6 +595,38 @@ public sealed partial class WpfViewSmokeTests
                 results[part] = exception;
             }
         }
+    }
+
+    /// <summary>
+    /// Constructing the app queues its start, which would read the real settings, make an icon and
+    /// hold the place of the one open app. So that one operation is taken back.
+    /// </summary>
+    private static BladeControl.UI.App LoadTheAppWithoutStartingIt()
+    {
+        DispatcherHooks hooks = Dispatcher.CurrentDispatcher.Hooks;
+        int cancelled = 0;
+        void Cancel(object sender, DispatcherHookEventArgs posted)
+        {
+            if (posted.Operation.Abort())
+            {
+                cancelled++;
+            }
+        }
+
+        hooks.OperationPosted += Cancel;
+        BladeControl.UI.App application;
+        try
+        {
+            application = new BladeControl.UI.App();
+        }
+        finally
+        {
+            hooks.OperationPosted -= Cancel;
+        }
+
+        Assert.AreEqual(1, cancelled, "Only the start of the app is queued here.");
+        application.InitializeComponent();
+        return application;
     }
 
     private static void AssertWarningsAreInTheWindows()
