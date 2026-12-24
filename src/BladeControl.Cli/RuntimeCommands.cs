@@ -231,9 +231,18 @@ internal static partial class Program
 
             if (ended is not null)
             {
+                bool laptopHasTheFans = await LaptopHasTheFansAsync(ipc).ConfigureAwait(false);
                 error.WriteLine(
                     (failure is null ? "The service applied the change, but " : string.Empty) +
-                    $"{ended} ended. The laptop has the fans. Nothing is locked.");
+                    $"{ended} ended. " +
+                    (laptopHasTheFans
+                        ? "The laptop has the fans. "
+                        : "The service cannot confirm who controls the fans. ") +
+                    "Nothing is locked.");
+                if (!laptopHasTheFans)
+                {
+                    NameWhatHelps(status, afterAStop: false, error);
+                }
             }
 
             PerformanceStateDto? state = status?.PerformanceAfterEmergency;
