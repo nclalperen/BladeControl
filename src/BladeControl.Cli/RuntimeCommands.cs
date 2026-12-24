@@ -361,9 +361,20 @@ internal static partial class Program
 
             if (!confirmed)
             {
-                error.WriteLine(
-                    "The service did not confirm that the laptop controls the fans. " +
-                    "Restart Windows. Choose Restart, not Shut down.");
+                error.WriteLine("The service did not confirm that the laptop controls the fans.");
+                if (result?.FinalStatus.StopWouldHandOver == true)
+                {
+                    // Also after an emergency: its lock stays until Windows restarts, but the laptop
+                    // may get its fans back now.
+                    error.WriteLine("Try again: runtime stop-thermal");
+                    error.WriteLine(
+                        "If that does not help, restart Windows. Choose Restart, not Shut down.");
+                }
+                else
+                {
+                    error.WriteLine("Restart Windows. Choose Restart, not Shut down.");
+                }
+
                 return 1;
             }
 
