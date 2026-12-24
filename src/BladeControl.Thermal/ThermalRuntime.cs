@@ -38,8 +38,9 @@ public sealed record ThermalSessionResult(
     IReadOnlyList<ThermalTraceEntry> Trace)
 {
     /// <summary>
-    /// True when this stop had nothing to do: both fans had been read in Auto before it, and no
-    /// earlier handover is open. Whatever ended the session is still the reason then.
+    /// True when this stop had nothing to do: both fans had been read in Auto before it, no later
+    /// read took that back, and no earlier handover is open. Whatever ended the session is still
+    /// the reason then.
     /// </summary>
     public bool NothingToHandOver { get; init; }
 }
@@ -726,7 +727,7 @@ public sealed class ThermalRuntimeController
         }
 
         bool nothingToHandOver = !handsOver && !HandoverUnconfirmed &&
-            (_endedWithFansInAuto || FinalState?.IsAuto == true);
+            (_endedWithFansInAuto || LaptopHasTheFans);
         return new ThermalSessionResult(
             State,
             restored,
