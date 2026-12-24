@@ -67,6 +67,9 @@ public sealed partial class WpfViewSmokeTests
     [TestMethod]
     public void NoChangeOfTheModeLeavesAWindowWhileTheServiceWouldRefuseIt() => AssertPassed("Too warm");
 
+    [TestMethod]
+    public void APanelThatIsOpenStaysInItsPlaceWhenItComesToTheFront() => AssertPassed("Front");
+
     private static void AssertPassed(string part)
     {
         Exception? failure = Run.Value["Start"] ?? Run.Value.GetValueOrDefault(part);
@@ -563,6 +566,7 @@ public sealed partial class WpfViewSmokeTests
                 Try("Closing", AssertSettingsSaysWhatClosingDoes);
                 Try("Dot", AssertTheDotFollowsTheState);
                 Try("Too warm", AssertNothingIsSentWhileItIsTooWarm);
+                Try("Front", AssertAnOpenPanelStaysInItsPlace);
             }
             catch (Exception exception)
             {
@@ -594,6 +598,43 @@ public sealed partial class WpfViewSmokeTests
             {
                 results[part] = exception;
             }
+        }
+    }
+
+    private static void AssertAnOpenPanelStaysInItsPlace()
+    {
+        var connection = new RuntimeConnection(new FakeRuntimeUiClient(), new ImmediateUiDispatcher());
+        using var shell = new ShellViewModel(connection, new UiSettings(), isDesignPreview: false, _ => { });
+        using var model = new CompactControlViewModel(shell);
+        var panel = new BladeControl.UI.CompactControlWindow(model);
+        panel.ShowAndActivate();
+        try
+        {
+            Settle(panel);
+            double first = panel.Left;
+            double top = panel.Top;
+            panel.Left = first - 60;
+            Settle(panel);
+            panel.ComeToFront();
+            Settle(panel);
+            Assert.IsTrue(panel.IsVisible);
+            Assert.AreEqual((first - 60, top), (panel.Left, panel.Top));
+
+            panel.WindowState = WindowState.Minimized;
+            panel.ComeToFront();
+            Settle(panel);
+            Assert.AreEqual(WindowState.Normal, panel.WindowState);
+            Assert.AreEqual((first - 60, top), (panel.Left, panel.Top));
+
+            panel.Hide();
+            panel.ComeToFront();
+            Settle(panel);
+            Assert.IsTrue(panel.IsVisible);
+            Assert.AreEqual((first, top), (panel.Left, panel.Top));
+        }
+        finally
+        {
+            panel.CloseExplicitly();
         }
     }
 

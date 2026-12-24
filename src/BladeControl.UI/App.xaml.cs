@@ -1,4 +1,7 @@
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Threading;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
@@ -17,15 +20,32 @@ public partial class App : Application
     private EmergencyNotifier? _emergencyNotifier;
     private StartupRegistration? _startupRegistration;
     private WindowsOnScreen? _windowsOnScreen;
+    private OneApp? _oneApp;
     private bool _exiting;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
+        // Before anything that reads, asks, saves or shows something. The answer to a later start waits
+        // in the queue until this one is done.
+        _oneApp = OneApp.Start(
+            OneApp.NameFor(e.Args),
+            token => Dispatcher.InvokeAsync(ComeToFront, DispatcherPriority.Normal, token).Task);
+        if (_oneApp is null)
+        {
+            Shutdown();
+            return;
+        }
+
+        Open(e.Args);
+    }
+
+    private void Open(string[] arguments)
+    {
         _settingsStore = new UiSettingsStore();
         _loadedSettings = _settingsStore.Load();
-        RuntimeClientSelection selection = RuntimeClientFactory.Create(e.Args);
+        RuntimeClientSelection selection = RuntimeClientFactory.Create(arguments);
         var connection = new RuntimeConnection(
             selection.Client,
             new WpfUiDispatcher(Dispatcher));
@@ -86,11 +106,53 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _oneApp?.Dispose();
         _emergencyNotifier?.Dispose();
         _notificationArea?.Dispose();
         _compactViewModel?.Dispose();
         _shell?.Dispose();
         base.OnExit(e);
+    }
+
+    /// <summary>BladeControl was opened again. True once a window can be seen.</summary>
+    private bool ComeToFront()
+    {
+        if (_exiting || _shell is null || _compactWindow is null)
+        {
+            return false;
+        }
+
+        InitialUiSurface surface = UiStartupPolicy.SelectSurfaceInFront(
+            _fullWindow?.IsVisible == true,
+            _compactWindow.IsVisible,
+            _shell.LaunchMode);
+        if (surface == InitialUiSurface.Full)
+        {
+            ShowFullWindow();
+        }
+        else if (_compactWindow.IsVisible)
+        {
+            _compactWindow.ComeToFront();
+        }
+        else
+        {
+            ShowCompactWindow();
+        }
+
+        if (MainWindow is not { IsVisible: true } window || window.WindowState == WindowState.Minimized)
+        {
+            return false;
+        }
+
+        // Windows may refuse the front to a program that nobody has just used. Then the window at
+        // least lies above the others, without the keyboard.
+        if (GetForegroundWindow() != new WindowInteropHelper(window).Handle)
+        {
+            window.Topmost = true;
+            window.Topmost = false;
+        }
+
+        return true;
     }
 
     private void ShowCompactWindow()
@@ -177,6 +239,9 @@ public partial class App : Application
             _settingsStore.Save(settings);
         }
 
+        // From here on a new start opens instead of asking this app, and finds the saved settings.
+        _oneApp?.Dispose();
+
         _emergencyNotifier?.Dispose();
         _notificationArea?.Dispose();
         _notificationArea = null;
@@ -190,4 +255,7 @@ public partial class App : Application
         _fullWindow?.CloseExplicitly();
         Shutdown();
     }
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
 }
