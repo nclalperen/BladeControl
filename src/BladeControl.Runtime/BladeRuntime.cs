@@ -191,6 +191,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// just before a start of Dynamic is known as well.
     /// </summary>
     private readonly StandstillWatch _standstills = new();
+    private readonly StandstillReport _standstillReport = new();
     private readonly LockJudge _lockJudge;
     private IDisposable? _beat;
     private IRuntimeOwnershipLease? _hostLease;
@@ -484,7 +485,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             _initialized = true;
             _beat = _clock.StartBeat(
                 StandstillWatch.BeatInterval,
-                () => _standstills.Beat(_clock.MonotonicNow));
+                OnBeat);
         }
 
         // The fans first: what an earlier emergency left behind must not delay them.
@@ -665,7 +666,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             throw new InvalidOperationException(_lastFailure ?? "Runtime host initialization failed.");
         }
 
-        _operationGate.Wait();
+        WaitForTurn();
         _workBegan = _clock.MonotonicNow;
         try
         {
@@ -859,7 +860,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     public ThermalOwnershipQualification QualifyThermalOwnership()
     {
         EnsureReadOperationAllowed();
-        _operationGate.Wait();
+        WaitForTurn();
         try
         {
             return _controlTelemetry.QualifyThermalOwnership();
@@ -1191,7 +1192,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     public RuntimeStatus GetStatus()
     {
         ThrowIfDisposed();
-        _operationGate.Wait();
+        WaitForTurn();
         try
         {
             lock (_sync)
@@ -1275,7 +1276,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     public TelemetrySnapshot GetDiagnosticSnapshot()
     {
         EnsureReadOperationAllowed();
-        _operationGate.Wait();
+        WaitForTurn();
         try
         {
             return _diagnosticTelemetry.GetSnapshot();
@@ -1311,7 +1312,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     public ThermalTelemetrySample GetTelemetrySample()
     {
         ThrowIfDisposed();
-        _operationGate.Wait();
+        WaitForTurn();
         try
         {
             if (HasALoop && _telemetryAdapter.Latest is { } latest)
@@ -1343,7 +1344,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     public PerformanceState GetPerformanceState()
     {
         EnsureReadOperationAllowed();
-        _operationGate.Wait();
+        WaitForTurn();
         try
         {
             return _hardware.GetPerformanceState();
@@ -1364,7 +1365,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     public PerformanceState LookAtPerformanceState()
     {
         EnsureReadOperationAllowed();
-        _operationGate.Wait();
+        WaitForTurn();
         try
         {
             _lookInProgress = true;
@@ -1390,7 +1391,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     public PerformanceApplyResult ApplyPerformanceProfile(PerformanceProfile profile)
     {
         EnsurePerformanceOperationAllowed();
-        _operationGate.Wait();
+        WaitForTurn();
         _workBegan = _clock.MonotonicNow;
         try
         {
@@ -1490,7 +1491,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     public FanControlState GetFanState()
     {
         EnsureReadOperationAllowed();
-        _operationGate.Wait();
+        WaitForTurn();
         try
         {
             return _hardware.GetFanState();
@@ -1516,7 +1517,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     public FanControlApplyResult ApplyFanProfile(FanControlProfile profile)
     {
         EnsureStaticOperationAllowed();
-        _operationGate.Wait();
+        WaitForTurn();
         _workBegan = _clock.MonotonicNow;
         try
         {
@@ -3488,6 +3489,33 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Writes one line about sleep, the screen or a standstill into the event list, and nothing
+    /// else. It waits for no command, never throws, and may be called at any time.
+    /// </summary>
+    public void NotePowerNotice(string message)
+    {
+        try
+        {
+            AddEvent((sequence, timestamp) => new PowerNoticeEvent(sequence, timestamp, message));
+        }
+        catch
+        {
+            // The callers are Windows and the beat. An error that reaches either ends the service.
+        }
+    }
+
+    /// <summary>Runs on the thread of the beat, and so may not wait for anything.</summary>
+    private void OnBeat()
+    {
+        TimeSpan now = _clock.MonotonicNow;
+        _standstills.Beat(now);
+        if (_standstillReport.Beat(now, _clock.UtcNow) is { } line)
+        {
+            NotePowerNotice(line);
+        }
+    }
+
     private void AddEvent(Func<long, DateTimeOffset, RuntimeEvent> factory)
     {
         RuntimeEvent item = _events.Add(sequence => factory(sequence, _clock.UtcNow));
@@ -3526,6 +3554,15 @@ public sealed class BladeRuntime : IAsyncDisposable
                 $"Runtime read rejected during the {State} transition.");
         }
     }
+
+    /// <summary>Waits until <c>_operationGate</c> is free and it is this caller's turn.</summary>
+    /// <remarks>
+    /// Everyone who waits this way, the control loop included, is let in by order of arrival. A
+    /// plain <c>Wait</c> does not stand in that line: it is only woken when the gate is free, and
+    /// a loop that is behind its schedule took the gate again before that, several cycles in a
+    /// row.
+    /// </remarks>
+    private void WaitForTurn() => _operationGate.WaitAsync().GetAwaiter().GetResult();
 
     /// <summary>
     /// Allows a performance change while a thermal session is running.

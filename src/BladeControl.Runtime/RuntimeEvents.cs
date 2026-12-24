@@ -19,7 +19,8 @@ public enum RuntimeEventKind
     RecoveryAttempt,
     RecoveryResult,
     ProtocolExchange,
-    RestorationStateCaptured
+    RestorationStateCaptured,
+    PowerNotice
 }
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "eventType")]
@@ -36,6 +37,7 @@ public enum RuntimeEventKind
 [JsonDerivedType(typeof(RecoveryResultEvent), "RecoveryResult")]
 [JsonDerivedType(typeof(ProtocolExchangeEvent), "ProtocolExchange")]
 [JsonDerivedType(typeof(RestorationStateCapturedEvent), "RestorationStateCaptured")]
+[JsonDerivedType(typeof(PowerNoticeEvent), "PowerNotice")]
 public abstract record RuntimeEvent(
     RuntimeEventKind Kind,
     long Sequence,
@@ -158,6 +160,16 @@ public sealed record RestorationStateCapturedEvent(
     bool ZonesAgree,
     bool Accepted)
     : RuntimeEvent(RuntimeEventKind.RestorationStateCaptured, Sequence, Timestamp, Message);
+
+/// <summary>
+/// What Windows told the service about sleep and the screen, or a time in which it did not run.
+/// </summary>
+/// <remarks>Only written down: nothing acts on it.</remarks>
+public sealed record PowerNoticeEvent(
+    long Sequence,
+    DateTimeOffset Timestamp,
+    string Message)
+    : RuntimeEvent(RuntimeEventKind.PowerNotice, Sequence, Timestamp, Message);
 
 /// <summary>
 /// The latest events, and how many there have been.

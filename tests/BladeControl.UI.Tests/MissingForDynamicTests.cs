@@ -41,7 +41,7 @@ public sealed class MissingForDynamicTests
 
     private const string NoLimits =
         "BladeControl does not know this graphics card's heat limits, so it can't protect it. " +
-        "Choose Firmware. It works without them.";
+        "Firmware is on. It works without them.";
 
     private const string SomethingElse = "Dynamic can't start right now. Diagnostics has the reason.";
 
@@ -148,15 +148,22 @@ public sealed class MissingForDynamicTests
 
     /// <summary>Other software can hold the fans without the service knowing.</summary>
     [TestMethod]
+    public async Task WithoutLimitsFirmwareIsTheAdviceWhereItIsNotKnownToBeOn()
+    {
+        FakeRuntimeUiClient client = WithOneFanInManual(RuntimeUiSampleData.DoctorWithoutLimits);
+        using ShellViewModel shell = await OpenAsync(client);
+        AssertSays(
+            shell,
+            "BladeControl does not know this graphics card's heat limits, so it can't protect it. " +
+                "Choose Firmware. It works without them.");
+    }
+
+    /// <summary>Other software can hold the fans without the service knowing.</summary>
+    [TestMethod]
     public async Task FirmwareIsNotCalledOnWhenItIsNotKnownToBe()
     {
-        var client = new FakeRuntimeUiClient
-        {
-            Doctor = NotReady(CpuTooHot) with { CpuPackageTemperatureHealthy = false }
-        };
-        RuntimeModeDto mode = client.PerformanceState.Mode with { Zone2FanMode = "Manual" };
-        client.PerformanceState = client.PerformanceState with { Mode = mode };
-        client.FanState = client.FanState with { Mode = mode };
+        FakeRuntimeUiClient client = WithOneFanInManual(
+            NotReady(CpuTooHot) with { CpuPackageTemperatureHealthy = false });
         using ShellViewModel shell = await OpenAsync(client);
         AssertSays(
             shell,
@@ -242,6 +249,31 @@ public sealed class MissingForDynamicTests
         panel.StartDynamicCommand.Execute(null);
         await UiTestWait.UntilAsync(() => !panel.StartDynamicCommand.IsRunning);
         StringAssert.Contains(panel.OperationMessage!, reason);
+    }
+
+    /// <summary>The service opens the sensor of the CPU's power through PawnIO too.</summary>
+    [TestMethod]
+    public async Task TheSampleServiceReadsNoCpuPowerWithoutAPawnIoItTrusts()
+    {
+        foreach (RuntimeDoctorReportDto report in RuntimeUiSampleData.DoctorsNotReady)
+        {
+            bool isTrusted = report.PawnIoProvenance!.IsSafeForThermalOwnership;
+            using ShellViewModel shell = await OpenAsync(report);
+            TelemetryMetricDto<double> power = shell.Connection.Telemetry!.CpuPackagePowerWatts;
+            Assert.AreEqual(isTrusted, power.HasValue);
+            Assert.AreEqual(
+                isTrusted,
+                shell.Row("CPU package power").Value != Display.Unavailable);
+        }
+    }
+
+    private static FakeRuntimeUiClient WithOneFanInManual(RuntimeDoctorReportDto report)
+    {
+        var client = new FakeRuntimeUiClient { Doctor = report };
+        RuntimeModeDto mode = client.PerformanceState.Mode with { Zone2FanMode = "Manual" };
+        client.PerformanceState = client.PerformanceState with { Mode = mode };
+        client.FanState = client.FanState with { Mode = mode };
+        return client;
     }
 
     private static RuntimeDoctorReportDto NotReady(params string[] reasons) =>

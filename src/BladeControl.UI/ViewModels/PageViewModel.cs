@@ -8,6 +8,15 @@ public abstract class PageViewModel : ObservableObject
     /// <summary>How long a message that only says something worked stays on screen.</summary>
     public static readonly TimeSpan SuccessMessageTime = TimeSpan.FromSeconds(8);
 
+    /// <summary>
+    /// How long after a change or a start an end of Dynamic with a lock is still put down to it.
+    /// </summary>
+    /// <remarks>
+    /// The service asks three times for the GPU's limits, five seconds apart, before it gives up: about
+    /// 10 seconds after a change and 15 after a start. To that come the reading itself and one poll.
+    /// </remarks>
+    public static readonly TimeSpan LateEndTime = TimeSpan.FromSeconds(20);
+
     private static long s_statusRevision;
     private string? _statusMessage;
     private string? _briefMessage;
@@ -145,6 +154,7 @@ public abstract class PageViewModel : ObservableObject
     {
         bool hadMessage = _statusMessage is not null;
         bool hadResult = hadMessage || _spokenResult is not null;
+        _briefMessage = null;
         _statusMessage = null;
         _claim = null;
         _change = null;
@@ -205,6 +215,12 @@ public abstract class PageViewModel : ObservableObject
             return;
         }
 
+        if (_statusMessage is null)
+        {
+            // It is for a command that is under way to tell.
+            _change = null;
+        }
+
         bool faulted = Connection.RuntimeStateName is "Faulted";
         bool dropsMessage = _statusMessage is not null &&
             (!_statusIsError || (faulted && !_lockedDuringCommand));
@@ -219,6 +235,7 @@ public abstract class PageViewModel : ObservableObject
         {
             // The revision stays: nothing new happened here, and a newer one would make the
             // compact panel prefer this page over the one whose message is kept.
+            _briefMessage = null;
             _statusMessage = null;
             _claim = null;
             _change = null;
@@ -246,6 +263,18 @@ public abstract class PageViewModel : ObservableObject
             return false;
         }
 
+        if (IsPast(change))
+        {
+            _change = null;
+            return false;
+        }
+
+        if (!change.IsTold && (Connection.IsLocked || HasEndedWithoutLock(change)))
+        {
+            // Before the message, so that this page has the last word.
+            EndClaimed?.Invoke();
+        }
+
         if (!Connection.IsLocked)
         {
             return TellEndWithoutLock(change);
@@ -271,6 +300,27 @@ public abstract class PageViewModel : ObservableObject
                 : null);
         _change = change with { IsTold = true };
         return true;
+    }
+
+    /// <summary>The end of Dynamic belongs to the last command of this page, and to no other.</summary>
+    internal event Action? EndClaimed;
+
+    /// <summary>
+    /// Another page has a newer command that an end of Dynamic belongs to. The success of this page
+    /// goes, and does not turn into an error.
+    /// </summary>
+    internal void LeaveEndToOtherPage()
+    {
+        if (_change is not { IsTold: false })
+        {
+            return;
+        }
+
+        _change = null;
+        if (!_statusIsError)
+        {
+            ClearStatus(keepsOrder: true);
+        }
     }
 
     /// <summary>
@@ -309,8 +359,22 @@ public abstract class PageViewModel : ObservableObject
         return true;
     }
 
+    /// <summary>
+    /// Whether what ends Dynamic now can no longer belong to the change: that was too long ago, or its
+    /// message is gone and there was a Stop or another command since, or the end is no lock.
+    /// </summary>
+    private bool IsPast(ChangeDuringDynamic change) =>
+        !change.IsTold &&
+        (RuntimeConnection.Elapsed(_reportedAt, Connection.Now) >= LateEndTime ||
+            (change.IsMessageGone &&
+                (Connection.StopsAsked != change.StopsBefore ||
+                    Connection.CommandsSent != change.CommandsSent ||
+                    Connection.RuntimeStateName is "Stopped" ||
+                    Connection.StopCouldEndFault)));
+
     /// <summary>Never after a Stop in either window: that is an ordinary end.</summary>
     private bool HasEndedWithoutLock(ChangeDuringDynamic change) =>
+        !change.IsMessageGone &&
         Connection.IsOnline &&
         Connection.RuntimeStateName is "Stopped" &&
         Connection.StopsAsked == change.StopsBefore;
@@ -319,19 +383,32 @@ public abstract class PageViewModel : ObservableObject
     /// Takes a message that only says something worked off the screen once it was there long
     /// enough. An error stays until the next command, however old it is.
     /// </summary>
+    /// <param name="isOtherCommandRunning">
+    /// Whether a command of another page is under way, which an end of Dynamic may belong to.
+    /// </param>
     /// <returns>
     /// True when it did. <see cref="ResultAnnouncement"/> can have changed then, which is left to
     /// the shell to raise: from here it would pass for news and silence what is.
     /// </returns>
-    internal bool EndOldSuccess()
+    internal bool EndOldSuccess(bool isOtherCommandRunning)
     {
         bool isOld = RuntimeConnection.Elapsed(_reportedAt, Connection.Now) >= SuccessMessageTime;
         if (_change is { } change)
         {
+            if (change.IsMessageGone)
+            {
+                if (IsPast(change))
+                {
+                    _change = null;
+                }
+
+                return false;
+            }
+
             if (!change.IsTold && HasEndedWithoutLock(change))
             {
                 // The mode is being read again after the end, and the message names it.
-                if (!Connection.IsReadingFans || isOld)
+                if (!isOtherCommandRunning && (!Connection.IsReadingFans || isOld))
                 {
                     _ = TellEnd();
                 }
@@ -361,12 +438,19 @@ public abstract class PageViewModel : ObservableObject
         // The revision stays, or the compact panel would prefer this page over a newer message.
         _briefMessage = null;
         _statusMessage = null;
-        _change = null;
+        _change = WithoutMessage(_change);
         Raise(nameof(StatusMessage));
         Raise(nameof(BriefStatusMessage));
         Raise(nameof(HasStatusMessage));
         return true;
     }
+
+    /// <summary>
+    /// What is left of a change once its message is gone. An end with a lock is still told: the service
+    /// may take longer than the message stands. One without a lock is not.
+    /// </summary>
+    private static ChangeDuringDynamic? WithoutMessage(ChangeDuringDynamic? change) =>
+        change is { AddToFailure: null } ? change with { IsMessageGone = true } : null;
 
     /// <summary>
     /// The message of a failure stays on screen long after its command. What it says about who
@@ -394,6 +478,12 @@ public abstract class PageViewModel : ObservableObject
     {
         /// <summary>Says the refusal again with the end in it. Null when the change was taken.</summary>
         public Action? AddToFailure { get; init; }
+
+        /// <summary>How many commands had been sent, this one included.</summary>
+        public long CommandsSent { get; init; }
+
+        /// <summary>Its success is off the screen, so only an end with a lock is still told.</summary>
+        public bool IsMessageGone { get; init; }
 
         /// <summary>The end is on screen. Only a new lock has more to say.</summary>
         public bool IsTold { get; init; }
@@ -443,15 +533,20 @@ public abstract class PageViewModel : ObservableObject
     }
 
     /// <summary>Runs a cooling change, whose failure message also says who has the fans.</summary>
+    /// <param name="change">Which one.</param>
+    /// <param name="command">The one request to send.</param>
+    /// <param name="ended">For a start: what to say when Dynamic ends again at once.</param>
     protected Task RunCoolingCommandAsync(
         CoolingChange change,
-        Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command) =>
+        Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
+        string? ended = null) =>
         RunCommandAsync(
             command,
             change.Failure,
             () => CurrentStateMessage.Cooling(Connection) is { } now ? (now, now) : null,
             () => change.IsInUse(Connection) ? change.WorkedAnyway : null,
-            namesWhoHasTheFans: true);
+            namesWhoHasTheFans: true,
+            describeEnd: ended is null ? null : () => ended);
 
     /// <summary>
     /// What came of a change of the mode or the fans. A success is said in the app's own words,
@@ -500,7 +595,7 @@ public abstract class PageViewModel : ObservableObject
     /// <param name="changesPerformance">Whether it changes the mode or the levels.</param>
     /// <param name="describeEnd">
     /// What to say, as an error, when the command worked but the service ended Dynamic with it or
-    /// while its success still stands. Null when Dynamic did not run before it.
+    /// while its success still stands. Null when Dynamic ran neither before nor after it.
     /// </param>
     protected async Task RunCommandAsync(
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
@@ -546,6 +641,11 @@ public abstract class PageViewModel : ObservableObject
             : new ChangeDuringDynamic(describeEnd, Connection.StopsAsked);
         RuntimeCommandOutcome outcome = await Connection
             .ExecuteAsync(command, Lifetime, changesPerformance).ConfigureAwait(true);
+        if (change is not null)
+        {
+            change = change with { CommandsSent = Connection.CommandsSent };
+        }
+
         // Publish severity before making the message visible. CompactControlViewModel listens to
         // each child notification; the opposite order briefly rendered a new failure in the
         // previous success tone until the second notification arrived.
@@ -577,14 +677,17 @@ public abstract class PageViewModel : ObservableObject
                 _change = outcome.ChangedNothing ? null : change;
                 if (!TellEnd() && _statusMessage is null)
                 {
-                    // The success is over already, so what comes later is not put down to it.
-                    _change = null;
+                    // The success is over already. It was dropped for a lock, or it stood its time
+                    // while the laptop was still being read.
+                    _change = _lockedDuringCommand ? null : WithoutMessage(_change);
                 }
             }
             else
             {
                 ReportFailure(known, ended: null);
-                _change = change is null || _statusMessage is null
+
+                // Where a start failed, no Dynamic ran that could end.
+                _change = change is null || !changesPerformance || _statusMessage is null
                     ? null
                     : change with { AddToFailure = () => ReportFailure(known: true, "Dynamic ended.") };
                 _ = TellEnd();
@@ -630,6 +733,18 @@ public abstract class PageViewModel : ObservableObject
                 Report(
                     FirstLineMessage.Join(failure, ended, outcome.Message),
                     FirstLineMessage.Join(failure, ended));
+            }
+            else if (namesWhoHasTheFans && Connection.StopEndsFixed && Connection.StopCouldEndFault)
+            {
+                // The service's words are about this fault, as that Stop tries again.
+                StatusIsError = true;
+                Report(
+                    $"{failure} {outcome.Message}",
+                    failure,
+                    new Claim(
+                        () => Connection.RuntimeStateName is "Faulted",
+                        $"{failure} Diagnostics has the reason in its event list.",
+                        failure));
             }
         }
     }

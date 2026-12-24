@@ -420,9 +420,10 @@ public sealed class FansThermalViewModel : PageViewModel
     /// </summary>
     private async Task RunAndFollowAsync(
         CoolingChange change,
-        Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command)
+        Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
+        string? ended = null)
     {
-        await RunCoolingCommandAsync(change, command).ConfigureAwait(true);
+        await RunCoolingCommandAsync(change, command, ended).ConfigureAwait(true);
         if (StatusIsError && InUse.Cooling(Connection) is not null)
         {
             _choice = null;
@@ -464,13 +465,14 @@ public sealed class FansThermalViewModel : PageViewModel
                 : RuntimeCommandOutcome.Fail(
                     status.LastFailureReason ??
                     $"Runtime Core reported {status.State} instead of Running.");
-        }).ConfigureAwait(true);
+        }, "Dynamic was started, but ended again.").ConfigureAwait(true);
 
     private async Task StopDynamicAsync()
     {
         string? before = Connection.RuntimeStateName;
+        CoolingChange stop = Connection.StopEndsFixed ? CoolingChange.StopFixed : CoolingChange.Stop;
         Connection.NoticeStop();
-        await RunAndFollowAsync(CoolingChange.Stop, async (client, token) =>
+        await RunAndFollowAsync(stop, async (client, token) =>
         {
             StopThermalControlResultDto result = await client
                 .StopThermalControlAsync(token).ConfigureAwait(false);

@@ -48,6 +48,10 @@ public sealed class FirstLineTests
         "BladeControl can't confirm who controls the fans. Diagnostics has the reason. Stop " +
         "Dynamic asks the laptop once more to take them. If this stays, restart Windows.";
 
+    private const string FaultStopFixedCanEnd =
+        "BladeControl can't confirm who controls the fans. Diagnostics has the reason. Stop " +
+        "Fixed asks the laptop once more to take them. If this stays, restart Windows.";
+
     private const string FaultRestartEnds =
         "BladeControl can't confirm who controls the fans. Diagnostics has the reason. Restart " +
         "Windows. Choose Restart, not Shut down.";
@@ -89,6 +93,9 @@ public sealed class FirstLineTests
     [DataRow("fault", FaultRestartEnds, "Stop", "Fault", StatusTone.Danger)]
     [DataRow(
         "fault after fixed", FaultRestartEnds + " " + MayFixedBeOn, "Stop", "Fault",
+        StatusTone.Danger)]
+    [DataRow(
+        "fault after fixed, stop again", FaultStopFixedCanEnd + " " + MayFixedBeOn, "Stop", "Fault",
         StatusTone.Danger)]
     [DataRow("lost", Lost, "Reconnect", "Service lost", StatusTone.Danger)]
     [DataRow(
@@ -436,10 +443,15 @@ public sealed class FirstLineTests
         Assert.AreEqual(1, bench.Client.StopThermalRequestCount);
     }
 
-    [TestMethod]
-    public async Task ReadingsThatAreTooOldAreSaidWithoutHidingWhoHasTheFans()
+    [DataTestMethod]
+    [DataRow("dynamic", Dynamic)]
+    [DataRow("fault, stop again", FaultStopCanEnd)]
+    [DataRow("emergency", TooHot)]
+    public async Task ReadingsThatAreTooOldAreSaidWithoutHidingWhoHasTheFans(
+        string state,
+        string words)
     {
-        using Bench bench = await Bench.InAsync("dynamic");
+        using Bench bench = await Bench.InAsync(state);
         bench.OldReadings = true;
         await bench.PollFor(5);
 
@@ -447,7 +459,7 @@ public sealed class FirstLineTests
             "The temperature readings are too old to rely on.",
             bench.Shell.FirstLine.Note);
         Assert.AreEqual(StatusTone.Warning, bench.Shell.FirstLine.NoteTone);
-        Assert.AreEqual(Dynamic, bench.Shell.FirstLine.Message.FullText);
+        Assert.AreEqual(words, bench.Shell.FirstLine.Message.FullText);
     }
 
     [TestMethod]
@@ -647,13 +659,14 @@ public sealed class FirstLineTests
             {
                 bench.Client.Status = RuntimeUiSampleData.Status(
                     state: then,
+                    sessionId: parts[0] == "fault" ? Guid.NewGuid() : null,
                     emergencyStatus: parts[0].EndsWith("emergency", StringComparison.Ordinal)
                         ? $"Emergency firmware handoff required: {Heat}"
                         : null,
                     lastFailureReason: then == "Faulted" ? "The fans could not be read back." : null);
                 bench.Client.Status = bench.Client.Status with
                 {
-                    StopWouldHandOver = state == "fault, stop again"
+                    StopWouldHandOver = parts is [_, "stop again"]
                 };
                 await bench.PollFor(1);
             }

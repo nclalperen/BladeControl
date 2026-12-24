@@ -92,6 +92,8 @@ public static class RuntimeHostBuilder
             options.ServiceName = RuntimeServiceIdentity.ServiceName;
         });
 
+        var notices = new PowerNotices();
+
         // Only a real service logs to the Windows Event Log. Registering the provider
         // unconditionally meant a `dotnet test` run wrote host-lifetime errors into the
         // installed product's event source, so anyone diagnosing their machine saw entries
@@ -99,6 +101,7 @@ public static class RuntimeHostBuilder
         // (Local\BladeControl.Test.<guid>)" that had nothing to do with their system.
         if (WindowsServiceHelpers.IsWindowsService())
         {
+            PowerHearingServiceLifetime.Register(builder.Services, notices);
             builder.Logging.AddEventLog(settings =>
             {
                 settings.SourceName = RuntimeServiceIdentity.DisplayName;
@@ -113,10 +116,17 @@ public static class RuntimeHostBuilder
         }
 
         builder.Services.AddSingleton<RuntimeBackgroundService>(provider =>
-            new RuntimeBackgroundService(
+        {
+            ILogger<RuntimeBackgroundService> logger =
+                provider.GetRequiredService<ILogger<RuntimeBackgroundService>>();
+            return new RuntimeBackgroundService(
                 provider.GetRequiredService<IHostApplicationLifetime>(),
-                provider.GetRequiredService<ILogger<RuntimeBackgroundService>>(),
-                run,
+                logger,
+                run ?? (token => RuntimeWindowsHost.RunAsync(
+                    token,
+                    verbose: false,
+                    logger,
+                    notices)),
                 singletonFactory,
                 code =>
                 {
@@ -125,7 +135,8 @@ public static class RuntimeHostBuilder
                     {
                         service.ExitCode = code;
                     }
-                }));
+                });
+        });
         builder.Services.AddHostedService(provider =>
             provider.GetRequiredService<RuntimeBackgroundService>());
 

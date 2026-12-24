@@ -19,10 +19,14 @@ public static class RuntimeWindowsHost
     /// <c>Console.Error</c> goes nowhere, which is why the cause of a host failure was absent
     /// from the event log and had to be inferred. Diagnostics now go to both.
     /// </param>
+    /// <param name="notices">
+    /// Where Windows' messages to the service arrive. Null when there is no service.
+    /// </param>
     public static async Task<int> RunAsync(
         CancellationToken cancellationToken,
         bool verbose = false,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        PowerNotices? notices = null)
     {
         WindowsRazerClientSession? razer = null;
         WindowsTelemetrySession? telemetry = null;
@@ -39,7 +43,14 @@ public static class RuntimeWindowsHost
             var dispatcher = new RuntimeIpcDispatcher(
                 runtime,
                 () => CreateDoctorReport(telemetry, runtime));
-            return await ServeAsync(runtime, dispatcher, cancellationToken, verbose, logger)
+            return await ServeAsync(
+                runtime,
+                dispatcher,
+                cancellationToken,
+                verbose,
+                logger,
+                notices: notices,
+                power: new WindowsPowerRegistration())
                 .ConfigureAwait(false);
         }
         catch (Exception exception)
@@ -58,14 +69,19 @@ public static class RuntimeWindowsHost
     /// before returning either way. Separate from opening the hardware so that a test can end it
     /// with a failure.
     /// </summary>
+    /// <param name="power">Null when Windows is not to be asked to call about sleep.</param>
     internal static async Task<int> ServeAsync(
         BladeRuntime runtime,
         RuntimeIpcDispatcher dispatcher,
         CancellationToken cancellationToken,
         bool verbose = false,
         ILogger? logger = null,
-        string? pipeName = null)
+        string? pipeName = null,
+        PowerNotices? notices = null,
+        IPowerRegistration? power = null)
     {
+        notices ??= new PowerNotices();
+        PowerCallbacks? callbacks = null;
         try
         {
             if (!runtime.InitializeHost())
@@ -77,6 +93,8 @@ public static class RuntimeWindowsHost
                 return RuntimeHostExitCode.HostFailure;
             }
 
+            notices.Attach(runtime.NotePowerNotice);
+            callbacks = power is null ? null : new PowerCallbacks(power, notices);
             Console.WriteLine("BladeControl Runtime Core V1 host is ready.");
             Console.WriteLine($"Local pipe: {RuntimeNamedPipeServer.PipeName}");
             Console.WriteLine("Ctrl+C/service stop uses the shared safe shutdown state machine.");
@@ -106,8 +124,18 @@ public static class RuntimeWindowsHost
         }
         finally
         {
-            await dispatcher.DisposeAsync().ConfigureAwait(false);
-            await runtime.DisposeAsync().ConfigureAwait(false);
+            notices.Detach();
+            callbacks?.StopListening();
+            try
+            {
+                await dispatcher.DisposeAsync().ConfigureAwait(false);
+                await runtime.DisposeAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                // Last, because Windows may take its time: the laptop already has its fans.
+                callbacks?.Dispose();
+            }
         }
     }
 

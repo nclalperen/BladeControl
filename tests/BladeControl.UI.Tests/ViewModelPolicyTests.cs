@@ -675,7 +675,7 @@ public sealed class ViewModelPolicyTests
 
         Assert.AreEqual(StatusTone.Warning, successfulHandoff.Tone);
         Assert.AreEqual(StatusTone.Danger, failedHandoff.Tone);
-        Assert.AreEqual(StatusTone.Good, successfulRecovery.Tone);
+        Assert.AreEqual(StatusTone.Neutral, successfulRecovery.Tone);
         Assert.AreEqual(StatusTone.Danger, failedRecovery.Tone);
     }
 

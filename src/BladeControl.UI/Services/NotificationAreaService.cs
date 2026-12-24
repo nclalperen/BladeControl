@@ -161,9 +161,9 @@ public sealed class NotificationAreaService : IDisposable
         }
 
         string runtimeState = _connection.RuntimeStateName ?? "No state";
-        _dynamicItem.Text = _connection.CanStopThermalControl
-            ? "Stop Dynamic Cooling"
-            : "Start Dynamic Cooling";
+        _dynamicItem.Text = !_connection.CanStopThermalControl ? "Start Dynamic Cooling"
+            : _connection.StopEndsFixed ? _connection.StopName
+            : "Stop Dynamic Cooling";
         _dynamicItem.Enabled = _connection.CanStopThermalControl ||
             _connection.CanStartThermalControl;
         _autoItem.Enabled = _connection.CanApplyStaticProfile;

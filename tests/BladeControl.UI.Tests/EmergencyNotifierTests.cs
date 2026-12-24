@@ -245,7 +245,96 @@ public sealed class EmergencyNotifierTests
         Assert.AreEqual(there, WindowsAttention.IsSomeoneThere(now, lastInput));
 
     [TestMethod]
-    public void TheIconShowsItAndAClickOpensThePanel()
+    public void TheIconShowsItAndAClickOpensThePanel() => WithTheIcon(() =>
+    {
+        using var desk = new Desk();
+        using var area = new NotificationAreaService(desk.Connection);
+        int opened = 0;
+        area.OpenRequested += () => opened++;
+
+        area.ShowMessage(new TroubleNotice("A title.", "A text.", StatusTone.Warning));
+        AssertBalloon(area, "A title.", "A text.", "Warning");
+        area.ShowMessage(new TroubleNotice("Another.", "And more.", StatusTone.Danger));
+        AssertBalloon(area, "Another.", "And more.", "Error");
+        Assert.AreEqual(0, opened);
+
+        ClickMessage();
+        Assert.AreEqual(1, opened);
+    });
+
+    /// <summary>At sign-in the service comes up after the app, and that is no lost service.</summary>
+    [TestMethod]
+    public void TheIconSaysThatTheServiceIsStartingBeforeItCallsItOffline() => WithTheIcon(() =>
+    {
+        long ticks = new DateTimeOffset(2026, 12, 23, 12, 0, 0, TimeSpan.Zero).UtcTicks;
+        var client = new FakeRuntimeUiClient { IsOnline = false };
+
+        // Its own loop asks once and then rests, so that only this thread touches the icon.
+        using var connection = new RuntimeConnection(
+            client,
+            new ImmediateUiDispatcher(),
+            reconnectInterval: TimeSpan.FromHours(1),
+            now: () => new DateTimeOffset(Interlocked.Read(ref ticks), TimeSpan.Zero),
+            ageCheckInterval: TimeSpan.FromHours(1));
+        int polls = 0;
+        connection.Updated += () => Interlocked.Increment(ref polls);
+        connection.Start();
+        Assert.IsTrue(SpinWait.SpinUntil(
+            () => Volatile.Read(ref polls) > 0,
+            TimeSpan.FromSeconds(5)));
+        using var area = new NotificationAreaService(connection);
+        Assert.AreEqual("BladeControl \u00B7 Runtime starting", ReadIcon(area, "Text"));
+
+        Interlocked.Add(ref ticks, (RuntimeConnection.StartupGracePeriod * 2).Ticks);
+        Poll();
+        Assert.AreEqual("BladeControl \u00B7 Runtime offline", ReadIcon(area, "Text"));
+
+        client.IsOnline = true;
+        Poll();
+        Assert.AreEqual("BladeControl \u00B7 Stopped", ReadIcon(area, "Text"));
+
+        void Poll() => connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
+    });
+
+    /// <summary>The menu names the button as the windows do, in the words of its own entries.</summary>
+    [TestMethod]
+    public void TheMenuNamesWhatAStopEnds() => WithTheIcon(() =>
+    {
+        foreach (bool afterFixed in new[] { true, false })
+        {
+            using var desk = new Desk();
+            using var area = new NotificationAreaService(desk.Connection);
+            Poll();
+            Assert.AreEqual("Start Dynamic Cooling", Entry());
+
+            desk.Client.Status = afterFixed
+                ? RuntimeUiSampleData.Status(currentProfile: "Fan/Fixed", effectiveFanTargetRpm: 3500)
+                : RuntimeUiSampleData.Status(state: "Running", sessionId: Guid.NewGuid());
+            Poll();
+            Assert.AreEqual(
+                afterFixed ? "Start Dynamic Cooling" : "Stop Dynamic Cooling",
+                Entry());
+
+            _ = afterFixed
+                ? desk.Client.EndFixedWithoutLock(laptopHasTheFans: false, "No answer.")
+                : desk.Client.EndWithoutLock(laptopHasTheFans: false, "No answer.");
+            Poll();
+            Assert.AreEqual(afterFixed ? "Stop Fixed" : "Stop Dynamic Cooling", Entry());
+
+            desk.Client.StopThermalControlAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Poll();
+            Assert.AreEqual("Start Dynamic Cooling", Entry());
+
+            void Poll() => desk.PollAsync().GetAwaiter().GetResult();
+
+            string? Entry() => ((System.Windows.Forms.ToolStripMenuItem)typeof(NotificationAreaService)
+                .GetField("_dynamicItem", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(area)!).Text;
+        }
+    });
+
+    /// <summary>Looks at the real icon, on a thread that can have one.</summary>
+    private static void WithTheIcon(Action look)
     {
         Exception? failure = null;
         var thread = new Thread(() =>
@@ -254,19 +343,7 @@ public sealed class EmergencyNotifierTests
             {
                 // Makes the addresses of packed resources known without starting an app.
                 RuntimeHelpers.RunClassConstructor(typeof(System.Windows.Application).TypeHandle);
-                using var desk = new Desk();
-                using var area = new NotificationAreaService(desk.Connection);
-                int opened = 0;
-                area.OpenRequested += () => opened++;
-
-                area.ShowMessage(new TroubleNotice("A title.", "A text.", StatusTone.Warning));
-                AssertBalloon(area, "A title.", "A text.", "Warning");
-                area.ShowMessage(new TroubleNotice("Another.", "And more.", StatusTone.Danger));
-                AssertBalloon(area, "Another.", "And more.", "Error");
-                Assert.AreEqual(0, opened);
-
-                ClickMessage();
-                Assert.AreEqual(1, opened);
+                look();
             }
             catch (Exception exception)
             {
@@ -309,14 +386,17 @@ public sealed class EmergencyNotifierTests
         string text,
         string sign)
     {
+        Assert.AreEqual(title, ReadIcon(area, "BalloonTipTitle"));
+        Assert.AreEqual(text, ReadIcon(area, "BalloonTipText"));
+        Assert.AreEqual(sign, ReadIcon(area, "BalloonTipIcon"));
+    }
+
+    private static string? ReadIcon(NotificationAreaService area, string name)
+    {
         object icon = typeof(NotificationAreaService)
             .GetField("_icon", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(area)!;
-        Assert.AreEqual(title, Read("BalloonTipTitle"));
-        Assert.AreEqual(text, Read("BalloonTipText"));
-        Assert.AreEqual(sign, Read("BalloonTipIcon"));
-
-        string? Read(string name) => icon.GetType().GetProperty(name)!.GetValue(icon)?.ToString();
+        return icon.GetType().GetProperty(name)!.GetValue(icon)?.ToString();
     }
 
     /// <summary>Sends the icon's hidden window what Windows sends it for a click on the message.</summary>

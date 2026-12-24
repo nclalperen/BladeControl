@@ -336,14 +336,11 @@ public sealed class MonitoringViewModel : PageViewModel
 
     public string SourceLabel => _latestAcceptedOrigin switch
     {
-        TelemetryOrigin.ThermalSession =>
-            "Latest sample: authoritative thermal-session sample",
-        TelemetryOrigin.ProviderSample =>
-            "Latest sample: provider-only Runtime Core sample",
-        TelemetryOrigin.DiagnosticSnapshot =>
-            "Latest sample: on-demand diagnostic acquisition",
-        _ when _history.SampleCount > 0 => "Latest sample: source unavailable",
-        _ => "Latest sample: waiting for the first runtime sample"
+        TelemetryOrigin.ThermalSession => "Latest sample: read by Dynamic",
+        TelemetryOrigin.ProviderSample => "Latest sample: read while Dynamic is off",
+        TelemetryOrigin.DiagnosticSnapshot => "Latest sample: read for Diagnostics",
+        _ when _history.SampleCount > 0 => "Latest sample: source not known",
+        _ => "Latest sample: waiting for the first one"
     };
 
     public bool IsStale => !Connection.IsOnline || Connection.IsTelemetryStale;
