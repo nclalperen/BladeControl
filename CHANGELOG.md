@@ -147,7 +147,7 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 - The Dashboard and Performance pages and the bar at the side. The Dashboard's values are in
   Diagnostics, and performance is in the controls on the right. "Restore selection" is now "Undo".
 
-## [0.1.7] — 2026-12-23
+## [0.1.7] — 2026-12-24
 
 Fixes to cooling, to handing the fans back and to what the app says.
 
@@ -167,6 +167,13 @@ Fixes to cooling, to handing the fans back and to what the app says.
   other software; the app itself still asks you to stop Dynamic first. While Dynamic runs, a mode
   changed outside BladeControl is noticed within about five seconds; a level changed there inside
   Custom is not noticed.
+- **When reading the GPU limits again gives no usable ones, that alone does not end Dynamic as long
+  as the temperatures are good.** The answer can be one degree off, for example; such an answer is
+  never used. BladeControl asks again at one of the next regular checks. Until then, after a change
+  to Silent or Custom, the strictest limits known for the GPU apply; otherwise the limits in force
+  stay. Dynamic ends, and fan control is locked, when BladeControl has asked three times in a row
+  without getting usable limits. Each time it asks, it already reads the limits up to three times,
+  with a short pause between; those tries count as one.
 - **A mode change on a hot laptop can end Dynamic and lock fan control until you restart Windows.**
   That happens with the CPU at 90 °C or more or the GPU at 80 °C or more, and when going from
   Balanced to Silent or Custom already with the GPU at 79 °C, or at 77 °C for three readings. The
@@ -186,8 +193,9 @@ Fixes to cooling, to handing the fans back and to what the app says.
   seconds later each time. The count starts again after a day without a failure. Until now it did that only when the process was killed or crashed.
 - **GPU thermal limits follow the performance mode.** They were read once, when the service
   started, so changing mode afterwards could leave Dynamic on the previous mode's limits, up to
-  12 °C too high. They are now read again every time Dynamic qualifies, and a failed read
-  refuses rather than keeping the old numbers.
+  12 °C too high. They are now read again every time Dynamic starts and when the mode changes while
+  it runs. A start whose read fails is refused rather than using the old numbers. While Dynamic
+  runs, the rule under "Changed" for when no usable limits come out applies.
 - **Stopping the service tries to return a Fixed fan profile to firmware Auto.** After a Dynamic
   session or a refused start, the fans could be left in Manual at the last fixed speed.
 - Stopping after a refused start no longer reports a failed Auto restoration when nothing had
@@ -210,8 +218,9 @@ Fixes to cooling, to handing the fans back and to what the app says.
   the mode and levels from before it.
 - **After sleep, the control loop no longer runs every missed cycle back to back.** A loop more
   than two seconds behind drops the missed cycles and reports them as skipped deadlines.
-- A GPU temperature that changes by a degree while its limits are being read no longer makes them
-  look unrecognised.
+- A GPU temperature that changes by a degree while its limits are being read makes them look
+  unrecognised less often. They are then read again, up to three times in all with a short pause
+  between. A start can still be refused because of it; then start Dynamic again.
 - Status messages name the performance mode in force instead of always saying Balanced.
 - **After an emergency, the app no longer advises starting Dynamic again**, which the service
   refuses until it restarts. It says what happened, who controls the fans when that is confirmed,
