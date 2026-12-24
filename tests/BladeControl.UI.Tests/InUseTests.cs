@@ -288,23 +288,27 @@ public sealed class InUseTests
 
     /// <summary>
     /// Dynamic started elsewhere, long after the app last read the mode. The service reports only
-    /// changes made since, so the old reading proves nothing.
+    /// changes made since, so the old reading proves nothing and the app reads again.
     /// </summary>
     [TestMethod]
     public async Task ASessionStartedElsewhereDoesNotVouchForAnOldReading()
     {
         using Bench bench = await Bench.OpenAsync(windowOpen: false);
         await bench.PollFor(60);
+        int readings = bench.Client.PerformanceStateRequestCount;
         SetMode(bench.Client, "Silent", "Medium");
         Set(bench.Client, "Running", "Thermal/default", 3400, "Manual", "Manual");
+        bench.Client.RejectReadsWith = "The laptop did not answer.";
         await bench.PollFor(2);
 
         Assert.AreEqual("Dynamic", bench.CoolingInUse());
         Assert.IsNull(bench.ModeInUse());
         Assert.AreEqual("Not known", bench.Shell.Performance.Note);
 
-        await RunAsync(bench.Shell.Performance.RefreshCommand);
+        bench.Client.RejectReadsWith = null;
+        await bench.PollFor(2);
         Assert.AreEqual("Silent", bench.ModeInUse());
+        Assert.AreEqual(readings + 1, bench.Client.PerformanceStateRequestCount);
     }
 
     [DataTestMethod]
