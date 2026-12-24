@@ -652,6 +652,189 @@ public sealed class RuntimeThermalClientTests
         }
     }
 
+    /// <summary>
+    /// Ctrl+C comes while the last request for events is still under way, and that request does not
+    /// work. The Stop is sent all the same, once.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("the limit passes")]
+    [DataRow("the pipe breaks")]
+    [DataRow("the service refuses")]
+    public async Task CtrlCDuringARequestThatEndsTheAskingSendsTheStop(string end)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var ipc = new ScriptedIpcClient((operation, _, count) => operation switch
+        {
+            RuntimeIpcOperation.StartThermalControl => Success(Status("Running")),
+            RuntimeIpcOperation.StopThermalControl => StopAnswer(),
+            RuntimeIpcOperation.GetRuntimeEvents when count > 2 => LastEvents(),
+            RuntimeIpcOperation.GetRuntimeEvents => PressedMeanwhile(),
+            _ => throw new AssertFailedException($"Unexpected operation {operation}.")
+        });
+        var client = new RuntimeThermalClient(
+            ipc,
+            TimeSpan.Zero,
+            noAnswerTimeout: TimeSpan.FromMilliseconds(20));
+
+        RuntimeThermalClientResult result = await client.RunAsync(
+            "default",
+            cancellationToken: cancellation.Token);
+
+        Assert.IsTrue(result.Succeeded, result.Message);
+        Assert.AreEqual(RuntimeThermalClientOutcome.CancelledAndStopped, result.Outcome);
+        CollectionAssert.AreEqual(
+            new[]
+            {
+                RuntimeIpcOperation.StartThermalControl,
+                RuntimeIpcOperation.GetRuntimeEvents,
+                RuntimeIpcOperation.StopThermalControl,
+                RuntimeIpcOperation.GetRuntimeEvents
+            },
+            ipc.Operations);
+
+        RuntimeIpcResponse PressedMeanwhile()
+        {
+            cancellation.Cancel();
+            switch (end)
+            {
+                case "the limit passes":
+                    Thread.Sleep(60);
+                    throw NoConnection();
+                case "the pipe breaks":
+                    throw new IOException("pipe disconnected");
+                default:
+                    return new RuntimeIpcResponse(1, Guid.NewGuid(), false, null, "refused");
+            }
+        }
+    }
+
+    /// <summary>
+    /// While the service was busy, Dynamic ended and more events came up than one answer holds.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("Stopped", null, RuntimeThermalClientOutcome.Stopped)]
+    [DataRow("Faulted", "ownership lost", RuntimeThermalClientOutcome.RuntimeFaulted)]
+    public async Task EveryEventArrivesWhenDynamicEndedMeanwhile(
+        string state,
+        string? failure,
+        RuntimeThermalClientOutcome outcome)
+    {
+        const int Last = 40;
+        var received = new List<long>();
+        int asked = 0;
+        var ipc = new ScriptedIpcClient((operation, payload, _) => operation switch
+        {
+            RuntimeIpcOperation.StartThermalControl => Success(Status("Running")),
+            RuntimeIpcOperation.GetRuntimeEvents => Answer(payload),
+            _ => throw new AssertFailedException($"Unexpected operation {operation}.")
+        });
+        var client = new RuntimeThermalClient(ipc, TimeSpan.Zero);
+
+        RuntimeThermalClientResult result = await client.RunAsync(
+            "default",
+            eventReceived: item => received.Add(item.Sequence));
+
+        Assert.AreEqual(outcome, result.Outcome);
+        Assert.AreEqual(state == "Stopped", result.Succeeded);
+        Assert.AreEqual(
+            failure ?? "Thermal control stopped through Runtime Core.",
+            result.Message);
+        Assert.IsFalse(result.StopRequested);
+        CollectionAssert.AreEqual(
+            Enumerable.Range(1, Last).Select(number => (long)number).ToArray(),
+            received);
+        Assert.AreEqual(6, asked, "Two tries without a connection, one of them near the end.");
+
+        RuntimeIpcResponse Answer(object? payload)
+        {
+            long after = ((GetRuntimeEventsRequest)payload!).AfterSequence;
+            asked++;
+            if (asked is 2 or 4)
+            {
+                throw NoConnection();
+            }
+
+            return asked == 1
+                ? Success(new RuntimeEventBatchDto(
+                    Status("Running", totalEventCount: 1),
+                    [Event("TelemetrySample", 1)],
+                    1,
+                    1,
+                    false))
+                : Success(OpenEvents(Status(state, failure, Last), after, Last));
+        }
+    }
+
+    [TestMethod]
+    public async Task TheOpenEventsOfAnEndedDynamicDoNotHoldUpTheEndForLong()
+    {
+        int asked = 0;
+        var ipc = new ScriptedIpcClient((operation, payload, _) => operation switch
+        {
+            RuntimeIpcOperation.StartThermalControl => Success(Status("Running")),
+            RuntimeIpcOperation.GetRuntimeEvents => ++asked == 1
+                ? Success(OpenEvents(Status("Stopped", totalEventCount: 40), 0, 40))
+                : throw NoConnection(),
+            _ => throw new AssertFailedException($"Unexpected operation {operation}.")
+        });
+        var client = new RuntimeThermalClient(
+            ipc,
+            TimeSpan.Zero,
+            finalEventDrainTimeout: TimeSpan.FromMilliseconds(200));
+
+        RuntimeThermalClientResult result = await client.RunAsync("default")
+            .WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.AreEqual(RuntimeThermalClientOutcome.Stopped, result.Outcome);
+        Assert.IsTrue(result.Succeeded);
+        Assert.AreEqual("Thermal control stopped through Runtime Core.", result.Message);
+        Assert.IsTrue(asked > 1, "It must ask for the open events.");
+    }
+
+    /// <summary>What is open is then not, or not only, what is missing.</summary>
+    [DataTestMethod]
+    [DataRow(true, DisplayName = "the list ran over")]
+    [DataRow(false, DisplayName = "the service has restarted")]
+    public async Task EventsThatCannotAllBeTheMissingOnesAreNotFetched(bool ranOver)
+    {
+        var ipc = new ScriptedIpcClient((operation, _, _) => operation switch
+        {
+            RuntimeIpcOperation.StartThermalControl => Success(Status("Running")),
+            RuntimeIpcOperation.GetRuntimeEvents => Success(ranOver
+                ? OpenEvents(Status("Stopped", totalEventCount: 60), 20, 60) with
+                {
+                    OldestAvailableSequence = 21,
+                    GapDetected = true
+                }
+                : OpenEvents(
+                    Status("Stopped", totalEventCount: 40) with { SessionId = null },
+                    0,
+                    40)),
+            _ => throw new AssertFailedException($"Unexpected operation {operation}.")
+        });
+        var client = new RuntimeThermalClient(ipc, TimeSpan.Zero);
+
+        RuntimeThermalClientResult result = await client.RunAsync("default");
+
+        Assert.AreEqual(RuntimeThermalClientOutcome.Stopped, result.Outcome);
+        Assert.AreEqual(2, ipc.Operations.Count);
+    }
+
+    /// <summary>One answer of a service that has more open events than it holds.</summary>
+    private static RuntimeEventBatchDto OpenEvents(RuntimeStatusDto status, long after, long last) =>
+        new(
+            status,
+            Enumerable.Range(1, RuntimeIpcDispatcher.MaximumEventBatchSize)
+                .Select(number => after + number)
+                .Where(sequence => sequence <= last)
+                .Select(sequence => Event(
+                    sequence == last ? "SessionStopped" : "TelemetrySample",
+                    sequence))
+                .ToArray(),
+            1,
+            last,
+            false);
+
     [TestMethod]
     public async Task AnErrorAfterTheConnectionStillEndsTheAskingAtOnce()
     {
