@@ -35,6 +35,18 @@ internal sealed record Scenario(
     /// </summary>
     public bool FallsSilent { get; init; }
 
+    /// <summary>
+    /// After <see cref="Change"/> nothing runs for a night, and the app's first question fails. It is
+    /// the moment right after, for every picture.
+    /// </summary>
+    public bool Sleeps { get; init; }
+
+    /// <summary>
+    /// The service has just ended something, and still gives the fans back by itself. It is that
+    /// moment for every picture.
+    /// </summary>
+    public bool KeepsGivingBack { get; init; }
+
     /// <summary>The app was started a moment ago, as at sign-in.</summary>
     public bool JustStarted { get; init; }
 
@@ -561,6 +573,84 @@ internal sealed record Scenario(
             AlsoSmallest = true
         },
 
+        // The service ended Dynamic by itself without a lock, and the first line says when and why.
+        new("dynamic-ended-pause", SetDynamic, EndDynamic(DynamicEnding.Pause), ["Fans", "Diagnostics"])
+        {
+            HasMessage = false,
+            AlsoSmallest = true
+        },
+        new("dynamic-ended-outside", SetDynamic, EndDynamic(DynamicEnding.OutsideChange), ["Fans"])
+        {
+            HasMessage = false,
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+        new("dynamic-ended-unknown", SetDynamic, EndDynamic("SomethingNew"), ["Fans"])
+        {
+            HasMessage = false,
+            AlsoSmallest = true
+        },
+        new(
+            "dynamic-ended-another-day",
+            SetDynamic,
+            (fake, _) => fake.EndWithoutLock(
+                laptopHasTheFans: true,
+                Unread,
+                DynamicEnding.OutsideChange,
+                fake.Now.AddDays(-1)),
+            ["Fans"])
+        {
+            HasMessage = false,
+            AlsoSmallest = true
+        },
+        new("dynamic-ended-pause-by-change", SetDynamic, null, ["Fans"])
+        {
+            Panel = (fake, panel) => ChangeToSilent(fake, panel, () =>
+                fake.EndWithoutLock(laptopHasTheFans: true, Unread)),
+            HasMessage = true,
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+
+        // The laptop has not confirmed yet that it has the fans, and the service tries again by itself.
+        new(
+            "giving-back",
+            SetDynamic,
+            (fake, _) => fake.EndWithoutLock(laptopHasTheFans: false, Unread),
+            AllPages)
+        {
+            KeepsGivingBack = true,
+            HasMessage = false,
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+        new(
+            "giving-back-after-fixed",
+            SetFixed,
+            (fake, _) => fake.EndFixedBecause(FixedProtection.Pause, laptopHasTheFans: false),
+            ["Fans"])
+        {
+            KeepsGivingBack = true,
+            HasMessage = false,
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+        new("giving-back-by-change", SetDynamic, null, ["Fans"])
+        {
+            Panel = (fake, panel) => ChangeToSilent(fake, panel, () =>
+                fake.EndWithoutLock(laptopHasTheFans: false, Unread)),
+            KeepsGivingBack = true,
+            HasMessage = true,
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+        new("after-waking", SetDynamic, null, AllPages)
+        {
+            Sleeps = true,
+            HasMessage = false,
+            AlsoSmallest = true
+        },
+
         // After a pause of the laptop Dynamic can end without a lock: with a change that was taken,
         // with one that was refused, and in a fault that Stop can end, with a change and without.
         new("dynamic-ended-without-lock", SetDynamic, null, ["Fans", "Diagnostics"])
@@ -585,6 +675,7 @@ internal sealed record Scenario(
         {
             Panel = (fake, panel) => ChangeToSilent(fake, panel, () =>
                 fake.EndWithoutLock(laptopHasTheFans: false, NoLimits)),
+            PanelLater = AfterItsTries,
             HasMessage = true
         },
         new(
@@ -593,6 +684,7 @@ internal sealed record Scenario(
             (fake, _) => fake.EndWithoutLock(laptopHasTheFans: false, NoLimits),
             ["Fans", "Diagnostics"])
         {
+            Later = AfterItsTries,
             HasMessage = false,
             AlsoSmallest = true
         },
@@ -1315,7 +1407,16 @@ internal sealed record Scenario(
     private static Action<FakeRuntimeUiClient, ShellViewModel> EndFixed(string because) =>
         (fake, _) => fake.EndFixedBecause(because);
 
+    /// <summary>The service ends Dynamic by itself, and the laptop has the fans.</summary>
+    private static Action<FakeRuntimeUiClient, ShellViewModel> EndDynamic(string because) =>
+        (fake, _) => fake.EndWithoutLock(laptopHasTheFans: true, Unread, because);
+
     private static TimeSpan TooOld => TimeSpan.FromSeconds(26);
+
+    /// <summary>
+    /// After a pause the service tries by itself to give the fans back. Then it is a fault.
+    /// </summary>
+    private static TimeSpan AfterItsTries => TimeSpan.FromSeconds(16);
 
     private const string Unread = "Both fans were read in Auto, but a later read did not confirm it.";
 

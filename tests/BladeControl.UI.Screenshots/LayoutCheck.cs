@@ -623,7 +623,8 @@ internal static partial class LayoutCheck
         }
 
         InspectSubject(window, place, shell);
-        if (line.Title.StartsWith("Not known who controls the fans.", StringComparison.Ordinal))
+        if (line.Title.StartsWith("Not known who controls the fans.", StringComparison.Ordinal) ||
+            shell.Connection.IsGivingBack || shell.Connection.IsAfterWaking)
         {
             InspectNobodyIsNamed(window, place);
         }
@@ -795,6 +796,19 @@ internal static partial class LayoutCheck
     {
         const string NothingIsLocked = "Nothing is locked";
         RuntimeConnection connection = shell.Connection;
+        if (connection.IsGivingBack)
+        {
+            // Only Diagnostics has the service's own words for it.
+            foreach (string words in seen
+                .Where(text => !IsIn<DiagnosticsView>(text))
+                .Select(text => text.Text)
+                .Where(words => new[] { "can't confirm", "restart Windows", "fault" }
+                    .Any(alarm => words.Contains(alarm, StringComparison.OrdinalIgnoreCase))))
+            {
+                Found.Add($"{place}: the fans are on their way back, but this is shown: \"{words}\"");
+            }
+        }
+
         RuntimeEventViewModel? last = shell.Diagnostics.Events.FirstOrDefault(item =>
             item.Kind is "SessionStarted" or "SessionStopped" or "EmergencyHandoff");
         bool endedFree = connection.RuntimeStateName is "Stopped" or "Faulted" &&

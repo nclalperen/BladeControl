@@ -168,10 +168,14 @@ internal static class Program
         fake.Doctor = fake.Doctor with { QualificationTimestamp = ToolClock.Now };
         bool isSilent = false;
         (double? Cpu, double? Gpu) temperatures = scenario.Temperatures;
+
+        // It moves only for a sleep. Every other jump of the tool's clock is no pause of the app.
+        TimeSpan steady = TimeSpan.Zero;
         var connection = new RuntimeConnection(
             fake,
             new WpfUiDispatcher(Dispatcher.CurrentDispatcher),
-            now: () => ToolClock.Now);
+            now: () => ToolClock.Now,
+            steadyClock: scenario.Sleeps ? () => steady : null);
         connection.EventsReceived += (events, _) =>
             ClockCheck.InspectEvents(scenario.Name, events, fake);
         connection.SetWindowOnScreen(true);
@@ -210,6 +214,15 @@ internal static class Program
             change(fake, shell);
             Pump.UntilIdle();
             ToolClock.Advance(scenario.Later);
+            Poll();
+        }
+
+        if (scenario.Sleeps)
+        {
+            TimeSpan night = TimeSpan.FromHours(8);
+            ToolClock.Advance(night);
+            steady += night;
+            fake.IsOnline = false;
             Poll();
         }
 
@@ -567,6 +580,20 @@ internal static class Program
                 fake.TelemetrySample = fake.TelemetrySample with
                 {
                     GpuTemperatureCelsius = RuntimeUiSampleData.Metric(null)
+                };
+            }
+
+            if (scenario.KeepsGivingBack)
+            {
+                RuntimeStatusDto status = fake.Status;
+                fake.Status = status with
+                {
+                    DynamicEnding = status.DynamicEnding is { } dynamicEnding
+                        ? dynamicEnding with { EndedAt = ToolClock.Now }
+                        : null,
+                    FixedProtection = status.FixedProtection is { EndedAt: not null } fixedEnding
+                        ? fixedEnding with { EndedAt = ToolClock.Now }
+                        : status.FixedProtection
                 };
             }
 
