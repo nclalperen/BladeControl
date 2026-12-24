@@ -266,7 +266,7 @@ rules. What it does not cover:
   high. A change of the CPU level alone, or between GPU Medium and High, is not noticed: the app shows
   the old level while Dynamic runs, and Stop puts it back. Tested with a simulated laptop only.
 - **How long the driver takes to move its thermal target is measured only on a cool laptop:** at most
-  0.2 seconds in four mode changes with no session running. In the three changes tried during a session
+  0.2 seconds in four mode changes with no session running. In the five changes tried during a session
   the first look already found the new limits. If it ever took longer than the five
   seconds between the two discoveries, both would report the old limits and the session would settle
   on them. The same applies to a session started immediately after a mode change.
@@ -481,8 +481,8 @@ release cycle for a layering improvement with no safety consequence.
   deliberately out of scope. The CPU ladders have been exercised; the GPU ones are tested only
   against synthetic samples.
 - **Deriving the GPU limits again during a session has been seen only on a cool laptop**, with the GPU
-  at 42 °C or less, in earlier builds, and only for changes made through BladeControl: Balanced to Silent
-  twice and Silent to Balanced once. The session went on each time. A change from outside, a hot GPU, a
+  at 45 °C or less, in earlier builds, and only for changes made through BladeControl: Balanced to Silent
+  three times and Silent to Balanced twice. The session went on each time. A change from outside, a hot GPU, a
   discovery without usable limits during a session, and higher limits that count at once are tested
   only against a simulated controller and simulated limits.
 - The portable zip's UI and runtime executables have been launched, but only on a machine that
