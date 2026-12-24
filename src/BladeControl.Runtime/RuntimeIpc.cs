@@ -62,6 +62,11 @@ public sealed record GetRuntimeEventsRequest(
 
 public interface IRuntimeIpcClient
 {
+    /// <summary>
+    /// Sends one request and waits for its answer. A <see cref="TimeoutException"/> means that no
+    /// connection was made, so the request was never sent and may be tried again. After every
+    /// other error the request may have arrived.
+    /// </summary>
     Task<RuntimeIpcResponse> SendAsync(
         RuntimeIpcOperation operation,
         object? payload = null,

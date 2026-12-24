@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace BladeControl.Runtime;
@@ -28,14 +29,26 @@ public sealed class RuntimeThermalClient
     public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMilliseconds(250);
     public static readonly TimeSpan DefaultFinalEventDrainTimeout = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// How long a request that gets no connection is tried again. The laptop has shown answers
+    /// that took up to about 10 seconds.
+    /// </summary>
+    public static readonly TimeSpan DefaultNoAnswerTimeout = TimeSpan.FromSeconds(30);
+
+    private const string DynamicMayStillRun =
+        "Dynamic may still be running. Look with: runtime status. " +
+        "Stop it with: runtime stop-thermal.";
+
     private readonly IRuntimeIpcClient _ipc;
     private readonly TimeSpan _pollInterval;
     private readonly TimeSpan _finalEventDrainTimeout;
+    private readonly TimeSpan _noAnswerTimeout;
 
     public RuntimeThermalClient(
         IRuntimeIpcClient ipc,
         TimeSpan? pollInterval = null,
-        TimeSpan? finalEventDrainTimeout = null)
+        TimeSpan? finalEventDrainTimeout = null,
+        TimeSpan? noAnswerTimeout = null)
     {
         _ipc = ipc ?? throw new ArgumentNullException(nameof(ipc));
         _pollInterval = pollInterval ?? DefaultPollInterval;
@@ -49,6 +62,12 @@ public sealed class RuntimeThermalClient
             _finalEventDrainTimeout == Timeout.InfiniteTimeSpan)
         {
             throw new ArgumentOutOfRangeException(nameof(finalEventDrainTimeout));
+        }
+
+        _noAnswerTimeout = noAnswerTimeout ?? DefaultNoAnswerTimeout;
+        if (_noAnswerTimeout <= TimeSpan.Zero || _noAnswerTimeout == Timeout.InfiniteTimeSpan)
+        {
+            throw new ArgumentOutOfRangeException(nameof(noAnswerTimeout));
         }
     }
 
@@ -130,10 +149,18 @@ public sealed class RuntimeThermalClient
             RuntimeIpcResponse response;
             try
             {
-                response = await _ipc.SendAsync(
+                response = await SendOnceConnectedAsync(
                     RuntimeIpcOperation.GetRuntimeEvents,
                     new GetRuntimeEventsRequest(afterSequence),
-                    CancellationToken.None).ConfigureAwait(false);
+                    _noAnswerTimeout,
+                    requestToken: CancellationToken.None,
+                    pauseToken: cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (
+                IsCommunicationFailure(exception) && cancellationToken.IsCancellationRequested)
+            {
+                // However this request ended, Ctrl+C asks for the Stop, and none was sent yet.
+                return await StopExactlyOnceAsync().ConfigureAwait(false);
             }
             catch (Exception exception) when (IsCommunicationFailure(exception))
             {
@@ -142,8 +169,14 @@ public sealed class RuntimeThermalClient
                     false,
                     true,
                     false,
-                    $"Lost contact with Runtime Core: {exception.Message}",
+                    $"Lost contact with Runtime Core: {WhyNoAnswer(exception)}" +
+                    Environment.NewLine + DynamicMayStillRun,
                     status);
+            }
+
+            if (!response.Succeeded && cancellationToken.IsCancellationRequested)
+            {
+                return await StopExactlyOnceAsync().ConfigureAwait(false);
             }
 
             if (!response.Succeeded)
@@ -202,6 +235,17 @@ public sealed class RuntimeThermalClient
 
             if (!status.State.Equals(nameof(RuntimeState.Running), StringComparison.Ordinal))
             {
+                if (!batch.GapDetected && status.SessionId == targetSessionId)
+                {
+                    await FetchOpenEventsAsync(
+                        targetSessionId,
+                        afterSequence,
+                        batch.LatestAvailableSequence,
+                        targetSessionStopped,
+                        eventReceived,
+                        batchReceived).ConfigureAwait(false);
+                }
+
                 return TerminalResult(status, startRequested: true);
             }
 
@@ -228,10 +272,12 @@ public sealed class RuntimeThermalClient
             RuntimeIpcResponse stop;
             try
             {
-                stop = await _ipc.SendAsync(
+                stop = await SendOnceConnectedAsync(
                     RuntimeIpcOperation.StopThermalControl,
                     payload: null,
-                    CancellationToken.None).ConfigureAwait(false);
+                    _noAnswerTimeout,
+                    requestToken: CancellationToken.None,
+                    pauseToken: CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception exception) when (IsCommunicationFailure(exception))
             {
@@ -240,7 +286,8 @@ public sealed class RuntimeThermalClient
                     false,
                     true,
                     true,
-                    $"Runtime Core stop request failed: {exception.Message}",
+                    $"Runtime Core stop request failed: {WhyNoAnswer(exception)}" +
+                    Environment.NewLine + DynamicMayStillRun,
                     status);
             }
 
@@ -281,6 +328,112 @@ public sealed class RuntimeThermalClient
         }
     }
 
+    /// <summary>
+    /// Fetches the events of an ended session that did not fit into the answer that said so.
+    /// </summary>
+    /// <param name="lastSequence">The last event the service had then. Later ones do not count.</param>
+    /// <remarks>
+    /// How the session ended is known already, so nothing here changes the result. It gives up
+    /// after the time for the last events, at every error, and when events are missing or belong
+    /// to something else.
+    /// </remarks>
+    private async Task FetchOpenEventsAsync(
+        Guid? targetSessionId,
+        long afterSequence,
+        long lastSequence,
+        bool targetSessionStopped,
+        Action<RuntimeEventDto>? eventReceived,
+        Action<RuntimeEventBatchDto>? batchReceived)
+    {
+        using var timeout = new CancellationTokenSource(_finalEventDrainTimeout);
+        while (afterSequence < lastSequence)
+        {
+            RuntimeEventBatchDto batch;
+            try
+            {
+                RuntimeIpcResponse response = await SendOnceConnectedAsync(
+                    RuntimeIpcOperation.GetRuntimeEvents,
+                    new GetRuntimeEventsRequest(afterSequence),
+                    limit: null,
+                    requestToken: timeout.Token,
+                    pauseToken: timeout.Token).ConfigureAwait(false);
+                if (!response.Succeeded)
+                {
+                    return;
+                }
+
+                batch = ReadData<RuntimeEventBatchDto>(response);
+            }
+            catch (Exception exception) when (
+                IsCommunicationFailure(exception) || exception is JsonException or FormatException)
+            {
+                return;
+            }
+
+            if (batch.Status.SessionId != targetSessionId)
+            {
+                return;
+            }
+
+            EventBatchProgress progress = ProcessEventBatch(
+                batch,
+                afterSequence,
+                targetSessionId,
+                targetSessionStopped,
+                eventReceived,
+                batchReceived);
+            if (progress.FailureReason is not null || progress.SessionTransition ||
+                batch.GapDetected || progress.Cursor <= afterSequence)
+            {
+                return;
+            }
+
+            afterSequence = progress.Cursor;
+            targetSessionStopped = progress.TargetSessionStopped;
+        }
+    }
+
+    /// <summary>
+    /// Sends one request, and tries again only while no connection was made. The request was not
+    /// sent then, so it arrives once at most. After every other error it may have arrived, and
+    /// the error goes to the caller at once.
+    /// </summary>
+    /// <param name="limit">
+    /// How long to try, or null if <paramref name="pauseToken"/> alone ends the tries.
+    /// </param>
+    private async Task<RuntimeIpcResponse> SendOnceConnectedAsync(
+        RuntimeIpcOperation operation,
+        object? payload,
+        TimeSpan? limit,
+        CancellationToken requestToken,
+        CancellationToken pauseToken)
+    {
+        long begin = Stopwatch.GetTimestamp();
+        while (true)
+        {
+            try
+            {
+                return await _ipc.SendAsync(operation, payload, requestToken)
+                    .ConfigureAwait(false);
+            }
+            catch (TimeoutException) when (
+                limit is null || Stopwatch.GetElapsedTime(begin) < limit)
+            {
+            }
+
+            await Task.Delay(ShortWait, pauseToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Never zero, so that a loop that waits does not keep the processor busy.</summary>
+    private TimeSpan ShortWait => _pollInterval > TimeSpan.Zero
+        ? _pollInterval
+        : TimeSpan.FromMilliseconds(10);
+
+    private string WhyNoAnswer(Exception exception) => exception is TimeoutException
+        ? $"no connection for {_noAnswerTimeout.TotalSeconds:F0} seconds."
+        : exception.Message;
+
     private async Task<RuntimeThermalClientResult> DrainFinalEventsAsync(
         StopThermalControlResultDto stopResult,
         Guid? targetSessionId,
@@ -296,12 +449,14 @@ public sealed class RuntimeThermalClient
             RuntimeIpcResponse response;
             try
             {
-                response = await _ipc.SendAsync(
+                response = await SendOnceConnectedAsync(
                     RuntimeIpcOperation.GetRuntimeEvents,
                     new GetRuntimeEventsRequest(
                         afterSequence,
                         RuntimeIpcDispatcher.MaximumEventBatchSize),
-                    timeout.Token).ConfigureAwait(false);
+                    limit: null,
+                    requestToken: timeout.Token,
+                    pauseToken: timeout.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested)
             {
@@ -391,12 +546,9 @@ public sealed class RuntimeThermalClient
                 continue;
             }
 
-            TimeSpan wait = _pollInterval > TimeSpan.Zero
-                ? _pollInterval
-                : TimeSpan.FromMilliseconds(10);
             try
             {
-                await Task.Delay(wait, timeout.Token).ConfigureAwait(false);
+                await Task.Delay(ShortWait, timeout.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested)
             {
