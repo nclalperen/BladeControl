@@ -101,6 +101,12 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     private const int EventTickDivisor = 2;
 
+    /// <summary>
+    /// How many answers one poll looks through for a change. Dynamic writes a few lines a second,
+    /// so one is nearly always enough, and what is left is looked through a second later.
+    /// </summary>
+    private const int MaximumAnswersLookedThrough = 8;
+
     private const string Connecting = "Connecting to the BladeControl service.";
 
     private const string NotConnected =
@@ -146,6 +152,16 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </summary>
     private long _performanceChanges;
     private long _performanceReadAfterChanges = -1;
+
+    /// <summary>
+    /// The readings of the laptop in the order in which they were asked for: how many there were,
+    /// which one is on screen, and which one read everything last. The regular looks count, but a
+    /// look that fails is not made up for, so it is never the last one here.
+    /// </summary>
+    private readonly object _readingSync = new();
+    private long _readings;
+    private long _readingShown;
+    private long _lastFullReading;
 
     /// <summary>The lines of the service that runs now. A new one for every start of it.</summary>
     private volatile ServiceLines _lines = new();
@@ -845,14 +861,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </remarks>
     public async Task<bool> RefreshProfilesNowAsync(CancellationToken cancellationToken)
     {
-        // Cleared before the read, so that a change noticed meanwhile is not lost.
-        _profilesRefreshRequired = false;
-        long changes = Interlocked.Read(ref _performanceChanges);
-
-        // Also taken before the read: the service writes a line only after the change it tells of,
-        // so the answer knows of every line up to this one, and of a later one perhaps not.
-        ServiceLines lines = _lines;
-        long newestLine = lines.Newest;
+        AskedReading order = AskForReading(isFull: true);
         LaptopLooks.Reading? reading = BeginReading();
         DateTimeOffset askedAt = _now();
         try
@@ -863,6 +872,11 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 .ConfigureAwait(false);
             Publish(() =>
             {
+                if (IsOvertaken(order))
+                {
+                    return;
+                }
+
                 if (reading is { } asked && RuntimeStateName is "Stopped")
                 {
                     _looks.Accept(asked, performance);
@@ -871,8 +885,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 // The service can fault while the answer is on its way.
                 Performance = RuntimeStateName is "Faulted" ? null : performance;
                 Interlocked.Exchange(ref _performanceReadAtTicks, askedAt.UtcTicks);
-                Interlocked.Exchange(ref _performanceReadAfterChanges, changes);
-                lines.ReadUpTo = newestLine;
+                NoticeShown(order);
                 _fixedFan = fan;
                 Fan = fan;
                 LastReadError = null;
@@ -882,7 +895,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         }
         catch (OperationCanceledException)
         {
-            _profilesRefreshRequired = true;
+            RequireAnotherReading(order);
             throw;
         }
         catch (RuntimeUiException exception) when (exception.IsDisconnect)
@@ -894,7 +907,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         {
             if (_lastPolledState is not ("Faulted" or "EmergencyHandoff"))
             {
-                _profilesRefreshRequired = true;
+                RequireAnotherReading(order);
             }
 
             if (reading is { } asked)
@@ -902,8 +915,78 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 _looks.Fail(asked);
             }
 
+            if (IsOvertaken(order))
+            {
+                return true;
+            }
+
             Publish(() => LastReadError = exception.Message);
             return false;
+        }
+    }
+
+    /// <summary>
+    /// To be called right before the laptop is read. Everything the answer will know of is taken
+    /// down first, in one step, so that a change noticed meanwhile is not lost.
+    /// </summary>
+    /// <remarks>
+    /// The service writes a line only after the change it tells of. So the answer knows of every
+    /// line up to the newest one now, and of a later one perhaps not.
+    /// </remarks>
+    /// <param name="isFull">Not a regular look, so it is also the reading that was due.</param>
+    private AskedReading AskForReading(bool isFull)
+    {
+        lock (_readingSync)
+        {
+            long number = ++_readings;
+            if (isFull)
+            {
+                _profilesRefreshRequired = false;
+                _lastFullReading = number;
+            }
+
+            ServiceLines lines = _lines;
+            return new AskedReading(
+                number,
+                Interlocked.Read(ref _performanceChanges),
+                lines,
+                lines.Newest);
+        }
+    }
+
+    /// <summary>An answer that was asked for later is on screen, so this one is out of date.</summary>
+    private bool IsOvertaken(AskedReading reading) =>
+        Interlocked.Read(ref _readingShown) > reading.Number;
+
+    private void NoticeShown(AskedReading reading)
+    {
+        Interlocked.Exchange(ref _readingShown, reading.Number);
+        Interlocked.Exchange(ref _performanceReadAfterChanges, reading.Changes);
+        reading.Lines.ReadUpTo = reading.NewestLine;
+    }
+
+    /// <summary>
+    /// A reading got no answer. It is made up for unless another one was asked for since: that one
+    /// knows more, and is made up for itself should it fail.
+    /// </summary>
+    private void RequireAnotherReading(AskedReading failed)
+    {
+        lock (_readingSync)
+        {
+            if (failed.Number == _lastFullReading)
+            {
+                _profilesRefreshRequired = true;
+            }
+        }
+    }
+
+    /// <summary>The mode or the levels may have changed: not known until they were read again.</summary>
+    private void ReadAgainAfterChange()
+    {
+        lock (_readingSync)
+        {
+            NoticePerformanceChange();
+            _profilesRefreshRequired = true;
         }
     }
 
@@ -1099,22 +1182,81 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             }
 
             Interlocked.Exchange(ref _eventCursor, fresh[^1].Sequence);
-            long readUpTo = _lines.ReadUpTo;
-            if (fresh.Any(item => item.Kind is "RecoveryResult" && item.Sequence > readUpTo))
-            {
-                // How the runtime reports a performance change made during a session, by a
-                // shortcut or other software as much as by the app. It keeps such lines for days,
-                // and one from before the last reading says nothing new.
-                _profilesRefreshRequired = true;
-                NoticePerformanceChange();
-            }
-
+            _ = FindChange(_lines, fresh);
             Publish(() => EventsReceived?.Invoke(fresh, batch.GapDetected));
         }
         catch (RuntimeUiException exception) when (!exception.IsDisconnect)
         {
             Publish(() => LastReadError = exception.Message);
         }
+    }
+
+    /// <summary>
+    /// Looks through the new lines for a change while the list is still at older ones. After a long
+    /// session it needs minutes to get to those of now, and until then the old mode would stand.
+    /// </summary>
+    /// <remarks>
+    /// Begins at the line that the last good reading counts for and leaves none out. The list gets
+    /// these lines later, in their order. Once it has every line it finds the changes itself.
+    /// </remarks>
+    private async Task FindNewChangeAsync(
+        RuntimeStatusDto status,
+        long tick,
+        CancellationToken cancellationToken)
+    {
+        ServiceLines lines = _lines;
+        if (tick % EventTickDivisor != 0 || status.State is not "Running" || !lines.WasReadUnder)
+        {
+            return;
+        }
+
+        try
+        {
+            for (int answers = 0; answers < MaximumAnswersLookedThrough; answers++)
+            {
+                long from = Math.Max(lines.KnownUpTo, Interlocked.Read(ref _eventCursor));
+                if (from >= lines.Newest)
+                {
+                    return;
+                }
+
+                RuntimeEventBatchDto batch = await _client.GetEventsAsync(
+                    from,
+                    RuntimeIpcDispatcher.MaximumEventBatchSize,
+                    cancellationToken).ConfigureAwait(false);
+                NoticeNewestLine(batch.LatestAvailableSequence);
+                if (_lines != lines || batch.Events.Count == 0 || FindChange(lines, batch.Events))
+                {
+                    // After a change the laptop is read, and that covers the lines that are left.
+                    return;
+                }
+            }
+        }
+        catch (RuntimeUiException exception) when (!exception.IsDisconnect)
+        {
+            // It begins at the same line again a second later.
+        }
+    }
+
+    /// <summary>
+    /// A <c>RecoveryResult</c> is how the runtime reports a performance change made during a
+    /// session, by a shortcut or other software as much as by the app. It keeps such lines for
+    /// days, and one from before the last reading, or one found already, says nothing new.
+    /// </summary>
+    private bool FindChange(ServiceLines lines, IReadOnlyList<RuntimeEventDto> events)
+    {
+        long knownUpTo = lines.KnownUpTo;
+        bool found = events.Any(
+            item => item.Kind is "RecoveryResult" && item.Sequence > knownUpTo);
+        if (found)
+        {
+            ReadAgainAfterChange();
+        }
+
+        lines.LookedThroughUpTo = Math.Max(
+            lines.LookedThroughUpTo,
+            events.Max(item => item.Sequence));
+        return found;
     }
 
     private async Task RefreshProfilesAsync(CancellationToken cancellationToken)
@@ -1143,13 +1285,16 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             return;
         }
 
+        AskedReading order = AskForReading(isFull: false);
         try
         {
             PerformanceStateDto state = await ReadLookAsync(cancellationToken)
                 .ConfigureAwait(false);
             Publish(() =>
             {
-                if (RuntimeStateName is not "Stopped" || !_looks.Accept(reading, state))
+                if (IsOvertaken(order) ||
+                    RuntimeStateName is not "Stopped" ||
+                    !_looks.Accept(reading, state))
                 {
                     return;
                 }
@@ -1167,6 +1312,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
                 Performance = state;
                 Interlocked.Exchange(ref _performanceReadAtTicks, reading.AskedAt.UtcTicks);
+                NoticeShown(order);
                 Fan = fan;
                 RaiseKnowledge();
             });
@@ -1281,8 +1427,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         _lines = new ServiceLines();
         _looks.ForgetMode();
         _doctorRefreshRequired = true;
-        _profilesRefreshRequired = true;
-        NoticePerformanceChange();
+        ReadAgainAfterChange();
         Publish(() =>
         {
             State = RuntimeConnectionState.Offline;
@@ -1403,16 +1548,23 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 status.PerformanceApplyCount != _lastPerformanceApplyCount;
             if (status.State is not "Stopped" && _lastPolledState is "Stopped" && !WasReadLately())
             {
-                // Only changes made during a session are reported, not one made before it.
-                NoticePerformanceChange();
+                // Only changes made during a session are reported, not one made before it. After a
+                // fault or an emergency the service refuses to read the laptop.
+                if (status.State is "Faulted" or "EmergencyHandoff")
+                {
+                    NoticePerformanceChange();
+                }
+                else
+                {
+                    ReadAgainAfterChange();
+                }
             }
 
             _lastPolledState = status.State;
             _lastPerformanceApplyCount = status.PerformanceApplyCount;
             if ((sessionEnded || performanceChanged) && status.State is not "EmergencyHandoff")
             {
-                _profilesRefreshRequired = true;
-                NoticePerformanceChange();
+                ReadAgainAfterChange();
             }
 
             if (reconnected || performanceChanged || status.State is not "Stopped")
@@ -1445,6 +1597,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             await RefreshTelemetryAsync(status, cancellationToken).ConfigureAwait(false);
             await RefreshDecisionAsync(status, cancellationToken).ConfigureAwait(false);
             await RefreshEventsAsync(tick, cancellationToken).ConfigureAwait(false);
+            await FindNewChangeAsync(status, tick, cancellationToken).ConfigureAwait(false);
             await RefreshProfilesAsync(cancellationToken).ConfigureAwait(false);
             if (status.State is "Stopped" && _looks.WantsReport)
             {
@@ -1539,6 +1692,17 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private void Raise(string? name) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
+    /// <summary>A reading of the laptop that was asked for, and what its answer will know of.</summary>
+    /// <param name="Number">Counts them in the order in which they were asked for.</param>
+    /// <param name="Changes">How many changes had been noticed.</param>
+    /// <param name="Lines">The service that was asked.</param>
+    /// <param name="NewestLine">The newest line it was known to have.</param>
+    private sealed record AskedReading(
+        long Number,
+        long Changes,
+        ServiceLines Lines,
+        long NewestLine);
+
     /// <summary>
     /// The numbers of the lines that one run of the service wrote. A reading keeps the one it was
     /// asked for under, so an answer from before a restart changes nothing about the lines after it.
@@ -1546,7 +1710,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private sealed class ServiceLines
     {
         private long _newest;
-        private long _readUpTo;
+        private long _readUpTo = -1;
+        private long _lookedThroughUpTo;
 
         /// <summary>The newest line it is known to have.</summary>
         public long Newest
@@ -1555,11 +1720,26 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             set => Interlocked.Exchange(ref _newest, value);
         }
 
-        /// <summary>The newest line it was known to have when the last good reading was asked for.</summary>
+        /// <summary>
+        /// The newest line it was known to have when the last good reading was asked for, or -1 as
+        /// long as there was none.
+        /// </summary>
         public long ReadUpTo
         {
             get => Interlocked.Read(ref _readUpTo);
             set => Interlocked.Exchange(ref _readUpTo, value);
         }
+
+        public bool WasReadUnder => ReadUpTo >= 0;
+
+        /// <summary>The newest line that was looked through for a change.</summary>
+        public long LookedThroughUpTo
+        {
+            get => Interlocked.Read(ref _lookedThroughUpTo);
+            set => Interlocked.Exchange(ref _lookedThroughUpTo, value);
+        }
+
+        /// <summary>A line up to this one says nothing about the mode that is not known already.</summary>
+        public long KnownUpTo => Math.Max(ReadUpTo, LookedThroughUpTo);
     }
 }
