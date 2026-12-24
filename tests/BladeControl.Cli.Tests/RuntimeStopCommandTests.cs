@@ -13,16 +13,24 @@ public sealed class RuntimeStopCommandTests
     private const string LaptopHasFans = "The laptop controls the fans.";
 
     [DataTestMethod]
-    [DataRow(true, "Stopped", "Auto", 0, true, DisplayName = "stopped, read as Auto")]
-    [DataRow(true, "Stopped", "Manual", 1, false, DisplayName = "stopped, read as Manual")]
-    [DataRow(true, "Stopped", null, 1, false, DisplayName = "stopped, not readable")]
-    [DataRow(true, "EmergencyHandoff", null, 0, true, DisplayName = "after an emergency")]
-    [DataRow(false, "Faulted", "Manual", 1, false, DisplayName = "failed, still Manual")]
-    [DataRow(false, "Faulted", "Auto", 1, true, DisplayName = "failed, but in Auto")]
+    [DataRow(true, "Stopped", "Auto/Auto", 0, true, DisplayName = "stopped, read as Auto")]
+    [DataRow(true, "Stopped", "Manual/Manual", 1, false, DisplayName = "stopped, read as Manual")]
+    [DataRow(true, "Stopped", "refused", 1, false, DisplayName = "stopped, not readable")]
+    [DataRow(true, "Stopped", "no connection", 1, false, DisplayName = "stopped, no connection")]
+    [DataRow(true, "EmergencyHandoff", "Auto/Auto", 0, true,
+        DisplayName = "after an emergency, read as Auto")]
+    [DataRow(true, "EmergencyHandoff", "Manual/Auto", 1, false,
+        DisplayName = "after an emergency, one fan in Manual")]
+    [DataRow(true, "EmergencyHandoff", "Manual/Manual", 1, false,
+        DisplayName = "after an emergency, both in Manual")]
+    [DataRow(true, "EmergencyHandoff", "refused", 1, false,
+        DisplayName = "after an emergency, not readable")]
+    [DataRow(false, "Faulted", "Manual/Manual", 1, false, DisplayName = "failed, still Manual")]
+    [DataRow(false, "Faulted", "Auto/Auto", 1, true, DisplayName = "failed, but in Auto")]
     public async Task TheLaptopIsNamedOnlyWhenConfirmed(
         bool succeeded,
         string state,
-        string? fanMode,
+        string fans,
         int exitCode,
         bool named)
     {
@@ -32,7 +40,7 @@ public sealed class RuntimeStopCommandTests
                 succeeded,
                 "the service's own message",
                 ThermalIpcCommandTests.Status(state)),
-            fanMode);
+            fans);
         using var output = new StringWriter();
         using var error = new StringWriter();
 
@@ -66,7 +74,7 @@ public sealed class RuntimeStopCommandTests
                 {
                     StopWouldHandOver = stopWouldHandOver
                 }),
-            fanMode: null);
+            fans: "refused");
         using var output = new StringWriter();
         using var error = new StringWriter();
 
@@ -82,6 +90,77 @@ public sealed class RuntimeStopCommandTests
         Assert.IsTrue(again < restart, advice);
     }
 
+    private const string Again = "Try again: runtime stop-thermal";
+    private const string Windows = "Restart Windows. Choose Restart, not Shut down.";
+    private const string OrWindows =
+        "If that does not help, restart Windows. Choose Restart, not Shut down.";
+
+    /// <summary>One row for each line of the table: what the status says, and what helps then.</summary>
+    [DataTestMethod]
+    [DataRow("Faulted", null, true, Again, OrWindows, DisplayName = "another Stop hands over")]
+    [DataRow(
+        "Faulted",
+        "too hot",
+        true,
+        Again,
+        "Fan control stays locked until you restart Windows. Choose Restart, not Shut down.",
+        DisplayName = "another Stop hands over, after an emergency")]
+    [DataRow("EmergencyHandoff", "too hot", false, Windows, null,
+        DisplayName = "after an emergency that was handed over")]
+    [DataRow("Faulted", "too hot", false, Windows, null,
+        DisplayName = "after an emergency that ended in a fault")]
+    [DataRow(
+        "Faulted",
+        null,
+        false,
+        Windows,
+        "Restarting only the Windows service \"BladeControl Runtime\" can be enough.",
+        DisplayName = "a fault without an emergency")]
+    [DataRow(
+        "Stopped",
+        null,
+        false,
+        "Choose Firmware in the BladeControl app. It asks the laptop to take both fans.",
+        OrWindows,
+        DisplayName = "stopped, and other software has a fan")]
+    [DataRow(null, null, false, Windows, null, DisplayName = "no status")]
+    [DataRow("Running", null, false, Windows, null, DisplayName = "anything else")]
+    public async Task AStopNamesWhatHelpsInThisState(
+        string? state,
+        string? emergency,
+        bool stopWouldHandOver,
+        string first,
+        string? second)
+    {
+        StopThermalControlResultDto? stop = state is null
+            ? null
+            : new StopThermalControlResultDto(
+                true,
+                true,
+                "the service's own message",
+                ThermalIpcCommandTests.Status(state) with
+                {
+                    EmergencyStatus = emergency,
+                    StopWouldHandOver = stopWouldHandOver
+                });
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        int exitCode = await Program.RunThermalStopAsync(
+            new FakeService(stop, "Manual/Auto"),
+            output,
+            error);
+
+        Assert.AreEqual(1, exitCode);
+        string[] lines = ThermalIpcCommandTests.Lines(error);
+        int notConfirmed = Array.IndexOf(
+            lines,
+            "The service did not confirm that the laptop controls the fans.");
+        Assert.IsTrue(notConfirmed >= 0, error.ToString());
+        string[] expected = second is null ? new[] { first } : new[] { first, second };
+        CollectionAssert.AreEqual(expected, lines[(notConfirmed + 1)..]);
+    }
+
     [TestMethod]
     public async Task ARefusedStopConfirmsNothing()
     {
@@ -89,7 +168,7 @@ public sealed class RuntimeStopCommandTests
         using var error = new StringWriter();
 
         int exitCode = await Program.RunThermalStopAsync(
-            new FakeService(stop: null, fanMode: null),
+            new FakeService(stop: null, fans: "refused"),
             output,
             error);
 
@@ -99,7 +178,7 @@ public sealed class RuntimeStopCommandTests
         StringAssert.Contains(error.ToString(), "did not confirm");
     }
 
-    private sealed class FakeService(StopThermalControlResultDto? stop, string? fanMode)
+    private sealed class FakeService(StopThermalControlResultDto? stop, string fans)
         : IRuntimeIpcClient
     {
         public Task<RuntimeIpcResponse> SendAsync(
@@ -107,22 +186,18 @@ public sealed class RuntimeStopCommandTests
             object? payload = null,
             CancellationToken cancellationToken = default)
         {
-            object? data = operation switch
+            if (operation == RuntimeIpcOperation.GetFanState)
             {
-                RuntimeIpcOperation.StopThermalControl => stop,
-                RuntimeIpcOperation.GetFanState when fanMode is not null => new FanStateDto(
-                    new RuntimeModeDto("Custom", fanMode, "Custom", fanMode),
-                    0,
-                    0),
-                RuntimeIpcOperation.GetFanState => null,
-                _ => throw new AssertFailedException($"Unexpected operation {operation}.")
-            };
+                return Task.FromResult(ThermalIpcCommandTests.FanAnswer(fans));
+            }
+
+            Assert.AreEqual(RuntimeIpcOperation.StopThermalControl, operation);
             return Task.FromResult(new RuntimeIpcResponse(
                 1,
                 Guid.NewGuid(),
-                data is not null,
-                data is null ? null : JsonSerializer.SerializeToElement(data, data.GetType()),
-                data is null ? "refused" : null));
+                stop is not null,
+                stop is null ? null : JsonSerializer.SerializeToElement(stop),
+                stop is null ? "refused" : null));
         }
     }
 }

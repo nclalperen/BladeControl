@@ -25,6 +25,7 @@ public sealed class ThermalIpcCommandTests
                 1,
                 1,
                 false)),
+            RuntimeIpcOperation.GetFanState => FanAnswer("Auto/Auto"),
             _ => throw new AssertFailedException($"Unexpected operation {operation}.")
         });
         using var cancellation = new CancellationTokenSource();
@@ -45,7 +46,8 @@ public sealed class ThermalIpcCommandTests
             {
                 RuntimeIpcOperation.StartThermalControl,
                 RuntimeIpcOperation.StopThermalControl,
-                RuntimeIpcOperation.GetRuntimeEvents
+                RuntimeIpcOperation.GetRuntimeEvents,
+                RuntimeIpcOperation.GetFanState
             },
             ipc.Operations);
         Assert.AreEqual(1,
@@ -55,7 +57,7 @@ public sealed class ThermalIpcCommandTests
     [TestMethod]
     public async Task MissingRuntimeHasClearErrorAndNoDirectFallback()
     {
-        var ipc = new FakeIpcClient((_, _) => throw new IOException("pipe unavailable"));
+        var ipc = new FakeIpcClient((_, _) => throw new TimeoutException("pipe unavailable"));
         using var output = new StringWriter();
         using var error = new StringWriter();
 
@@ -70,7 +72,8 @@ public sealed class ThermalIpcCommandTests
         CollectionAssert.AreEqual(
             new[] { RuntimeIpcOperation.StartThermalControl },
             ipc.Operations);
-        StringAssert.Contains(error.ToString(), "Runtime Core is not running.");
+        StringAssert.Contains(error.ToString(), "No connection to Runtime Core");
+        StringAssert.Contains(error.ToString(), "did not start Dynamic");
         StringAssert.Contains(error.ToString(), "BladeControl.Cli service console");
     }
 
@@ -182,6 +185,7 @@ public sealed class ThermalIpcCommandTests
                 1,
                 3,
                 false)),
+            RuntimeIpcOperation.GetFanState => FanAnswer("Auto/Auto"),
             _ => throw new AssertFailedException($"Unexpected operation {operation}.")
         });
         using var cancellation = new CancellationTokenSource();
@@ -210,7 +214,66 @@ public sealed class ThermalIpcCommandTests
         StringAssert.Contains(rendered, "Average actual start-to-start    500.0 ms");
         StringAssert.Contains(rendered, "Safe Auto handoff                Completed");
         StringAssert.Contains(rendered, "Original performance restoration Completed");
-        StringAssert.Contains(rendered, "no current hardware read was made");
+        StringAssert.Contains(
+            rendered,
+            "fields above describe the finished session; they are not a current hardware read.");
+    }
+
+    /// <summary>
+    /// The Stop read Auto, but other software may have taken a fan since. So the summary calls the
+    /// handover completed only after one more look.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("Auto/Auto", true)]
+    [DataRow("Manual/Auto", false)]
+    [DataRow("refused", false)]
+    [DataRow("no connection", false)]
+    public async Task ThermalRunCallsTheHandoffCompletedOnlyAfterALook(string fans, bool completed)
+    {
+        var ipc = new FakeIpcClient((operation, _) => operation switch
+        {
+            RuntimeIpcOperation.StartThermalControl => Success(Status("Running")),
+            RuntimeIpcOperation.StopThermalControl => Success(new StopThermalControlResultDto(
+                true,
+                true,
+                "the service's own message",
+                Status("Stopped", totalEventCount: 1))),
+            RuntimeIpcOperation.GetRuntimeEvents => Success(new RuntimeEventBatchDto(
+                Status("Stopped", totalEventCount: 1),
+                [Event("SessionStopped", 1)],
+                1,
+                1,
+                false)),
+            RuntimeIpcOperation.GetFanState => FanAnswer(fans),
+            _ => throw new AssertFailedException($"Unexpected operation {operation}.")
+        });
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        int exitCode = await Program.RunThermalIpcClientAsync(
+            verbose: false,
+            ipc,
+            cancellation.Token,
+            output,
+            error);
+
+        Assert.AreEqual(completed ? 0 : 1, exitCode);
+        string summary = output.ToString();
+        StringAssert.Contains(summary, "the service's own message");
+        StringAssert.Contains(
+            summary,
+            "Safe Auto handoff                " +
+            (completed ? "Completed" : "Not confirmed by a later read"));
+        StringAssert.Contains(summary, "Original performance restoration Completed");
+        string[] advice =
+        [
+            "The service did not confirm that the laptop controls the fans.",
+            "Choose Firmware in the BladeControl app. It asks the laptop to take both fans.",
+            "If that does not help, restart Windows. Choose Restart, not Shut down."
+        ];
+        CollectionAssert.AreEqual(completed ? Array.Empty<string>() : advice, Lines(error));
     }
 
     [DataTestMethod]
@@ -346,6 +409,23 @@ public sealed class ThermalIpcCommandTests
         0,
         0,
         []);
+
+    /// <summary>
+    /// The answer to the question who has the fans: "fan 1/fan 2", "refused" or "no connection".
+    /// </summary>
+    internal static RuntimeIpcResponse FanAnswer(string fans) => fans switch
+    {
+        "no connection" => throw new TimeoutException("no connection"),
+        "refused" => new RuntimeIpcResponse(1, Guid.NewGuid(), false, null, "refused"),
+        _ => Success(new FanStateDto(
+            new RuntimeModeDto("Silent", fans.Split('/')[0], "Silent", fans.Split('/')[1]),
+            0,
+            0))
+    };
+
+    internal static string[] Lines(StringWriter text) => text.ToString().Split(
+        Environment.NewLine,
+        StringSplitOptions.RemoveEmptyEntries);
 
     private static RuntimeIpcResponse Success(object data) => new(
         1,

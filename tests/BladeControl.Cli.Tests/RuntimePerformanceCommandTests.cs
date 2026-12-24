@@ -162,6 +162,49 @@ public sealed class RuntimePerformanceCommandTests
         StringAssert.Contains(outcome.Output, "Read back: Custom, CPU Medium, GPU Low");
     }
 
+    /// <summary>
+    /// Other software can take a fan back after the handover. Whatever becomes of the question,
+    /// the reason, the advice and the level in force are still there.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("Auto/Auto", true)]
+    [DataRow("Manual/Auto", false)]
+    [DataRow("refused", false)]
+    [DataRow("no connection", false)]
+    public async Task AfterAnEmergencyPerfNamesTheLaptopOnlyAfterALook(string fans, bool named)
+    {
+        var service = new FakeService
+        {
+            Fans = fans,
+            Status = ThermalIpcCommandTests.Status("EmergencyHandoff") with
+            {
+                EmergencyStatus = "the new state does not qualify",
+                PerformanceAfterEmergency = new PerformanceStateDto(
+                    new RuntimeModeDto("Silent", "Auto", "Silent", "Auto"),
+                    "Low",
+                    "Low",
+                    0,
+                    0)
+            }
+        };
+
+        Outcome outcome = await Run(service, "silent");
+
+        Assert.AreEqual(1, outcome.ExitCode);
+        CollectionAssert.AreEqual(
+            new[]
+            {
+                "The service applied the change, and then stopped for safety.",
+                named
+                    ? "The laptop now controls the fans."
+                    : "The service cannot confirm who controls the fans.",
+                "Reason: the new state does not qualify",
+                "Restart Windows. Choose Restart, not Shut down."
+            },
+            outcome.Error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+        StringAssert.Contains(outcome.Output, "Read back: Silent");
+    }
+
     /// <summary>The level matches here, which must not hide that the fans are unaccounted for.</summary>
     [TestMethod]
     public async Task AFaultAfterTheChangeIsAFailureThatNamesNoOwner()
@@ -268,13 +311,31 @@ public sealed class RuntimePerformanceCommandTests
         Assert.AreEqual(string.Empty, outcome.Error);
     }
 
-    /// <summary>Only a fault that Stop can clear, and that is not a lock, points to Stop.</summary>
+    private const string Stop = "Stop tries again to give the laptop the fans: runtime stop-thermal";
+    private const string Windows = "Restart Windows. Choose Restart, not Shut down.";
+    private const string Lock = "Emergency handoff to firmware Auto failed: too hot";
+
+    /// <summary>Stop where another one can clear it, and Windows for a lock.</summary>
     [DataTestMethod]
-    [DataRow(null, true, true, DisplayName = "no lock, and Stop tries again")]
-    [DataRow(null, false, false, DisplayName = "Stop would do nothing")]
-    [DataRow("Emergency handoff to firmware Auto failed: too hot", true, false,
+    [DataRow(null, true, Stop, null, DisplayName = "no lock, and Stop tries again")]
+    [DataRow(
+        null,
+        false,
+        Windows,
+        "Restarting only the Windows service \"BladeControl Runtime\" can be enough.",
+        DisplayName = "Stop would do nothing")]
+    [DataRow(
+        Lock,
+        true,
+        Stop,
+        "Fan control stays locked until you restart Windows. Choose Restart, not Shut down.",
         DisplayName = "a real lock")]
-    public async Task AFaultNamesWhatHelps(string? emergency, bool stopWouldHandOver, bool stop)
+    [DataRow(Lock, false, Windows, null, DisplayName = "a real lock, and Stop would do nothing")]
+    public async Task AFaultNamesWhatHelps(
+        string? emergency,
+        bool stopWouldHandOver,
+        string first,
+        string? second)
     {
         const string Reason = "why it ended";
         var service = new FakeService
@@ -292,17 +353,12 @@ public sealed class RuntimePerformanceCommandTests
 
         Assert.AreEqual(1, outcome.ExitCode);
         StringAssert.Contains(outcome.Error, "cannot confirm who controls the fans");
-        StringAssert.Contains(outcome.Error, $"Reason: {emergency ?? Reason}");
-        Assert.AreEqual(
-            stop,
-            outcome.Error.Contains(
-                "Stop tries again to give the laptop the fans: runtime stop-thermal",
-                StringComparison.Ordinal));
-        Assert.AreEqual(
-            !stop,
-            outcome.Error.Contains(
-                "Restart Windows. Choose Restart, not Shut down.",
-                StringComparison.Ordinal));
+        string reason = $"Reason: {emergency ?? Reason}";
+        StringAssert.Contains(outcome.Error, reason);
+        string advice = second is null ? first : first + Environment.NewLine + second;
+        StringAssert.EndsWith(
+            outcome.Error,
+            reason + Environment.NewLine + advice + Environment.NewLine);
     }
 
     [TestMethod]
@@ -340,6 +396,9 @@ public sealed class RuntimePerformanceCommandTests
 
         internal string? ReportedCpu { get; init; }
 
+        /// <summary>See <see cref="ThermalIpcCommandTests.FanAnswer"/>.</summary>
+        internal string Fans { get; init; } = "Auto/Auto";
+
         internal RuntimeStatusDto Status { get; init; } = ThermalIpcCommandTests.Status("Stopped");
 
         /// <summary>The status until a change is asked for, if it is another one.</summary>
@@ -364,6 +423,11 @@ public sealed class RuntimePerformanceCommandTests
             if (operation == RuntimeIpcOperation.GetRuntimeStatus)
             {
                 return Answer(Applied.Count == 0 ? StatusBefore ?? Status : Status);
+            }
+
+            if (operation == RuntimeIpcOperation.GetFanState)
+            {
+                return Task.FromResult(ThermalIpcCommandTests.FanAnswer(Fans));
             }
 
             Assert.AreEqual(RuntimeIpcOperation.GetPerformanceState, operation);

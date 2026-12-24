@@ -45,6 +45,37 @@ public abstract class EmergencyLockCases
         }
     }
 
+    /// <summary>The lock hides nothing: who has the fans can be asked after a new start too.</summary>
+    [TestMethod]
+    public async Task AfterAStartThatFoundTheLockTheServiceTellsWhoHasTheFans()
+    {
+        RuntimeLifecycleTests.RuntimeRig rig = new();
+        var memory = new MemoryLock();
+        _ = await OverheatAsync(rig, memory, confirmed: true);
+        await using BladeRuntime next = rig.CreateRuntime(emergencyLock: memory);
+        Assert.IsTrue(next.InitializeHost());
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, next.State);
+        string? emergency = next.GetStatus().EmergencyStatus;
+        int operations = rig.Hardware.Operations.Count;
+
+        PerformanceState handedOver = next.GetFanState().PerformanceState;
+        Assert.AreEqual(RazerFanMode.Auto, handedOver.Zone1Mode.FanMode);
+        Assert.AreEqual(RazerFanMode.Auto, handedOver.Zone2Mode.FanMode);
+
+        rig.Hardware.SetMode(
+            RazerPerformanceMode.Custom,
+            RazerFanMode.Manual,
+            RazerPerformanceMode.Custom,
+            RazerFanMode.Auto);
+        PerformanceState taken = next.GetFanState().PerformanceState;
+        Assert.AreEqual(RazerFanMode.Manual, taken.Zone1Mode.FanMode);
+        Assert.AreEqual(RazerFanMode.Auto, taken.Zone2Mode.FanMode);
+
+        Assert.AreEqual(operations, rig.Hardware.Operations.Count, "Nothing was written.");
+        Assert.AreEqual(emergency, next.GetStatus().EmergencyStatus);
+        AssertRefusesEverything(rig, next);
+    }
+
     /// <summary>The watchdog reports its emergencies in another place than the controller.</summary>
     [TestMethod]
     public async Task ANewStartAfterAnEmergencyOfTheWatchdogIsLocked()

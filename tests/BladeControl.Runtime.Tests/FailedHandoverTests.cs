@@ -221,6 +221,47 @@ public abstract class FailedHandoverCases
     }
 
     /// <summary>
+    /// Other software can take a fan back at any time, and only a new look shows it. So this one
+    /// question is still answered, and nothing else changes by asking it.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(false, false, DisplayName = "nobody took a fan")]
+    [DataRow(true, false, DisplayName = "fan 1 was taken")]
+    [DataRow(false, true, DisplayName = "fan 2 was taken")]
+    public async Task AfterAnEmergencyTheServiceStillTellsWhoHasTheFans(bool fan1, bool fan2)
+    {
+        await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
+        await using var service = new RuntimeIpcDispatcher(rig.Runtime);
+        await rig.RunFor(4);
+        rig.Telemetry.FixedCpuTemperature = 100;
+        await rig.RunFor(2);
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
+        rig.LeaveBehind(RazerPerformanceMode.Balanced, fan1, RazerPerformanceMode.Balanced, fan2);
+        RuntimeStatus before = rig.Runtime.GetStatus();
+        int writes = rig.Transport.WriteCount;
+
+        RuntimeIpcResponse answer = await service.DispatchAsync(new RuntimeIpcRequest(
+            RuntimeIpcDispatcher.ProtocolVersion,
+            Guid.NewGuid(),
+            RuntimeIpcOperation.GetFanState,
+            null));
+
+        Assert.IsTrue(answer.Succeeded, answer.Error);
+        RuntimeModeDto mode = ((FanStateDto)answer.Data!).Mode;
+        Assert.AreEqual(fan1 ? "Manual" : "Auto", mode.Zone1FanMode);
+        Assert.AreEqual(fan2 ? "Manual" : "Auto", mode.Zone2FanMode);
+        Assert.AreEqual(writes, rig.Transport.WriteCount);
+        RuntimeStatus after = rig.Runtime.GetStatus();
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, after.State);
+        Assert.AreEqual(before.EmergencyStatus, after.EmergencyStatus);
+        Assert.AreEqual(before.LastFailureReason, after.LastFailureReason);
+        Assert.AreEqual(before.StopWouldHandOver, after.StopWouldHandOver);
+        Assert.ThrowsException<RuntimeOwnershipException>(rig.Runtime.GetPerformanceState);
+        Assert.ThrowsException<RuntimeOwnershipException>(rig.Runtime.LookAtPerformanceState);
+        rig.AssertLocked();
+    }
+
+    /// <summary>
     /// Here the failed handover is the one that a failed fan speed makes itself. Writes 5 and 6
     /// are the first new speed after the start and the return of zone 1 to Auto.
     /// </summary>
@@ -770,6 +811,23 @@ public abstract class FailedHandoverCases
 public sealed class FailedHandoverTests : FailedHandoverCases
 {
     private protected override SessionKind Kind => SessionKind.Dynamic;
+
+    [DataTestMethod]
+    [DataRow("emergency, handover not confirmed")]
+    [DataRow("Dynamic, handover not confirmed")]
+    [DataRow("other software took the fans")]
+    public async Task AFaultStillRefusesToReadTheFans(string situation)
+    {
+        await using Rig rig = await Rig.InSituationAsync(situation);
+        rig.LetEverythingWork();
+        Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State);
+        int calls = rig.Transport.Requests.Count;
+
+        Assert.ThrowsException<InvalidOperationException>(rig.Runtime.GetFanState);
+
+        Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State);
+        Assert.AreEqual(calls, rig.Transport.Requests.Count, "Neither read nor written.");
+    }
 
     // --- Stopping ------------------------------------------------------------------------------
 
