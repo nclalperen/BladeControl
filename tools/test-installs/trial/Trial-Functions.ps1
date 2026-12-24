@@ -287,7 +287,8 @@ $file = "$place\kept\$($entry.product).msi"
 $goodCopy = "$In\made\good.msi"; Copy-Item $file $goodCopy
 Copy-Item (New-Package $genuine 'fails' '0.90.5' $entry.product -Fails) $file -Force
 Refused 'a kept installer that was changed' 'No installer of a build before is kept' 'back #'
-$entry.fileSha256 = Get-Sha256 $file; Write-State $state
+# The number has gone up since this copy was read. It must never go down again.
+$entry.fileSha256 = Get-Sha256 $file; $state.number = (Read-State).number; Write-State $state
 $opening.Backs = 2
 $line = Ask 'back #'
 Case 'the third back, whose second half fails' 'removed, 1603, Error 1920, missing' "$line; $(Get-Products)" ($line -like '*Removed, but the kept build was not installed (1603, Error 1920). BladeControl is missing. Ask for back again.*' -and -not (Get-InstalledProduct))
