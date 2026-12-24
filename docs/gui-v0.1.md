@@ -169,7 +169,8 @@ visible rather than being hidden.
   Stop Fixed, Stop fan control or Reconnect. A screen reader and the Windows notification use the same words.
 - **Fixed keeps one speed until the laptop gets too hot.** Runtime Core checks the temperatures
   while a Fixed holds the fans, speeds both up when it gets too hot, and goes back to the chosen speeds
-  once it is cooler. The panel says so while Fixed is chosen, and the first line while it is on. While
+  once it is cooler. While Fixed is chosen, the panel says that both speed up if it gets too hot; while
+  it is on, the first line says so. That they go back, it says only once heat has raised them. While
   heat holds the fans up, the first line, the header and the fan tile are yellow and name the higher
   speed; the sliders and the flat line keep the chosen ones. At 5000 RPM on both fans nothing can speed
   up, so the header and the tile name the chosen speed, in yellow, and the first line says that the
@@ -477,8 +478,9 @@ first, then the lines, for which one row of words stands in, and then the space 
 lines. The graph is never lower than 56 units, and a message takes its place only if there is no room for
 both. While a watched Fixed is on, the sentence about the white marks stands there too. The graph is a little
 lower then, and stays while both fans have one speed below 5,000 RPM, also when heat has raised them. It goes
-with two speeds, or 5,000 RPM on both fans, because the sentence at the top is longer then, and while a
-sentence under the modes says why they are locked, as on a laptop too warm for a change.
+with two speeds, because the second slider takes the room; with 5,000 RPM on both fans, because the sentence
+at the top is longer then; and while a sentence under the modes says why they are locked, as on a laptop too
+warm for a change.
 
 Only one part is open at a time: the Custom levels, the Fixed speed, or Dynamic. The one asked for
 last opens, and the other becomes one line with a button that opens it. The newest result, the
