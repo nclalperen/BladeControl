@@ -504,6 +504,30 @@ public sealed partial class AfterSleepTests
         Assert.IsTrue(tones.TrueForAll(tone => tone == StatusTone.Neutral), string.Join(", ", tones));
     }
 
+    /// <summary>The app was opened a moment before the night, so the number was not there yet.</summary>
+    [DataTestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task AfterANightTheNumberOfTheGpuIsBeingRead(bool isFirstQuestionCut)
+    {
+        using Bench bench = await Bench.InAsync("Firmware");
+        bench.Sleep(Night);
+        if (isFirstQuestionCut)
+        {
+            bench.Client.IsOnline = false;
+            await bench.PollFor(0.5);
+            bench.Client.IsOnline = true;
+        }
+
+        await bench.PollFor(0.5);
+        Assert.AreEqual("GPU: reading", bench.Small.GpuLine?.Words);
+        Assert.AreEqual("GPU: reading", bench.Full.GpuLine?.Words);
+        await bench.PollFor(9.5);
+        Assert.AreEqual("GPU: reading", bench.Small.GpuLine?.Words);
+        await bench.PollFor(1);
+        Assert.AreEqual("slows down at 89", bench.Small.GpuLine?.Words);
+    }
+
     /// <summary>Ten seconds, and then it is as today: the service is gone.</summary>
     [TestMethod]
     public async Task AServiceThatStaysAwayAfterTheNightIsCalledLost()

@@ -14,6 +14,7 @@ namespace BladeControl.UI.Tests;
 public sealed class TakeoverTests
 {
     private const string NotKnown = "GPU: not known";
+    private const string BeingRead = "GPU: reading";
 
     private static readonly HandoverLimits Silent = new(75, 77, 79);
 
@@ -53,8 +54,8 @@ public sealed class TakeoverTests
     {
         using Bench bench = await Bench.InAsync("firmware");
         AssertLine(bench.Panel.CpuLine, "slows down at 100", 100, null);
-        AssertLine(bench.Panel.GpuLine, NotKnown, null, null);
-        Assert.AreEqual($"CPU slows down at 100 · {NotKnown}", bench.Panel.LimitsText);
+        AssertLine(bench.Panel.GpuLine, BeingRead, null, null);
+        Assert.AreEqual($"CPU slows down at 100 · {BeingRead}", bench.Panel.LimitsText);
 
         await bench.PollFor(12);
         AssertLine(bench.Panel.CpuLine, "slows down at 100", 100, null);
@@ -172,12 +173,232 @@ public sealed class TakeoverTests
         };
         bench.Client.Doctor = bench.Client.Doctor with { GpuLimits = Silent };
         await bench.PollFor(10);
-        AssertLine(bench.Panel.GpuLine, NotKnown, null, null);
+        AssertLine(bench.Panel.GpuLine, BeingRead, null, null);
         Assert.IsTrue(bench.Panel.ShowsLimits);
 
         await bench.PollFor(12);
         AssertLine(bench.Panel.GpuLine, "slows down at 77", 77, null);
         AssertLine(bench.Panel.CpuLine, "slows down at 100", 100, null);
+    }
+
+    // --- Until the GPU's number is there -------------------------------------------------------
+
+    [TestMethod]
+    public async Task FromOpeningTheAppTheNumberIsBeingReadUntilItComes()
+    {
+        using var bench = new Bench();
+        await bench.PollFor(0.5);
+        await bench.AssertReadsUntilAsync("slows down at 89");
+        Assert.AreEqual("GPU slows down at 89", bench.Panel.GpuLine?.Spoken);
+    }
+
+    [TestMethod]
+    public async Task AScreenReaderHearsWhatIsBeingRead()
+    {
+        using Bench bench = await Bench.InAsync("firmware");
+        foreach (CompactControlViewModel window in bench.Windows)
+        {
+            Assert.AreEqual("GPU: reading its limits", window.GpuLine?.Spoken);
+            Assert.AreEqual("GPU at 52 °C, no mark", window.GpuLine?.Picture);
+        }
+    }
+
+    [DataTestMethod]
+    [DataRow(true, DisplayName = "pressed here")]
+    [DataRow(false, DisplayName = "changed by a key")]
+    public async Task AfterAChangeOfTheModeTheNumberIsBeingReadUntilItComes(bool isPressed)
+    {
+        using Bench bench = await Bench.InAsync("firmware");
+        await bench.PollFor(12);
+        bench.Client.Doctor = bench.Client.Doctor with { GpuLimits = Silent };
+        if (isPressed)
+        {
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            bench.Client.CommandGate = gate;
+            bench.Panel.SelectSilentCommand.Execute(null);
+            await UiTestWait.UntilAsync(() => bench.Client.PerformanceRequests.Count == 1);
+            bench.AssertGpu(BeingRead);
+            gate.SetResult();
+            await UiTestWait.UntilAsync(() => !bench.Panel.ApplyCustomCommand.IsRunning);
+            bench.AssertGpu(BeingRead);
+        }
+        else
+        {
+            bench.Client.PerformanceState = bench.Client.PerformanceState with
+            {
+                Mode = new RuntimeModeDto("Silent", "Auto", "Silent", "Auto")
+            };
+            for (int polls = 0; polls < 21 && bench.Panel.GpuLine?.Mark is not null; polls++)
+            {
+                await bench.PollFor(0.5);
+            }
+        }
+
+        await bench.AssertReadsUntilAsync("slows down at 77");
+    }
+
+    [DataTestMethod]
+    [DataRow("dynamic")]
+    [DataRow("fixed")]
+    public async Task OnceDynamicOrAWatchedFixedIsOverTheNumberIsBeingRead(string before)
+    {
+        using Bench bench = await Bench.InAsync(before);
+        await bench.PollFor(12);
+        bench.AssertGpu("takes over at 89");
+        bench.Client.Status = RuntimeUiSampleData.Status();
+        await bench.PollFor(0.5);
+        await bench.AssertReadsUntilAsync("slows down at 89");
+    }
+
+    [TestMethod]
+    public async Task AWindowThatIsOpenedAgainReadsTheNumberAgain()
+    {
+        using Bench bench = await Bench.InAsync("firmware");
+        bench.Shell.Connection.SetWindowOnScreen(false);
+        await bench.PollFor(60);
+        bench.AssertGpu(NotKnown);
+
+        bench.Shell.Connection.SetWindowOnScreen(true);
+        bench.AssertGpu(BeingRead);
+        await bench.PollFor(0.5);
+        await bench.AssertReadsUntilAsync("slows down at 89");
+    }
+
+    [TestMethod]
+    public async Task AServiceThatWasLostIsReadAnew()
+    {
+        using Bench bench = await Bench.InAsync("firmware");
+        await bench.PollFor(12);
+        bench.Client.IsOnline = false;
+        await bench.PollFor(30);
+        Assert.IsNull(bench.Panel.GpuLine);
+        Assert.IsNull(bench.Full.GpuLine);
+
+        bench.Client.IsOnline = true;
+        await bench.PollFor(0.5);
+        await bench.AssertReadsUntilAsync("slows down at 89");
+    }
+
+    /// <summary>The first look is at once, the report after five seconds and the next look after ten.</summary>
+    [DataTestMethod]
+    [DataRow(0.0, 0.5, DisplayName = "the first look")]
+    [DataRow(4.5, 2.0, DisplayName = "the report")]
+    [DataRow(9.0, 2.5, DisplayName = "the look that confirms it")]
+    public async Task OnceSomethingFailedTheNumberIsNotKnown(double after, double fails)
+    {
+        using var bench = new Bench();
+        await bench.PollFor(after);
+        if (after > 0)
+        {
+            bench.AssertGpu(BeingRead);
+        }
+
+        bench.Client.RejectReadsWith = "The laptop did not answer.";
+        await bench.PollFor(fails);
+        bench.AssertGpu(NotKnown);
+
+        // It is asked again, and the number still comes.
+        bench.Client.RejectReadsWith = null;
+        await bench.PollFor(30);
+        bench.AssertGpu("slows down at 89");
+    }
+
+    [TestMethod]
+    public async Task ADriverThatNamesNoLimitsLeavesThemNotKnown()
+    {
+        using Bench bench = await Bench.InAsync(
+            "firmware",
+            item => item.Client.Doctor = item.Client.Doctor with { GpuLimits = null });
+        bench.AssertGpu(BeingRead);
+        await bench.PollFor(6);
+        for (int polls = 0; polls < 120; polls++)
+        {
+            bench.AssertGpu(NotKnown);
+            await bench.PollFor(0.5);
+        }
+
+        // Also while the fans are read anew after a press that leaves the mode as it is.
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bench.Client.CommandGate = gate;
+        bench.Shell.FansThermal.ApplyFirmwareAutoCommand.Execute(null);
+        await UiTestWait.UntilAsync(() => bench.Client.FanRequests.Count == 1);
+        bench.AssertGpu(NotKnown);
+        gate.SetResult();
+        await UiTestWait.UntilAsync(() => !bench.Shell.FansThermal.ApplyFirmwareAutoCommand.IsRunning);
+    }
+
+    /// <summary>The service answers all the time, but a press hangs and nothing is read meanwhile.</summary>
+    [TestMethod]
+    public async Task After25SecondsWithoutANumberItIsNotKnown()
+    {
+        using Bench bench = await Bench.InAsync("firmware");
+        await bench.PollFor(12);
+        TaskCompletionSource gate = await bench.HoldAPressAsync();
+        bench.AssertGpu(BeingRead);
+        await bench.PollFor(25);
+        bench.AssertGpu(BeingRead);
+        await bench.PollFor(0.5);
+        bench.AssertGpu(NotKnown);
+        await bench.PollFor(30);
+        bench.AssertGpu(NotKnown);
+
+        gate.SetResult();
+        await UiTestWait.UntilAsync(() => !bench.Shell.FansThermal.ApplyFirmwareAutoCommand.IsRunning);
+        await bench.PollFor(1);
+        bench.AssertGpu("slows down at 89");
+    }
+
+    /// <summary>No poll ends any more, so only the look at the clock once a second can tell.</summary>
+    [TestMethod]
+    public async Task TheEndOfThe25SecondsIsSaidAlsoWhileAQuestionHangs()
+    {
+        using var bench = new Bench(hasLoops: true);
+        await bench.PollFor(12);
+        TaskCompletionSource press = await bench.HoldAPressAsync();
+        await bench.PollFor(2);
+        var status = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bench.Client.StatusGate = status;
+        bench.Shell.Connection.Start();
+        await UiTestWait.UntilAsync(() => bench.Client.IsStatusHeld);
+        bench.AssertGpu(BeingRead);
+        int looks = 0;
+        bench.Shell.Connection.TimePassed += () => Interlocked.Increment(ref looks);
+
+        // The temperatures become too old first, and that is said for itself.
+        bench.Advance(10);
+        await UiTestWait.UntilAsync(() => Volatile.Read(ref looks) >= 3);
+        bench.AssertGpu(BeingRead);
+        string? said = null;
+        bench.Panel.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(CompactControlViewModel.GpuLine))
+            {
+                Volatile.Write(ref said, bench.Panel.GpuLine?.Words);
+            }
+        };
+
+        // The service's last word is 24 seconds old and still counts.
+        bench.Advance(14);
+        await UiTestWait.UntilAsync(() => Volatile.Read(ref said) is not null);
+        Assert.AreEqual(NotKnown, Volatile.Read(ref said));
+        bench.Client.StatusGate = null;
+        status.SetResult();
+        press.SetResult();
+        await UiTestWait.UntilAsync(() => !bench.Shell.FansThermal.ApplyFirmwareAutoCommand.IsRunning);
+    }
+
+    /// <summary>It asks the service, and that has no number: nothing is being read.</summary>
+    [TestMethod]
+    public async Task WhileFixedIsWatchedAMissingNumberIsNotKnown()
+    {
+        using Bench bench = await Bench.InAsync(
+            "fixed",
+            item => item.Client.Doctor = item.Client.Doctor with { GpuLimits = null });
+        for (int polls = 0; polls < 60; polls++)
+        {
+            bench.AssertGpu(NotKnown);
+            await bench.PollFor(0.5);
+        }
     }
 
     [TestMethod]
@@ -339,9 +560,15 @@ public sealed class TakeoverTests
     {
         private long _ticks = new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero).UtcTicks;
 
-        internal Bench(int graphWindowSeconds = 120)
+        /// <param name="graphWindowSeconds">What the graphs of the full window were left on.</param>
+        /// <param name="hasLoops">Whether the app's own loops are to be started, and look often.</param>
+        internal Bench(int graphWindowSeconds = 120, bool hasLoops = false)
         {
-            var connection = new RuntimeConnection(Client, new ImmediateUiDispatcher(), now: Now);
+            var connection = new RuntimeConnection(
+                Client,
+                new ImmediateUiDispatcher(),
+                now: Now,
+                ageCheckInterval: hasLoops ? TimeSpan.FromMilliseconds(10) : null);
             connection.SetWindowOnScreen(true);
             Shell = new ShellViewModel(
                 connection,
@@ -349,6 +576,7 @@ public sealed class TakeoverTests
                 isDesignPreview: false,
                 _ => { });
             Panel = new CompactControlViewModel(Shell);
+            Full = new CompactControlViewModel(Shell, isInFullWindow: true);
         }
 
         internal FakeRuntimeUiClient Client { get; } = new();
@@ -356,6 +584,11 @@ public sealed class TakeoverTests
         internal ShellViewModel Shell { get; }
 
         internal CompactControlViewModel Panel { get; }
+
+        /// <summary>The same panel in the full window.</summary>
+        internal CompactControlViewModel Full { get; }
+
+        internal CompactControlViewModel[] Windows => [Panel, Full];
 
         /// <summary>The service answers, but always with the same readings.</summary>
         internal bool HoldsReadings { get; set; }
@@ -399,6 +632,41 @@ public sealed class TakeoverTests
             return bench;
         }
 
+        internal void AssertGpu(string words)
+        {
+            foreach (CompactControlViewModel window in Windows)
+            {
+                Assert.AreEqual(words, window.GpuLine?.Words, $"{Now():HH:mm:ss.f}");
+                Assert.AreEqual(
+                    words is NotKnown or BeingRead,
+                    window.GpuLine?.Mark is null,
+                    "Only a number has a mark.");
+            }
+        }
+
+        /// <summary>It is being read now, and at every poll until the number is there.</summary>
+        internal async Task AssertReadsUntilAsync(string words)
+        {
+            AssertGpu(BeingRead);
+            for (int polls = 0; polls < 40 && Panel.GpuLine?.Mark is null; polls++)
+            {
+                AssertGpu(BeingRead);
+                await PollFor(0.5);
+            }
+
+            AssertGpu(words);
+        }
+
+        /// <summary>Presses Firmware, and the service does not get to it before this is released.</summary>
+        internal async Task<TaskCompletionSource> HoldAPressAsync()
+        {
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Client.CommandGate = gate;
+            Shell.FansThermal.ApplyFirmwareAutoCommand.Execute(null);
+            await UiTestWait.UntilAsync(() => Client.FanRequests.Count == 1);
+            return gate;
+        }
+
         internal DateTimeOffset Now() => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
 
         internal void Advance(double seconds) =>
@@ -427,6 +695,7 @@ public sealed class TakeoverTests
 
         public void Dispose()
         {
+            Full.Dispose();
             Panel.Dispose();
             Shell.Dispose();
         }
