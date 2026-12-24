@@ -816,6 +816,47 @@ public sealed partial class AfterSleepTests
             StatusTone.Danger);
     }
 
+    /// <summary>
+    /// What was refused stays while the fans go back, and gets the end once the laptop has them. A
+    /// fault takes it, as every fault does.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task AFailedChangeWaitsForWhatBecomesOfDynamic(bool laptopTakesThem)
+    {
+        using Bench bench = await Bench.BeforeAsync("change");
+        bench.Client.RejectCommandsWith = Refusal;
+        await bench.DoAsync("change", 7, () =>
+        {
+            bench.Client.RejectCommandsWith = null;
+            End(bench, "Dynamic");
+        });
+        await bench.PollFor(14);
+        Assert.AreEqual(GivingBack, bench.Shell.FirstLine.Title);
+        foreach (CompactControlViewModel window in new[] { bench.Small, bench.Full })
+        {
+            StringAssert.StartsWith(window.OperationBrief, "Silent was not applied.");
+            Assert.IsFalse(window.OperationMessage!.Contains("ended", StringComparison.Ordinal));
+        }
+
+        if (laptopTakesThem)
+        {
+            bench.Client.GiveBackByItself();
+            await bench.PollFor(1);
+            bench.AssertMessage(
+                $"Silent was not applied. The laptop is still on Balanced. Dynamic ended. {Refusal}",
+                "Silent was not applied. Still on Balanced. Dynamic ended.",
+                StatusTone.Danger);
+        }
+        else
+        {
+            await bench.PollFor(2);
+            AssertRed(bench, "Dynamic", stopTriesAgain: true);
+            bench.AssertNoMessage();
+        }
+    }
+
     // --- All texts together -------------------------------------------------------------------
 
     /// <summary>
