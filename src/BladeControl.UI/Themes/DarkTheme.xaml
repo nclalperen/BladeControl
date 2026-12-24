@@ -1,6 +1,7 @@
 ﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:controls="clr-namespace:BladeControl.UI.Controls">
+                    xmlns:controls="clr-namespace:BladeControl.UI.Controls"
+                    xmlns:converters="clr-namespace:BladeControl.UI.Converters">
     <!--
     The look the owner chose, "One screen". Its eight colours are the window, the panel, the raised
     panel, the light text, CPU, GPU, warning and fault; every other colour here is a shade of one of
@@ -1053,7 +1054,11 @@
     ToolTip content lives in a Popup and therefore cannot borrow a dark surface from the
     element it describes. The stock white tooltip also combined with the implicit light text
     colour to make the diagnostic detail almost disappear.
+
+    WPF closes an open tooltip only when the mouse moves. Under a resting pointer it would stay
+    after its text or its element is gone, as an empty frame or about something that is not there.
     -->
+    <converters:HasTextConverter x:Key="HasTextConverter" />
     <Style TargetType="ToolTip">
         <Setter Property="OverridesDefaultStyle" Value="True" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
@@ -1088,6 +1093,16 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Content, RelativeSource={RelativeSource Self}, Converter={StaticResource HasTextConverter}}"
+                         Value="False">
+                <Setter Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding PlacementTarget.IsVisible, RelativeSource={RelativeSource Self}}"
+                         Value="False">
+                <Setter Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+        </Style.Triggers>
     </Style>
 
     <!--
