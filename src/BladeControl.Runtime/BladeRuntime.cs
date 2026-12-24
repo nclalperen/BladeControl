@@ -247,6 +247,12 @@ public sealed class BladeRuntime : IAsyncDisposable
     private TimeSpan _unconfirmedGpuLimitsAt;
 
     /// <summary>
+    /// True while those are the highest limits and the driver has not named them since the change.
+    /// Only for what the event list says.
+    /// </summary>
+    private bool _awaitedLimitsNotNamedYet;
+
+    /// <summary>
     /// What the driver named last inside Custom without a change of the mode, while it does not
     /// fully count yet. Null when what it named last is what the ladder uses.
     /// </summary>
@@ -302,8 +308,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     private const int LooksWithoutLimitsAllowed = 2;
 
     /// <summary>
-    /// How many looks in a row have found no GPU limits, but no more than
-    /// <see cref="LooksWithoutLimitsAllowed"/>. See <see cref="JudgeLook"/>.
+    /// How many looks in a row have found no GPU limits. See <see cref="JudgeLook"/>.
     /// </summary>
     private int _looksWithoutLimits;
 
@@ -2377,8 +2382,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </param>
     /// <param name="limitsCountAtOnce">
     /// Whether the limits that are reported now replace the old ones without waiting to be
-    /// confirmed, and the highest ones do so the first time they are named, now or later. Only for
-    /// a state that was written here, read back, and has the highest limits.
+    /// confirmed. If they are not the highest ones, those do so too, provided that the next answer
+    /// with limits names them. Only for a state that was written here, read back, and has the
+    /// highest limits.
     /// </param>
     /// <remarks>
     /// <para>This used to hand off to firmware and latch an emergency. That was wrong twice
@@ -2403,10 +2409,10 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <para>A look that finds no limits is repeated, see <see cref="JudgeLook"/>. Nothing has been
     /// reported for the new state yet, so the limits in force may be too high for it, and the lowest
     /// known ones count. They act early, never late. That includes a level with the highest limits
-    /// that was written here: its limits count as soon as they are named, and not before. Only a
-    /// slip in Balanced leaves the limits in force as they are, if the full state agrees that it is
-    /// Balanced. None are higher than its own, so whatever is in force is right or too strict, and
-    /// the lowest would end the session of a GPU at 78 C.</para>
+    /// that was written here: its limits count if the next answer with limits names them, and not
+    /// before. Only a slip in Balanced leaves the limits in force as they are, if the full state
+    /// agrees that it is Balanced. None are higher than its own, so whatever is in force is right
+    /// or too strict, and the lowest would end the session of a GPU at 78 C.</para>
     /// <para>It still fails closed. If the new mode does not qualify — an anchor nobody has
     /// validated, telemetry gone — there are no thresholds to run against and the fans go back to
     /// firmware, which is the one case that genuinely warrants a handoff.</para>
@@ -2517,9 +2523,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// force stay, which are no higher than those reported, and the report still waits for one
     /// that agrees. The lowest known limits would be wrong here. In Balanced they would end the
     /// session at an ordinary 77 C, over one failed look. Only in Silent they are the only right
-    /// ones, so a slip puts them in force there. One that finds other limits than the
-    /// first look in Custom is over, and <see cref="TakeInGpuLimits"/> goes on from there: the
-    /// level may have been changed since, and the mode does not show that.
+    /// ones, so a slip puts them in force there. One that finds other limits than those it waits
+    /// for is over in Custom, and <see cref="TakeInGpuLimits"/> goes on from there: the level may
+    /// have been changed since, and the mode does not show that.
     /// </remarks>
     private bool ConfirmGpuLimits()
     {
@@ -2564,9 +2570,11 @@ public sealed class BladeRuntime : IAsyncDisposable
         {
             // Another level since the first look, or a driver that was late. Either way it is what
             // the regular check would find from now on, so it goes the same way.
+            bool nothingIsOther =
+                _awaitedLimitsNotNamedYet && discovered == _sessionGpuLimits;
             _namedGpuLimits = _unconfirmedGpuLimits;
             _unconfirmedGpuLimits = null;
-            TakeInGpuLimits(discovered, askedAt: _clock.MonotonicNow);
+            TakeInGpuLimits(discovered, askedAt: _clock.MonotonicNow, nothingIsOther);
             return true;
         }
 
@@ -2618,6 +2626,10 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </summary>
     /// <param name="named">What the driver names now, or null when it did not answer.</param>
     /// <param name="askedAt">When it was asked.</param>
+    /// <param name="higherOnesAwaited">
+    /// Whether these are in force already and the service was waiting for higher ones that the
+    /// driver has not named since the change. Only for what the event list says.
+    /// </param>
     /// <remarks>
     /// <para>The answer is compared with what the driver named last, and not with the limits in
     /// force. So a level that is changed there and back is noticed both times.</para>
@@ -2629,7 +2641,10 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <para>The levels are read because a stop or an emergency would otherwise put the old ones
     /// back, and with them the higher power of the GPU.</para>
     /// </remarks>
-    private void TakeInGpuLimits(GpuThermalLimits? named, TimeSpan askedAt)
+    private void TakeInGpuLimits(
+        GpuThermalLimits? named,
+        TimeSpan askedAt,
+        bool higherOnesAwaited = false)
     {
         GpuThermalLimits inForce = _sessionGpuLimits!;
         string? step = null;
@@ -2647,7 +2662,10 @@ public sealed class BladeRuntime : IAsyncDisposable
             _levelsToBeRead = true;
             _levelsNotTakenIn = true;
             UseNamedGpuLimits(named, WithFullFansNoLaterThan(inForce, named));
-            step = $"The driver names other GPU thermal limits in Custom: {named.Describe()}.";
+            step = higherOnesAwaited
+                ? "The driver does not name the higher GPU thermal limits yet. It names: " +
+                    $"{named.Describe()}."
+                : $"The driver names other GPU thermal limits in Custom: {named.Describe()}.";
             if (_namedGpuLimits is not null)
             {
                 step += $" The temperatures at which {SessionName} ends stay until it names them " +
@@ -2799,10 +2817,10 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <para>The third look in a row without limits ends the session, whichever of the two each of
     /// them was, if the first of them began at least <see cref="GpuLimitConfirmationInterval"/>
     /// before. With regular looks that is always so. Several quick changes can ask more often than
-    /// that during one slip, and such a look is forgiven like the second one. The count then stays,
-    /// so the next look is judged in the same way. Only limits that are found start the count anew.
-    /// A part without known limits, a CPU temperature that is missing with a slip and an unsafe
-    /// driver end it at once.</para>
+    /// that during one slip, and such a look is forgiven like the second one. The next look is then
+    /// judged in the same way. Only limits that are found start the count anew. A part without known
+    /// limits, a CPU temperature that is missing with a slip and an unsafe driver end it at
+    /// once.</para>
     /// </remarks>
     private LimitsLook JudgeLook(ThermalOwnershipQualification look, bool heatCounts)
     {
@@ -2824,7 +2842,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                 HasSoundTemperatures(look) &&
                 (!heatCounts ||
                  (look.CpuPackageTemperatureHealthy && look.GpuTemperatureHealthy));
-        bool tooMany = _looksWithoutLimits == LooksWithoutLimitsAllowed &&
+        bool tooMany = _looksWithoutLimits >= LooksWithoutLimitsAllowed &&
             _workBegan - _looksFailSince >= GpuLimitConfirmationInterval;
         if (!forgiven || !OnlyReadingsFail(look) || tooMany)
         {
@@ -2836,7 +2854,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             _looksFailSince = _workBegan;
         }
 
-        _looksWithoutLimits = Math.Min(_looksWithoutLimits + 1, LooksWithoutLimitsAllowed);
+        _looksWithoutLimits++;
         _aLookMissedTheGpuTemperature |= missing;
         return missing ? LimitsLook.MissedTheGpuTemperature : LimitsLook.Slipped;
     }
@@ -2866,6 +2884,10 @@ public sealed class BladeRuntime : IAsyncDisposable
         string before = "",
         string after = "")
     {
+        string which = _looksWithoutLimits <= LooksWithoutLimitsAllowed
+            ? $" (attempt {_looksWithoutLimits} of {LooksWithoutLimitsAllowed + 1})."
+            : ". The last looks at them came within five seconds, so the next regular one decides.";
+
         // The reason is worded for a refused start. Here the session has written to the laptop.
         string reason = look.GpuThermalLimitDiagnostic.Replace(
             " No SET was sent.",
@@ -2874,8 +2896,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         AddEvent((sequence, timestamp) => new RecoveryResultEvent(
             sequence,
             timestamp,
-            $"{before}GPU thermal limits could not be established (attempt {_looksWithoutLimits} of " +
-            $"{LooksWithoutLimitsAllowed + 1}). In force until they are: " +
+            $"{before}GPU thermal limits could not be established{which} In force until they are: " +
             $"{_sessionGpuLimits!.Describe()}. The session continues and asks again.{after} " +
             $"Reason: {reason}",
             true));
@@ -3007,6 +3028,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         _controller!.AdoptGpuThermalLimits(inForce);
         _unconfirmedGpuLimits = discovered;
         _unconfirmedGpuLimitsAt = _clock.MonotonicNow;
+        _awaitedLimitsNotNamedYet = false;
 
         // What the driver named before belongs to the state that was left, and so do its levels.
         _namedGpuLimits = null;
@@ -3027,6 +3049,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             _unconfirmedGpuLimits!.MaxOperatingCelsius < highest.MaxOperatingCelsius)
         {
             _unconfirmedGpuLimits = highest;
+            _awaitedLimitsNotNamedYet = true;
         }
     }
 
