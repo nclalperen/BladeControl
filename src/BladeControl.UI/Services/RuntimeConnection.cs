@@ -147,6 +147,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private long _performanceChanges;
     private long _performanceReadAfterChanges = -1;
 
+    /// <summary>The lines of the service that runs now. A new one for every start of it.</summary>
+    private volatile ServiceLines _lines = new();
+
     /// <summary>
     /// A command that changes the mode or the levels is on its way, how many have ended, and how
     /// many of those the last status was asked for after. Dynamic can have new limits with each.
@@ -845,6 +848,11 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         // Cleared before the read, so that a change noticed meanwhile is not lost.
         _profilesRefreshRequired = false;
         long changes = Interlocked.Read(ref _performanceChanges);
+
+        // Also taken before the read: the service writes a line only after the change it tells of,
+        // so the answer knows of every line up to this one, and of a later one perhaps not.
+        ServiceLines lines = _lines;
+        long newestLine = lines.Newest;
         LaptopLooks.Reading? reading = BeginReading();
         DateTimeOffset askedAt = _now();
         try
@@ -864,6 +872,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 Performance = RuntimeStateName is "Faulted" ? null : performance;
                 Interlocked.Exchange(ref _performanceReadAtTicks, askedAt.UtcTicks);
                 Interlocked.Exchange(ref _performanceReadAfterChanges, changes);
+                lines.ReadUpTo = newestLine;
                 _fixedFan = fan;
                 Fan = fan;
                 LastReadError = null;
@@ -1066,6 +1075,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 cursor,
                 RuntimeIpcDispatcher.MaximumEventBatchSize,
                 cancellationToken).ConfigureAwait(false);
+            NoticeNewestLine(batch.LatestAvailableSequence);
 
             if (cursor > 0 && batch.LatestAvailableSequence < cursor)
             {
@@ -1089,10 +1099,12 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             }
 
             Interlocked.Exchange(ref _eventCursor, fresh[^1].Sequence);
-            if (fresh.Any(item => item.Kind is "RecoveryResult"))
+            long readUpTo = _lines.ReadUpTo;
+            if (fresh.Any(item => item.Kind is "RecoveryResult" && item.Sequence > readUpTo))
             {
                 // How the runtime reports a performance change made during a session, by a
-                // shortcut or other software as much as by the app.
+                // shortcut or other software as much as by the app. It keeps such lines for days,
+                // and one from before the last reading says nothing new.
                 _profilesRefreshRequired = true;
                 NoticePerformanceChange();
             }
@@ -1242,6 +1254,22 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     private void NoticePerformanceChange() => Interlocked.Increment(ref _performanceChanges);
 
+    /// <summary>
+    /// A number that went down means that the service has restarted and counts anew. What was read
+    /// before then counts for none of its lines.
+    /// </summary>
+    private void NoticeNewestLine(long number)
+    {
+        ServiceLines lines = _lines;
+        if (number < lines.Newest)
+        {
+            lines = new ServiceLines();
+            _lines = lines;
+        }
+
+        lines.Newest = number;
+    }
+
     private bool WasReadLately() =>
         Elapsed(
             new DateTimeOffset(Interlocked.Read(ref _performanceReadAtTicks), TimeSpan.Zero),
@@ -1250,6 +1278,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private void GoOffline(string reason)
     {
         _statusConnected = false;
+        _lines = new ServiceLines();
         _looks.ForgetMode();
         _doctorRefreshRequired = true;
         _profilesRefreshRequired = true;
@@ -1359,6 +1388,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             bool reconnected = !_statusConnected;
             _statusConnected = true;
             _hasEverConnected = true;
+            NoticeNewestLine(status.TotalEventCount);
             if (reconnected)
             {
                 _doctorRefreshRequired = true;
@@ -1508,4 +1538,28 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     private void Raise(string? name) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+
+    /// <summary>
+    /// The numbers of the lines that one run of the service wrote. A reading keeps the one it was
+    /// asked for under, so an answer from before a restart changes nothing about the lines after it.
+    /// </summary>
+    private sealed class ServiceLines
+    {
+        private long _newest;
+        private long _readUpTo;
+
+        /// <summary>The newest line it is known to have.</summary>
+        public long Newest
+        {
+            get => Interlocked.Read(ref _newest);
+            set => Interlocked.Exchange(ref _newest, value);
+        }
+
+        /// <summary>The newest line it was known to have when the last good reading was asked for.</summary>
+        public long ReadUpTo
+        {
+            get => Interlocked.Read(ref _readUpTo);
+            set => Interlocked.Exchange(ref _readUpTo, value);
+        }
+    }
 }
