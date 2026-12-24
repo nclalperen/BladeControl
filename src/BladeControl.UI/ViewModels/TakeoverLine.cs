@@ -15,7 +15,7 @@ namespace BladeControl.UI.ViewModels;
 /// <param name="Reading">Its temperature, or null when it is missing.</param>
 /// <param name="IsOld">That temperature is too old to rely on.</param>
 /// <param name="Mark">Where the white mark is, or null for none.</param>
-/// <param name="FullFans">From where on Dynamic runs the fans at full speed, or null.</param>
+/// <param name="FullFans">From where on the service runs the fans at full speed, or null.</param>
 /// <param name="Words">What happens at the mark, or that it is not known.</param>
 public sealed record TakeoverLine(
     ChartLine Chip,
@@ -48,7 +48,7 @@ public sealed record TakeoverLine(
     {
         ArgumentNullException.ThrowIfNull(connection);
 
-        // Without Dynamic nobody hands over. The chip slows itself down at the last number.
+        // Without Dynamic or a watched Fixed nobody hands over. The chip slows itself down at the last number.
         return For(
             connection,
             ChartLine.Cpu,
@@ -62,7 +62,7 @@ public sealed record TakeoverLine(
     {
         ArgumentNullException.ThrowIfNull(connection);
 
-        // This chip already begins to slow itself down where Dynamic hands over after a second.
+        // This chip already begins to slow itself down where the service hands over after a second.
         return For(
             connection,
             ChartLine.Gpu,
@@ -101,7 +101,7 @@ public sealed record TakeoverLine(
                 $"{NameOf(chip)}: not known");
         }
 
-        bool runs = Display.IsLiveSession(connection.RuntimeStateName);
+        bool runs = connection.IsDynamicOrWatchedFixed;
         double mark = runs ? limits.HandsOverIfItStays : slowsDown(limits);
         return new TakeoverLine(
             chip,

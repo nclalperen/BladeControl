@@ -96,9 +96,10 @@ The GUI applies these preconditions before sending a request:
 | Action | Required Runtime Core state and health |
 | --- | --- |
 | Apply Balanced, Silent, or Custom | Online, no command pending, state `Stopped`, or `Running` while the service answers and its status says that it would take a change. Custom also needs another level than the ones known to be on, and one the service lists as allowed |
-| Apply Firmware or Fixed fan targets | Online, no command pending, state exactly `Stopped` |
+| Apply Firmware fan control | Online, no command pending, state exactly `Stopped` |
+| Apply Fixed fan targets | As Firmware. A new Fixed also needs a doctor report in which nothing is missing but a cooler laptop; without a report it is open. A new speed for a Fixed that may be on, and a Runtime Core that does not watch Fixed, need no report |
 | Start Dynamic Cooling | Online, no command pending, state exactly `Stopped`, no Fixed profile in force, and the latest doctor report says `ThermalOwnershipReady` |
-| Stop Dynamic Cooling | Online, no command pending, state `Running`, `Faulted`, or `EmergencyHandoff`. In a fault after Fixed the same action is called **Stop Fixed** |
+| Stop Dynamic Cooling | Online, no command pending, state `Running`, `Faulted`, or `EmergencyHandoff`. After a Fixed the same action is called **Stop Fixed**, and **Stop fan control** after an emergency that the app did not see begin |
 | Reconnect | Read-only; available while Offline |
 | Exit UI | No runtime command is sent |
 
@@ -109,19 +110,19 @@ Runtime Core rejects fan-profile applies unless its state is `Stopped`, and perf
 unless it is `Stopped` or `Running`. The UI offers each in the same states, so the mode and the
 levels can be changed while Dynamic runs, and the fans only once it is stopped.
 
-While Dynamic runs, a change of the mode can end it and lock fan control. So Runtime Core refuses one
+While Dynamic runs or a watched Fixed is on, a change of the mode can end it and lock fan control. So Runtime Core refuses one
 when the laptop is too warm for it, and says in every status (`PerformanceChange`) whether it would.
 The UI follows that answer and has no limit of its own:
 
 - **Too warm:** the three modes and Apply are locked, and a sentence names the chip, its temperature,
-  from when on it works, and the way out. It stands under the modes, or beside Apply while the levels
+  from when on it works, and the way out: Stop for Dynamic, Firmware for Fixed. It stands under the modes, or beside Apply while the levels
   are open, and is the help text of what it locks. Levels that are open stay as chosen.
 - **Cannot tell:** they are locked too when the service cannot tell, when it is one that does not say,
   when it says something this version does not know, and when the UI's own readings are older than
   three seconds or missing.
 - **Levels that the service does not list** can be chosen but not applied. Today it lists every pair.
 
-Without an answer nothing is locked while Dynamic does not run. The last answer counts until the next
+Without an answer nothing is locked while neither runs. The last answer counts until the next
 one, half a second later. If the service refuses after all, the message says that the mode was not
 applied and why.
 
@@ -141,6 +142,13 @@ line that fits counts:
 | `GpuThermalLimitsKnown` is no | The heat limits are not known; Firmware works without them |
 | Anything else | Dynamic can't start right now; Diagnostics has the reason |
 
+The same two sentences stand there while Fixed is chosen and can't start, in the place of the words about
+what Fixed does with heat. "Apply Fixed" is locked then and reads them out. The lines are the same, but
+the ones about PawnIO and "anything else" name Fixed, and two things lock nothing: a chip whose
+temperature was read and is only too warm, and a report that is not there yet. Runtime Core looks again
+at the press and names what is too warm. Each chip counts by itself: the processor can be unreadable
+while the graphics card is only warm. A report that says no is asked for again every ten seconds.
+
 Only when the service confirmed it, the advice for a laptop that is too warm says "Firmware is on"
 too, and the one for unknown heat limits says so instead of "Choose Firmware". Runtime Core's own
 reasons are on Diagnostics only. A start that Runtime Core refuses after it was pressed shows its
@@ -157,7 +165,7 @@ visible rather than being hidden.
   scrolls away. It names an owner only when the service confirmed one and the last look at the fans
   is not too old; otherwise it says that this is not known. While Dynamic runs it has a Stop
   button. An emergency, a fault, or a lost service fills it with color, with Stop Dynamic,
-  Stop Fixed or Reconnect. A screen reader and the Windows notification use the same words.
+  Stop Fixed, Stop fan control or Reconnect. A screen reader and the Windows notification use the same words.
 - **Fixed keeps one speed until the laptop gets too hot.** Runtime Core checks the temperatures
   while a Fixed holds the fans, speeds both up when it gets too hot, and goes back to the chosen speeds
   once it is cooler. The panel says so while Fixed is chosen, and the first line while it is on. While
@@ -180,8 +188,10 @@ visible rather than being hidden.
 - **In a fault the button names what failed.** It is called "Stop Fixed" when a Fixed was on last, and
   "Stop Dynamic" otherwise. An app that did not see what was on goes by the service: Fixed, when it has
   run no Dynamic since it started, or when a Fixed ended after the last Dynamic began. Every text that
-  names the button uses the same name. The action is the same: the service tries the handover again. An
-  emergency keeps "Stop Dynamic".
+  names the button uses the same name. The action is the same: the service tries the handover again.
+- **After an emergency it names what the app saw on last:** "Stop Dynamic" or "Stop Fixed". The service does not
+  say which of the two it was. So an app that was started after the emergency calls it "Stop fan
+  control". With a service that does not watch Fixed it is always "Stop Dynamic": such a Fixed has no emergency.
 - **After an emergency, the only advice is to restart Windows.** The runtime refuses fan and
   performance changes until then, also after a new start of its service. The message says "Too hot"
   only when the runtime reported heat; lost readings and other safety stops are named as such. When
@@ -201,7 +211,7 @@ visible rather than being hidden.
 - **A change says whether it changed anything.** "Silent was applied." stands for a change, and "Silent
   was already on. Nothing was changed." for none. The same goes for Firmware and Fixed. These are the
   app's own words, the same in both windows and for a screen reader.
-- **Stop does not claim to have stopped what was over.** After an emergency it says "Dynamic had
+- **Stop does not claim to have stopped what was over.** After an emergency it says "Fan control had
   already ended. Nothing was changed.", and when the laptop takes the fans after a fault it says that.
   Such news is neither a success nor an error, and goes away like a success. In a fault in which
   BladeControl had found the fans in Auto there is nothing to stop: it says "Nothing was changed." and why.
@@ -313,7 +323,7 @@ whether they are in use. While Dynamic runs the lines are thick, two rows say fr
 run at full speed and where the laptop takes over, and a dot marks what is asked for now. The speed,
 the dot and the sentence come from the service's latest `ThermalDecision` event; without one that is
 less than three seconds old there is no dot. In every other state the lines are thin and the rows are
-gone. With Fixed in use a flat line shows the chosen speed, which holds until the laptop gets too hot, or
+gone, but for a watched Fixed, which ends at the same points. With Fixed in use a flat line shows the chosen speed, which holds until the laptop gets too hot, or
 two lines when the fans have two speeds. The sentence above it, the fan target in the panel, the chart of
 the fan target and Diagnostics then name both. While heat holds the fans up, the panel names that one
 speed; the line stays at the chosen one.
@@ -347,7 +357,7 @@ second and at most 120 seconds. The user can select a 60- or 120-second window a
 the history. The compact panel keeps 120 seconds of its own whatever is selected here, and Clear
 empties both. Duplicate or out-of-order timestamps are ignored, unavailable metrics become
 gaps, and a line above the charts says where the latest sample comes from: read by Dynamic, read while
-Dynamic is off, or read for Diagnostics. A line marks the moment of an emergency while it is still on the
+Fixed is on, read while Dynamic is off, or read for Diagnostics. A line marks the moment of an emergency while it is still on the
 charts. Nothing is written to disk, no history grows without bound,
 and offline/stale data pauses with an explicit label.
 
@@ -395,19 +405,28 @@ the top. There is no hardware-write console. A number and its unit
 stay on one line there; the copy has ordinary spaces.
 
 The service's watchdog looks when the service starts and every five seconds while Dynamic runs or a Fixed
-is watched, and at no other time. While Dynamic runs it has to see both fans in Manual, so "Known Auto: No" is no bad news then.
+is watched, and at no other time. While Dynamic runs it has to see both fans in Manual, so "Known Auto: No" is no bad news then. The same holds
+for a watched Fixed. No time says when that began, so there a look older than 15 seconds counts as past.
 Later, "Last watchdog known Auto: No" says that it did not confirm both fans in Auto when it last looked.
 What it saw before the session, or before the service fell silent, is called "Last watchdog fan mode" and
 says when that was.
 
-While Runtime State is Stopped, the watchdog, telemetry, and scheduler rows describe the finished
+A watched Fixed has the state Stopped, but its rows are those of something that runs: "Fixed, watching the
+temperature", "Live", "Healthy", and "Scheduler" without "Last". While heat holds the fans up, "Fan target"
+names that speed, the chip that caused it and the speed that was chosen. Only the session ID stays "Last
+session ID", because it is Dynamic's.
+
+The rows for the temperature of each chip say "Too warm", in yellow, when the report says no to it only
+because of that. "No" is left for a temperature that could not be read.
+
+In every other case while Runtime State is Stopped, the watchdog, telemetry, and scheduler rows describe the finished
 session rather than a current fault: they are called "Last watchdog fan mode", "Last session
 telemetry", and "Last session scheduler" and shown muted, so a Balanced+Manual watchdog reading,
 stale thermal telemetry, or a degraded scheduler count left over from a successful stop is not
 mistaken for a live problem. The telemetry row says "Healthy" only while Dynamic starts, runs or
-stops, the service answers and the readings are at most three seconds old. Otherwise it says "Old
+stops or Fixed is watched, the service answers and the readings are at most three seconds old. Otherwise it says "Old
 readings", "Not known" (the service does not answer) or "Session over". Scheduler health says
-"Healthy" only while Dynamic runs, under the same conditions, and otherwise keeps what was counted
+"Healthy" only while Dynamic runs or Fixed is watched, under the same conditions, and otherwise keeps what was counted
 without the word. Any other word of the service, such as "Stale", stays. In an emergency or a fault
 "Thermal ownership ready" says "Locked", whatever the sensors allow, "Not now" in a fault that Stop can
 end, and "Not known" while the service does not answer, unless that is a lock. While the service is silent
@@ -437,7 +456,7 @@ It shows the BladeControl identity, Runtime Online/Offline, temperature, power a
 and GPU, and the fan target that was asked for. Readings that are too old are grey, with the time
 they are from; for a missing one it says when the last one was.
 
-Below them is one line for each chip, from 40 to 100 °C, with a white mark. While Dynamic runs the
+Below them is one line for each chip, from 40 to 100 °C, with a white mark. While Dynamic runs or a watched Fixed is on the
 mark is where the laptop takes over if the chip stays that hot, and the line is yellow from where
 the fans run at full speed. In every other state it is where the chip slows itself down, and nothing
 is yellow. The numbers are the ones Runtime Core reports as in force; the app has none of its own.
@@ -451,7 +470,7 @@ lines. A message takes the graph's place only if there is no room for both.
 
 Only one part is open at a time: the Custom levels, the Fixed speed, or Dynamic. The one asked for
 last opens, and the other becomes one line with a button that opens it. The newest result, the
-words about a Fixed that is only chosen, and the button that applies the open part have their own
+words about a Fixed that is only chosen or what it is missing, and the button that applies the open part have their own
 place below the part that scrolls, so nothing can cover them.
 
 Performance offers Balanced, Silent, and Custom. Balanced and Silent apply immediately
@@ -478,8 +497,8 @@ panel, not the tray:
 
 - Open BladeControl;
 - Firmware Auto;
-- Start/Stop Dynamic Cooling (one entry reflecting the current session; "Stop Fixed" in a fault after
-  Fixed);
+- Start/Stop Dynamic Cooling (one entry reflecting the current session; "Stop Fixed" in a fault or an
+  emergency after Fixed, "Stop fan control" after an emergency that the app did not see begin);
 - Exit.
 
 The state-changing tray entries use the same gates and commands as the panel. With

@@ -157,9 +157,13 @@ public static class Display
     public static bool IsLiveSession(string? state) =>
         string.Equals(state, "Running", StringComparison.Ordinal);
 
-    /// <summary>Whether status contains evidence that a thermal session exists or existed.</summary>
+    /// <summary>
+    /// Whether status contains evidence that a thermal session exists or existed. A watched Fixed
+    /// counts as one: the service reads and checks the same for it.
+    /// </summary>
     public static bool HasThermalSessionEvidence(RuntimeStatusDto? status) => status is not null &&
         (status.State is "Starting" or "Running" or "Stopping" ||
+            status.FixedProtection?.IsWatching == true ||
             status.SessionId is not null ||
             status.Scheduler is { CompletedCycles: > 0 });
 
@@ -187,6 +191,19 @@ public static class Display
                     SessionObservationScope.LastSession,
                 _ => SessionObservationScope.Unavailable
             };
+
+    /// <summary>
+    /// The same for what the service reads and counts while Dynamic runs or a watched Fixed is on. With
+    /// that Fixed its state is Stopped, but its loop is at work. The session ID is only Dynamic's, and
+    /// goes by the state alone.
+    /// </summary>
+    public static SessionObservationScope SessionObservation(RuntimeConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return connection.IsOnline && connection.WasFixedWatched
+            ? SessionObservationScope.Current
+            : SessionObservation(connection.IsOnline, connection.RuntimeStateName);
+    }
 
     /// <summary>Whether the Dynamic controls represent a session being acquired or running.</summary>
     /// <remarks>

@@ -38,7 +38,10 @@ internal static class FocusCheck
 
         // Locked for as long as the laptop is too warm, and then open again.
         Try("the laptop was too warm, small panel", "Silent", () => TooWarmForAWhile(small: true)),
-        Try("the laptop was too warm, full window", "Silent", () => TooWarmForAWhile(small: false))
+        Try("the laptop was too warm, full window", "Silent", () => TooWarmForAWhile(small: false)),
+
+        // The same for Fixed: the graphics card's limits can be missing for one look.
+        Try("Fixed could not start for a while", "Apply Fixed", FixedMissesSomethingForAWhile)
     }.OfType<string>();
 
     private static string? Try(string used, string expected, bool refuse, CoolingMode mode) => Try(
@@ -177,6 +180,49 @@ internal static class FocusCheck
         {
             fake.Status = fake.Status with { PerformanceChange = change };
             Pump.Wait(connection.PollOnceAsync(CancellationToken.None));
+            Pump.UntilIdle();
+        }
+    }
+
+    private static string FixedMissesSomethingForAWhile()
+    {
+        var fake = new FakeRuntimeUiClient();
+        var connection = new RuntimeConnection(
+            fake,
+            new WpfUiDispatcher(Dispatcher.CurrentDispatcher));
+        Pump.Wait(connection.PollOnceAsync(CancellationToken.None));
+        using var shell = new ShellViewModel(
+            connection,
+            new UiSettings { MinimizeToTray = false },
+            isDesignPreview: false,
+            _ => { });
+        using var model = new CompactControlViewModel(shell);
+        var window = new CompactControlWindow(model);
+        window.Show();
+        try
+        {
+            shell.FansThermal.Mode = CoolingMode.Fixed;
+            Pump.UntilIdle();
+            Program.Focus(window, "Apply Fixed");
+            var used = (UIElement)Keyboard.FocusedElement;
+            Report(RuntimeUiSampleData.DoctorWithoutLimits);
+            if (used.IsEnabled)
+            {
+                throw new InvalidOperationException("It was not locked, so this proves nothing.");
+            }
+
+            Report(RuntimeUiSampleData.Doctor());
+            return FocusedOnce(() => used.IsEnabled);
+        }
+        finally
+        {
+            window.CloseExplicitly();
+        }
+
+        void Report(RuntimeDoctorReportDto report)
+        {
+            fake.Doctor = report;
+            Pump.Wait(connection.RefreshDiagnosticsNowAsync(CancellationToken.None));
             Pump.UntilIdle();
         }
     }

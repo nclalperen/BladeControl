@@ -135,7 +135,7 @@ internal static partial class LayoutCheck
     }
 
     /// <summary>
-    /// What keeps Dynamic from starting is whole and in view, what to do comes right after it, also for
+    /// What keeps Dynamic or Fixed from starting is whole and in view, what to do comes right after it, also for
     /// a screen reader, and the locked button says both.
     /// </summary>
     private static void InspectWhyNot(
@@ -166,11 +166,11 @@ internal static partial class LayoutCheck
         }
 
         Button? start = root.Descendants().OfType<Button>().FirstOrDefault(button =>
-            button is { IsVisible: true, Content: "Start Dynamic Cooling" });
+            button.IsVisible && button.Content as string == scenario.Applies);
         if (start is null || start.IsEnabled ||
             UIElementAutomationPeer.CreatePeerForElement(start).GetHelpText() != $"{missing} {toDo}")
         {
-            Found.Add($"{place}: the button to start Dynamic is not locked, or does not say why");
+            Found.Add($"{place}: \"{scenario.Applies}\" is not locked, or does not say why");
         }
     }
 
@@ -206,6 +206,11 @@ internal static partial class LayoutCheck
         }
     }
 
+    /// <summary>By the service's own word: Dynamic runs, or a Fixed is watched.</summary>
+    private static bool HasALoop(RuntimeConnection connection) =>
+        connection.RuntimeStateName == "Running" ||
+        connection.Status?.FixedProtection?.IsWatching == true;
+
     /// <summary>The names a screen reader finds, one after the other.</summary>
     private static IEnumerable<string> ReadOut(AutomationPeer peer)
     {
@@ -224,7 +229,7 @@ internal static partial class LayoutCheck
     /// <summary>
     /// The panel says for each chip what the service lets it say in this state, and nothing
     /// else: a mark only at a number that holds now, yellow and "takes over" only while Dynamic
-    /// runs, and nothing at all without the service. Judged by the service's answers, not by the
+    /// runs or Fixed is watched, and nothing at all without the service. Judged by the service's answers, not by the
     /// view model.
     /// </summary>
     /// <param name="window">The panel, or the window it fills.</param>
@@ -241,7 +246,7 @@ internal static partial class LayoutCheck
         RuntimeConnection connection,
         bool isSmallPanel = true)
     {
-        bool runs = connection.ServiceAnswers && connection.RuntimeStateName == "Running";
+        bool runs = connection.ServiceAnswers && HasALoop(connection);
         (string Chip, double? Mark)[] chips =
         [
             ("CPU", runs
@@ -417,7 +422,7 @@ internal static partial class LayoutCheck
         [
             "CPU level", "GPU level", "Fan target in RPM", "Fan 1 target in RPM",
             "Fan 2 target in RPM", "Link fans", "Apply", "Apply Fixed", "Undo", "Start Dynamic Cooling",
-            "Stop Dynamic", "Stop Fixed", "Reconnect"
+            "Stop Dynamic", "Stop Fixed", "Stop fan control", "Reconnect"
         ];
         Control[] shown = [.. window.Descendants().OfType<Control>().Where(item => item.IsVisible)];
         foreach (string name in always.Concat(sometimes))
@@ -649,8 +654,8 @@ internal static partial class LayoutCheck
     /// <summary>
     /// The texts of a window say the same as its first line: nothing is offline while the service is
     /// only starting, two Fixed speeds are named wherever one would be, no row says that the
-    /// watchdog sees the fans in Auto, or shows bad news of it, while Dynamic runs, and how Dynamic
-    /// ended is the same everywhere.
+    /// watchdog sees the fans in Auto, or shows bad news of it, while Dynamic runs or Fixed is watched,
+    /// and how Dynamic ended is the same everywhere.
     /// </summary>
     public static void InspectAgreement(Window window, string place, ShellViewModel shell)
     {
@@ -716,7 +721,7 @@ internal static partial class LayoutCheck
             }
         }
 
-        if (connection is not { ServiceAnswers: true, RuntimeStateName: "Running" })
+        if (!connection.ServiceAnswers || !HasALoop(connection))
         {
             return;
         }
@@ -727,7 +732,7 @@ internal static partial class LayoutCheck
         {
             if (row.Tone == StatusTone.Danger || row.Value.Contains("Auto", StringComparison.Ordinal))
             {
-                Found.Add($"{place}: Dynamic runs, but \"{row.Label}\" is a {row.Tone} \"{row.Value}\"");
+                Found.Add($"{place}: the service has the fans, but \"{row.Label}\" is a {row.Tone} \"{row.Value}\"");
             }
         }
     }
@@ -902,11 +907,17 @@ internal static partial class LayoutCheck
             $"Fixed {3500:N0}", $"{3400:N0} RPM", "raised the fans", "raised to", "raised by heat"
         ];
 
-        // Where a sample of the past comes from. It says nothing of now.
-        const string Past = "Latest sample: read by Dynamic";
+        // Where a sample of the past comes from, and when the watchdog looks. They say nothing of now.
+        string[] notOfNow =
+        [
+            "Latest sample: read by Dynamic", "Latest sample: read while Fixed is on",
+            "while Dynamic or Fixed is on"
+        ];
         foreach (string words in window.Descendants().OfType<TextBlock>()
             .Where(text => text.IsVisible && !Rests(text))
-            .Select(text => Plain(text.Text).Replace(Past, string.Empty, StringComparison.Ordinal))
+            .Select(text => notOfNow.Aggregate(
+                Plain(text.Text),
+                (words, other) => words.Replace(other, string.Empty, StringComparison.Ordinal)))
             .Concat(window.Descendants().OfType<Controls.TelemetryChart>()
                 .Where(chart => chart.IsVisible)
                 .Select(chart => Words(VisualTreeHelper.GetDrawing(chart))))
@@ -1143,11 +1154,15 @@ internal static partial class LayoutCheck
         };
         PerformanceChangeVerdict? change = connection.Status?.PerformanceChange;
         bool isRefused = modesAreOpen &&
-            (change is not null || connection.RuntimeStateName == "Running") &&
+            (change is not null || HasALoop(connection)) &&
             change?.Verdict != PerformanceChangeVerdict.AllowedVerdict;
         if (isRefused)
         {
-            InspectWhyRefused(window, place, change);
+            InspectWhyRefused(
+                window,
+                place,
+                change,
+                isFixed: connection.RuntimeStateName != "Running");
         }
 
         foreach (Control choice in window.Descendants().OfType<Control>().Where(item => item.IsVisible))
@@ -1195,20 +1210,25 @@ internal static partial class LayoutCheck
     private static void InspectWhyRefused(
         Window window,
         string place,
-        PerformanceChangeVerdict? change)
+        PerformanceChangeVerdict? change,
+        bool isFixed)
     {
         WarmChip[] warm = [.. (change?.TooWarm ?? []).Where(chip =>
             chip.TemperatureCelsius >= chip.WorksBelowCelsius)];
         string[] words = change?.Verdict == PerformanceChangeVerdict.TooWarmVerdict
             ? warm.Length == 0
                 ? ["It was too warm a moment ago. This works again in a few seconds."]
-                : ["Too warm to change this now", "stop Dynamic", .. warm.Select(chip => string.Create(
+                : ["Too warm to change this now", isFixed ? "choose Firmware" : "stop Dynamic", .. warm.Select(chip => string.Create(
                     CultureInfo.CurrentCulture,
 
                     // The number and its unit stay on one line.
                     $"{chip.Chip} {chip.TemperatureCelsius:0.#}\u00A0°C, " +
                         $"works below {chip.WorksBelowCelsius:0.#}\u00A0°C"))]
-            : ["BladeControl can't tell right now if a change is safe. Stop Dynamic first."];
+            :
+            [
+                "BladeControl can't tell right now if a change is safe. " +
+                    (isFixed ? "Choose Firmware first." : "Stop Dynamic first.")
+            ];
         if (!window.Descendants().OfType<TextBlock>().Any(text =>
             text.IsVisible &&
             words.All(part => text.Text.Contains(part, StringComparison.Ordinal)) &&

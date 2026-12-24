@@ -214,7 +214,7 @@ public sealed partial class HonestStatesTests
         Assert.AreEqual("Balanced / Manual", bench.Shell.Row("Watchdog zone 1").Value);
         DiagnosticItem auto = bench.Shell.Row("Watchdog known Auto");
         Assert.AreEqual("No", auto.Value);
-        Assert.AreEqual("While Dynamic runs, the fans are in Manual.", auto.Detail);
+        Assert.AreEqual("While Dynamic or Fixed is on, the fans are in Manual.", auto.Detail);
         Assert.AreEqual(StatusTone.Neutral, auto.Tone);
     }
 
@@ -240,9 +240,8 @@ public sealed partial class HonestStatesTests
     }
 
     /// <summary>
-    /// Nothing looks while Fixed is on, so "Auto" from the service's start
-    /// (BladeRuntime.GiveBackFansLeftInManual) stays beside it, and Manual stays after Dynamic. Each says
-    /// when that was.
+    /// Right after the press "Auto" from the service's start (BladeRuntime.GiveBackFansLeftInManual)
+    /// still stands beside a Fixed, and Manual stays after Dynamic. Each says when that was.
     /// </summary>
     [DataTestMethod]
     [DataRow("fixed", true, "Auto")]
@@ -261,7 +260,7 @@ public sealed partial class HonestStatesTests
         Assert.AreEqual(value, mode.Value);
         Assert.AreEqual(
             $"Seen {at.ToLocalTime():yyyy-MM-dd HH:mm:ss}. The watchdog looks when the service starts " +
-                "and while Dynamic runs, and at no other time.",
+                "and while Dynamic or Fixed is on, and at no other time.",
             mode.Detail);
         Assert.AreEqual(StatusTone.Muted, mode.Tone);
     }

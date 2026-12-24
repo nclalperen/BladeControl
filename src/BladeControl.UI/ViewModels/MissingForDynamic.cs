@@ -4,7 +4,7 @@ using BladeControl.UI.Ipc;
 
 namespace BladeControl.UI.ViewModels;
 
-/// <summary>What keeps Dynamic from starting, in one sentence, and what to do about it.</summary>
+/// <summary>What keeps Dynamic or Fixed from starting, in one sentence, and what to do about it.</summary>
 /// <remarks>
 /// It decides nothing: the service's report says yes or no to each check, and here is only which no
 /// is said first and in which words. The service's own reasons stay on Diagnostics.
@@ -12,6 +12,16 @@ namespace BladeControl.UI.ViewModels;
 public sealed partial record MissingForDynamic(string Sentence, string? WhatToDo)
 {
     private const string WaitOrRestart = "Wait a moment. If this stays, restart Windows.";
+
+    private static MissingForDynamic NoProcessorTemperature { get; } =
+        new("BladeControl can't read the processor's temperature right now.", WaitOrRestart);
+
+    private static MissingForDynamic NoGraphicsCardTemperature { get; } =
+        new("BladeControl can't read the graphics card's temperature right now.", WaitOrRestart);
+
+    private static MissingForDynamic NoLimits(bool isFirmwareOn) => new(
+        "BladeControl does not know this graphics card's heat limits, so it can't protect it.",
+        (isFirmwareOn ? "Firmware is on." : "Choose Firmware.") + " It works without them.");
 
     /// <summary>The first cause that fits, from the top.</summary>
     /// <param name="report">The service's report, or null while there is none.</param>
@@ -32,17 +42,50 @@ public sealed partial record MissingForDynamic(string Sentence, string? WhatToDo
             $"It is too warm to start Dynamic now: {chips}.",
             (isFirmwareOn ? "Firmware is on. " : string.Empty) +
                 "Start Dynamic once the laptop is cooler."),
-        { CpuPackageTemperatureHealthy: false } => new(
-            "BladeControl can't read the processor's temperature right now.",
-            WaitOrRestart),
-        { GpuSelectionDeterministic: false } or { GpuTemperatureHealthy: false } => new(
-            "BladeControl can't read the graphics card's temperature right now.",
-            WaitOrRestart),
-        { GpuThermalLimitsKnown: false } => new(
-            "BladeControl does not know this graphics card's heat limits, so it can't protect it.",
-            (isFirmwareOn ? "Firmware is on." : "Choose Firmware.") + " It works without them."),
+        { CpuPackageTemperatureHealthy: false } => NoProcessorTemperature,
+        { GpuSelectionDeterministic: false } or { GpuTemperatureHealthy: false } =>
+            NoGraphicsCardTemperature,
+        { GpuThermalLimitsKnown: false } => NoLimits(isFirmwareOn),
         _ => new("Dynamic can't start right now.", "Diagnostics has the reason.")
     };
+
+    /// <summary>
+    /// The same for a Fixed that the service watches. It needs what Dynamic needs, but a chip that is
+    /// only warm locks nothing: the service looks again at the press and says itself what is too warm.
+    /// </summary>
+    /// <returns>Null when nothing is known to be missing, or when there is no report yet.</returns>
+    public static MissingForDynamic? ForFixed(RuntimeDoctorReportDto? report, bool isFirmwareOn) =>
+        report is null or { ThermalOwnershipReady: true } ? null
+        : report switch
+        {
+            { RazerHidAvailable: false } => For(report, isFirmwareOn),
+            { PawnIoProvenance.Installed: false } => new(
+                "Fixed needs the driver PawnIO to read the processor's temperature. It is not installed.",
+                "Install PawnIO from its maker, then restart Windows."),
+            { PawnIoProvenance.IsSafeForThermalOwnership: false } => For(report, isFirmwareOn),
+            { CpuPackageTemperatureHealthy: false } when !IsOnlyTooWarm(report, "CPU") =>
+                NoProcessorTemperature,
+            { GpuSelectionDeterministic: false } => NoGraphicsCardTemperature,
+            { GpuTemperatureHealthy: false } when !IsOnlyTooWarm(report, "GPU") =>
+                NoGraphicsCardTemperature,
+            { GpuThermalLimitsKnown: false } => NoLimits(isFirmwareOn),
+            { Reasons: { Count: > 0 } reasons } when reasons.All(TemperatureReached().IsMatch) => null,
+            _ => new("Fixed can't start right now.", "Diagnostics has the reason.")
+        };
+
+    /// <summary>
+    /// The report says no to this chip's temperature, and the reason is that it is warm. It was read.
+    /// </summary>
+    /// <param name="report">The service's report.</param>
+    /// <param name="chip">"CPU" or "GPU", as the service names it.</param>
+    public static bool IsOnlyTooWarm(RuntimeDoctorReportDto report, string chip)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        return !(chip == "CPU" ? report.CpuPackageTemperatureHealthy : report.GpuTemperatureHealthy) &&
+            (report.Reasons ?? []).Any(reason =>
+                TemperatureReached().Match(reason) is { Success: true } reached &&
+                reached.Groups["chip"].Value == chip);
+    }
 
     /// <summary>Both sentences, for a place that has only one text.</summary>
     public override string ToString() => WhatToDo is null ? Sentence : $"{Sentence} {WhatToDo}";

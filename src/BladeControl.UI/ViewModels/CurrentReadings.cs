@@ -9,6 +9,9 @@ namespace BladeControl.UI.ViewModels;
 /// </summary>
 internal static class CurrentReadings
 {
+    /// <summary>Three of the watchdog's regular checks.</summary>
+    private static readonly TimeSpan LongestSinceALook = TimeSpan.FromSeconds(15);
+
     public static IReadOnlyList<DiagnosticItem> Sensors(RuntimeConnection connection)
     {
         ThermalTelemetrySampleDto? sample = connection.Telemetry;
@@ -29,7 +32,9 @@ internal static class CurrentReadings
     public static IReadOnlyList<DiagnosticItem> CoolingAndPerformance(RuntimeConnection connection)
     {
         string? state = connection.RuntimeStateName;
-        string session = Display.ThermalSession(state);
+        string session = connection.WasFixedWatched
+            ? "Fixed, watching the temperature"
+            : Display.ThermalSession(state);
         bool hasTarget = InUse.HasCurrentTarget(connection);
         PerformanceStateDto? performance = InUse.Performance(connection);
         return
@@ -216,6 +221,11 @@ internal static class CurrentReadings
             return "Runtime Core reports a Fixed profile but no commanded target.";
         }
 
+        if (hasTarget && RaisedByHeat(connection) is { } raised)
+        {
+            return raised;
+        }
+
         if (hasTarget)
         {
             return hasNumber
@@ -237,6 +247,26 @@ internal static class CurrentReadings
                     "No current target is shown while cooling ownership is changing.",
                 _ => "No current fan target is available."
             };
+    }
+
+    /// <summary>Which chip holds the fans above what was chosen, or null.</summary>
+    private static string? RaisedByHeat(RuntimeConnection connection)
+    {
+        if (connection.FixedRaisedTo is not { } raisedTo ||
+            connection.FixedTargetsInForce is not { } chosen ||
+            Math.Min(chosen.Fan1, chosen.Fan2) >= raisedTo)
+        {
+            return null;
+        }
+
+        string by = connection.Status?.FixedProtection?.RaisedBecause switch
+        {
+            FixedProtection.Cpu => " (CPU)",
+            FixedProtection.Gpu => " (GPU)",
+            FixedProtection.Both => " (CPU and GPU)",
+            _ => string.Empty
+        };
+        return $"Raised by heat{by}. Chosen: {Display.Rpm(chosen.Fan1, chosen.Fan2)}.";
     }
 
     /// <summary>One word when both fans agree, otherwise each fan by itself.</summary>
@@ -263,31 +293,43 @@ internal static class CurrentReadings
     }
 
     /// <summary>
-    /// What the watchdog saw is of now only while Dynamic runs and the service answers. Its first check
-    /// comes some seconds after a start, and until then the status still has the one from before.
+    /// What the watchdog saw is of now only while Dynamic runs or Fixed is watched, and the service
+    /// answers. Its first check comes some seconds after a start, and until then the status still has
+    /// the one from before.
     /// </summary>
+    /// <remarks>
+    /// No time says when a watched Fixed began, so there the age of the look counts: older than three
+    /// of the regular checks (BladeRuntime) is past.
+    /// </remarks>
     public static bool IsWatchdogPast(RuntimeConnection connection)
     {
         RuntimeStatusDto? status = connection.Status;
         return status?.LastRazerWatchdogState is not null &&
             (Observation(connection) != SessionObservationScope.Current ||
                 !connection.ServiceAnswers ||
-                status.LastRazerWatchdogObservedAt < status.StartTimestamp);
+                (connection.WasFixedWatched
+                    ? connection.Now - status.LastRazerWatchdogObservedAt > LongestSinceALook
+                    : status.LastRazerWatchdogObservedAt < status.StartTimestamp));
     }
 
     /// <summary>
-    /// The service looks when it starts and while Dynamic runs (BladeRuntime). So "Auto" can stand
-    /// beside a Fixed, and "Manual" beside fans that the laptop has.
+    /// The service looks when it starts and while Dynamic runs or Fixed is watched (BladeRuntime). So
+    /// "Manual" can stand beside fans that the laptop has, and with an older service "Auto" beside a
+    /// Fixed.
     /// </summary>
     private static string WhenTheWatchdogLooked(RuntimeConnection connection)
     {
-        const string Rule =
-            "The watchdog looks when the service starts and while Dynamic runs, and at no other time.";
+        string rule = "The watchdog looks when the service starts and " +
+            $"while {WhenItLooks(connection)}, and at no other time.";
         return connection.Status?.LastRazerWatchdogObservedAt is { } at
-            ? $"Seen {at.ToLocalTime():yyyy-MM-dd HH:mm:ss}. {Rule}"
-            : Rule;
+            ? $"Seen {at.ToLocalTime():yyyy-MM-dd HH:mm:ss}. {rule}"
+            : rule;
     }
 
+    /// <summary>While that is so the watchdog looks, and the fans are in Manual.</summary>
+    public static string WhenItLooks(RuntimeConnection connection) =>
+        connection.CanWatchFixed ? "Dynamic or Fixed is on" : "Dynamic runs";
+
     private static SessionObservationScope Observation(RuntimeConnection connection) =>
-        Display.SessionObservation(connection.IsOnline, connection.RuntimeStateName);
+        Display.SessionObservation(connection);
 }

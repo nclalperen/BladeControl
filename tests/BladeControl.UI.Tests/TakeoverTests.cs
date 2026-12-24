@@ -38,23 +38,23 @@ public sealed class TakeoverTests
         AssertLine(bench.Panel.GpuLine, "takes over at 77", 77, 75);
     }
 
-    [DataTestMethod]
-    [DataRow("firmware")]
-    [DataRow("fixed")]
-    public async Task WhileStoppedTheMarksAreWhereTheChipsSlowDown(string state)
+    /// <summary>The service hands over there too, by the same limits.</summary>
+    [TestMethod]
+    public async Task WhileFixedIsWatchedTheMarksAreWhereTheLaptopTakesOver()
     {
-        using Bench bench = await Bench.InAsync(state);
+        using Bench bench = await Bench.InAsync("fixed");
+        AssertLine(bench.Panel.CpuLine, "takes over at 95", 95, 90);
+        AssertLine(bench.Panel.GpuLine, "takes over at 89", 89, 87);
+        Assert.IsTrue(bench.Panel.ShowsTakeoverSentence);
+    }
+
+    [TestMethod]
+    public async Task InFirmwareTheMarksAreWhereTheChipsSlowDown()
+    {
+        using Bench bench = await Bench.InAsync("firmware");
         AssertLine(bench.Panel.CpuLine, "slows down at 100", 100, null);
-        if (state == "firmware")
-        {
-            AssertLine(bench.Panel.GpuLine, NotKnown, null, null);
-            Assert.AreEqual($"CPU slows down at 100 · {NotKnown}", bench.Panel.LimitsText);
-        }
-        else
-        {
-            // They come with every status while the service watches a Fixed.
-            AssertLine(bench.Panel.GpuLine, "slows down at 89", 89, null);
-        }
+        AssertLine(bench.Panel.GpuLine, NotKnown, null, null);
+        Assert.AreEqual($"CPU slows down at 100 · {NotKnown}", bench.Panel.LimitsText);
 
         await bench.PollFor(12);
         AssertLine(bench.Panel.CpuLine, "slows down at 100", 100, null);

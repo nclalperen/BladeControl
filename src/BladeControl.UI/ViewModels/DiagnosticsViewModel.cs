@@ -628,15 +628,32 @@ public sealed class DiagnosticsViewModel : PageViewModel
         }
     }
 
+    /// <summary>
+    /// The report's yes or no to a chip's temperature. No to one that was read and is only warm is said
+    /// as that: nothing is broken.
+    /// </summary>
+    private static (string Value, StatusTone Tone) Temperature(RuntimeDoctorReportDto? doctor, string chip)
+    {
+        if (doctor is null)
+        {
+            return (Display.Unavailable, StatusTone.Muted);
+        }
+
+        bool isHealthy = chip == "CPU"
+            ? doctor.CpuPackageTemperatureHealthy
+            : doctor.GpuTemperatureHealthy;
+        return MissingForDynamic.IsOnlyTooWarm(doctor, chip)
+            ? ("Too warm", StatusTone.Warning)
+            : (Display.Boolean(isHealthy), Display.BooleanTone(isHealthy));
+    }
+
     private void RebuildGroups()
     {
         RuntimeStatusDto? status = Connection.Status;
         // State snapshots survive a transport loss. Keep current-versus-retained classification
         // behind Display so offline Running and transition states cannot silently fall through
         // as current here while another row calls the same readings historical.
-        SessionObservationScope observation = Display.SessionObservation(
-            Connection.IsOnline,
-            status?.State);
+        SessionObservationScope observation = Display.SessionObservation(Connection);
         bool isSilent = Connection.IsOnline && !Connection.ServiceAnswers;
         bool profileIsCurrent = observation != SessionObservationScope.LastReported &&
             !isSilent &&
@@ -703,7 +720,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
                             "no runtime state has been reported.",
                 Display.ReportedStateTone(Connection)),
             new DiagnosticItem(
-                observation switch
+                Display.SessionObservation(Connection.IsOnline, status?.State) switch
                 {
                     SessionObservationScope.LastReported => "Last reported session ID",
                     SessionObservationScope.LastSession => "Last session ID",
@@ -802,7 +819,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
                 watchdog is { IsKnownAuto: false }
                     ? retainedWatchdog
                         ? "When the watchdog last looked, it did not confirm both fans in Auto."
-                        : "While Dynamic runs, the fans are in Manual."
+                        : $"While {CurrentReadings.WhenItLooks(Connection)}, the fans are in Manual."
                     : "Auto confirmed by a firmware read rather than inferred.",
                 watchdog is null || retainedWatchdog ? StatusTone.Muted
                     : watchdog.IsKnownAuto ? StatusTone.Warning
@@ -833,20 +850,18 @@ public sealed class DiagnosticsViewModel : PageViewModel
                 StatusTone.Muted)
         ]);
 
+        (string cpuTemperature, StatusTone cpuTemperatureTone) = Temperature(doctor, "CPU");
+        (string gpuTemperature, StatusTone gpuTemperatureTone) = Temperature(doctor, "GPU");
         Telemetry.Replace(
         [
             new DiagnosticItem(
                 "CPU package sensor",
-                doctor is null
-                    ? Display.Unavailable
-                    : Display.Boolean(doctor.CpuPackageTemperatureHealthy),
+                cpuTemperature,
                 capabilities is null
                     ? null
                     : $"Available: {Display.Boolean(capabilities.CpuPackageTemperatureAvailable)} · " +
                         $"Power: {Display.Boolean(capabilities.CpuPackagePowerAvailable)}",
-                doctor is null
-                    ? StatusTone.Muted
-                    : Display.BooleanTone(doctor.CpuPackageTemperatureHealthy)),
+                cpuTemperatureTone),
             new DiagnosticItem(
                 "CPU provider provenance",
                 doctor is null
@@ -858,15 +873,13 @@ public sealed class DiagnosticsViewModel : PageViewModel
                     : Display.BooleanTone(doctor.CpuProviderProvenanceSafe)),
             new DiagnosticItem(
                 "GPU sensor",
-                doctor is null ? Display.Unavailable : Display.Boolean(doctor.GpuTemperatureHealthy),
+                gpuTemperature,
                 capabilities is null
                     ? null
                     : $"NVML: {Display.Boolean(capabilities.NvmlAvailable)} · " +
                         $"Temperature: {Display.Boolean(capabilities.GpuTemperatureSupported)} · " +
                         $"Power: {Display.Boolean(capabilities.GpuPowerSupported)}",
-                doctor is null
-                    ? StatusTone.Muted
-                    : Display.BooleanTone(doctor.GpuTemperatureHealthy)),
+                gpuTemperatureTone),
             new DiagnosticItem(
                 "GPU selection deterministic",
                 doctor is null
@@ -949,22 +962,14 @@ public sealed class DiagnosticsViewModel : PageViewModel
                     : Display.BooleanTone(doctor.CpuProviderProvenanceSafe)),
             new DiagnosticItem(
                 "CPU temperature",
-                doctor is null
-                    ? Display.Unavailable
-                    : Display.Boolean(doctor.CpuPackageTemperatureHealthy),
+                cpuTemperature,
                 null,
-                doctor is null
-                    ? StatusTone.Muted
-                    : Display.BooleanTone(doctor.CpuPackageTemperatureHealthy)),
+                cpuTemperatureTone),
             new DiagnosticItem(
                 "GPU temperature",
-                doctor is null
-                    ? Display.Unavailable
-                    : Display.Boolean(doctor.GpuTemperatureHealthy),
+                gpuTemperature,
                 null,
-                doctor is null
-                    ? StatusTone.Muted
-                    : Display.BooleanTone(doctor.GpuTemperatureHealthy)),
+                gpuTemperatureTone),
             new DiagnosticItem(
                 "GPU selection",
                 doctor is null

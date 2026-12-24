@@ -337,8 +337,8 @@ public sealed partial class FixedWithHeatTests
     }
 
     [DataTestMethod]
-    [DataRow("Fixed", "Stop Fixed did not work.")]
-    [DataRow("nobody", "Stop fan control did not work.")]
+    [DataRow("Fixed", "Fixed has stopped, but stopping it reported an error.")]
+    [DataRow("nobody", "Fan control has stopped, but stopping it reported an error.")]
     public async Task AStopThatFailsInAnEmergencyNamesWhatWasPressed(string seen, string words)
     {
         using var bench = new Bench();

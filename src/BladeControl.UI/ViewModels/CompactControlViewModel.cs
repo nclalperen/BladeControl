@@ -186,12 +186,12 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
         string.Join(" · ", new[] { CpuLine?.Spoken, GpuLine?.Spoken }.OfType<string>());
 
     public string TakeoverSentence =>
-        "If a chip stays at its white mark for about a second, the laptop takes over and fan " +
-        "control locks.";
+        "If a chip stays at its white mark for about a second, the laptop takes over and " +
+        $"{FixedMessage.Locks}.";
 
-    /// <summary>Only while Dynamic runs: nobody else follows that rule.</summary>
+    /// <summary>Only while Dynamic runs or Fixed is watched: nobody else follows that rule.</summary>
     public bool ShowsTakeoverSentence => Connection.ServiceAnswers &&
-        Display.IsLiveSession(Connection.RuntimeStateName) &&
+        Connection.IsDynamicOrWatchedFixed &&
         (CpuLine?.Mark is not null || GpuLine?.Mark is not null);
 
     /// <summary>The temperatures of the last two minutes.</summary>
@@ -455,7 +455,8 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     /// are what it locks.
     /// </remarks>
     public string? ApplyNote =>
-        IsFixedOpen ? Fans.ProfileBlockedReason ?? "Asked for, not a measured speed."
+        IsFixedOpen ? Fans.ProfileBlockedReason ??
+            (WhyNotFixed is null ? "Asked for, not a measured speed." : null)
         : !IsDynamicOpen
             ? IsLevelsOpen || ModeLockedHelp is null ? Performance.ApplyBlockedReason : null
         : WhyNotDynamic is null ? DynamicBlockedReason : null;
@@ -466,12 +467,14 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     /// </summary>
     public MissingForDynamic? WhyNotDynamic => IsDynamicOpen ? Connection.WhyNotDynamic : null;
 
-    /// <summary>The same for Fixed. Not said yet.</summary>
-    public MissingForDynamic? WhyNotFixed => IsFixedOpen ? Connection.WhyNotFixed : null;
-
     public bool HasWhyNotDynamic => WhyNotDynamic is not null;
 
     public bool HasWhatToDoForDynamic => WhyNotDynamic?.WhatToDo is not null;
+
+    /// <summary>The same for Fixed. It always has both sentences.</summary>
+    public MissingForDynamic? WhyNotFixed => IsFixedOpen ? Connection.WhyNotFixed : null;
+
+    public bool HasWhyNotFixed => WhyNotFixed is not null;
 
     public bool HasApplyRow =>
         OpenPart != PanelPart.None || (ApplyNote is not null && !IsApplyNoteSaidAbove);
@@ -742,6 +745,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             nameof(CoolingLine), nameof(ShowCoolingText), nameof(ShowsUndo),
             nameof(ApplyNote), nameof(HasApplyRow),
             nameof(WhyNotDynamic), nameof(HasWhyNotDynamic), nameof(HasWhatToDoForDynamic),
+            nameof(WhyNotFixed), nameof(HasWhyNotFixed),
             nameof(ModeBlockedReason), nameof(HasModeBlockedReason), nameof(ModeLockedHelp),
             nameof(OperationBrief), nameof(HasOperationReason),
             nameof(ShowsWhy), nameof(HasWholeMessage), nameof(LinkFans), nameof(RefreshNote),

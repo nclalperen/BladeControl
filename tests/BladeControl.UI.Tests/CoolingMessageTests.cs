@@ -62,7 +62,7 @@ public sealed class CoolingMessageTests
         "GPU temperature was missing or out of date.")]
     [DataRow(
         "Emergency handoff to Silent + Auto completed: Razer watchdog read failed: timeout.",
-        "Dynamic stopped for safety.",
+        "Fan control stopped for safety.",
         "Diagnostics has the reason.")]
     public async Task TheEmergencyMessageSaysWhatHappenedAndNeverGuessesHeat(
         string reason,

@@ -239,6 +239,7 @@ public sealed partial class WpfViewSmokeTests
     {
         const string dynamicStop = "Stop Dynamic";
         const string fixedStop = "Stop Fixed";
+        const string unseenStop = "Stop fan control";
         string[] stop =
         [
             "Press Stop Dynamic.",
@@ -248,7 +249,7 @@ public sealed partial class WpfViewSmokeTests
         string[] stopFixed = ["Press Stop Fixed.", .. stop[1..]];
         string[] lost = ["Press Reconnect.", "If that does not help, restart Windows."];
         const string asksOnceMore =
-            "Stop Dynamic asks the laptop once more to take the fans. It does not replace the restart.";
+            "Stop fan control asks the laptop once more to take the fans. It does not replace the restart.";
         const string reason = "Diagnostics has the technical reason.";
         foreach ((string state, string? emergency, bool stops, bool online, string[]? steps, string? note, string? button) in
             new (string, string?, bool, bool, string[]?, string?, string?)[]
@@ -257,14 +258,14 @@ public sealed partial class WpfViewSmokeTests
                 ("Running", null, true, true, null, null, dynamicStop),
                 ("Starting", null, false, true, null, null, null),
                 ("Stopping", null, false, true, null, null, null),
-                ("EmergencyHandoff", Heat, false, true, Restart, null, dynamicStop),
-                ("EmergencyHandoff", Heat, true, true, Restart, null, dynamicStop),
+                ("EmergencyHandoff", Heat, false, true, Restart, null, unseenStop),
+                ("EmergencyHandoff", Heat, true, true, Restart, null, unseenStop),
                 ("Faulted", null, true, true, stop, null, dynamicStop),
                 ("Faulted", null, true, true, stopFixed, null, fixedStop),
-                ("Faulted", Heat, true, true, Restart, asksOnceMore, dynamicStop),
+                ("Faulted", Heat, true, true, Restart, asksOnceMore, unseenStop),
                 ("Faulted", null, false, true, Restart, null, dynamicStop),
                 ("Faulted", null, false, true, Restart, null, fixedStop),
-                ("Faulted", Heat, false, true, Restart, null, dynamicStop),
+                ("Faulted", Heat, false, true, Restart, null, unseenStop),
                 ("Stopped", null, false, false, lost, reason, null),
                 ("Running", null, true, false, lost, reason, null),
                 ("Faulted", null, true, false, lost, reason, null),

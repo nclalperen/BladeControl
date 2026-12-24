@@ -52,7 +52,7 @@ public sealed class FansThermalViewModel : PageViewModel
             () => Connection.CanApplyStaticProfile);
         ApplyFixedCommand = new AsyncRelayCommand(
             ApplyFixedAsync,
-            () => Connection.CanApplyStaticProfile);
+            () => Connection.CanApplyFixed);
         StartDynamicCommand = new AsyncRelayCommand(
             StartDynamicAsync,
             () => Connection.CanStartThermalControl);
@@ -82,14 +82,14 @@ public sealed class FansThermalViewModel : PageViewModel
         private set => Set(ref _curveNote, value);
     }
 
-    /// <summary>Where Dynamic acts on the CPU. Null unless Dynamic runs.</summary>
+    /// <summary>Where the service acts on the CPU. Null unless Dynamic runs or Fixed is watched.</summary>
     public string? CpuRow
     {
         get => _cpuRow;
         private set => Set(ref _cpuRow, value);
     }
 
-    /// <summary>Where Dynamic acts on the GPU. Null unless Dynamic runs.</summary>
+    /// <summary>Where the service acts on the GPU. Null unless Dynamic runs or Fixed is watched.</summary>
     public string? GpuRow
     {
         get => _gpuRow;
@@ -242,9 +242,11 @@ public sealed class FansThermalViewModel : PageViewModel
 
     /// <summary>
     /// What Fixed does when the laptop gets hot is said while it is being chosen. Once it may be on,
-    /// the first line says it instead.
+    /// the first line says it instead, and while it can't start, what it is missing stands here.
     /// </summary>
-    public bool HasFixedNotice => _mode == CoolingMode.Fixed && !Connection.MayFixedBeOn;
+    public bool HasFixedNotice => _mode == CoolingMode.Fixed &&
+        !Connection.MayFixedBeOn &&
+        Connection.WhyNotFixed is null;
 
     public string FixedNoticeTitle => FixedMessage.Chosen(Connection).Title;
 
@@ -271,7 +273,7 @@ public sealed class FansThermalViewModel : PageViewModel
 
         RaiseAll(
             nameof(EffectiveFanTarget),
-            nameof(ProfileBlockedReason), nameof(StartBlockedReason),
+            nameof(ProfileBlockedReason), nameof(FixedBlockedReason), nameof(StartBlockedReason),
             nameof(HasFixedNotice), nameof(FixedNoticeTitle),
             nameof(FixedNoticeDetail), nameof(FixedNoticeTone));
         ApplyFirmwareAutoCommand.RaiseCanExecuteChanged();
@@ -477,7 +479,9 @@ public sealed class FansThermalViewModel : PageViewModel
     private async Task StopDynamicAsync()
     {
         string? before = Connection.RuntimeStateName;
-        CoolingChange stop = Connection.StopEndsFixed ? CoolingChange.StopFixed : CoolingChange.Stop;
+        CoolingChange stop = Connection.StopEndsFixed ? CoolingChange.StopFixed
+            : Connection.StopEndsSomethingNotSeen ? CoolingChange.StopFanControl
+            : CoolingChange.Stop;
         Connection.NoticeStop();
         await RunAndFollowAsync(stop, async (client, token) =>
         {
@@ -504,7 +508,7 @@ public sealed class FansThermalViewModel : PageViewModel
         string? news = (before, after) switch
         {
             ("EmergencyHandoff", "EmergencyHandoff") =>
-                "Dynamic had already ended. Nothing was changed.",
+                "Fan control had already ended. Nothing was changed.",
             ("Faulted", "EmergencyHandoff") =>
                 "The laptop has taken the fans. Fan control stays locked.",
             ("Faulted", "Stopped") => "The laptop has taken the fans.",

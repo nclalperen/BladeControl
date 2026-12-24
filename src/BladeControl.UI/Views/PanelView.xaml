@@ -450,6 +450,17 @@
                            Visibility="{Binding HasWhatToDoForDynamic, Converter={StaticResource BooleanToVisibilityConverter}}" />
             </StackPanel>
 
+            <!-- The same for Fixed, in the place of the notice box. -->
+            <StackPanel Margin="0,6,0,0"
+                        Visibility="{Binding HasWhyNotFixed, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock Text="{Binding WhyNotFixed.Sentence}"
+                           Style="{StaticResource CompactCaptionTextStyle}"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="{Binding WhyNotFixed.WhatToDo}"
+                           Margin="{StaticResource ValueCaptionMargin}"
+                           Style="{StaticResource CompactCaptionTextStyle}" />
+            </StackPanel>
+
             <Grid Margin="0,6,0,0"
                   Visibility="{Binding HasApplyRow, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <Grid.ColumnDefinitions>
@@ -473,6 +484,7 @@
                 <Button Grid.Column="2" Content="Apply Fixed" VerticalAlignment="Center"
                         controls:FocusKeeper.Home="{Binding ElementName=FixedChoice}"
                         Command="{Binding ApplyFixedCommand}"
+                        AutomationProperties.HelpText="{Binding Fans.FixedBlockedReason, TargetNullValue=''}"
                         Style="{StaticResource CompactPrimaryButtonStyle}"
                         Visibility="{Binding IsFixedOpen, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <Button x:Name="StartDynamic" Grid.Column="2" Content="Start Dynamic Cooling" VerticalAlignment="Center"

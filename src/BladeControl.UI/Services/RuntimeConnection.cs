@@ -385,22 +385,38 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         string.IsNullOrWhiteSpace(_status.EmergencyStatus);
 
     /// <summary>
-    /// A fault, and no emergency, in which a Stop is about a Fixed: that was on last.
+    /// A fault or an emergency in which a Stop is about a Fixed: that was on last.
     /// </summary>
     /// <remarks>
-    /// The service does not say which of the two failed. What the app saw before the fault does. An
-    /// older service does not say either when a Fixed ended: with it, one may still be on, or the
+    /// The service does not say which of the two it was. What the app saw before does. An older
+    /// service does not say either when a Fixed ended: with it, one may still be on, or the
     /// service has run no Dynamic since it started.
     /// </remarks>
-    public bool StopEndsFixed =>
-        RuntimeStateName is "Faulted" &&
-        string.IsNullOrWhiteSpace(_status?.EmergencyStatus) &&
-        (_status?.FixedProtection is null
-            ? MayFixedBeOn || _status?.SessionId is null
-            : WasFixedLast(_status));
+    public bool StopEndsFixed => IsAfterEmergency
+        ? CanWatchFixed && _lastOn == LastOn.Fixed
+        : RuntimeStateName is "Faulted" &&
+            (_status?.FixedProtection is null
+                ? MayFixedBeOn || _status?.SessionId is null
+                : WasFixedLast(_status));
 
-    /// <summary>What the button that stops is called, in every text that names it in a fault.</summary>
-    public string StopName => StopEndsFixed ? "Stop Fixed" : "Stop Dynamic";
+    /// <summary>
+    /// After an emergency that began before the app looked. The service does not say whether Dynamic or
+    /// Fixed was on. With an older one it can only have been Dynamic: its Fixed has no emergency.
+    /// </summary>
+    public bool StopEndsSomethingNotSeen =>
+        IsAfterEmergency && CanWatchFixed && _lastOn == LastOn.Nobody;
+
+    private bool IsAfterEmergency =>
+        RuntimeStateName is "EmergencyHandoff" ||
+        (RuntimeStateName is "Faulted" && !string.IsNullOrWhiteSpace(_status?.EmergencyStatus));
+
+    /// <summary>
+    /// What the button that stops is called, in every text that names it after an emergency or in a
+    /// fault.
+    /// </summary>
+    public string StopName => StopEndsFixed ? "Stop Fixed"
+        : StopEndsSomethingNotSeen ? "Stop fan control"
+        : "Stop Dynamic";
 
     /// <summary>
     /// How often Stop was pressed in either window. A change that ended Dynamic is told from
@@ -513,8 +529,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>
-    /// The mode and the levels can also be changed while Dynamic runs: the service keeps it running
-    /// (BladeRuntime.EnsurePerformanceOperationAllowed), unless it says that it would refuse.
+    /// The mode and the levels can also be changed while Dynamic runs or a watched Fixed is on: the
+    /// service keeps it on (BladeRuntime.EnsurePerformanceOperationAllowed), unless it says that it
+    /// would refuse.
     /// </summary>
     public bool CanApplyPerformance => CanIssueCommand && PerformanceBlockedReason is null;
 
@@ -523,7 +540,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </remarks>
     public string? PerformanceBlockedReason =>
         !CanIssueCommand || RuntimeStateName is not ("Running" or "Stopped") ? StaticProfileBlockedReason
-        : RuntimeStateName is "Running" && !ServiceAnswers ? "The service does not answer right now."
+        : IsDynamicOrWatchedFixed && !ServiceAnswers ? "The service does not answer right now."
         : WhyChangeIsLocked;
 
     /// <summary>
@@ -532,24 +549,31 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </summary>
     public string? PerformanceChangeBlockedReason =>
         CanIssueCommand &&
-        (RuntimeStateName is "Stopped" || (RuntimeStateName is "Running" && ServiceAnswers))
+        RuntimeStateName is "Running" or "Stopped" &&
+        (!IsDynamicOrWatchedFixed || ServiceAnswers)
             ? WhyChangeIsLocked
             : null;
 
     /// <summary>Why these Custom levels cannot be applied, where every other change can be.</summary>
     public string? LevelsBlockedReason(string cpuLevel, string gpuLevel) =>
         _status?.PerformanceChange is { } change
-            ? PerformanceChangeWords.WhyLevelsLocked(change, cpuLevel, gpuLevel)
+            ? PerformanceChangeWords.WhyLevelsLocked(change, cpuLevel, gpuLevel, WasFixedWatched)
             : null;
 
     /// <remarks>
     /// The service's verdict counts in whatever state it sends one. Without one, a change while
-    /// Dynamic runs could end it, and nobody would have said so.
+    /// Dynamic runs or Fixed is watched could end it, and nobody would have said so.
     /// </remarks>
     private string? WhyChangeIsLocked =>
-        _status?.PerformanceChange is null && RuntimeStateName is not "Running" ? null
-        : _telemetry is null || IsTelemetryStale ? PerformanceChangeWords.CannotTell
-        : PerformanceChangeWords.WhyLocked(_status?.PerformanceChange);
+        _status?.PerformanceChange is null && !IsDynamicOrWatchedFixed ? null
+        : _telemetry is null || IsTelemetryStale ? PerformanceChangeWords.CannotTell(WasFixedWatched)
+        : PerformanceChangeWords.WhyLocked(_status?.PerformanceChange, WasFixedWatched);
+
+    /// <summary>
+    /// The service's one loop is at work, by its last word: it reads the temperature, follows it with
+    /// the fans or watches them, and hands over when it gets too hot.
+    /// </summary>
+    public bool IsDynamicOrWatchedFixed => RuntimeStateName is "Running" || WasFixedWatched;
 
     private const string LockedByEmergency =
         "Locked after an emergency. Restart Windows. Choose Restart, not Shut down.";
@@ -643,8 +667,17 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             ? MissingForDynamic.For(_doctor, InUse.Cooling(this) == CoolingMode.FirmwareAuto)
             : null;
 
-    /// <summary>What the service's report says is missing for Fixed. Not said yet.</summary>
-    public MissingForDynamic? WhyNotFixed => null;
+    /// <summary>
+    /// What the service's report says is missing for a new Fixed. Null while nothing is known to be
+    /// missing or something else is in the way, and while a Fixed may be on: a new speed is never
+    /// locked. An older service starts Fixed without looking at any of it.
+    /// </summary>
+    public MissingForDynamic? WhyNotFixed =>
+        CanWatchFixed && StaticProfileBlockedReason is null && !MayFixedBeOn
+            ? MissingForDynamic.ForFixed(_doctor, InUse.Cooling(this) == CoolingMode.FirmwareAuto)
+            : null;
+
+    public bool CanApplyFixed => CanApplyStaticProfile && WhyNotFixed is null;
 
     public bool CanStopThermalControl =>
         CanIssueCommand &&
@@ -1741,12 +1774,15 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(CanStartThermalControl));
         Raise(nameof(ThermalStartBlockedReason));
         Raise(nameof(WhyNotDynamic));
+        Raise(nameof(WhyNotFixed));
+        Raise(nameof(CanApplyFixed));
         Raise(nameof(CanStopThermalControl));
         Raise(nameof(MayFixedBeOn));
         Raise(nameof(IsLocked));
         Raise(nameof(StopCouldEndFault));
         Raise(nameof(StopCouldHaveEndedFault));
         Raise(nameof(StopEndsFixed));
+        Raise(nameof(StopEndsSomethingNotSeen));
         Raise(nameof(StopName));
         Raise(nameof(CanChoose));
         Raise(nameof(CanRefreshProfiles));

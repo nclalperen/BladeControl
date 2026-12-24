@@ -350,7 +350,7 @@ public sealed partial class HonestStatesTests
     [DataTestMethod]
     [DataRow("dynamic", "Dynamic was stopped.", StatusTone.Good, "Stopped")]
     [DataRow(
-        "emergency", "Dynamic had already ended. Nothing was changed.", StatusTone.Neutral,
+        "emergency", "Fan control had already ended. Nothing was changed.", StatusTone.Neutral,
         "EmergencyHandoff")]
     [DataRow(
         "fault after an emergency, stop again",

@@ -70,7 +70,7 @@ internal sealed record Scenario(
     /// <summary>The button that must be there to apply what is open in the small panel.</summary>
     public string? Applies { get; init; }
 
-    /// <summary>What keeps Dynamic from starting and what to do, below each other in both windows.</summary>
+    /// <summary>What keeps Dynamic or Fixed from starting and what to do, below each other in both windows.</summary>
     public (string Missing, string ToDo)? SaysWhyNot { get; init; }
 
     /// <summary>The height of the small panel on a screen that has no room for all of it.</summary>
@@ -216,6 +216,126 @@ internal sealed record Scenario(
             Later = TimeSpan.FromSeconds(11)
         },
         new("fixed-old-service", SetFixed, null, ["Fans"]) { IsOldService = true },
+
+        // Heat has held the fans up for a while: Diagnostics and the chart.
+        new(
+            "fixed-raised-a-while",
+            SetFixed,
+            (fake, _) => fake.RaiseFixed(),
+            ["Monitoring", "Diagnostics"])
+        {
+            Temperatures = (91.4, 71.0),
+            PanelLater = TimeSpan.FromSeconds(20)
+        },
+
+        // Fixed was chosen, but something is missing.
+        new("fixed-no-pawnio", fake => fake.Doctor = RuntimeUiSampleData.DoctorWithoutPawnIo, null, ["Fans"])
+        {
+            Temperatures = (null, 52.0),
+            Panel = ChooseFixed,
+            Applies = "Apply Fixed",
+            SaysWhyNot = (
+                "Fixed needs the driver PawnIO to read the processor's temperature. It is not installed.",
+                "Install PawnIO from its maker, then restart Windows."),
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+        new(
+            "fixed-pawnio-not-trusted",
+            fake => fake.Doctor = RuntimeUiSampleData.DoctorWithUntrustedPawnIo,
+            null,
+            ["Fans"])
+        {
+            Temperatures = (null, 52.0),
+            Panel = ChooseFixed,
+            Applies = "Apply Fixed",
+            SaysWhyNot = (
+                "Windows does not confirm that the installed PawnIO driver is genuine.",
+                "Install PawnIO again from its maker. Diagnostics has the details."),
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+        new(
+            "fixed-limits-not-known",
+            fake => fake.Doctor = RuntimeUiSampleData.DoctorWithoutLimits,
+            null,
+            ["Fans"])
+        {
+            Panel = ChooseFixed,
+            Applies = "Apply Fixed",
+            SaysWhyNot = (
+                "BladeControl does not know this graphics card's heat limits, so it can't protect it.",
+                "Firmware is on. It works without them."),
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+
+        // A chip that is only warm locks nothing.
+        new(
+            "fixed-chosen-just-warm",
+            fake => fake.Doctor = RuntimeUiSampleData.DoctorJustWarm,
+            null,
+            ["Fans", "Diagnostics"])
+        {
+            Temperatures = (90.4, 71.0),
+            Panel = ChooseFixed,
+            Applies = "Apply Fixed"
+        },
+
+        // The service would not take a change of the mode now, and Fixed is on.
+        new("fixed-change-too-warm", SetFixed, null, ["Fans"])
+        {
+            Temperatures = (92.3, 78.0),
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+        new("fixed-change-cannot-tell", SetFixed, null, ["Fans"])
+        {
+            Temperatures = (null, 52.0),
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+        new("fixed-levels-not-measured", SetFixed, null, ["Fans"])
+        {
+            Verdict = RuntimeUiSampleData.ChangeAllowed with
+            {
+                CustomLevelsAllowed =
+                [
+                    .. RuntimeUiSampleData.ChangeAllowed.CustomLevelsAllowed
+                        .Where(pair => pair != new CustomLevels("Boost", "High"))
+                ],
+                CustomLevelsReason = "NotMeasured"
+            },
+            Panel = (_, panel) =>
+            {
+                panel.SelectCustomCommand.Execute(null);
+                panel.Performance.SelectedCpuLevel = "Boost";
+                panel.Performance.SelectedGpuLevel = "High";
+            },
+            Applies = "Apply",
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+
+        // An emergency in Fixed that the app saw begin, and one that was there before the app.
+        new(
+            "emergency-in-fixed",
+            SetFixed,
+            (fake, _) => SetEmergency(fake, "EmergencyHandoff", WatchdogFailed),
+            ["Fans", "Diagnostics"])
+        {
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+        new(
+            "emergency-before-the-app",
+            fake => SetEmergency(fake, "EmergencyHandoff", WatchdogFailed),
+            null,
+            ["Fans", "Diagnostics"])
+        {
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
         new(
             "fixed-dynamic-chosen",
             SetFixed,
@@ -1101,6 +1221,9 @@ internal sealed record Scenario(
     private static void ChooseDynamic(FakeRuntimeUiClient fake, CompactControlViewModel panel) =>
         panel.SelectDynamicCommand.Execute(null);
 
+    private static void ChooseFixed(FakeRuntimeUiClient fake, CompactControlViewModel panel) =>
+        panel.SelectFixedCommand.Execute(null);
+
     private static void ApplyFixed(FakeRuntimeUiClient fake, CompactControlViewModel panel)
     {
         panel.SelectFixedCommand.Execute(null);
@@ -1191,6 +1314,10 @@ internal sealed record Scenario(
     private const string Heat =
         "Emergency firmware handoff required: CPU Package temperature reached 100.0 C, at or above " +
             "the 100 C immediate limit.";
+
+    /// <summary>Not about a temperature.</summary>
+    private const string WatchdogFailed =
+        "Emergency handoff to Balanced + Auto completed: Razer watchdog read failed: timeout.";
 
     private const string TooWarm =
         "Emergency handoff to Silent + Auto completed: Performance mode changed from Balanced to " +

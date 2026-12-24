@@ -162,13 +162,13 @@ public sealed class NotificationAreaService : IDisposable
 
         string runtimeState = _connection.RuntimeStateName ?? "No state";
         _dynamicItem.Text = !_connection.CanStopThermalControl ? "Start Dynamic Cooling"
-            : _connection.StopEndsFixed ? _connection.StopName
+            : _connection.StopEndsFixed || _connection.StopEndsSomethingNotSeen ? _connection.StopName
             : "Stop Dynamic Cooling";
         _dynamicItem.Enabled = _connection.CanStopThermalControl ||
             _connection.CanStartThermalControl;
         _autoItem.Enabled = _connection.CanApplyStaticProfile;
         string text = _connection.IsOnline
-            ? $"BladeControl · {runtimeState}"
+            ? $"BladeControl · {(_connection.WasFixedWatched ? "Fixed" : runtimeState)}"
             : _connection.IsStillConnecting ? "BladeControl · Runtime starting"
             : "BladeControl · Runtime offline";
         _icon.Text = text.Length <= 63 ? text : text[..63];

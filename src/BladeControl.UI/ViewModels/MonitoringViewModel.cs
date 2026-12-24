@@ -206,6 +206,7 @@ public sealed class MonitoringViewModel : PageViewModel
     private int _windowSeconds = 120;
     private bool _presentationActive;
     private TelemetryOrigin _latestAcceptedOrigin;
+    private bool _latestAcceptedInFixed;
 
     /// <summary>What the service says next about an emergency is about the one that is marked.</summary>
     private bool _isMarked;
@@ -337,6 +338,8 @@ public sealed class MonitoringViewModel : PageViewModel
     public string SourceLabel => _latestAcceptedOrigin switch
     {
         TelemetryOrigin.ThermalSession => "Latest sample: read by Dynamic",
+        TelemetryOrigin.ProviderSample when _latestAcceptedInFixed =>
+            "Latest sample: read while Fixed is on",
         TelemetryOrigin.ProviderSample => "Latest sample: read while Dynamic is off",
         TelemetryOrigin.DiagnosticSnapshot => "Latest sample: read for Diagnostics",
         _ when _history.SampleCount > 0 => "Latest sample: source not known",
@@ -356,6 +359,7 @@ public sealed class MonitoringViewModel : PageViewModel
         _panelHistory.Clear();
         PanelTemperatures.Invalidate();
         _latestAcceptedOrigin = TelemetryOrigin.None;
+        _latestAcceptedInFixed = false;
         InvalidateCharts();
         RaiseAll(nameof(SourceLabel), nameof(SampleCountLabel));
     }
@@ -392,13 +396,16 @@ public sealed class MonitoringViewModel : PageViewModel
         // Telemetry continues outside a session, but a target retained by a transition or
         // terminal safety state is not current. Store a gap rather than extending that last
         // command across the chart after firmware took over or ownership became uncertain.
+        // While heat holds both fans up, they have one speed, whatever was chosen for them.
+        int? raisedTo = Connection.FixedRaisedTo;
         int? currentTarget = Display.HasCurrentFanTarget(
             Connection.IsOnline,
             Connection.RuntimeStateName,
             Connection.Status?.CurrentProfile)
-            ? Connection.Status?.CurrentEffectiveFanTargetRpm
+            ? raisedTo ?? Connection.Status?.CurrentEffectiveFanTargetRpm
             : null;
         int? lowerTarget = currentTarget is not null &&
+            raisedTo is null &&
             Connection.FixedTargetsInForce is { } speeds &&
             speeds.Fan1 != speeds.Fan2
                 ? Math.Min(speeds.Fan1, speeds.Fan2)
@@ -414,6 +421,7 @@ public sealed class MonitoringViewModel : PageViewModel
         // the point is accepted so the provenance label describes the chart rather than a
         // response that never reached it.
         _latestAcceptedOrigin = Connection.TelemetryOrigin;
+        _latestAcceptedInFixed = Connection.WasFixedWatched;
 
         if (_presentationActive)
         {

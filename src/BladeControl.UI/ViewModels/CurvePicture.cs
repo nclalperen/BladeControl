@@ -163,13 +163,13 @@ public sealed record CurvePicture(
     }
 
     /// <summary>
-    /// Where Dynamic acts on a chip, in words. Null unless Dynamic runs: nothing else follows this
-    /// rule.
+    /// Where the service acts on a chip, in words. Null unless Dynamic runs or Fixed is watched:
+    /// nothing else follows this rule.
     /// </summary>
     public static string? RowFor(RuntimeConnection connection, ChartLine chip)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        if (InUse.Cooling(connection) != CoolingMode.DynamicCurve)
+        if (InUse.Cooling(connection) != CoolingMode.DynamicCurve && !connection.IsFixedWatched)
         {
             return null;
         }

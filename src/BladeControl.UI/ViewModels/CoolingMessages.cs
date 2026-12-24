@@ -106,7 +106,7 @@ public sealed partial record EmergencyMessage(
         return ReadingLost().Match(reason) is { Success: true } lost
             ? ("Temperature readings stopped.",
                 $"{lost.Groups["part"].Value} temperature was missing or out of date.")
-            : ("Dynamic stopped for safety.", "Diagnostics has the reason.");
+            : ("Fan control stopped for safety.", "Diagnostics has the reason.");
     }
 
     private static string Degrees(Match match) =>
@@ -414,7 +414,7 @@ public static class FixedMessage
         $"{MayStillBeOn} Not known if anything watches the temperature.";
 
     /// <summary>What comes after the laptop itself had to take over.</summary>
-    private const string Locks = "fan control locks";
+    internal const string Locks = "fan control locks";
 
     private const string SpeedsUp =
         "If the laptop gets too hot, both fans speed up until it is cooler.";
@@ -560,6 +560,10 @@ public static class CurrentStateMessage
     public static string RuntimeState(RuntimeConnection connection) =>
         !connection.ServiceAnswers && connection.RuntimeStateName is not "Faulted"
             ? "The service does not answer. This is the last state it reported."
+        : connection.IsFixedWatched
+            ? InUse.NamesFixed(connection)
+                ? "Runtime Core holds a Fixed fan target and watches the temperature."
+                : $"Runtime Core watches the temperature. {FixedMessage.MayStillBeOn}"
         : connection.IsFixedInForce && !InUse.NamesFixed(connection)
             ? $"{Display.RuntimeStateDescription("Stopped")} A Fixed speed may still be on."
         : connection.RuntimeStateName is "Faulted" &&
@@ -601,6 +605,12 @@ public sealed record CoolingChange(
     public static CoolingChange StopFixed { get; } = new(
         "Stop Fixed did not work.",
         "Fixed has stopped, but stopping it reported an error.",
+        connection => InUse.Cooling(connection) == CoolingMode.FirmwareAuto);
+
+    /// <summary>After an emergency that the app did not see begin.</summary>
+    public static CoolingChange StopFanControl { get; } = new(
+        "Stop fan control did not work.",
+        "Fan control has stopped, but stopping it reported an error.",
         connection => InUse.Cooling(connection) == CoolingMode.FirmwareAuto);
 
     public static CoolingChange Fixed(int fan1, int fan2) => new(

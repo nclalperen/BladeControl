@@ -575,7 +575,9 @@ internal static class Program
                 TelemetryHealth = scenario.HasOldReadings
                     ? RuntimeUiSampleData.StaleTelemetry
                     : fake.Status.TelemetryHealth,
-                PerformanceChange = fake.Status.State == "Running" && !scenario.IsOldService
+                PerformanceChange = !scenario.IsOldService &&
+                    (fake.Status.State == "Running" ||
+                        fake.Complete(fake.Status).FixedProtection?.IsWatching == true)
                     ? scenario.Verdict ?? ChangeAt(scenario.HasOldReadings ? (null, null) : temperatures)
                     : null
             };
