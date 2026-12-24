@@ -6,17 +6,30 @@ namespace BladeControl.Runtime;
 
 /// <summary>Why trouble does not lock fan control.</summary>
 /// <param name="Interruption">
-/// How long BladeControl stood still, or null when the computer's clock was changed.
+/// How long BladeControl stood still, or null when the computer's clock was changed or the reason
+/// is <see cref="OutsideChange"/>.
 /// </param>
 internal sealed record LockExcuse(TimeSpan? Interruption)
 {
+    /// <summary>Something outside BladeControl changed the mode or a level.</summary>
+    internal static LockExcuse OutsideChange { get; } =
+        new(Interruption: null) { IsOutsideChange = true };
+
+    internal bool IsOutsideChange { get; private init; }
+
+    /// <summary>The word for it in the status.</summary>
+    internal string EndedBecause =>
+        IsOutsideChange ? FixedProtection.OutsideChange : FixedProtection.Pause;
+
     /// <summary>
     /// The beginning of what the event list says. "Interrupted" fits a sleep and a crowded
     /// computer.
     /// </summary>
     internal string Describe() => Interruption is { } duration
         ? $"BladeControl was interrupted for {InWords(duration)}."
-        : "The computer's clock was changed.";
+        : IsOutsideChange
+            ? "The mode or a level was changed outside BladeControl."
+            : "The computer's clock was changed.";
 
     internal static string InWords(TimeSpan duration)
     {
@@ -44,19 +57,39 @@ internal sealed record LockExcuse(TimeSpan? Interruption)
 /// The one place that answers "does this lock fan control?".
 /// </summary>
 /// <remarks>
-/// <para>Trouble locks, unless BladeControl stood still around it or the computer's clock was
-/// changed. Heat locks whatever else happened, and so does an error of BladeControl's own.</para>
-/// <para>It is to be asked once, when the cause is found and before the fans are handed over: a
-/// standstill during the handover says nothing about the cause.</para>
+/// <para>Trouble locks, unless BladeControl stood still around it, the computer's clock was
+/// changed, or it comes from a change of the mode or a level that something outside BladeControl
+/// made. Neither of the first two excuses heat, and the third does not excuse real heat: see
+/// <see cref="ExcuseAfterAnOutsideChange"/>. Nothing excuses an error of BladeControl's own.</para>
+/// <para>It is to be asked when the cause is found and before the fans are handed over: a
+/// standstill during the handover says nothing about the cause. Only for heat the first read of
+/// the handover can still show a change from outside.</para>
 /// <para>It knows nothing about who holds the fans or why, so that whatever watches temperatures
 /// can use it.</para>
 /// </remarks>
 internal sealed class LockJudge
 {
+    /// <summary>As many as end a session by themselves.</summary>
+    private const int HotCpuReadingsThatAreRealHeat = 3;
+
     private readonly StandstillWatch _standstills;
     private (double Celsius, TimeSpan At)? _cpu;
     private (double Celsius, TimeSpan At)? _gpu;
     private (ThermalTelemetrySample Sample, TimeSpan At, DateTimeOffset AtTimeOfDay)? _last;
+
+    /// <summary>
+    /// How many readings in a row had the CPU where an emergency begins to count, ordinary ones
+    /// and looks. Only a cooler reading of a cycle or a start that is good for both chips ends the
+    /// row, because the control loop passes over the others.
+    /// </summary>
+    private int _hotCpuReadings;
+
+    /// <summary>The highest values since the cycle began, looks included.</summary>
+    private double _highestCpu = double.NegativeInfinity;
+    private double _highestGpu = double.NegativeInfinity;
+
+    /// <summary>Whether the reading of this cycle, or of the start, was good for both.</summary>
+    private bool _readingWasGood;
 
     internal LockJudge(StandstillWatch standstills)
     {
@@ -66,22 +99,60 @@ internal sealed class LockJudge
     /// <summary>Takes in a reading. Every one that is acted on belongs here.</summary>
     /// <param name="began">When it began, by the running clock.</param>
     /// <param name="beganAtTimeOfDay">When it began, by the time of day.</param>
+    /// <param name="doneAtTimeOfDay">When it was done.</param>
+    /// <param name="isLook">
+    /// Whether it belongs to a look at the GPU limits, and not to a cycle or a start.
+    /// </param>
     internal void Add(
         ThermalTelemetrySample sample,
         TimeSpan began,
-        DateTimeOffset beganAtTimeOfDay)
+        DateTimeOffset beganAtTimeOfDay,
+        DateTimeOffset doneAtTimeOfDay,
+        bool isLook)
     {
         _last = (sample, began, beganAtTimeOfDay);
+        if (!isLook)
+        {
+            _readingWasGood =
+                TelemetryHealthEvaluator.EvaluateCpuTemperatureIntegrity(
+                    sample.CpuPackageTemperatureCelsius,
+                    doneAtTimeOfDay).IsHealthy &&
+                TelemetryHealthEvaluator.EvaluateGpuTemperatureIntegrity(
+                    sample.GpuTemperatureCelsius,
+                    doneAtTimeOfDay).IsHealthy;
+        }
+
         if (CpuOf(sample) is { } cpu)
         {
             _cpu = (cpu, began);
+            _highestCpu = Math.Max(_highestCpu, cpu);
+            if (cpu >= TelemetryHealthEvaluator.CpuSustainedEmergencyTemperatureCelsius)
+            {
+                _hotCpuReadings++;
+            }
+            else if (!isLook && _readingWasGood)
+            {
+                _hotCpuReadings = 0;
+            }
         }
 
         if (GpuOf(sample) is { } gpu)
         {
             _gpu = (gpu, began);
+            _highestGpu = Math.Max(_highestGpu, gpu);
         }
     }
+
+    /// <summary>A cycle begins, whose reading may yet fail.</summary>
+    internal void BeginCycle()
+    {
+        _readingWasGood = false;
+        _highestCpu = double.NegativeInfinity;
+        _highestGpu = double.NegativeInfinity;
+    }
+
+    /// <summary>Whether the reading of this cycle was good and has the GPU below a limit.</summary>
+    internal bool GpuIsBelow(double celsius) => _readingWasGood && _gpu?.Celsius < celsius;
 
     /// <summary>Forgets every reading, when a new session begins.</summary>
     internal void Forget()
@@ -89,6 +160,33 @@ internal sealed class LockJudge
         _cpu = null;
         _gpu = null;
         _last = null;
+        _hotCpuReadings = 0;
+        BeginCycle();
+    }
+
+    /// <summary>
+    /// Why trouble that comes from a change made outside BladeControl does not lock, or null when
+    /// it does.
+    /// </summary>
+    /// <param name="gpuRealHeatCelsius">
+    /// Where the card is too hot in any mode. The limits in force say less here: they are lower
+    /// in some modes, and which of them count is exactly what the change has touched.
+    /// </param>
+    /// <remarks>
+    /// Whether it comes from such a change is for the caller to know. Real heat locks all the same,
+    /// and so does trouble without a good reading, because nobody can say then that it is not hot.
+    /// </remarks>
+    internal LockExcuse? ExcuseAfterAnOutsideChange(
+        ThermalTroubleKind kind,
+        double gpuRealHeatCelsius)
+    {
+        bool isRealHeat =
+            _highestCpu >= TelemetryHealthEvaluator.CpuImmediateEmergencyTemperatureCelsius ||
+            _hotCpuReadings >= HotCpuReadingsThatAreRealHeat ||
+            _highestGpu >= gpuRealHeatCelsius;
+        return kind == ThermalTroubleKind.OwnError || !_readingWasGood || isRealHeat
+            ? null
+            : LockExcuse.OutsideChange;
     }
 
     /// <summary>Why this trouble does not lock, or null when it does.</summary>

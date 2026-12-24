@@ -564,7 +564,7 @@ public abstract class InterruptionCases
     [DataRow("CPU at 96 C and no GPU value", "GPU core temperature is unavailable")]
     [DataRow("GPU at 90 C and no CPU value", "CPU Package temperature is unavailable")]
     [DataRow("CPU at 96 C and a fan write fails", "")]
-    [DataRow("CPU at 96 C in the look after a change from outside", "does not qualify")]
+    [DataRow("CPU at 100 C in the look after a change from outside", "does not qualify")]
     public async Task HeatRightAfterAPauseLocks(string trouble, string reason)
     {
         await using Rig rig = await Rig.RunningFor(Kind, 2);
@@ -595,7 +595,7 @@ public abstract class InterruptionCases
                 break;
             default:
                 rig.ChangeOutside(OnSilent);
-                rig.Looks[2] = (96, 45);
+                rig.Looks[2] = (100, 45);
                 break;
         }
 

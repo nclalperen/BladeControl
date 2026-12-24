@@ -52,4 +52,9 @@ internal sealed class SessionKind
         runtime.GetStatus().FixedProtection.IsWatching
             ? RuntimeState.Running
             : runtime.State;
+
+    /// <summary>What the status says about why BladeControl ended it, or null.</summary>
+    internal string? EndedBecause(BladeRuntime runtime) => IsFixed
+        ? runtime.GetStatus().FixedProtection.EndedBecause
+        : runtime.GetStatus().DynamicEnding?.EndedBecause;
 }

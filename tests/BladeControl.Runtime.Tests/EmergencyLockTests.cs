@@ -86,9 +86,9 @@ public abstract class EmergencyLockCases
         {
             Kind.Start(runtime);
             rig.Hardware.SetMode(
-                RazerPerformanceMode.Balanced,
+                RazerPerformanceMode.Custom,
                 RazerFanMode.Manual,
-                RazerPerformanceMode.Balanced,
+                RazerPerformanceMode.Custom,
                 RazerFanMode.Auto);
             await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 12);
             Assert.AreEqual(RuntimeState.EmergencyHandoff, runtime.State);
@@ -148,9 +148,9 @@ public abstract class EmergencyLockCases
         else
         {
             rig.Hardware.SetMode(
-                RazerPerformanceMode.Balanced,
+                RazerPerformanceMode.Custom,
                 RazerFanMode.Manual,
-                RazerPerformanceMode.Balanced,
+                RazerPerformanceMode.Custom,
                 RazerFanMode.Auto);
         }
 

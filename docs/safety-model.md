@@ -54,7 +54,8 @@ This part is about Dynamic; *Starting Fixed* at its end is about Fixed. A sessio
 every one of these holds. If one does not, the start is refused with **zero** writes to the hardware.
 The runtime stays `Stopped`, and the next start may work. That also holds when the laptop does not
 answer before the first write. A start that fails from the first write on ends `Faulted`, even if the
-laptop has its fans back. Only a pause can excuse it: see *A pause of the laptop does not lock*.
+laptop has its fans back. Only a pause and a change from outside can excuse it: see *A pause of the
+laptop does not lock* and *A change from outside does not lock*.
 (`AnUnansweredReadBeforeTheFirstWriteOnlyRefusesTheStart`,
 `ALastLookThatFindsTheZonesDifferentOnlyRefusesTheStart`,
 `AStartThatFailsFromTheFirstWriteOnIsAFault`, `AStartThatOnlyWroteTheHandoverIsAFault`)
@@ -209,7 +210,8 @@ during a session changes the row:
 - If the new mode does not qualify for any reason but the two below, BladeControl tries to give the
   fans back to firmware Auto and sets the emergency latch. After a change made through BladeControl, a
   single temperature that is too high or missing in that first discovery is not enough for that: the
-  ladder answers heat that lasts.
+  ladder answers heat that lasts. After a change from outside it is enough to end the session, but
+  nothing is locked unless it is real heat: see *A change from outside does not lock*.
 - If a discovery finds good temperatures but no limits, the session goes on and asks again with one
   of the next regular checks, which come every five seconds. The two readings behind the limits can
   be one degree apart, and then they match no signature. Such an answer is never used. After a
@@ -244,8 +246,9 @@ during a session changes the row:
   itself nor one wrong answer ends the session
   (`AtEightyDynamicGoesOnUntilTheDriverHasNamedTheLowLimitsTwice`,
   `OneWrongAnswerAtEightyFiveDoesNotEndDynamic`). A GPU that is still too hot for the new limits then
-  ends it by the table. If the second discovery after a start or another change finds other limits than
-  the first one in Custom, they take the same two steps.
+  ends it by the table, without a lock unless it is real heat: see *A change from outside does not
+  lock*. If the second discovery after a start or another change finds other limits than the first one
+  in Custom, they take the same two steps.
 
 A session that has just started treats its first reading the same way, since the mode may have been
 changed a moment earlier. Outside Balanced it uses the lower row until a second reading confirms
@@ -296,8 +299,8 @@ different:
   `ANewSpeedWhileTheFansAreRaisedCountsLater`).
 - **The status** says `Stopped` while Fixed is on, because `Running` means Dynamic. Its field
   `FixedProtection` says whether Fixed is watched, which speeds were chosen, whether heat holds the fans
-  up and because of which chip, and when and why BladeControl ended Fixed without an emergency: heat or
-  a pause (`EveryStatusSaysWhatIsDoneForFixed`). `runtime status` shows the same.
+  up and because of which chip, and when and why BladeControl ended Fixed without an emergency: heat, a
+  pause or a change from outside (`EveryStatusSaysWhatIsDoneForFixed`). `runtime status` shows the same.
 
 There is one control loop at a time, for Dynamic or for Fixed. Each press of Fixed or Firmware waits
 for the cycle that is running, ends the loop, does its work, and starts the loop again if Fixed is on
@@ -343,17 +346,18 @@ Every five seconds BladeControl re-reads both zones and confirms two things: tha
 Manual in both, and that the performance mode is still the one the limits were derived for. If
 firmware or another application has taken both fans back, the session ends and nothing is written. If
 only **one** fan is found in Auto, that is an emergency: BladeControl tries to give both back, and the
-lock stays until Windows restarts. After a pause of the laptop neither locks: see *A pause of the
-laptop does not lock* below.
+lock stays until Windows restarts. After a pause of the laptop neither locks, and neither does it if the
+same read shows another mode: see *A pause of the laptop does not lock* and *A change from outside does
+not lock* below.
 
 The mode check is there because the GPU thermal limits are derived from the mode's thermal
 target — 87/89/92 in Balanced, 75/77/80 in Silent, one or the other in Custom. A mode change from
 outside leaves the fan mode untouched, so ownership would look intact while the ladder used limits
 that no longer describe the machine. The limits are therefore derived again, as described above, and
 the session normally continues. It ends if the new mode does not qualify, and it may also end if the
-laptop or its limits cannot be read after the change. A change made through
-BladeControl, including one to the CPU or GPU level inside Custom, does not wait for the
-watchdog: the limits are derived again before the change is reported as applied.
+laptop or its limits cannot be read after the change. After a change from outside that normally locks
+nothing. A change made through BladeControl, including one to the CPU or GPU level inside Custom, does
+not wait for the watchdog: the limits are derived again before the change is reported as applied.
 
 In Custom the watchdog also asks the driver for its GPU limits, once those from the start or the last
 change are confirmed. It does not read the levels for that, so it costs no exchange with the laptop, and
@@ -468,6 +472,8 @@ offers no Stop in `Stopped`.)
    also the performance mode from before, over a change that was made in those seconds. It never does
    so after an emergency, after an end by heat or after a change of the clock, and it never starts
    Dynamic or Fixed again. See *A pause of the laptop does not lock*.
+   After a change from outside ended Dynamic or Fixed, each new Stop goes on trying in the same way, but
+   BladeControl does not try by itself (`WithoutAnAnswerEveryStopTriesAgainAndNobodyByItself`).
    (`EachNewStopTriesAFailedHandoverOnceMore`, `AStopTriesAgainAfterADynamicThatFailedToStart`,
    `TheEndOfTheServiceTriesOnceInAll`, `AFailedRestoreAfterAConfirmedHandoverIsNotTriedAgain`,
    `AStopAfterAStartThatGaveTheFansBackKeepsTheReason`,
@@ -478,12 +484,14 @@ offers no Stop in `Stopped`.)
 6. **Neither Dynamic nor Fixed fights for the fans.** If the regular check, or the read before a fan
    write of the control loop, finds both fans in Auto, in one known performance mode, the session ends
    without a handover, and a later Stop writes nothing. The status goes on naming the real reason, and
-   the Stop says that nothing was handed over. Only a new speed that the user chooses takes
+   the Stop says that nothing was handed over. If that read also shows another mode than the session's,
+   the session ends the same way, and it is no fault. Only a new speed that the user chooses takes
    them again, if it comes before the loop has noticed: see *A new fan target is verified*.
    (`ExternalManualToAutoChangeStopsWithoutFightingController`,
    `AStopWritesNothingOnceOtherSoftwareHasTakenTheFans`,
    `AStopAfterOtherSoftwareTookTheFansKeepsTheReason`,
-   `FansThatOtherSoftwareTookAreAFaultUntilTheServiceStartsAnew`)
+   `FansThatOtherSoftwareTookAreAFaultUntilTheServiceStartsAnew`,
+   `AnotherModeAndBothFansInAutoIsNoFault`)
 7. **A Stop does not open the lock.** That also holds for a Stop that works after an emergency. A Fixed
    speed that was asked for earlier and had to wait for its turn is refused as well, and nothing is
    written, if the runtime was locked or has failed meanwhile, or if Dynamic has started.
@@ -565,7 +573,8 @@ has taken both fans, whether the regular check or the read before a fan write of
 it: nothing is saved, and a new start is open (`ANewStartAfterAnythingElseIsOpen`,
 `FansThatOtherSoftwareTookAreAFaultUntilTheServiceStartsAnew`). It is an emergency instead, and the
 lock stays until Windows restarts, if one of the two finds only one fan in Auto, or if the fans are
-taken in the middle of such a write, so that the check after it fails.
+taken in the middle of such a write, so that the check after it fails. If the same read shows another
+mode, it is neither a fault nor an emergency: see *A change from outside does not lock*.
 
 ### A pause of the laptop does not lock
 
@@ -589,13 +598,17 @@ A pause that comes only during the handover excuses nothing. One case is differe
 fails, also at a start, hands the fans over in the same step, and there a pause anywhere in that step
 counts.
 
-These lock whatever pause there was:
+A pause excuses none of these:
 
 - **Heat.** An emergency for temperature, and any trouble while the newest value of a chip is no older
   than two seconds and at the CPU's 95 °C or the GPU's hardware slowdown limit in force
   (`HeatRightAfterAPauseLocks`).
 - **BladeControl's own errors** (`ABrokenRuleRightAfterAPauseLocks`,
   `AnUnexpectedErrorRightAfterAPauseLocks`).
+
+They lock, with one exception: if the mode or a level was also changed from outside, that can still excuse
+heat below what counts as real heat there (`HeatAfterASleepAndAChangeDoesNotLock`). See *A change from
+outside does not lock*.
 
 How it ends depends on the last answer of the laptop. If that is both fans in Auto and both zones in
 one mode, the state is `Stopped`, also when the performance state could not be put back; the event
@@ -640,6 +653,81 @@ excuses nothing else (`AClockThatIsSetForwardInsideAReadingDoesNotLock`,
 
 All this was tested with a simulated clock, simulated sensors and a simulated laptop, not across a real
 sleep.
+
+### A change from outside does not lock
+
+A keyboard shortcut or another program can change the mode, or a level inside Custom, while Dynamic or
+Fixed holds the fans. On a warm laptop that can end the session. The fans are then handed over at the
+same moment and in the same way as ever (`TheHandoverIsTheSameAsBeforeTheRule`), but nothing is locked,
+nothing is saved, and it can be started again once the laptop is cool enough. That holds when all three
+of these are true:
+
+1. **Something outside changed the mode or a level.** The session knows of such a change that is not over
+   yet, or a read that belongs to the ending shows it: both zones in known modes, and at least one not in
+   the mode of the session, or in Custom another GPU level. In such a read another CPU level alone does
+   not count: it moves no GPU limit, no check notices it by itself, and it may be hours old
+   (`HeatLongAfterAChangeOfTheCpuLevelLocks`). It does count once BladeControl takes it in: when a press
+   in BladeControl asks for just that level, or when the levels are read because the driver named other
+   limits. What the fans say does not matter. While it is not certain what a change made in BladeControl
+   has done, nothing counts as one from outside. A press that got no answer to its first read has written
+   nothing and does not stand in the way (`AChangeBeforeAPressWithoutAnAnswerDoesNotLock`).
+2. **The ending comes from it.** That is heat in a cycle (`LowerLimitsOfTheNewModeDoNotLock`,
+   `ALevelInsideCustomDoesNotLock`), a look at the limits because of the change
+   (`TheLookRightAfterTheChangeDoesNotLock`, `ALookThatConfirmsTheChangeDoesNotLock`), a state that could
+   not be read right after it (`AStateThatCannotBeReadRightAfterTheChangeDoesNotLock`), or the read that
+   shows it (`ACheckThatFallsIntoTheChangeDoesNotLock`, `AFanWriteThatTheChangeFallsIntoDoesNotLock`).
+   For a fan write that is also so if only the speeds made it fail
+   (`AnotherModeAndOtherSpeedsInAFanWriteDoNotLock`).
+3. **It is not real heat, and the reading of that cycle was good for both chips.** Real heat is the CPU at
+   100 °C once or at 95 °C or more for the third reading in a row, or the GPU at 89 °C or more, whatever
+   the mode (`RealHeatStillLocks`, `ASensorThatFailsInTheCycleAndInTheLookLocks`). A reading that was not
+   good for both chips does not start that count of three anew
+   (`ABadReadingBetweenHotOnesDoesNotMakeThemHarmless`).
+
+A change is over with the first good reading that has the GPU below the emergency point in force, 77 °C or
+89 °C, once no limits wait to be confirmed. Heat after that locks as ever (`HeatLongAfterTheChangeLocks`).
+It is also over once BladeControl itself has written a change, whatever came of that one
+(`HeatAfterAChangeMadeHereOnTopOfOneFromOutsideLocks`, `AChangeMadeHereThatFailsLocks`), and with the end
+of the session (`ANewSessionForgetsTheChange`).
+
+A change to a mode with more power can heat the GPU before the regular check has seen it. The first read
+of the handover shows it then, and that counts too (`HeatBeforeTheCheckHasSeenAChangeUpwardsDoesNotLock`).
+If that read fails, nothing shows the change, and it locks
+(`HeatLocksWhenTheFirstReadOfTheHandoverFails`). The handover then puts back the mode that the session
+knew. The event list names the mode that is on afterwards.
+
+If the read after the writes of a start shows only half of the change, or also other speeds or a fan in
+Auto, Dynamic does not start and Fixed is taken back (`AStartThatTheChangeFallsIntoIsRefused`,
+`AFixedThatTheChangeFallsIntoIsTakenBack`). If the whole change falls into a start, the start is refused
+before its first write, or its writes put the old mode back, or it works. When it works, each read of the
+start is compared with the mode and the levels that the session begins with. If one of them shows another
+mode or another GPU level, the change counts as not over from the beginning, so heat from it does not lock
+(`NoCallOfAStartLetsAChangeLock`, `HeatAfterAStartThatAWholeChangeFellIntoDoesNotLock`). Real heat locks,
+and so does heat after the change is over (`RealHeatAfterAStartThatShowsAChangeLocks`,
+`HeatLongAfterAStartThatShowsAChangeLocks`).
+
+A change before the first read of the mode or the level leaves no read that shows it, so the start is
+simply judged in the new state. If that has lower limits, a GPU too warm for them is refused. If it has
+higher limits and the driver still named the low ones, those count for about ten seconds, and heat in
+that time can lock. A change that is taken back between two reads of the start is not seen either, and
+heat from it can lock.
+
+After a pause the rule of the pause is asked first, and then this one (`ASleepIsAskedFirst`,
+`HeatAfterASleepAndAChangeDoesNotLock`).
+
+These still lock: a look that finds an unsafe driver, an unclear card or no connection, or that throws
+(`ALookThatFindsSomethingElseWrongLocks`, `AnUnsafeDriverInTheConfirmingLookLocks`), a sensor that fails
+twice in the control loop, a regular check or a fan write without an answer
+(`NoAnswerLocksAlsoWhileAChangeIsOpen`), and one fan in Auto or other speeds in the session's own mode
+(`OneFanInAutoInTheSessionsOwnModeLocks`, `OtherSpeedsInAFanWriteInTheSessionsOwnModeLock`). A change that
+is taken back before the next check leaves nothing that shows it, so heat from it locks. A Stop, a Fixed
+and a Firmware never ask this rule.
+
+If the laptop does not confirm that it has the fans, the state is `Faulted`, without a lock. Each new Stop
+tries again, and BladeControl does not try by itself. The status says `OutsideChange` as the reason, in
+`DynamicEnding` or for Fixed.
+
+All this was tested with a simulated laptop, not on a warm one.
 
 ---
 

@@ -391,10 +391,14 @@ public sealed class FanControlApplyResult
 
 public sealed class FanControlStateException : Exception
 {
-    internal FanControlStateException(string message)
+    internal FanControlStateException(string message, RazerPerformanceReading observed)
         : base(message)
     {
+        Observed = observed;
     }
+
+    /// <summary>What was read and refused. Nothing was written after it.</summary>
+    internal RazerPerformanceReading Observed { get; }
 }
 
 public sealed class FanControlSelfTestPreconditionException : Exception

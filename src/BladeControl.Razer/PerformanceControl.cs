@@ -536,7 +536,8 @@ public sealed partial class RazerClient
         if (!state.ZonesAgree)
         {
             throw new PerformanceStateException(
-                "Current performance or fan mode differs between zones. No SET command was sent.");
+                "Current performance or fan mode differs between zones. No SET command was sent.",
+                RazerPerformanceReading.Of(state));
         }
 
         // Fan mode is deliberately not checked. Performance Control refused to act at all

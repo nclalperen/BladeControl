@@ -81,6 +81,12 @@ public sealed record ThermalFanTargetResult(
     /// </summary>
     /// <remarks><see cref="OwnershipAfterWrite"/> is then what was read instead of a write.</remarks>
     public bool FansWereInAuto { get; init; }
+
+    /// <summary>
+    /// The modes that were read before and after a write that failed, whatever made it fail. Empty
+    /// when it worked, or when the laptop did not answer.
+    /// </summary>
+    public IReadOnlyList<RazerPerformanceReading> ModesAroundTheFailure { get; init; } = [];
 }
 
 public sealed partial class RazerClient
@@ -205,7 +211,8 @@ public sealed partial class RazerClient
             throw new FanControlStateException(
                 "A fan target requires verified Manual fan mode in both zones, " +
                 $"in a known performance mode; firmware reported {before.Describe()}. " +
-                "No SET was sent.");
+                "No SET was sent.",
+                RazerPerformanceReading.Of(before));
         }
 
         RazerPerformanceMode? recoveryMode = keepMode ? before.Zone1PerformanceMode : null;
@@ -255,7 +262,10 @@ public sealed partial class RazerClient
                 exchanges,
                 recoveryMode,
                 "Fan ownership was lost during the target write; firmware reported " +
-                $"{after.Describe()}.");
+                $"{after.Describe()}.") with
+            {
+                ModesAroundTheFailure = Modes(before, after)
+            };
         }
 
         // The mode is now the user's rather than a constant, so it has to be compared rather
@@ -269,7 +279,10 @@ public sealed partial class RazerClient
                 exchanges,
                 recoveryMode,
                 "The performance mode changed during the target write; firmware reported " +
-                $"{before.Describe()} before and {after.Describe()} after.");
+                $"{before.Describe()} before and {after.Describe()} after.") with
+            {
+                ModesAroundTheFailure = Modes(before, after)
+            };
         }
 
         if (fanState.Zone1FirmwareReportedRpm != fan1.Value ||
@@ -280,7 +293,10 @@ public sealed partial class RazerClient
                 recoveryMode,
                 $"Exact thermal target validation failed: expected {fan1.Value}/{fan2.Value}, " +
                 $"received {fanState.Zone1FirmwareReportedRpm}/" +
-                $"{fanState.Zone2FirmwareReportedRpm}.");
+                $"{fanState.Zone2FirmwareReportedRpm}.") with
+            {
+                ModesAroundTheFailure = Modes(before, after)
+            };
         }
 
         return new ThermalFanTargetResult(
@@ -295,6 +311,11 @@ public sealed partial class RazerClient
             null,
             exchanges);
     }
+
+    private static RazerPerformanceReading[] Modes(
+        RazerOwnershipObservation before,
+        RazerOwnershipObservation after) =>
+        [RazerPerformanceReading.Of(before), RazerPerformanceReading.Of(after)];
 
     /// <summary>
     /// Hands the fans back to firmware after a failed target write.

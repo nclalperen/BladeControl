@@ -460,7 +460,7 @@ public abstract class PerformanceChangeRefusalCases
     }
 
     [TestMethod]
-    public async Task AHotCpuInTheLookAfterAChangeFromOutsideStillEndsDynamic()
+    public async Task AHotCpuInTheLookAfterAChangeFromOutsideEndsDynamicWithoutALock()
     {
         await using Rig rig = Rig.Running(Kind, OnBalanced);
         rig.Cpu = 91;
@@ -468,7 +468,8 @@ public abstract class PerformanceChangeRefusalCases
         rig.ChangeOutside(RazerPerformanceMode.Silent);
         await rig.RunFor(5);
 
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
+        Assert.AreEqual(RuntimeState.Stopped, rig.State);
+        Assert.AreEqual("OutsideChange", Kind.EndedBecause(rig.Runtime));
     }
 
     /// <summary>
@@ -685,7 +686,7 @@ public abstract class PerformanceChangeRefusalCases
         Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
     }
 
-    /// <summary>Changes from outside are another piece, and stay as they are.</summary>
+    /// <summary>It ends the session, unlike after a change made here, but locks nothing.</summary>
     [DataTestMethod]
     [DataRow(2, DisplayName = "in the look at the change")]
     [DataRow(3, DisplayName = "in the look that confirms it")]
@@ -698,7 +699,8 @@ public abstract class PerformanceChangeRefusalCases
         await rig.RunFor(10);
 
         Assert.AreEqual(look, rig.Telemetry.QualificationReads);
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
+        Assert.AreEqual(RuntimeState.Stopped, rig.State);
+        Assert.AreEqual("OutsideChange", Kind.EndedBecause(rig.Runtime));
     }
 
     // --- The start -------------------------------------------------------------------------------

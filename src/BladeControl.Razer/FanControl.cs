@@ -739,7 +739,8 @@ public sealed partial class RazerClient
             }
 
             throw new FanControlStateException(
-                "Current performance or fan mode differs between zones. No SET command was sent.");
+                "Current performance or fan mode differs between zones. No SET command was sent.",
+                RazerPerformanceReading.Of(state));
         }
 
         RazerPerformanceMode performance = state.Zone1Mode.PerformanceMode;
@@ -758,14 +759,16 @@ public sealed partial class RazerClient
         {
             throw new FanControlStateException(
                 $"Current performance mode {performance} is not one Fan Control models, so it " +
-                "cannot be preserved. No SET command was sent.");
+                "cannot be preserved. No SET command was sent.",
+                RazerPerformanceReading.Of(state));
         }
 
         if (fanMode != RazerFanMode.Auto && fanMode != RazerFanMode.Manual)
         {
             throw new FanControlStateException(
                 $"Current combination {performance} + {fanMode} is not safe for " +
-                "Fan Control V1. No SET command was sent.");
+                "Fan Control V1. No SET command was sent.",
+                RazerPerformanceReading.Of(state));
         }
     }
 

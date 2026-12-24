@@ -270,10 +270,40 @@ public sealed class PerformanceCapabilityException : Exception
 
 public sealed class PerformanceStateException : Exception
 {
-    internal PerformanceStateException(string message)
+    internal PerformanceStateException(string message, RazerPerformanceReading? observed = null)
         : base(message)
     {
+        Observed = observed;
     }
+
+    /// <summary>The state that was refused, when it was read before the first write.</summary>
+    public RazerPerformanceReading? Observed { get; }
+}
+
+/// <summary>
+/// The performance modes that one read found, with the levels when it asked for them.
+/// </summary>
+public sealed record RazerPerformanceReading(
+    RazerPerformanceMode Zone1Mode,
+    RazerPerformanceMode Zone2Mode,
+    RazerCpuPerformanceLevel? CpuLevel = null,
+    RazerGpuPerformanceLevel? GpuLevel = null)
+{
+    internal static RazerPerformanceReading Of(PerformanceState state) => new(
+        state.Zone1Mode.PerformanceMode,
+        state.Zone2Mode.PerformanceMode,
+        state.CpuPerformanceLevel,
+        state.GpuPerformanceLevel);
+
+    internal static RazerPerformanceReading Of(FanControlState state) => new(
+        state.Zone1Mode.PerformanceMode,
+        state.Zone2Mode.PerformanceMode,
+        state.CpuPerformanceLevel,
+        state.GpuPerformanceLevel);
+
+    internal static RazerPerformanceReading Of(RazerOwnershipObservation observation) => new(
+        observation.Zone1PerformanceMode,
+        observation.Zone2PerformanceMode);
 }
 
 public sealed record PerformanceSelfTestStageResult(

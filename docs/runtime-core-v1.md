@@ -18,9 +18,10 @@ or a Firmware that the pause cut. There is still never more than one such task. 
 ends it first or is refused, and the end of the service ends it. The rules are in
 [safety-model.md](safety-model.md).
 
-`RuntimeStatus` and its IPC form carry `DynamicEnding`, with `EndedAt` and `EndedBecause`, when a pause
-or a change of the computer's clock ended a running Dynamic without a lock. The only word so far is
-`Pause`, and it stands for both. It is null when the user or anything else ended Dynamic, and again
+`RuntimeStatus` and its IPC form carry `DynamicEnding`, with `EndedAt` and `EndedBecause`, when a pause,
+a change of the computer's clock or a change of the mode or a level outside BladeControl ended a running
+Dynamic without a lock. The words are `Pause`, which stands for the first two, and `OutsideChange`. Fixed
+uses the same words, and also `Heat`. It is null when the user or anything else ended Dynamic, and again
 after the next Dynamic or Firmware that worked and after any Fixed that got as far as writing.
 
 The runtime publishes typed, bounded events and observes every exchange at the single

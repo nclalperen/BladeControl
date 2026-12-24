@@ -118,9 +118,17 @@ public abstract class FailedHandoverCases
         rig.MakeZonesDiffer(inFanMode);
         await rig.RunFor(2);
 
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
         rig.AssertMachineIs(RazerPerformanceMode.Balanced, RazerFanMode.Auto);
         Assert.AreEqual("1:Balanced 2:Balanced", rig.AutoWrites);
+        if (!inFanMode)
+        {
+            // Another mode in one half is a change from outside, and that locks nothing.
+            Assert.AreEqual(RuntimeState.Stopped, rig.Runtime.State);
+            Assert.IsNull(rig.Runtime.GetStatus().EmergencyStatus);
+            return;
+        }
+
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
         rig.AssertLocked();
     }
 
@@ -157,11 +165,12 @@ public abstract class FailedHandoverCases
     }
 
     /// <summary>
-    /// The restore reads, and then neither its write nor any later read works, so it has no
-    /// state of its own to report. The Auto read before it still stands.
+    /// The restore reads, and then neither its write nor any later read works. After a change from
+    /// outside the last answer decides, so the handover does not count as confirmed any more. That
+    /// is a fault, and still no lock.
     /// </summary>
     [TestMethod]
-    public async Task ARestoreThatFailsHalfwayDoesNotUndoAConfirmedHandover()
+    public async Task ARestoreThatFailsHalfwayAfterAChangeFromOutsideIsAFaultWithoutALock()
     {
         await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Silent, Silent);
         await rig.RunFor(4);
@@ -170,9 +179,10 @@ public abstract class FailedHandoverCases
         await rig.RunFor(2);
 
         Assert.AreNotEqual(0, rig.Transport.FailCallNumbers.Count, "The restore was reached.");
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
         rig.AssertMachineIs(RazerPerformanceMode.Balanced, RazerFanMode.Auto);
-        rig.AssertLocked();
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual(RuntimeState.Faulted, status.State, status.LastFailureReason);
+        Assert.IsNull(status.EmergencyStatus);
     }
 
     // --- A new stop after an emergency ---------------------------------------------------------
