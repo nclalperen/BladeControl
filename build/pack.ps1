@@ -183,11 +183,14 @@ if (-not $SkipInstaller) {
 # these the only integrity check available; see docs/code-signing.md.
 Write-Step 'Computing SHA256 hashes'
 $hashFile = Join-Path $artifacts 'SHA256SUMS.txt'
-Get-ChildItem -File $artifacts | Where-Object { $_.Extension -in '.msi', '.zip' } |
+$hashLines = Get-ChildItem -File $artifacts | Where-Object { $_.Extension -in '.msi', '.zip' } |
     Sort-Object Name | ForEach-Object {
         $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
-        "$hash  $($_.Name)"
-    } | Set-Content -LiteralPath $hashFile -Encoding ascii
+        "$hash  $($_.Name)`n"
+    }
+# Unix line ends: 'sha256sum -c' takes a carriage return as part of the file name and then
+# finds no file. Set-Content alone would end the lines the Windows way.
+Set-Content -LiteralPath $hashFile -Value ($hashLines -join '') -Encoding ascii -NoNewline
 Get-Content -LiteralPath $hashFile | ForEach-Object { Write-Host "  $_" }
 
 Write-Step 'Done'
