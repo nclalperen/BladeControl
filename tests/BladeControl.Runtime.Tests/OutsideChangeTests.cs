@@ -381,6 +381,50 @@ public abstract class OutsideChangeCases
         await rig.AssertEndedWithoutLock("GPU core temperature");
     }
 
+    /// <summary>
+    /// The press reads two halves that differ, so it is refused before its first write. The next
+    /// check finds the change complete.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true, DisplayName = "the look is hot")]
+    [DataRow(false, DisplayName = "the lower limits are crossed")]
+    public async Task AChangeThatAPressFallsIntoDoesNotLock(bool byALook)
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2, Balanced);
+        rig.Transport.Zone1Mode = Silent;
+        int writes = rig.Transport.WriteCount;
+        Assert.ThrowsException<PerformanceStateException>(
+            () => rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Silent));
+        Assert.AreEqual(writes, rig.Transport.WriteCount);
+        rig.ChangeOutside(Silent);
+        if (byALook)
+        {
+            rig.Looks[2] = (91, 45);
+        }
+        else
+        {
+            rig.Gpu = 78;
+        }
+
+        await rig.RunFor(2);
+
+        await rig.AssertEndedWithoutLock();
+    }
+
+    /// <summary>After a sleep the CPU stands where an emergency begins to count, once.</summary>
+    [TestMethod]
+    public async Task ALookAtNinetySixAfterASleepAndAChangeDoesNotLock()
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2, Balanced);
+        rig.Clock.Pause(TimeSpan.FromMinutes(2));
+        rig.ChangeOutside(Silent);
+        rig.Looks[2] = (96, 45);
+
+        await rig.RunFor(4);
+
+        await rig.AssertEndedWithoutLock("does not qualify");
+    }
+
     // --- What still locks ----------------------------------------------------------------------
 
     [DataTestMethod]
