@@ -176,6 +176,8 @@ internal sealed record Scenario(
         // Heat speeds both fans up, and can end Fixed. The longest of these lines at every size.
         new("fixed-raised", SetFixed, (fake, _) => fake.RaiseFixed(), ["Fans"])
         {
+            // As it cools down again. From 90 °C on the sentence about the mode takes the graph's place.
+            Temperatures = (88.0, 71.0),
             AlsoScaled = true,
             HasGraph = true
         },

@@ -352,6 +352,12 @@ internal static partial class LayoutCheck
             Found.Add($"{place}: the last two minutes are cut off");
         }
 
+        Rect[] words = [.. WordsOf(graph is null ? null : VisualTreeHelper.GetDrawing(graph))];
+        if (words.Where((word, index) => words.Skip(index + 1).Any(word.IntersectsWith)).Any())
+        {
+            Found.Add($"{place}: two numbers of the last two minutes touch");
+        }
+
         Console.WriteLine($"graph   {place}: " +
             (graph is null ? "none" : $"{graph.ActualHeight:0.#} high"));
     }
@@ -373,6 +379,13 @@ internal static partial class LayoutCheck
                 .Where(drawing => drawing.Geometry is StreamGeometry) ?? [])
             .Select(drawing => drawing.Geometry.ToString()));
     }
+
+    private static IEnumerable<Rect> WordsOf(Drawing? drawing) => drawing switch
+    {
+        DrawingGroup group => group.Children.SelectMany(WordsOf),
+        GlyphRunDrawing words => [words.Bounds],
+        _ => []
+    };
 
     private static IEnumerable<Brush> BrushesOf(Drawing? drawing) => drawing switch
     {

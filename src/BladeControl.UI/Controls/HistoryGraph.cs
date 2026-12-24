@@ -18,6 +18,9 @@ public sealed class HistoryGraph : FrameworkElement
     private const double Edge = 6;
     private const double GridStep = 20;
 
+    /// <summary>Lines closer than this get only every second number, so that none touches the next.</summary>
+    private const double LeastBetweenNumbers = 12;
+
     /// <summary>As in the charts of the full window: no line across a pause as long as this.</summary>
     private static readonly TimeSpan Pause = TimeSpan.FromSeconds(3);
 
@@ -90,10 +93,18 @@ public sealed class HistoryGraph : FrameworkElement
         (double lowest, double highest) = RangeOf(chart);
         var grid = new Pen(TryFindResource("BorderBrush") as Brush ?? Brushes.Transparent, 1);
         grid.Freeze();
+        bool isTight = plot.Height * GridStep / (highest - lowest) < LeastBetweenNumbers;
+        bool hasNumber = false;
         for (double value = lowest; value <= highest; value += GridStep)
         {
             double y = Math.Round(LevelOf(value)) + 0.5;
             drawingContext.DrawLine(grid, new Point(plot.Left, y), new Point(plot.Right, y));
+            hasNumber = !isTight || !hasNumber;
+            if (!hasNumber)
+            {
+                continue;
+            }
+
             FormattedText label = SmallText.Create(
                 this,
                 value.ToString("0", CultureInfo.CurrentCulture));
