@@ -103,6 +103,9 @@ public sealed class ThermalRuntimeController
     /// </summary>
     private bool _confirmationTakenBack;
 
+    /// <summary>True when taking the fans failed, and its answer says that nothing was written.</summary>
+    private bool _entryWroteNothing;
+
     /// <param name="startingGpuLimits">
     /// The GPU limits a session begins with in a performance mode. A start is refused at or above
     /// the first of them. Null leaves that check out.
@@ -302,6 +305,16 @@ public sealed class ThermalRuntimeController
     /// and every change.
     /// </remarks>
     public bool LaptopHasTheFans => FinalState?.IsAuto == true && !_confirmationTakenBack;
+
+    /// <summary>
+    /// Whether it is certain that <see cref="Start"/> has written nothing so far: it did not get as
+    /// far as taking the fans, or the answer to that says that no write was attempted.
+    /// </summary>
+    /// <remarks>
+    /// An exception while the fans are being taken says nothing about that, so this is false then.
+    /// </remarks>
+    public bool StartWroteNothing =>
+        State == ThermalControllerStateKind.Created || _entryWroteNothing;
 
     public IReadOnlyList<ThermalDecision> Decisions => _decisions.ToArray();
 
@@ -519,6 +532,8 @@ public sealed class ThermalRuntimeController
                 : ThermalControllerStateKind.Stopped;
             _autoAttempted = entry.AutoRecoveryAttempted;
             HandoverUnconfirmed = entry.AnyWriteAttempted && entry.FinalState?.IsAuto != true;
+            // The recovery counts for itself: it also writes when the plan had nothing to write.
+            _entryWroteNothing = !entry.AnyWriteAttempted && !entry.AutoRecoveryAttempted;
             Found(ThermalTroubleKind.LaptopAnswer, entry.Message, entry.FinalState);
             throw new InvalidOperationException(
                 $"Manual baseline entry failed: {entry.Message}");

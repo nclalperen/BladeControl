@@ -52,8 +52,12 @@ that makes everything below merely the *first* line of defence rather than the o
 
 This part is about Dynamic; *Starting Fixed* at its end is about Fixed. A session may only begin if
 every one of these holds. If one does not, the start is refused with **zero** writes to the hardware.
-The runtime normally stays `Stopped`. It may end `Faulted` if the laptop cannot be read during the
-start.
+The runtime stays `Stopped`, and the next start may work. That also holds when the laptop does not
+answer before the first write. A start that fails from the first write on ends `Faulted`, even if the
+laptop has its fans back. Only a pause can excuse it: see *A pause of the laptop does not lock*.
+(`AnUnansweredReadBeforeTheFirstWriteOnlyRefusesTheStart`,
+`ALastLookThatFindsTheZonesDifferentOnlyRefusesTheStart`,
+`AStartThatFailsFromTheFirstWriteOnIsAFault`, `AStartThatOnlyWroteTheHandoverIsAFault`)
 
 | Prerequisite | Why |
 |---|---|

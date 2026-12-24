@@ -698,6 +698,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                 _emergencyStatus = null;
             }
 
+            ThermalRuntimeController? starting = null;
             try
             {
                 // The GPU ladder is built from limits the device reported at qualification.
@@ -706,7 +707,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                 //
                 // Before the start takes its own reading, which is the first of this session.
                 ForgetLastSession(qualification.GpuThermalLimits);
-                _controller = new ThermalRuntimeController(
+                starting = new ThermalRuntimeController(
                     _telemetryAdapter,
                     _hardware,
                     _profile,
@@ -718,6 +719,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                     startingGpuLimits: mode =>
                         StartingGpuLimits(mode, qualification.GpuThermalLimits!),
                     troubleFound: OnTroubleFound);
+                _controller = starting;
                 _controller.Start();
 
                 // The performance mode the session qualified and took ownership in. The GPU
@@ -774,6 +776,19 @@ public sealed class BladeRuntime : IAsyncDisposable
                 }
 
                 throw;
+            }
+            catch (Exception exception) when (starting is { StartWroteNothing: true })
+            {
+                // Also only a prerequisite: the laptop did not answer before the first write, so
+                // nothing was changed, and the next start may work. After a pause the case above
+                // comes first, because its words say more.
+                PublishCapturedRestorationState(accepted: false);
+                LetEveryStopTryAgainUnless(laptopHasTheFans: true);
+                string refusal = exception.Message.Contains("No SET ", StringComparison.Ordinal)
+                    ? exception.Message
+                    : $"{exception.Message.TrimEnd('.')}. No SET was sent.";
+                RejectStart($"Thermal session start rejected: {refusal}");
+                throw new ThermalPreflightException(refusal);
             }
             catch (Exception exception)
             {
