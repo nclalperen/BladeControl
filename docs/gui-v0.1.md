@@ -102,6 +102,9 @@ The GUI applies these preconditions before sending a request:
 | Reconnect | Read-only; available while Offline |
 | Exit UI | No runtime command is sent |
 
+A Fixed that Runtime Core watches has the state `Stopped` too, with the profile `Fan/Fixed` and
+`FixedProtection.IsWatching`. `Running` is only Dynamic.
+
 Runtime Core rejects fan-profile applies unless its state is `Stopped`, and performance applies
 unless it is `Stopped` or `Running`. The UI offers each in the same states, so the mode and the
 levels can be changed while Dynamic runs, and the fans only once it is stopped.
@@ -155,17 +158,30 @@ visible rather than being hidden.
   is not too old; otherwise it says that this is not known. While Dynamic runs it has a Stop
   button. An emergency, a fault, or a lost service fills it with color, with Stop Dynamic,
   Stop Fixed or Reconnect. A screen reader and the Windows notification use the same words.
-- **Fixed ignores temperature.** While Fixed is chosen, the panel says
-  that it does not watch temperature and that the laptop's own slowdown and shutdown protection
-  still works. While it is in force, or may be, the first line says so.
+- **Fixed keeps one speed until the laptop gets too hot.** Runtime Core checks the temperatures
+  while a Fixed holds the fans, speeds both up when it gets too hot, and goes back to the chosen speeds
+  once it is cooler. The panel says so while Fixed is chosen, and the first line while it is on. While
+  heat holds the fans up, the first line, the header and the fan tile are yellow and name the higher
+  speed; the sliders and the flat line keep the chosen ones. At 5000 RPM on both fans nothing can speed
+  up, and the first line says that the laptop takes over if it gets hotter.
+- **When Fixed ended by itself, the first line says when and why,** and what to do, until the next
+  Dynamic, Fixed or Firmware that worked: too hot again and again, an interruption such as a sleep, or a
+  change of the mode outside BladeControl on a warm laptop. It does so only once the fans were read in
+  Auto. For any other reason it points to the event list.
+- **A protection that nobody confirms is not promised.** When the service falls silent or is lost while
+  a Fixed was on, the first line says that it is not known if anything watches the temperature. In a
+  fault, and after a change of the fans that failed, nobody watches, and it says that. It says nothing
+  about Fixed in a fault in which BladeControl had found the fans in Auto. A service from before Fixed was
+  watched sends no `FixedProtection`: with it both windows warn, as they always did, that Fixed does not
+  watch temperature.
 - **In an emergency, a fault or with the service lost, "What to do" stands beside the first line** of
   the full window, in the same color and height, with the steps to take. It names Stop only
   after a fault in which the service would try the handover again. It does not scroll away.
-- **In a fault the button names what failed.** It is called "Stop Fixed" when a Fixed may still be on,
-  or when the service has run no Dynamic since it started, and "Stop Dynamic" otherwise. Every text that
+- **In a fault the button names what failed.** It is called "Stop Fixed" when a Fixed was on last, and
+  "Stop Dynamic" otherwise. An app that did not see what was on goes by the service: Fixed, when it has
+  run no Dynamic since it started, or when a Fixed ended after the last Dynamic began. Every text that
   names the button uses the same name. The action is the same: the service tries the handover again. An
-  emergency keeps "Stop Dynamic". An app that is started during a fault after Fixed cannot tell
-  what failed if Dynamic ran earlier, and says "Stop Dynamic" then.
+  emergency keeps "Stop Dynamic".
 - **After an emergency, the only advice is to restart Windows.** The runtime refuses fan and
   performance changes until then, also after a new start of its service. The message says "Too hot"
   only when the runtime reported heat; lost readings and other safety stops are named as such. When
@@ -187,7 +203,10 @@ visible rather than being hidden.
   app's own words, the same in both windows and for a screen reader.
 - **Stop does not claim to have stopped what was over.** After an emergency it says "Dynamic had
   already ended. Nothing was changed.", and when the laptop takes the fans after a fault it says that.
-  Such news is neither a success nor an error, and goes away like a success.
+  Such news is neither a success nor an error, and goes away like a success. In a fault in which
+  BladeControl had found the fans in Auto there is nothing to stop: it says "Nothing was changed." and why.
+- **A new speed for a Fixed that heat holds up counts later.** The message says "Fixed was applied. The
+  new speed counts as soon as the laptop is cooler.", and is no success either.
 - **A failed command says what did not happen, what the laptop is on, and the runtime's reason word
   for word.** It is red, and stays above the sheet. The cooling choice returns to what the runtime reports. The
   small panel leaves the reason out; its "Why?" opens the full window, which has it.
@@ -294,9 +313,10 @@ whether they are in use. While Dynamic runs the lines are thick, two rows say fr
 run at full speed and where the laptop takes over, and a dot marks what is asked for now. The speed,
 the dot and the sentence come from the service's latest `ThermalDecision` event; without one that is
 less than three seconds old there is no dot. In every other state the lines are thin and the rows are
-gone. With Fixed in use a flat line shows the speed that ignores the temperature, or two lines when the
-fans have two speeds. The sentence above it, the fan target in the panel, the chart of the fan target and
-Diagnostics then name both.
+gone. With Fixed in use a flat line shows the chosen speed, which holds until the laptop gets too hot, or
+two lines when the fans have two speeds. The sentence above it, the fan target in the panel, the chart of
+the fan target and Diagnostics then name both. While heat holds the fans up, the panel names that one
+speed; the line stays at the chosen one.
 
 **Curve points** opens the table, also after an emergency and without the service. The editor in it
 loads Runtime Core's immutable `default` CPU/GPU document as soon as the service answers, whatever
@@ -374,8 +394,8 @@ replaced by a mark such as `[computer]`. Everything else stays as it is, and so 
 the top. There is no hardware-write console. A number and its unit
 stay on one line there; the copy has ordinary spaces.
 
-The service's watchdog looks when the service starts and every five seconds while Dynamic runs, and at no
-other time. While Dynamic runs it has to see both fans in Manual, so "Known Auto: No" is no bad news then.
+The service's watchdog looks when the service starts and every five seconds while Dynamic runs or a Fixed
+is watched, and at no other time. While Dynamic runs it has to see both fans in Manual, so "Known Auto: No" is no bad news then.
 Later, "Last watchdog known Auto: No" says that it did not confirm both fans in Auto when it last looked.
 What it saw before the session, or before the service fell silent, is called "Last watchdog fan mode" and
 says when that was.
@@ -407,7 +427,8 @@ it is DPI- and multi-monitor-aware. It is hidden from the taskbar, Escape hides 
 header is drag-movable.
 
 Under the name, as at the top right of the full window, stands who controls the fans: "Firmware · the
-laptop decides", "Fixed · 3,500 RPM" (or both speeds), "Fixed may still be on", "Reading who controls the
+laptop decides", "Fixed · 3,500 RPM" (or both speeds), "Fixed · raised to 5,000 RPM" while heat holds the
+fans up, "Fixed may still be on", "Reading who controls the
 fans", or "Not known who controls the fans". The last is also said
 whenever the service does not answer. While Dynamic runs, starts or stops, and after an emergency or a
 fault, the panel names the state in a few words and the full window by its name.
@@ -430,7 +451,7 @@ lines. A message takes the graph's place only if there is no room for both.
 
 Only one part is open at a time: the Custom levels, the Fixed speed, or Dynamic. The one asked for
 last opens, and the other becomes one line with a button that opens it. The newest result, the
-warning about a Fixed that is only chosen, and the button that applies the open part have their own
+words about a Fixed that is only chosen, and the button that applies the open part have their own
 place below the part that scrolls, so nothing can cover them.
 
 Performance offers Balanced, Silent, and Custom. Balanced and Silent apply immediately
