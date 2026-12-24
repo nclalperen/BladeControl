@@ -139,9 +139,9 @@ A GPU with no validated signature, or one whose derived limits no longer reprodu
 Limits are discovered afresh at **every** qualification, because the anchor follows the
 performance mode. A discovery that fails finds no limits and cannot start a session: earlier numbers
 may describe a mode the machine has already left. A running session goes on without a successful
-discovery at most twice in a row. *The graded response* below says when, and which limits count until
-the next one. The watchdog's question for the limits in Custom is not such a discovery: see *The
-watchdog*.
+discovery twice in a row, and after that only as long as the first of them is less than five seconds
+old. *The graded response* below says when, and which limits count until the next one. The watchdog's
+question for the limits in Custom is not such a discovery: see *The watchdog*.
 
 One discovery reads the driver up to three times, with a short pause (0.15 seconds) after a try that
 failed, because the temperature can change between the two readings the limits are derived from. Each
@@ -229,9 +229,13 @@ during a session changes the row:
   force stay as they are. A second time ends the session, unless limits were found in between. After
   a change from outside, the first time already does.
 - Both kinds count together: the third discovery in a row without limits ends the session, whatever
-  the reasons were. Limits that are found start the count anew. Limits that are missing for a part
-  without a validated signature, or, with a good GPU temperature, together with a missing CPU
-  temperature, end it at once.
+  the reasons were, if the first began at least five seconds before. Several quick changes can ask
+  more often than that during one slip, and then the session goes on until the next discovery
+  (`ThreeQuickChangesDuringOneSlipDoNotEndTheSession`,
+  `TheThirdSlipEndsTheSessionOnlyFiveSecondsAfterTheFirst`,
+  `AfterThreeSlipsOnQuickChangesTheNextRegularOneEndsTheSession`). Limits that are found start the
+  count anew. Limits that are missing for a part without a validated signature, or, with a good GPU
+  temperature, together with a missing CPU temperature, end it at once.
 - If another program changes the GPU level inside Custom, the mode stays the same, and only the driver
   shows the change: it names other limits. The watchdog asks it for them. The first time it names
   others, *keep control* moves at once if the new one is lower, so both fans are at full before the

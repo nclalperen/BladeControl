@@ -295,11 +295,15 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </summary>
     private bool _lastChangeCameFromOutside;
 
-    /// <summary>How many looks in a row without GPU limits a session puts up with.</summary>
+    /// <summary>
+    /// How many looks in a row without GPU limits a session puts up with. Further ones only while
+    /// the first of them is less than <see cref="GpuLimitConfirmationInterval"/> ago.
+    /// </summary>
     private const int LooksWithoutLimitsAllowed = 2;
 
     /// <summary>
-    /// How many looks in a row have found no GPU limits. See <see cref="JudgeLook"/>.
+    /// How many looks in a row have found no GPU limits, but no more than
+    /// <see cref="LooksWithoutLimitsAllowed"/>. See <see cref="JudgeLook"/>.
     /// </summary>
     private int _looksWithoutLimits;
 
@@ -2793,8 +2797,12 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// loop puts up with a single missing reading as well. This is forgiven once in a row, and not
     /// after a change that something else made: a second one leaves nothing to go by.</para>
     /// <para>The third look in a row without limits ends the session, whichever of the two each of
-    /// them was. Only limits that are found start the count anew. A part without known limits, a
-    /// CPU temperature that is missing with a slip and an unsafe driver end it at once.</para>
+    /// them was, if the first of them began at least <see cref="GpuLimitConfirmationInterval"/>
+    /// before. With regular looks that is always so. Several quick changes can ask more often than
+    /// that during one slip, and such a look is forgiven like the second one. The count then stays,
+    /// so the next look is judged in the same way. Only limits that are found start the count anew.
+    /// A part without known limits, a CPU temperature that is missing with a slip and an unsafe
+    /// driver end it at once.</para>
     /// </remarks>
     private LimitsLook JudgeLook(ThermalOwnershipQualification look, bool heatCounts)
     {
@@ -2816,7 +2824,9 @@ public sealed class BladeRuntime : IAsyncDisposable
                 HasSoundTemperatures(look) &&
                 (!heatCounts ||
                  (look.CpuPackageTemperatureHealthy && look.GpuTemperatureHealthy));
-        if (!forgiven || !OnlyReadingsFail(look) || _looksWithoutLimits == LooksWithoutLimitsAllowed)
+        bool tooMany = _looksWithoutLimits == LooksWithoutLimitsAllowed &&
+            _workBegan - _looksFailSince >= GpuLimitConfirmationInterval;
+        if (!forgiven || !OnlyReadingsFail(look) || tooMany)
         {
             return LimitsLook.Ends;
         }
@@ -2826,7 +2836,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             _looksFailSince = _workBegan;
         }
 
-        _looksWithoutLimits++;
+        _looksWithoutLimits = Math.Min(_looksWithoutLimits + 1, LooksWithoutLimitsAllowed);
         _aLookMissedTheGpuTemperature |= missing;
         return missing ? LimitsLook.MissedTheGpuTemperature : LimitsLook.Slipped;
     }
