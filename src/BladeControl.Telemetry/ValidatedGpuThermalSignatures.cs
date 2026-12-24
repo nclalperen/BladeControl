@@ -160,7 +160,23 @@ public static class ValidatedGpuThermalSignatures
     /// For holding a session to while it is not yet known which mode's limits are in force. Not
     /// a fallback: a device that reports no limits of its own still does not qualify.
     /// </remarks>
-    public static GpuThermalLimits? StrictestFor(string? deviceName)
+    public static GpuThermalLimits? StrictestFor(string? deviceName) =>
+        LimitsFor(deviceName, anchors => anchors.Min());
+
+    /// <summary>
+    /// The highest limits a part has been observed to run under in any performance mode, or null
+    /// for a part with no validated signature.
+    /// </summary>
+    /// <remarks>
+    /// Only to compare what the driver names with, never to be put in force by itself: they are
+    /// too high for every mode but the ones that have them.
+    /// </remarks>
+    public static GpuThermalLimits? HighestFor(string? deviceName) =>
+        LimitsFor(deviceName, anchors => anchors.Max());
+
+    private static GpuThermalLimits? LimitsFor(
+        string? deviceName,
+        Func<IReadOnlyList<double>, double> chooseAnchor)
     {
         ValidatedGpuThermalSignature? signature = All.FirstOrDefault(
             entry => entry.DeviceName.Equals(deviceName, StringComparison.Ordinal));
@@ -173,7 +189,7 @@ public static class ValidatedGpuThermalSignatures
         // derivation and the same match as a live reading.
         _ = GpuThermalLimits.TryFromValidatedSignature(
             signature.DeviceName,
-            currentTemperatureCelsius: signature.ValidatedAnchorsCelsius.Min(),
+            currentTemperatureCelsius: chooseAnchor(signature.ValidatedAnchorsCelsius),
             liveMarginCelsius: 0,
             signature.MaxOperatingSpecification,
             signature.SlowdownSpecification,
@@ -183,9 +199,6 @@ public static class ValidatedGpuThermalSignatures
             out _);
         return limits;
     }
-
-    /// <summary>Not worked out yet: always null.</summary>
-    public static GpuThermalLimits? HighestFor(string? deviceName) => null;
 
     /// <summary>
     /// Confirms that a derived limit set matches a signature whose T.Limit interpretation has

@@ -199,7 +199,13 @@ during a session changes the row:
   Medium or High, and read it back. Then the limits the driver reports count at once, also when they
   are higher. No other mode or level has higher limits, so what the driver may still report from
   before can be too low, but not too high. The second discovery still comes, and lower limits in it
-  count at once, in Custom in the two steps of the last point.
+  count at once, in Custom in the two steps of the last point. If that first discovery does not name
+  the high limits, the next one that names them is enough, at least five seconds later: the change
+  itself, written and read back, is the other half of the proof. If the next one names other limits,
+  two in a row have to agree, as after any other change. Until then nothing is raised
+  (`AWarmGpuGoesOnWhenTheHighLimitsAreNamedOnlyAtTheNextLook`,
+  `UntilTheHighLimitsAreNamedTheLowOnesEndTheSession`,
+  `AfterASlipOnAnyOtherChangeOneGoodAnswerRaisesNothing`).
 - If the new mode does not qualify for any reason but the two below, BladeControl tries to give the
   fans back to firmware Auto and sets the emergency latch. After a change made through BladeControl, a
   single temperature that is too high or missing in that first discovery is not enough for that: the
@@ -208,10 +214,11 @@ during a session changes the row:
   of the next regular checks, which come every five seconds. The two readings behind the limits can
   be one degree apart, and then they match no signature. Such an answer is never used. After a
   change to Silent or Custom the lowest known limits count meanwhile, also when BladeControl itself
-  set the GPU to Medium or High. After a change to Balanced the limits in force stay, because no mode
-  has higher ones. That needs the full state to have been read and to show Balanced; otherwise the
-  lowest known limits count there too. The limits in force also stay while limits are being confirmed,
-  except in Silent, where only the lowest are right.
+  set the GPU to Medium or High, there until the driver names the high ones. After a change to
+  Balanced the limits in force stay, because no mode has higher ones. That needs the full state to
+  have been read and to show Balanced; otherwise the lowest known limits count there too. The limits
+  in force also stay while limits are being confirmed, except in Silent, where only the lowest are
+  right.
 - Good temperatures means present, plausible and fresh, however hot, because the tables above already
   answer the heat. Only right after a change from outside it means what a start asks for: CPU below
   90 °C and GPU below 80 °C.

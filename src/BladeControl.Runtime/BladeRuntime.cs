@@ -238,7 +238,9 @@ public sealed class BladeRuntime : IAsyncDisposable
 
     /// <summary>
     /// What the last discovery reported, at the start of a session or after a performance
-    /// change, until a later one agrees.
+    /// change, until a later one agrees. After a change that was written here to a state with the
+    /// highest limits, those, although the driver has not named them yet: see
+    /// <see cref="AwaitTheHighestGpuLimits"/>.
     /// Null when nothing is waiting to be confirmed.
     /// </summary>
     private GpuThermalLimits? _unconfirmedGpuLimits;
@@ -2371,7 +2373,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </param>
     /// <param name="limitsCountAtOnce">
     /// Whether the limits that are reported now replace the old ones without waiting to be
-    /// confirmed. Only for a state that was written here, read back, and has the highest limits.
+    /// confirmed, and the highest ones do so the first time they are named, now or later. Only for
+    /// a state that was written here, read back, and has the highest limits.
     /// </param>
     /// <remarks>
     /// <para>This used to hand off to firmware and latch an emergency. That was wrong twice
@@ -2389,11 +2392,14 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// the driver may still report from another state is lower or the same, so the report can be
     /// too strict there but never too high, as at a start in Balanced. Such a change gives the GPU
     /// more power. Holding the low limits would end the session at 77 C, which is ordinary in the
-    /// new state. The second look still comes, and can still tighten.</para>
+    /// new state. The second look still comes, and can still tighten. If this look does not name the
+    /// highest limits, the next one that names them is enough: the change itself, written and read
+    /// back, is the other half of the proof. Asking for two would hold the low limits for about
+    /// twenty seconds, over one bad answer.</para>
     /// <para>A look that finds no limits is repeated, see <see cref="JudgeLook"/>. Nothing has been
     /// reported for the new state yet, so the limits in force may be too high for it, and the lowest
     /// known ones count. They act early, never late. That includes a level with the highest limits
-    /// that was written here: its limits count at once when they are named, and not before. Only a
+    /// that was written here: its limits count as soon as they are named, and not before. Only a
     /// slip in Balanced leaves the limits in force as they are, if the full state agrees that it is
     /// Balanced. None are higher than its own, so whatever is in force is right or too strict, and
     /// the lowest would end the session of a GPU at 78 C.</para>
@@ -2439,6 +2445,11 @@ public sealed class BladeRuntime : IAsyncDisposable
             if (found == LimitsLook.MissedTheGpuTemperature)
             {
                 TightenGpuLimits(lowest);
+                if (limitsCountAtOnce)
+                {
+                    AwaitTheHighestGpuLimits();
+                }
+
                 AddMissedGpuTemperatureEvent($"{change}. {restoration}");
                 return true;
             }
@@ -2447,6 +2458,11 @@ public sealed class BladeRuntime : IAsyncDisposable
             {
                 bool isBalanced = current == RazerPerformanceMode.Balanced && state is not null;
                 TightenGpuLimits(isBalanced ? _sessionGpuLimits! : lowest);
+                if (limitsCountAtOnce)
+                {
+                    AwaitTheHighestGpuLimits();
+                }
+
                 AddGpuLimitSlipEvent(look, $"{change}. ", $" {restoration}");
                 return true;
             }
@@ -2464,6 +2480,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         if (limitsCountAtOnce)
         {
             HoldGpuLimitsUntilConfirmed(discovered, discovered);
+            AwaitTheHighestGpuLimits();
         }
         else
         {
@@ -2484,6 +2501,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// Asks for the limits a second time, and only then lets the ladder relax to them.
     /// </summary>
     /// <remarks>
+    /// After a change that was written here to a state with the highest limits, it can be the first
+    /// time that the driver names them, and they count then: see
+    /// <see cref="AwaitTheHighestGpuLimits"/>.
     /// A discovery that finds no limits, and is not forgiven, hands off. One that finds limits
     /// while the machine is too hot to <i>start</i> a session does not, and it counts: the running
     /// ladder is already answering that heat, and it says nothing against the limits. Without two
@@ -2914,6 +2934,13 @@ public sealed class BladeRuntime : IAsyncDisposable
     private GpuThermalLimits? LowestKnownGpuLimits => ValidatedGpuThermalSignatures.StrictestFor(
         _controlTelemetry.Capabilities.SelectedGpu?.Name);
 
+    /// <summary>
+    /// The highest limits this part is known to run under in any mode, or null when nobody has
+    /// looked. Only to compare an answer of the driver with.
+    /// </summary>
+    private GpuThermalLimits? HighestKnownGpuLimits => ValidatedGpuThermalSignatures.HighestFor(
+        _controlTelemetry.Capabilities.SelectedGpu?.Name);
+
     /// <summary>These limits, or the lowest known ones at every rung where those are lower.</summary>
     private GpuThermalLimits StricterWithLowestKnown(GpuThermalLimits limits) =>
         LowestKnownGpuLimits is { } lowest
@@ -2974,6 +3001,23 @@ public sealed class BladeRuntime : IAsyncDisposable
         // What the driver named before belongs to the state that was left, and so do its levels.
         _namedGpuLimits = null;
         _levelsToBeRead = false;
+    }
+
+    /// <summary>
+    /// After a change that was written here to a state with the highest limits, but whose first
+    /// look did not name them: waits for exactly those instead of a second report of what it found.
+    /// </summary>
+    /// <remarks>
+    /// What is in force does not change. If the next look names anything else, the usual rule goes
+    /// on from there, and two reports in a row have to agree.
+    /// </remarks>
+    private void AwaitTheHighestGpuLimits()
+    {
+        if (HighestKnownGpuLimits is { } highest &&
+            _unconfirmedGpuLimits!.MaxOperatingCelsius < highest.MaxOperatingCelsius)
+        {
+            _unconfirmedGpuLimits = highest;
+        }
     }
 
     /// <summary>
