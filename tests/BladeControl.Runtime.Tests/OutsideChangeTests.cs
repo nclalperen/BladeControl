@@ -1,4 +1,3 @@
-using System.Globalization;
 using BladeControl.Razer;
 using BladeControl.Razer.Protocol;
 using BladeControl.Razer.Tests;
@@ -268,6 +267,23 @@ public abstract class OutsideChangeCases
         await rig.AssertEndedWithoutLock("Fan target operation");
     }
 
+    /// <summary>
+    /// Another program sets the mode, and then its own speeds right after the two writes. Only the
+    /// speeds make the write fail, but the modes it read show where that comes from.
+    /// </summary>
+    [TestMethod]
+    public async Task AnotherModeAndOtherSpeedsInAFanWriteDoNotLock()
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2, Balanced);
+        rig.Cpu = Kind.CpuForAFanWrite;
+        rig.ChangeOutside(Silent);
+        rig.AtCall(5, rig.SetOtherSpeeds);
+
+        await rig.RunFor(0.5);
+
+        await rig.AssertEndedWithoutLock("Exact thermal target validation failed");
+    }
+
     /// <summary>Something else has the fans then, so nothing is written, and it is no fault.</summary>
     [DataTestMethod]
     [DataRow(false, DisplayName = "found by the regular check")]
@@ -411,6 +427,28 @@ public abstract class OutsideChangeCases
         await rig.AssertEndedWithoutLock();
     }
 
+    /// <summary>
+    /// The first read of the press gets no answer, so it has written nothing, and the change that
+    /// the next check finds is still the one from outside.
+    /// </summary>
+    [TestMethod]
+    public async Task AChangeBeforeAPressWithoutAnAnswerDoesNotLock()
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2, Silent);
+        rig.ChangeOutside(Balanced);
+        int writes = rig.Transport.WriteCount;
+        rig.AtCall(1, rig.FailThisCall);
+        Assert.ThrowsException<RazerProtocolException>(
+            () => rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Balanced));
+        Assert.AreEqual(writes, rig.Transport.WriteCount);
+        await rig.RunUntilLooks(2);
+        rig.Gpu = 78;
+
+        await rig.RunFor(2);
+
+        await rig.AssertEndedWithoutLock("GPU core temperature held");
+    }
+
     /// <summary>After a sleep the CPU stands where an emergency begins to count, once.</summary>
     [TestMethod]
     public async Task ALookAtNinetySixAfterASleepAndAChangeDoesNotLock()
@@ -542,14 +580,31 @@ public abstract class OutsideChangeCases
         rig.AssertLocked(trouble == "it throws" ? "discovery failed" : "does not qualify");
     }
 
+    /// <summary>The look that should confirm the limits finds none, and an unsafe driver.</summary>
+    [TestMethod]
+    public async Task AnUnsafeDriverInTheConfirmingLookLocks()
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2, Balanced);
+        rig.ChangeOutside(Silent);
+        await rig.RunUntilLooks(2);
+        rig.Telemetry.CpuProviderProvenanceSafe = false;
+        rig.DriverNamesNoLimits = true;
+
+        await rig.RunFor(6);
+
+        Assert.AreEqual(3, rig.Telemetry.QualificationReads);
+        rig.AssertLocked("no longer available");
+    }
+
     /// <summary>
     /// The second write of the change fails, and so does the first of the undoing. That leaves two
     /// halves that differ, and they are BladeControl's own.
     /// </summary>
     [DataTestMethod]
-    [DataRow(false, DisplayName = "on its own")]
-    [DataRow(true, DisplayName = "on top of a change from outside")]
-    public async Task AChangeMadeHereThatFailsLocks(bool afterOneFromOutside)
+    [DataRow(false, false, DisplayName = "on its own")]
+    [DataRow(true, false, DisplayName = "on top of a change from outside")]
+    [DataRow(false, true, DisplayName = "and then a press without an answer")]
+    public async Task AChangeMadeHereThatFailsLocks(bool afterOneFromOutside, bool pressAgain)
     {
         await using Rig rig = await Rig.RunningFor(Kind, 2, Balanced);
         if (afterOneFromOutside)
@@ -563,6 +618,12 @@ public abstract class OutsideChangeCases
         Assert.IsFalse(rig.Runtime.ApplyPerformanceProfile(
             afterOneFromOutside ? PerformanceProfile.Balanced : PerformanceProfile.Silent).Succeeded);
         Assert.AreNotEqual(rig.Transport.Zone1Mode, rig.Transport.Zone2Mode);
+        if (pressAgain)
+        {
+            rig.AtCall(1, rig.FailThisCall);
+            Assert.ThrowsException<RazerProtocolException>(
+                () => rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Balanced));
+        }
 
         await rig.RunFor(1);
 
@@ -621,6 +682,18 @@ public abstract class OutsideChangeCases
         await rig.RunFor(1);
 
         rig.AssertLocked();
+    }
+
+    [TestMethod]
+    public async Task OtherSpeedsInAFanWriteInTheSessionsOwnModeLock()
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2, Balanced);
+        rig.Cpu = Kind.CpuForAFanWrite;
+        rig.AtCall(5, rig.SetOtherSpeeds);
+
+        await rig.RunFor(0.5);
+
+        rig.AssertLocked("Exact thermal target validation failed");
     }
 
     [DataTestMethod]
@@ -698,6 +771,46 @@ public abstract class OutsideChangeCases
         rig.AssertLocked("GPU core temperature held");
     }
 
+    /// <summary>
+    /// The CPU level moves no GPU limit, so no check ever notices it. It says nothing about a GPU
+    /// that gets warm a minute later.
+    /// </summary>
+    [TestMethod]
+    public async Task HeatLongAfterAChangeOfTheCpuLevelLocks()
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2, Custom);
+        rig.Transport.CpuLevel = RazerCpuPerformanceLevel.Medium;
+        await rig.RunFor(60);
+        Assert.AreEqual(RuntimeState.Running, rig.State, rig.Describe());
+        rig.Gpu = 77;
+
+        await rig.RunFor(2);
+
+        rig.AssertLocked("GPU core temperature held");
+    }
+
+    /// <summary>
+    /// The control loop passes over a reading without the GPU, also when its CPU is cooler, and
+    /// ends the session with the third one from 95 C. That is real heat.
+    /// </summary>
+    [TestMethod]
+    public async Task ABadReadingBetweenHotOnesDoesNotMakeThemHarmless()
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2, Balanced);
+        rig.ChangeOutside(Silent);
+        await rig.RunUntilLooks(2);
+        rig.Cpu = 96;
+        await rig.RunFor(1);
+        (rig.Cpu, rig.Gpu) = (94, null);
+        await rig.RunFor(0.5);
+        Assert.AreEqual(RuntimeState.Running, rig.State, rig.Describe());
+        (rig.Cpu, rig.Gpu) = (96, 45);
+
+        await rig.RunFor(0.5);
+
+        rig.AssertLocked("3 consecutive samples");
+    }
+
     /// <summary>A new session knows nothing about a change in the one before.</summary>
     [TestMethod]
     public async Task ANewSessionForgetsTheChange()
@@ -714,27 +827,94 @@ public abstract class OutsideChangeCases
         rig.AssertLocked("GPU core temperature held");
     }
 
+    // --- A start that a whole change falls into ------------------------------------------------
+
+    /// <summary>
+    /// The start succeeds, because both halves agree. The session begins with the state from
+    /// before its writes, so the change is one from outside.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("downwards")]
+    [DataRow("upwards")]
+    [DataRow("a level")]
+    public async Task HeatAfterAStartThatAWholeChangeFellIntoDoesNotLock(string change)
+    {
+        await using Rig rig = change switch
+        {
+            "downwards" => StartWithAChange(Balanced, laptop => laptop.ChangeOutside(Silent)),
+            "upwards" => StartWithAChange(Silent, laptop => laptop.ChangeOutside(Balanced)),
+            _ => StartWithAChange(
+                Custom,
+                laptop => laptop.Transport.GpuLevel = RazerGpuPerformanceLevel.High)
+        };
+        rig.Gpu = 78;
+
+        await rig.RunFor(10);
+
+        await rig.AssertEndedWithoutLock("GPU core temperature held");
+    }
+
+    /// <summary>What a Stop puts back follows the change once the first check has found it.</summary>
+    [DataTestMethod]
+    [DataRow(2, "Balanced", DisplayName = "before the first check")]
+    [DataRow(7, "Silent", DisplayName = "after the first check")]
+    public async Task AStopAfterAStartThatAWholeChangeFellInto(double seconds, string mode)
+    {
+        await using Rig rig = StartWithAChange(Balanced, laptop => laptop.ChangeOutside(Silent));
+        await rig.RunFor(seconds);
+        Assert.AreEqual(RuntimeState.Running, rig.State, rig.Describe());
+
+        Assert.IsTrue((await rig.Runtime.StopThermalControlAsync())!.Succeeded);
+
+        Assert.AreEqual(mode, rig.Transport.Zone1Mode.ToString());
+        Assert.AreEqual(mode, rig.Transport.Zone2Mode.ToString());
+        rig.AssertNothingSaved();
+    }
+
+    /// <summary>
+    /// A start whose first read after its writes, call 17 for Fixed and 25 for Dynamic, already
+    /// finds what something else has just changed.
+    /// </summary>
+    private Rig StartWithAChange(RazerPerformanceMode mode, Action<Rig> change)
+    {
+        Rig rig = new(Kind, mode);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.AtCall(Kind.IsFixed ? 17 : 25, () => change(rig));
+        rig.Start();
+        Assert.AreEqual(RuntimeState.Running, rig.State, rig.Describe());
+        return rig;
+    }
+
     // --- The handover --------------------------------------------------------------------------
 
     /// <summary>
-    /// The number of readings from the change on, and every try to write Auto. The commit that adds
-    /// this test adds no rule, so these are the ones from before it.
+    /// The number of readings from the change on, and every try to write Auto or a level. The rule
+    /// writes nothing by itself, so these are the ones from before it.
     /// </summary>
     [DataTestMethod]
     [DataRow("the look is hot", 2, "1:Silent 2:Silent")]
     [DataRow("the limits are crossed", 5, "1:Silent 2:Silent")]
-    [DataRow("the check has not seen it", 3, "1:Silent 2:Silent 1:Balanced 2:Balanced")]
+    [DataRow("the check has not seen it", 3, "1:Balanced 2:Balanced 1:Silent 2:Silent")]
+    [DataRow("the check has not seen a level", 3, "1:Custom 2:Custom GPU:Low")]
     [DataRow("the halves differ", 1, "1:Balanced 2:Balanced")]
     [DataRow("a fan write sees it", 1, "1:Balanced 2:Balanced")]
     [DataRow("the state cannot be read", 1, "1:Silent 2:Silent 1:Balanced 2:Balanced")]
     public async Task TheHandoverIsTheSameAsBeforeTheRule(
         string ending,
         int readings,
-        string autoWrites)
+        string writes)
     {
-        bool byHeat = ending == "the check has not seen it";
+        bool byHeat = ending.StartsWith("the check has not seen", StringComparison.Ordinal);
         bool byFanWrite = ending == "a fan write sees it";
-        await using Rig rig = await Rig.RunningFor(Kind, byHeat || byFanWrite ? 1 : 4.5, Balanced);
+        await using Rig rig = await Rig.RunningFor(
+            Kind,
+            byHeat || byFanWrite ? 1 : 4.5,
+            ending switch
+            {
+                "the check has not seen it" => Silent,
+                "the check has not seen a level" => Custom,
+                _ => Balanced
+            });
         int before = rig.Telemetry.ControlReads;
         switch (ending)
         {
@@ -747,8 +927,12 @@ public abstract class OutsideChangeCases
                 rig.Gpu = 78;
                 break;
             case "the check has not seen it":
-                rig.ChangeOutside(Silent);
-                rig.Gpu = 90;
+                rig.ChangeOutside(Balanced);
+                rig.Gpu = 77;
+                break;
+            case "the check has not seen a level":
+                rig.Transport.GpuLevel = RazerGpuPerformanceLevel.High;
+                rig.Gpu = 77;
                 break;
             case "the halves differ":
                 rig.Transport.Zone2Mode = Silent;
@@ -766,7 +950,7 @@ public abstract class OutsideChangeCases
         await rig.RunFor(3);
 
         Assert.AreNotEqual(RuntimeState.Running, rig.State);
-        Assert.AreEqual(autoWrites, rig.AutoWrites);
+        Assert.AreEqual(writes, rig.AutoAndLevelWrites);
         Assert.AreEqual(readings, rig.Telemetry.ControlReads - before);
     }
 
@@ -776,7 +960,7 @@ public abstract class OutsideChangeCases
     {
         await using Rig rig = await Rig.RunningFor(Kind, 4.5, Balanced);
         rig.ChangeOutside(Silent);
-        rig.Looks[2] = (91, 45);
+        rig.LoseTheLimitsForGood();
         rig.InLook[2] = rig.FailEveryCall;
         int writes = rig.Transport.WriteCount;
 
@@ -791,6 +975,7 @@ public abstract class OutsideChangeCases
             $"{Outside}{Kind.Name} ended, but it is not confirmed that the laptop has the fans. " +
             "Stop tries again. Nothing is locked. ");
         StringAssert.Contains(status.LastFailureReason, "does not qualify");
+        Rig.AssertItDoesNotDenyItsWrites(status.LastFailureReason!);
         Assert.AreEqual(
             status.LastFailureReason,
             rig.Events.OfType<SessionStoppedEvent>().Single().Message);
@@ -843,7 +1028,10 @@ public abstract class OutsideChangeCases
             Runtime = new BladeRuntime(
                 Telemetry,
                 Telemetry,
-                new RazerRuntimeHardwareController(new RazerClient(Transport)),
+                new RazerRuntimeHardwareController(new RazerClient(
+                    Transport,
+                    new SequentialTransactionIdSource(),
+                    new RecordingFanObservationDelay())),
                 new SharedTestOwnershipGate(),
                 Clock,
                 emergencyLock: Lock);
@@ -887,20 +1075,30 @@ public abstract class OutsideChangeCases
         /// <summary>What happens inside single looks at the limits, by number.</summary>
         internal Dictionary<int, Action> InLook { get; } = [];
 
-        internal string? EndedBecause => Kind.IsFixed
-            ? Runtime.GetStatus().FixedProtection.EndedBecause
-            : Runtime.GetStatus().DynamicEnding?.EndedBecause;
+        internal string? EndedBecause => Kind.EndedBecause(Runtime);
 
-        /// <summary>Every attempt to write Auto, in order, as "zone:performance mode".</summary>
-        internal string AutoWrites => string.Join(
+        /// <summary>
+        /// Every attempt to write Auto or a level, in order, as "zone:performance mode" and
+        /// "chip:level".
+        /// </summary>
+        internal string AutoAndLevelWrites => string.Join(
             " ",
             Transport.Requests
                 .Where(packet =>
-                    packet.CommandId == RazerCommands.WriteBackPerformanceAndFanModeCommandId &&
-                    packet.Arguments[3] == RazerFanMode.Auto.Value)
-                .Select(packet => string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"{packet.Arguments[1]}:{new RazerPerformanceMode(packet.Arguments[2])}")));
+                    packet.CommandId == RazerCommands.WriteBackPerformanceLevelCommandId ||
+                    (packet.CommandId == RazerCommands.WriteBackPerformanceAndFanModeCommandId &&
+                     packet.Arguments[3] == RazerFanMode.Auto.Value))
+                .Select(DescribeWrite));
+
+        private static string DescribeWrite(RazerPacket packet)
+        {
+            byte value = packet.Arguments[2];
+            return packet.CommandId == RazerCommands.WriteBackPerformanceAndFanModeCommandId
+                ? $"{packet.Arguments[1]}:{new RazerPerformanceMode(value)}"
+                : packet.Arguments[1] == (byte)RazerPerformanceCluster.Gpu
+                    ? $"GPU:{new RazerGpuPerformanceLevel(value)}"
+                    : $"CPU:{new RazerCpuPerformanceLevel(value)}";
+        }
 
         internal void Start() => Kind.Start(Runtime);
 
@@ -943,6 +1141,9 @@ public abstract class OutsideChangeCases
                 }
             };
         }
+
+        /// <summary>Has both fans at a speed that no test asks for.</summary>
+        internal void SetOtherSpeeds() => Transport.Fan1Rpm = Transport.Fan2Rpm = 2500;
 
         internal void FailThisCall() => Transport.FailCallNumbers.Add(Transport.Requests.Count);
 
@@ -1019,10 +1220,18 @@ public abstract class OutsideChangeCases
                 $"{Outside}{Kind.Name} ended and the laptop has the fans. Nothing is locked. " +
                 $"The laptop is in {Transport.Zone1Mode}. ");
             StringAssert.Contains(line, technicalReason);
+            AssertItDoesNotDenyItsWrites(line);
             Assert.AreEqual("OutsideChange", EndedBecause);
             await AssertAStopChangesNothing();
             await AssertItStartsAgain();
         }
+
+        /// <summary>Reasons that are worded for a refused start end with "No SET was sent."</summary>
+        internal static void AssertItDoesNotDenyItsWrites(string line) =>
+            Assert.IsFalse(
+                line.Contains("No SET ", StringComparison.Ordinal) &&
+                line.Contains("was sent", StringComparison.Ordinal),
+                line);
 
         private void AssertNoEmergencyInTheEvents()
         {
@@ -1104,6 +1313,11 @@ public abstract class OutsideChangeCases
             Telemetry.FixedCpuTemperature = cpu;
             Telemetry.FixedGpuTemperature = gpu;
             Telemetry.GpuThermalLimits = NamedByTheDriver();
+            if (Telemetry.GpuThermalLimits is null)
+            {
+                Telemetry.GpuThermalLimitDiagnostic =
+                    "the two readings match no known limits. No SET was sent.";
+            }
         }
 
         private void ActDuringLook()
@@ -1136,19 +1350,25 @@ public sealed class OutsideChangeTests : OutsideChangeCases
     /// It ends like a start that is refused.
     /// </summary>
     [DataTestMethod]
-    [DataRow(false, DisplayName = "one half")]
-    [DataRow(true, DisplayName = "both, and one fan in Auto")]
-    public async Task AStartThatTheChangeFallsIntoIsRefused(bool bothAndOneFan)
+    [DataRow("one half")]
+    [DataRow("both, and one fan in Auto")]
+    [DataRow("both, and other speeds")]
+    public async Task AStartThatTheChangeFallsIntoIsRefused(string change)
     {
         await using Rig rig = new(Kind, Balanced);
         Assert.IsTrue(rig.Runtime.InitializeHost());
         rig.AtCall(25, () =>
         {
             rig.Transport.Zone2Mode = Silent;
-            if (bothAndOneFan)
+            rig.Transport.Zone1Mode = change == "one half" ? Balanced : Silent;
+            if (change == "both, and one fan in Auto")
             {
-                rig.Transport.Zone1Mode = Silent;
                 rig.Transport.Zone1FanMode = RazerFanMode.Auto;
+            }
+
+            if (change == "both, and other speeds")
+            {
+                rig.SetOtherSpeeds();
             }
         });
 
@@ -1159,6 +1379,7 @@ public sealed class OutsideChangeTests : OutsideChangeCases
             refusal.Message,
             $"{Outside}Dynamic did not start and the laptop has the fans. Nothing is locked. " +
             "The laptop is in Balanced. ");
+        Rig.AssertItDoesNotDenyItsWrites(refusal.Message);
         RuntimeStatus status = rig.Runtime.GetStatus();
         Assert.AreEqual(RuntimeState.Stopped, status.State, rig.Describe());
         StringAssert.EndsWith(status.LastStartRejectionReason, refusal.Message);
@@ -1171,13 +1392,25 @@ public sealed class OutsideChangeTests : OutsideChangeCases
         await rig.AssertItStartsAgain();
     }
 
-    /// <summary>One fan in Auto in the mode of the start is a failed start, as ever.</summary>
-    [TestMethod]
-    public async Task AStartThatLosesAFanInItsOwnModeIsAFault()
+    /// <summary>In the mode of the start that is a failed start, as ever.</summary>
+    [DataTestMethod]
+    [DataRow(false, DisplayName = "one fan in Auto")]
+    [DataRow(true, DisplayName = "other speeds")]
+    public async Task AStartThatFailsInItsOwnModeIsAFault(bool otherSpeeds)
     {
         await using Rig rig = new(Kind, Balanced);
         Assert.IsTrue(rig.Runtime.InitializeHost());
-        rig.AtCall(25, () => rig.Transport.Zone2FanMode = RazerFanMode.Auto);
+        rig.AtCall(25, () =>
+        {
+            if (otherSpeeds)
+            {
+                rig.SetOtherSpeeds();
+            }
+            else
+            {
+                rig.Transport.Zone2FanMode = RazerFanMode.Auto;
+            }
+        });
 
         Assert.ThrowsException<InvalidOperationException>(rig.Runtime.StartThermalControl);
 

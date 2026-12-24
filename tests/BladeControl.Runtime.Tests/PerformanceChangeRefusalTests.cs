@@ -468,7 +468,8 @@ public abstract class PerformanceChangeRefusalCases
         rig.ChangeOutside(RazerPerformanceMode.Silent);
         await rig.RunFor(5);
 
-        Assert.AreEqual(RuntimeState.Stopped, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Stopped, rig.State);
+        Assert.AreEqual("OutsideChange", Kind.EndedBecause(rig.Runtime));
     }
 
     /// <summary>
@@ -698,7 +699,8 @@ public abstract class PerformanceChangeRefusalCases
         await rig.RunFor(10);
 
         Assert.AreEqual(look, rig.Telemetry.QualificationReads);
-        Assert.AreEqual(RuntimeState.Stopped, rig.Runtime.State);
+        Assert.AreEqual(RuntimeState.Stopped, rig.State);
+        Assert.AreEqual("OutsideChange", Kind.EndedBecause(rig.Runtime));
     }
 
     // --- The start -------------------------------------------------------------------------------
