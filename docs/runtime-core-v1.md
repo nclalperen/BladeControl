@@ -60,9 +60,10 @@ embedded signer is diagnostic and cannot make an untrusted driver safe.
 
 `thermal run --curve default [--verbose]` is an IPC client for the already-running
 `BladeControl.Runtime.v1` host. It never opens Razer HID, PawnIO, NVML, or the named
-hardware-ownership semaphore and never falls back to a standalone controller. If the
-host is unavailable, the command tells the user to start `BladeControl.Cli service
-console` and exits.
+hardware-ownership semaphore and never falls back to a standalone controller. If it gets no
+connection, it says that it did not start Dynamic, that the service may be busy or not running, and
+what to do then, and exits. If the contact breaks after that, the start may have arrived, so it says
+that Dynamic may be running. It never sends the start a second time.
 
 The client sends one typed `StartThermalControl` request, then follows cursor-based event
 batches from the runtime's bounded event log. Verbose rendering includes structured

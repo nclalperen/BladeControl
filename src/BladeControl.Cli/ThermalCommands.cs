@@ -485,17 +485,7 @@ internal static partial class Program
                     : null,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
 
-            if (result.Outcome == RuntimeThermalClientOutcome.RuntimeUnavailable)
-            {
-                error.WriteLine("Runtime Core is not running.");
-                error.WriteLine("Start it with:");
-                error.WriteLine("BladeControl.Cli service console");
-            }
-            else
-            {
-                TextWriter writer = result.Succeeded ? output : error;
-                writer.WriteLine(result.Message);
-            }
+            (result.Succeeded ? output : error).WriteLine(result.Message);
 
             // The Stop read Auto, but other software may have taken a fan since.
             bool notConfirmed = result.StopResult is { Succeeded: true } &&

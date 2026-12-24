@@ -88,16 +88,10 @@ public sealed class RuntimeThermalClient
                 new StartThermalControlRequest(curve),
                 CancellationToken.None).ConfigureAwait(false);
         }
-        catch (Exception exception) when (IsCommunicationFailure(exception))
+        catch (Exception exception) when (
+            IsCommunicationFailure(exception) || exception is JsonException or FormatException)
         {
-            return new RuntimeThermalClientResult(
-                RuntimeThermalClientOutcome.RuntimeUnavailable,
-                false,
-                true,
-                false,
-                "Runtime Core is not running. Start it with: " +
-                "BladeControl.Cli service console",
-                null);
+            return StartWithoutAnAnswer(exception);
         }
 
         if (!start.Succeeded)
@@ -688,6 +682,38 @@ public sealed class RuntimeThermalClient
                     ? "Thermal control stopped through Runtime Core."
                     : $"Runtime Core entered {status.State}."),
             status);
+    }
+
+    /// <summary>
+    /// Says of a start without a usable answer only what is certain. It is never sent a second
+    /// time.
+    /// </summary>
+    private static RuntimeThermalClientResult StartWithoutAnAnswer(Exception exception)
+    {
+        (RuntimeThermalClientOutcome outcome, string message) = exception switch
+        {
+            // No connection was made, so nothing was sent. A busy service gives none either.
+            TimeoutException => (
+                RuntimeThermalClientOutcome.RuntimeUnavailable,
+                "No connection to Runtime Core, so this command did not start Dynamic. " +
+                "The service may be busy or not running." + Environment.NewLine +
+                "Try again, or look with: runtime status" + Environment.NewLine +
+                "If it is not running, start the Windows service \"BladeControl Runtime\", " +
+                "or run: BladeControl.Cli service console"),
+
+            // Something else is on the pipe, and it was sent nothing.
+            UnauthorizedAccessException => (
+                RuntimeThermalClientOutcome.RuntimeUnavailable,
+                $"This command did not start Dynamic: {exception.Message}"),
+
+            _ => (
+                RuntimeThermalClientOutcome.CommunicationFailed,
+                $"Contact with Runtime Core broke during the start: {exception.Message}" +
+                Environment.NewLine +
+                "Dynamic may be running. Look with: runtime status. " +
+                "Stop it with: runtime stop-thermal.")
+        };
+        return new RuntimeThermalClientResult(outcome, false, true, false, message, null);
     }
 
     private static T ReadData<T>(RuntimeIpcResponse response)
