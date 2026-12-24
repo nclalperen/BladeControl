@@ -16,11 +16,12 @@ panel shows the temperatures and what is on.
 There are three ways to run the fans, and three performance modes:
 
 - **Firmware**: the laptop decides, as it does without BladeControl.
-- **Fixed**: one speed that you choose, from 2,000 to 5,000 RPM. **Fixed does not watch
-  temperature.** The fans do not speed up when the laptop gets hot; only its own slowdown and
-  shutdown protection is left.
+- **Fixed**: one speed that you choose, from 2,000 to 5,000 RPM. If the laptop gets too hot, both
+  fans go to 5,000 RPM until it is cooler. If heat that lasts does that again and again, Fixed ends
+  and BladeControl gives the fans back to the laptop.
 - **Dynamic**: the speed follows the temperature. If the laptop gets too hot, or the temperatures
-  stay missing, BladeControl tries to hand the fans back to it and locks fan control.
+  stay missing, BladeControl tries to hand the fans back to it and normally locks fan control. The
+  same goes for Fixed if the laptop gets hotter still or the temperatures stay missing.
 - **Performance profiles** — Balanced, Silent, and Custom with a CPU level of Low, Medium, High
   or Boost and a GPU level of Low, Medium or High. Applied through the firmware, one typed request
   at a time, never retried automatically. The higher levels
@@ -38,17 +39,19 @@ The installer also accepts Windows 10, but nobody has tried that.
 - **On any other laptop** expect the installer to stop with "Error 1920. Service 'BladeControl
   Runtime' failed to start" and to undo what it did. That was seen on a computer without Razer's
   controller; nobody has tried it on another Blade. Its advice about privileges does not help.
-- **With another graphics card** than the RTX 4090 Laptop GPU, Dynamic does not start. The rest
-  should work, but nobody has tried it.
-- **Together with Razer Synapse?** Nobody has tried that. Both can set the fans and the mode. If
-  other software takes the fans, Fixed does not react, and Dynamic may not notice a speed that the
-  other software sets. If that software gives both fans back to the laptop while Dynamic runs, Dynamic
-  ends, and fan control is locked until BladeControl's service starts anew. Restarting Windows does that.
+- **With another graphics card** than the RTX 4090 Laptop GPU, neither Dynamic nor Fixed starts. The
+  rest should work, but nobody has tried it.
+- **Together with Razer Synapse?** Nobody has tried that. Both can set the fans and the mode.
+  BladeControl may not notice a speed that other software sets. If that software gives both fans
+  back to the laptop while Dynamic or Fixed is on, Dynamic or Fixed ends, and fan control is locked
+  until BladeControl's service starts anew. Restarting Windows does that. Normally nothing is locked
+  if that software changes the mode at the same moment, before BladeControl has noticed the new mode,
+  or if BladeControl finds the fans taken within about 15 seconds after a sleep.
 
 ## Install
 
-1. **Only for Dynamic: install PawnIO first.** It is a separate driver that lets BladeControl read
-   the processor's temperature. Without it Dynamic does not start; Firmware, Fixed and the
+1. **For Dynamic and Fixed: install PawnIO first.** It is a separate driver that lets BladeControl
+   read the processor's temperature. Without it neither of them starts; Firmware and the
    performance modes work. Get the normal, signed edition from <https://pawnio.eu>, not the
    "Unrestricted" one. BladeControl looks for it only when its service starts, so if you install
    PawnIO later, restart Windows afterwards. BladeControl does not bring it along;
@@ -128,8 +131,8 @@ with `Escape`.
 ```
 
 It is always 692 px high; on a screen with less room its middle part scrolls. The white mark on each
-line is where the chip slows itself down or, while Dynamic runs, where the laptop takes the fans
-over. The numbers come from the service, and without one the panel says "not known". The fan target
+line is where the chip slows itself down or, while Dynamic runs or Fixed is on, where the laptop takes
+the fans over. The numbers come from the service, and without one the panel says "not known". The fan target
 is the column worth explaining. **There is no measured fan speed on this
 machine** — the controller's fan register echoes the last commanded target, LibreHardwareMonitor
 exposes no fan sensors, NVML reports fan speed unavailable, and `Win32_Fan` leaves its speed
@@ -149,14 +152,15 @@ Both share one runtime connection and one polling loop.
 ### Performance levels
 
 Choosing Custom shows a row of CPU levels (Low, Medium, High, Boost) and one of GPU levels (Low,
-Medium, High). All of them can be applied: every pair was set and read back on one laptop, with its GPU
-limits, on a cool GPU and with Dynamic off. **Dynamic with CPU High or Boost or GPU Medium or High, and
-these levels under load, have not been tried on a laptop.** If the GPU's thermal limits at a level are
-not recognised, Dynamic refuses to start there. A running session asks again; after the third time in a
-row it tries to hand the fans back to firmware and locks fan control.
+Medium, High). All of them can be applied: every pair was set and read back on one laptop, with its
+GPU limits, on a cool GPU and with Dynamic off. **Dynamic with CPU High or Boost or GPU Medium or
+High, and these levels under load, have not been tried on a laptop.** If the GPU's thermal limits at
+a level are not recognised, Dynamic and Fixed refuse to start there. A running session asks again;
+after the third time in a row it tries to hand the fans back to firmware. That normally locks fan
+control; right after a change made outside BladeControl it normally does not.
 
-While Dynamic runs, BladeControl refuses a change of the mode or the levels when the laptop is too warm
-for it: with the CPU at 90 °C or more or the GPU at 75 °C or more.
+While Dynamic runs or Fixed is on, BladeControl refuses a change of the mode or the levels when the
+laptop is too warm for it: with the CPU at 90 °C or more or the GPU at 75 °C or more.
 
 Overclock is not listed, so that BladeControl cannot interfere with tuning done in XTU. A machine
 already sitting in a level BladeControl will not set is still read and reported accurately.
@@ -175,15 +179,16 @@ refuses to act when it cannot prove the preconditions hold.
   [documented as one](docs/known-limitations.md); the exclusion itself holds.
 - **The GUI has no hardware path.** `BladeControl.UI` references neither the hardware provider
   assembly nor the service host, and this is enforced by a test rather than by convention.
-- **Qualification before Dynamic.** Starting Dynamic requires a fresh authoritative
+- **Qualification before Fixed and Dynamic.** Starting either requires a fresh authoritative
   qualification: CPU package temperature present and provenance-safe, GPU telemetry healthy,
-  deterministic GPU selection, Razer HID available. Any failure refuses the start and says which
-  check failed. A Fixed speed has no such check.
+  deterministic GPU selection, Razer HID available. Any failure refuses the start. For Dynamic the
+  answer names the check that failed; for Fixed it says whether the laptop is too warm, the
+  temperatures cannot be read reliably, or the graphics card did not name its limits.
 - **Provenance, not assumption.** PawnIO's driver image is verified by Authenticode or Windows
   catalog trust, with publisher subject and file hash recorded. Failed verification disables
   authoritative CPU telemetry and therefore thermal control.
-- **Emergency handoff, only in Dynamic.** On a fault or loss of telemetry the runtime tries to
-  return the fans to firmware Auto rather than holding a stale target. It is a try, and it can fail.
+- **Emergency handoff.** On a fault or loss of telemetry the runtime tries to return the fans to
+  firmware Auto rather than holding a stale target. It is a try, and it can fail.
 - **Safe shutdown.** A clean SCM stop, `Ctrl+C`, uninstall or an upgrade all run the same path:
   try to restore firmware fan mode, drain the event stream within a bound, stop any thermal session
   exactly once. Hiding or exiting the user interface never stops thermal control.
