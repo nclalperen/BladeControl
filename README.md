@@ -21,7 +21,7 @@ There are three ways to run the fans, and three performance modes:
   and BladeControl gives the fans back to the laptop.
 - **Dynamic**: the speed follows the temperature. If the laptop gets too hot, or the temperatures
   stay missing, BladeControl tries to hand the fans back to it and normally locks fan control. The
-  same goes for Fixed when 5,000 RPM are not enough.
+  same goes for Fixed if the laptop gets hotter still or the temperatures stay missing.
 - **Performance profiles** — Balanced, Silent, and Custom with a CPU level of Low, Medium, High
   or Boost and a GPU level of Low, Medium or High. Applied through the firmware, one typed request
   at a time, never retried automatically. The higher levels
@@ -44,9 +44,9 @@ The installer also accepts Windows 10, but nobody has tried that.
 - **Together with Razer Synapse?** Nobody has tried that. Both can set the fans and the mode.
   BladeControl may not notice a speed that other software sets. If that software gives both fans
   back to the laptop while Dynamic or Fixed is on, Dynamic or Fixed ends, and fan control is locked
-  until BladeControl's service starts anew. Restarting Windows does that. Only if that software
-  changes the mode at the same moment, before BladeControl has noticed the new mode, is nothing
-  locked.
+  until BladeControl's service starts anew. Restarting Windows does that. Normally nothing is locked
+  if that software changes the mode at the same moment, before BladeControl has noticed the new mode,
+  or if BladeControl finds the fans taken within about 15 seconds after a sleep.
 
 ## Install
 
@@ -156,8 +156,8 @@ Medium, High). All of them can be applied: every pair was set and read back on o
 GPU limits, on a cool GPU and with Dynamic off. **Dynamic with CPU High or Boost or GPU Medium or
 High, and these levels under load, have not been tried on a laptop.** If the GPU's thermal limits at
 a level are not recognised, Dynamic and Fixed refuse to start there. A running session asks again;
-after the third time in a row it tries to hand the fans back to firmware. That locks fan control,
-except right after a change made outside BladeControl.
+after the third time in a row it tries to hand the fans back to firmware. That normally locks fan
+control; right after a change made outside BladeControl it normally does not.
 
 While Dynamic runs or Fixed is on, BladeControl refuses a change of the mode or the levels when the
 laptop is too warm for it: with the CPU at 90 °C or more or the GPU at 75 °C or more.
@@ -181,8 +181,9 @@ refuses to act when it cannot prove the preconditions hold.
   assembly nor the service host, and this is enforced by a test rather than by convention.
 - **Qualification before Fixed and Dynamic.** Starting either requires a fresh authoritative
   qualification: CPU package temperature present and provenance-safe, GPU telemetry healthy,
-  deterministic GPU selection, Razer HID available. Any failure refuses the start and says which
-  check failed.
+  deterministic GPU selection, Razer HID available. Any failure refuses the start. For Dynamic the
+  answer names the check that failed; for Fixed it says whether the laptop is too warm, the
+  temperatures cannot be read reliably, or the graphics card did not name its limits.
 - **Provenance, not assumption.** PawnIO's driver image is verified by Authenticode or Windows
   catalog trust, with publisher subject and file hash recorded. Failed verification disables
   authoritative CPU telemetry and therefore thermal control.

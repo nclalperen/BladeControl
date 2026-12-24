@@ -44,7 +44,7 @@ The [changelog](../CHANGELOG.md) has the full list.
   at least 30 seconds, and back to your speed when it is cooler. The app says so.
 - If heat that lasts about five seconds or more does that for the third time within 10 minutes,
   Fixed ends and BladeControl gives the fans back to the laptop. Nothing is locked then. The app
-  says when and why Fixed ended.
+  says when and why, as soon as it is confirmed that the laptop has the fans.
 - An emergency temperature, readings that stay missing, or other software that takes the fans end
   Fixed the way they end Dynamic. An emergency locks fan control until Windows restarts.
 - Fixed is refused, with the reason, when the laptop is already too warm, when the temperatures
@@ -241,8 +241,9 @@ refuse to start.
   screen; nothing acts on that.
 - If other software gives both fans back to the laptop while Dynamic runs or Fixed is on, Dynamic or
   Fixed ends, and fan control stays locked until the service starts anew, which restarting Windows
-  does. Only if that software changes the mode at the same moment, before BladeControl has noticed
-  the new mode, is nothing locked.
+  does. Normally nothing is locked if that software changes the mode at the same moment, before
+  BladeControl has noticed the new mode, or if BladeControl finds the fans taken within about 15
+  seconds after a sleep.
 - Actual fan speed is not available on this laptop. The app shows targets, and says so.
 - Uninstalling keeps your settings.
 

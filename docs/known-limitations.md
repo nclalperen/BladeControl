@@ -165,8 +165,9 @@ single snapshot.
 ## BladeControl does nothing before a sleep
 
 **Tested with a simulated laptop only, not across a real sleep.** The service does not hand the fans
-back before the laptop sleeps. The last command stays during the sleep: the speed that was set, or
-5,000 RPM if heat held the fans up. BladeControl only notices afterwards that it did not run for a
+back before the laptop sleeps. BladeControl's last command is then the speed that was set, or
+5,000 RPM if heat held the fans up. Whether the laptop keeps to it during the sleep is not known; it
+may take the fans itself. BladeControl only notices afterwards that it did not run for a
 while. A reading or a command that the sleep cut then ends Dynamic or Fixed without a lock; *Dynamic
 or Fixed may be off after a sleep* above says what can go wrong. Too much heat right after waking
 normally still locks fan control until Windows restarts; the exception is under *A change of the
@@ -375,7 +376,7 @@ laptop only.
 - **Nobody watches fans of which the laptop did not confirm the last command.** BladeControl does
   not know then who has them. After a sleep or another interruption it tries for about 15 seconds by
   itself to give them back; otherwise it writes nothing until somebody asks. The status says so, and
-  Stop tries again.
+  Stop tries again. Where the app offers no Stop, press Firmware; that tries again too.
 - **The command line tool's own Fixed is not watched.** `fan apply fixed` works only while the
   service is stopped. It sets the speeds and ends, and then nobody looks at the temperatures.
 - **Fixed keeps reading the sensors.** Two readings a second can keep the graphics card awake and
@@ -556,8 +557,8 @@ release cycle for a layering improvement with no safety consequence.
   Not tried: Dynamic or a watched Fixed at one of these levels, any of them under load, and what a
   hot GPU reports there. If the GPU reports other limits, Dynamic and Fixed refuse to start. A
   running session asks again after a start or a change; the third time in a row it tries to hand the
-  fans back to firmware. After a start or a change made in BladeControl that locks fan control;
-  after a change from outside it does not.
+  fans back to firmware. After a start or a change made in BladeControl that normally locks fan
+  control; after a change from outside it normally does not.
 - The GPU thermal ladders have never been exercised live. The GPU stayed at or below 48 °C
   throughout every session run here, and manufacturing a thermal emergency to reach them is
   deliberately out of scope. The CPU ladders have been exercised; the GPU ones are tested only

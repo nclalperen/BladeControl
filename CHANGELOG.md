@@ -45,8 +45,9 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   Application log gets an entry for every power message too, battery changes included.
 - `runtime perf custom --cpu low|medium|high|boost --gpu low|medium|high` sets Custom from the
   command line.
-- `runtime status` shows whether BladeControl watches the temperatures for Fixed, and when and why
-  Dynamic or Fixed ended by itself without an emergency.
+- `runtime status` shows whether BladeControl watches the temperatures for Fixed. If a sleep or
+  another interruption, or a mode or a level changed outside BladeControl, ended Dynamic or Fixed, or
+  if heat ended Fixed without an emergency, it also says when and why.
 
 ### Changed
 
@@ -54,8 +55,10 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   fans go to 5,000 RPM for at least 30 seconds, and back to your speed when it is cooler. If heat
   that lasts about five seconds or more does that for the third time within 10 minutes, Fixed ends
   and BladeControl gives the fans back to the laptop. Nothing is locked then. Both windows say when
-  heat has raised the fans, and when and why Fixed ended by itself. A new speed that you choose
-  while they are raised counts as soon as the laptop is cooler. Tested with a simulated laptop only.
+  heat has raised the fans. If heat, a sleep or another interruption, or a mode or a level changed
+  outside BladeControl ended Fixed without an emergency, they say when and why as soon as it is
+  confirmed that the laptop has the fans. A new speed that you choose while they are raised counts as
+  soon as the laptop is cooler. Tested with a simulated laptop only.
 - An emergency temperature, readings that stay missing, or other software that takes the fans now
   end Fixed the way they end Dynamic. An emergency locks fan control until Windows restarts.
 - **Fixed is refused, with the reason, when the laptop is already too warm**, when the temperatures
@@ -191,8 +194,9 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   used to count as an emergency, and BladeControl tried to write to the fans once more. Stop now
   says that nothing was changed, instead of reporting a failed return of the fans, and the status
   keeps the real reason. Fan control still stays locked until the service starts anew, which
-  restarting Windows does. Only if the same software changes the mode at the same moment, before
-  BladeControl has noticed the new mode, is nothing locked. Tested with a simulated laptop only.
+  restarting Windows does. Normally nothing is locked if that software changes the mode at the same
+  moment, before BladeControl has noticed the new mode, or if BladeControl finds the fans taken
+  within about 15 seconds after a sleep. Tested with a simulated laptop only.
 - **Firmware can be applied when only one fan is still in Manual.** This was refused, and that fan
   could keep its speed. It works only while Dynamic is off and there is no fault and no lock. After a
   fault that Stop can end, press Stop first.
@@ -214,11 +218,11 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   only.
 - A computer clock that is set back no longer holds back a higher fan speed in Dynamic. Tested with
   a simulated laptop only.
-- **After you open the app, a change of the mode shows within about a second after the service has
-  noticed it**, also when Dynamic has been running for long. Until now the app first went through
-  all older lines of the event list, which could take minutes, and read the laptop again for old
-  changes in them. The app also reads the mode and the levels when Dynamic was started from the
-  command line.
+- **While Dynamic runs, a change of the mode shows within about a second after the service has
+  noticed it, also right after you open the app** and when Dynamic has been running for long. Until
+  now the app first went through all older lines of the event list, which could take minutes, and
+  read the laptop again for old changes in them. The app also reads the mode and the levels when
+  Dynamic was started from the command line.
 - **The app no longer looks calm or healthy** while the service does not answer, after an emergency or
   a fault, or while nobody knows who controls the fans. The top of both windows says who controls the
   fans instead of "Stopped".
