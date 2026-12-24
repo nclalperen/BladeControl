@@ -371,7 +371,8 @@ function Clear-Work {
 }
 
 # --- What it remembers: the next number and the kept installers -------------------------------
-# on: the build this script last saw on the computer. before: the one that "back" puts on.
+# on: the build that belongs on the computer; "back" puts it on if none is there. before: the one
+# that "back" puts on in its place.
 # coming: a build whose install was started, noted first in case the window is closed in the middle.
 function Read-State {
     if ([IO.File]::Exists($StateFile)) {
@@ -581,6 +582,7 @@ function Step-Number {
 function Invoke-Request {
     param($Opening, [string]$Run)   # No run means "back".
     $number = Step-Number
+    $Opening.Old = $Opening.Last   # Answered now. As long as this text stays there, nothing is said about it.
     $asked = if ($Run) { "run $Run" } else { 'back' }
     if ($Run) { $Opening.Requests++ }
     Write-Status $Opening "working on number $number"
@@ -608,14 +610,14 @@ function Get-GitHubAnswer {
 }
 
 function Read-GitHub {
-    param([string]$Path)
+    param([string]$Path, [string]$Unknown = 'GitHub does not know this run in the repository.')
     $answer = Get-GitHubAnswer $Path
     if ($answer.Status -eq 200) { return ConvertFrom-Json -InputObject $answer.Body }
     if ($answer.Status -in 403, 429 -and $answer.Remaining -eq '0' -and $answer.Reset -match '\A[0-9]{1,11}\z') {
         $again = [DateTimeOffset]::FromUnixTimeSeconds([long]$answer.Reset).LocalDateTime.ToString('HH:mm')
         Deny "GitHub allows no more questions until $again." -NotCounted
     }
-    if ($answer.Status -eq 404) { Deny 'GitHub does not know this run in the repository.' }
+    if ($answer.Status -eq 404) { Deny $Unknown }
     Deny 'GitHub did not answer as expected.'
 }
 
@@ -636,7 +638,7 @@ function Get-CheckedPackage {
     $commit = [string]$answer.head_sha
     if ($commit -cnotmatch '\A[0-9a-f]{40}\z') { Deny 'GitHub names no commit for the run.' }
     # refs/heads, so that a tag with the name of the branch does not count. Page 2 comes without the files.
-    $compared = Read-GitHub "compare/$commit...refs/heads/${branch}?per_page=1&page=2"
+    $compared = Read-GitHub "compare/$commit...refs/heads/${branch}?per_page=1&page=2" 'GitHub no longer finds the branch of the run, or its commit.'
     if ($compared.status -cnotin 'ahead', 'identical') { Deny 'The commit of the run is not in the history of its branch today.' }
     $listed = Read-GitHub "actions/runs/$Run/artifacts?per_page=100"
     # A run that was started again can have the file twice; the newest belongs to the green end.
@@ -771,6 +773,13 @@ function Test-WorkForNextStart {
 }
 
 # --- Installing -------------------------------------------------------------------------------
+# The title goes back to the times when the request is answered (Invoke-Window).
+function Show-Installing {
+    param([string]$What)
+    Write-Host "$(Get-Date -Format 'HH:mm')  INSTALLING $What. Do not close this window until the answer stands here." -ForegroundColor Yellow
+    try { $Host.UI.RawUI.WindowTitle = 'INSTALLING. Do not close this window.' } catch { }
+}
+
 function Invoke-Msiexec {
     param($Opening, [string]$What, [string]$LogName)
     $log = "$LogFolder\$LogName"
@@ -814,7 +823,7 @@ function Invoke-CheckedBuild {
     if (-not $on) { Deny 'No BladeControl is installed for the whole computer. Only the way back is open.' }
     $state = Read-State
     if ($Build.product -eq $on) {
-        if (Get-Kept $state $on) { return 'Nothing to do: this very build is installed and kept.' }
+        if ($state.on -eq $on -and (Get-Kept $state $on)) { return 'Nothing to do: this very build is installed and kept.' }
         Add-Kept $state $Build
         if ($state.on -ne $on) { $state.before = $state.on; $state.on = $on }
         Write-State $state
@@ -829,6 +838,9 @@ function Invoke-CheckedBuild {
     Add-Kept $state $Build
     $state.coming = $Build.product
     Write-State $state
+    # Looked at again: the checks take time, and the laptop may have slept meanwhile.
+    if ([DateTime]::UtcNow -ge $Opening.Until) { Update-State | Out-Null; Deny 'The time for new builds is over.' }
+    Show-Installing "run $($Build.run)"
     $setup = Invoke-Msiexec $Opening "/i `"$KeptFolder\$($Build.product).msi`"" "install-$($Build.run)-$Number.log"
     $now = Update-State
     if ($setup.Done -and $now -eq $Build.product) {
@@ -838,35 +850,44 @@ function Invoke-CheckedBuild {
     }
     if ($setup.Code -eq 1618) { return 'Not installed (1618): another installation is running. Ask again later.' }
     Wait-Service
-    $rest = if ($now -eq $on) { 'The build before is there again.' } elseif ($now) { 'Another build is there.' } else { 'BladeControl is missing.' }
+    $rest = if ($now -eq $on) { 'The build before is there again.' } elseif ($now) { 'Another build is there.' } else { 'BladeControl is missing. Ask for back.' }
     "Not installed ($($setup.Code)$($setup.Fault)). $rest$(Get-RestartText $Opening)"
 }
 
 function Invoke-Back {
     param($Opening, [long]$Number)
     if ([DateTime]::UtcNow -ge $Opening.BackUntil) { Deny 'The time for the way back is over.' }
-    if ($Opening.Backs -ge $MaximumBacks) { Deny "The way back was used $MaximumBacks times. This opening takes no more." }
     $on = Get-InstalledProduct
+    # With none on the computer "back" ends what was begun. That is no further use, so it never stops at the limit.
+    if ($on -and $Opening.Backs -ge $MaximumBacks) { Deny "The way back was used $MaximumBacks times. This opening takes no more." }
     $state = Read-State
-    Assert-ComputerReady @($on, $state.before | Where-Object { $_ })
-    $target = Get-Kept $state $state.before
+    Assert-ComputerReady @($on, $state.on, $state.before | Where-Object { $_ })
+    $target = if ($on) { Get-Kept $state $state.before } else { Get-Kept $state $state.on }
+    if (-not $target -and -not $on) { $target = Get-Kept $state $state.before }
     if (-not $target) { Deny 'No installer of a build before is kept.' }
     if ($on -and $on -ne $state.on) { Deny 'The build on the computer is not the one kept last. Ask for its run first.' }
     if (Test-WorkForNextStart) { Deny 'Windows still has work for its next start in the folder of BladeControl.' }
     $Opening.Build = $target
 
+    Show-Installing "the kept build of run $($target.run)"
     if ($on) {
-        $removed = Invoke-Msiexec $Opening "/x $on" "back-$Number-remove.log"
+        # The two change places before the removal: from here on the kept one belongs on the computer,
+        # also if the window is closed in the middle. If the old one stays, Update-State turns it round.
+        $state.on = $target.product
+        $state.before = $on
+        Write-State $state
+        try { $removed = Invoke-Msiexec $Opening "/x $on" "back-$Number-remove.log" } finally { $left = Update-State }
         if ($removed.Code -eq 1618) { return 'Not removed (1618): another installation is running. Ask again later.' }
         $Opening.Backs++
-        if (-not $removed.Done -or (Get-InstalledProduct)) {
+        if (-not $removed.Done -or $left) {
             Wait-Service
             return "Not removed ($($removed.Code)$($removed.Fault)). The installed build stays.$(Get-RestartText $Opening)"
         }
-        if (Test-WorkForNextStart) { return 'Removed, but Windows has work for its next start in the folder. BladeControl is missing until the owner restarts Windows.' }
-    } else { $Opening.Backs++ }
+        # Stopping the service can write the lock, and the removal can leave work for the next start.
+        $why = if (Test-EmergencyLock) { 'an emergency has locked fan control meanwhile' } elseif (Test-WorkForNextStart) { 'Windows has work for its next start in the folder' } else { '' }
+        if ($why) { return "Removed, but $why. BladeControl is missing. The owner must restart Windows and open the window again; then ask for back." }
+    }
     $setup = Invoke-Msiexec $Opening "/i `"$KeptFolder\$($target.product).msi`"" "back-$Number-install.log"
-    # The two change places: the build that was on is now the one before.
     if ((Update-State) -eq $target.product -and $setup.Done) {
         Wait-Service
         return "Back: the kept build is installed ($($setup.Code)).$(Get-RestartText $Opening)"
@@ -949,7 +970,7 @@ function Start-Window {
     Write-Host "New test builds until $($opening.Until.ToLocalTime().ToString('ddd d MMM HH:mm')), at most $MaximumInstalls."
     Write-Host "The way back until $($opening.BackUntil.ToLocalTime().ToString('HH:mm')). Then this window closes itself."
     Write-Host "Allowed: $($AllowedBranches -join ', ')."
-    Write-Host 'To end it sooner, close the window, but not while it is installing.'
+    Write-Host 'To end it sooner, close the window, but not while its title says INSTALLING.'
     Write-Warnings $opening
     Write-Host ''
     Invoke-Window $opening
