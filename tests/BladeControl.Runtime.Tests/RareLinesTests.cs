@@ -150,6 +150,125 @@ public sealed class RareLinesTests
     }
 
     [TestMethod]
+    public void OldRoutineLinesGoBeforeNewerRareLines()
+    {
+        const RuntimeEventKind Control = RuntimeEventKind.TelemetrySample;
+        var log = new BoundedRuntimeEventLog();
+        AddMany(log, Control, 3000);
+
+        AddMany(log, RuntimeEventKind.PowerNotice, 1000);
+        AssertHolds(rare: 1000, routine: 1048);
+
+        AddMany(log, Control, 1047);
+        AssertHolds(rare: 1000, routine: 1048);
+
+        AddMany(log, Control, 1792 - 1047);
+        AssertHolds(rare: PlacesForRareLines, routine: Places - PlacesForRareLines);
+
+        void AssertHolds(int rare, int routine)
+        {
+            (long total, IReadOnlyList<RuntimeEvent> events) = log.Snapshot();
+            int found = events.Count(item => Routine.Contains(item.Kind));
+            Assert.AreEqual(rare, events.Count - found, $"Rare lines, after {total} lines.");
+            Assert.AreEqual(routine, found, $"Routine lines, after {total} lines.");
+        }
+    }
+
+    /// <summary>
+    /// Any history, compared with a list that simply keeps the newest lines. The numbers are
+    /// random, but the same in every run.
+    /// </summary>
+    [TestMethod]
+    public void NoFewerRareLinesThanAmongTheNewest()
+    {
+        RuntimeEventKind[] kinds = Enum.GetValues<RuntimeEventKind>();
+        int[] lengths = [1, 2, 5, 20, 60];
+        foreach (int places in Enumerable.Range(8, 57).Append(256))
+        {
+            var random = new Random(places);
+            var log = new BoundedRuntimeEventLog(places);
+            var newest = new Queue<RuntimeEventKind>();
+            while (log.Snapshot().TotalCount < 20 * places)
+            {
+                RuntimeEventKind kind = kinds[random.Next(kinds.Length)];
+                int length = lengths[random.Next(lengths.Length)];
+                for (int index = 0; index < length; index++)
+                {
+                    Add(log, kind);
+                    newest.Enqueue(kind);
+                    if (newest.Count > places)
+                    {
+                        newest.Dequeue();
+                    }
+
+                    Check(log, newest, places);
+                }
+            }
+        }
+
+        static void Check(
+            BoundedRuntimeEventLog log,
+            Queue<RuntimeEventKind> newest,
+            int places)
+        {
+            (long total, IReadOnlyList<RuntimeEvent> events) = log.Snapshot();
+            string where = $"A list with {places} places, after {total} lines.";
+            Assert.AreEqual(newest.Count, events.Count, where);
+            Assert.AreEqual(total, events[^1].Sequence, where);
+            Assert.IsTrue(
+                events.Count(item => !Routine.Contains(item.Kind)) >=
+                    newest.Count(kind => !Routine.Contains(kind)),
+                $"Fewer rare lines than among the newest. {where}");
+            RuntimeEvent[] fromRoutineOn = events
+                .SkipWhile(item => !Routine.Contains(item.Kind))
+                .ToArray();
+            if (fromRoutineOn.Length > 0)
+            {
+                Assert.AreEqual(
+                    total - fromRoutineOn[0].Sequence + 1,
+                    fromRoutineOn.Length,
+                    $"A number is missing after the oldest routine line. {where}");
+            }
+        }
+    }
+
+    /// <summary>The list is full from the evening when the first line of the night comes.</summary>
+    [TestMethod]
+    public async Task ANightAfterAnEveningWithDynamicKeepsEveryRareLine()
+    {
+        const int Notices = 300;
+        const long CyclesOfAQuarterHour = 1800;
+        var rig = new RuntimeLifecycleTests.RuntimeRig();
+        await using BladeRuntime runtime = rig.CreateRuntime();
+        runtime.StartThermalControl();
+        await runtime.RunScheduledAsync(
+            CancellationToken.None,
+            maximumCycles: CyclesOfAQuarterHour);
+        _ = await runtime.StopThermalControlAsync();
+        Assert.IsTrue(
+            runtime.GetStatus().TotalEventCount > Places,
+            "The evening must fill the list.");
+
+        for (int index = 0; index < Notices; index++)
+        {
+            Notice(runtime, $"notice {index}");
+        }
+
+        AssertAllThere("after the night");
+
+        // What a press on a button writes.
+        rig.Hardware.EmitExchanges(12);
+        AssertAllThere("after a press in the morning");
+
+        void AssertAllThere(string when)
+        {
+            IReadOnlyList<RuntimeEvent> events = runtime.GetStatus().RecentEvents;
+            Assert.AreEqual(Notices, events.Count(item => item is PowerNoticeEvent), when);
+            Assert.AreEqual(1, events.Count(item => item is SessionStartedEvent), when);
+        }
+    }
+
+    [TestMethod]
     public void EveryKindThatIsNotRoutineIsKept()
     {
         foreach (RuntimeEventKind kind in Enum.GetValues<RuntimeEventKind>())
