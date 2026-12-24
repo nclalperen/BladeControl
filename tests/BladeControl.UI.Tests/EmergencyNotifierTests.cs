@@ -15,7 +15,7 @@ namespace BladeControl.UI.Tests;
 /// </summary>
 [TestClass]
 [DoNotParallelize]
-public sealed class EmergencyNotifierTests
+public sealed partial class EmergencyNotifierTests
 {
     private const string Heat =
         "CPU Package temperature reached 100.0 C, at or above the 100 C immediate limit.";

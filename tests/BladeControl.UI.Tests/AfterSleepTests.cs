@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
@@ -768,6 +769,124 @@ public sealed partial class AfterSleepTests
         Assert.IsTrue(bench.Shell.Connection.IsOnline);
         Assert.AreEqual(sign, bench.Shell.FirstLine.Sign);
         Assert.IsNull(bench.Shell.ResultAnnouncement);
+    }
+
+    /// <summary>
+    /// The windows say at once that nobody knows, and the voice waits for the ten seconds. When they are
+    /// over no answer comes that could remind it. A second night changes nothing about it.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task AfterANightInAnEmergencyASilentServiceIsSpokenOfOnce(bool isOldService)
+    {
+        using Bench bench = await InEmergencyAsync(hasLoops: true, isOldService);
+        ConcurrentQueue<string> spoken = RecordSpoken(bench);
+        string? subject = bench.Shell.EmergencySubject;
+        bench.Shell.Connection.Start();
+        await bench.HoldStatusAsync();
+        await bench.LetPassAsync(2);
+        bench.Sleep(Night);
+        await UiTestWait.UntilAsync(() => bench.Shell.FirstLine.Title == NotKnown);
+        if (!isOldService)
+        {
+            await bench.LetPassAsync(8);
+            Assert.AreEqual(0, spoken.Count, string.Join(" | ", spoken));
+            await bench.LetPassAsync(4);
+        }
+
+        await UiTestWait.UntilAsync(() => !spoken.IsEmpty);
+        await bench.LetPassAsync(20);
+        bench.Sleep(Night);
+        await bench.LetPassAsync(14);
+        CollectionAssert.AreEqual(new[] { $"{NotKnown} {CannotRead}" }, spoken.ToArray());
+        Assert.AreEqual(subject, bench.Shell.EmergencySubject, "The emergency itself is not spoken again.");
+
+        TaskCompletionSource gate = bench.Client.StatusGate!;
+        bench.Client.StatusGate = null;
+        gate.SetResult();
+        await UiTestWait.UntilAsync(() => spoken.Count > 1);
+        CollectionAssert.AreEqual(
+            new[] { $"{NotKnown} {CannotRead}", "The BladeControl service answers again." },
+            spoken.ToArray());
+    }
+
+    /// <summary>A service that answers within the ten seconds was never silent, so nothing is said.</summary>
+    [TestMethod]
+    public async Task AfterANightInAnEmergencyAnAnswerInTimeIsNoNews()
+    {
+        using Bench bench = await InEmergencyAsync(hasLoops: true);
+        ConcurrentQueue<string> spoken = RecordSpoken(bench);
+        bench.Shell.Connection.Start();
+        await bench.HoldStatusAsync();
+        await bench.LetPassAsync(2);
+        bench.Sleep(Night);
+        await UiTestWait.UntilAsync(() => bench.Shell.FirstLine.Title == NotKnown);
+        await bench.LetPassAsync(4);
+        TaskCompletionSource gate = bench.Client.StatusGate!;
+        bench.Client.StatusGate = null;
+        gate.SetResult();
+        await UiTestWait.UntilAsync(() => bench.Shell.FirstLine.Title != NotKnown);
+        await bench.LetPassAsync(12);
+        Assert.AreEqual(0, spoken.Count, string.Join(" | ", spoken));
+    }
+
+    /// <summary>A failed question after a second sleep is no answer, so nobody says that one came.</summary>
+    [TestMethod]
+    public async Task ASleepWhileTheServiceIsSilentDoesNotMeanThatItAnswers()
+    {
+        using Bench bench = await InEmergencyAsync(hasLoops: false);
+        ConcurrentQueue<string> spoken = RecordSpoken(bench);
+        bench.FallSilent();
+        bench.Sleep(Night);
+        bench.Client.IsOnline = false;
+        await bench.PollFor(2);
+        Assert.IsTrue(bench.Shell.Connection.IsOnline);
+        CollectionAssert.AreEqual(new[] { $"{NotKnown} {CannotRead}" }, spoken.ToArray());
+
+        bench.Client.IsOnline = true;
+        await bench.PollFor(1);
+        CollectionAssert.AreEqual(
+            new[] { $"{NotKnown} {CannotRead}", "The BladeControl service answers again." },
+            spoken.ToArray());
+    }
+
+    private static async Task<Bench> InEmergencyAsync(bool hasLoops, bool isOldService = false)
+    {
+        Bench bench = await Bench.InAsync("Dynamic", hasLoops);
+        bench.Client.IsOldService = isOldService;
+        bench.Client.Status = bench.Client.Status with
+        {
+            State = "EmergencyHandoff",
+            CurrentProfile = null,
+            EmergencyStatus = "CPU Package temperature reached 100.0 C",
+            StopWouldHandOver = false
+        };
+        await bench.PollFor(1);
+        Assert.IsNotNull(bench.Shell.EmergencyAnnouncement);
+        Assert.IsNull(bench.Shell.ResultAnnouncement);
+        return bench;
+    }
+
+    /// <summary>What the announcer of the windows gets from now on: it speaks when its text changes.</summary>
+    private static ConcurrentQueue<string> RecordSpoken(Bench bench)
+    {
+        var spoken = new ConcurrentQueue<string>();
+        string? last = bench.Shell.ResultAnnouncement;
+        bench.Shell.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName != nameof(ShellViewModel.ResultAnnouncement))
+            {
+                return;
+            }
+
+            string? now = bench.Shell.ResultAnnouncement;
+            if (Interlocked.Exchange(ref last, now) != now && !string.IsNullOrWhiteSpace(now))
+            {
+                spoken.Enqueue(now);
+            }
+        };
+        return spoken;
     }
 
     // --- The message after an own change or start ---------------------------------------------
