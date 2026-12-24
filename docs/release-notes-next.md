@@ -61,7 +61,8 @@ The [changelog](../CHANGELOG.md) has the full list.
 **Handing the fans back**
 
 - If a handover to the laptop was not confirmed, every new Stop tries once more.
-- Firmware can be applied when only one fan is still in Manual, unless fan control is locked.
+- Firmware can be applied when only one fan is still in Manual, while Dynamic is off and there is no
+  fault and no lock. After a fault that Stop can end, press Stop first.
 - Firmware ends Fixed once both fans were read in Auto, also when BladeControl cannot set the mode
   from before again.
 - After an emergency, fan control stays locked until Windows restarts, also when the BladeControl

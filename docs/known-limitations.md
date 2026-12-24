@@ -83,13 +83,15 @@ Consequences, measured rather than assumed:
   worked or the service has started anew. A driver that hangs across the sleep while BladeControl
   itself runs on still locks. Tested with a simulated laptop only.
 - **Worst-case detection delay for a newly critical temperature is roughly one control period
-  plus one cycle execution — about 1.1–1.25 s** depending on session. For the three-sample
+  plus one cycle execution.** With the numbers above that is about 1.1 s, and it can be longer: in
+  later sessions on the same laptop one reading alone took up to 773 ms, and once two readings lay
+  1.4 s apart, around a mode change while Dynamic ran. For the three-sample
   emergency ladders (1.5 s minimum by construction) this is comfortable. For the single-sample
   immediate handoffs — CPU 100 °C, and the GPU's own hardware-shutdown-minus-one-degree point,
   which is 79 °C in Silent and in Custom with the GPU on Low, and 91 °C in Balanced and in Custom with
   the GPU on Medium or High (see
   [mode-dependent GPU limits](#thermal-control-runs-in-the-mode-you-chose-and-follows-it)
-  below) — it means up to about a second of delay against 1 °C of margin below the hardware
+  below) — it can mean more than a second of delay against 1 °C of margin below the hardware
   shutdown point, in whichever mode the session is running.
 - The GPU's own slowdown and shutdown (77 °C and 80 °C, or 89 °C and 92 °C where the higher limits
   apply) remain in force throughout and are not BladeControl's to defeat. They are the backstop; the ladder above is the first line, not the
@@ -137,8 +139,9 @@ one write: 407 + 239 ≈ **650 ms** on this hardware. Going below it means a che
 CPU temperature or fewer than eight HID exchanges per write, and eight is already the minimum
 that can be verified.
 
-Telemetry acquisition is **variable, not constant**: observed between roughly 160 ms and 400 ms
-across sessions on the same machine. Any future redesign should rest on a distribution, not on a
+Telemetry acquisition is **variable, not constant**: observed between roughly 160 ms and 773 ms
+across sessions on the same machine. The sums above use 407 ms, so they are not an upper limit: with
+773 ms the first one is about 1.5 s. Any future redesign should rest on a distribution, not on a
 single snapshot.
 
 ---

@@ -69,8 +69,10 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 - **The app lets you change the performance mode and the Custom levels while Dynamic runs.** You no
   longer have to stop Dynamic first; for the fans you still do.
 - **If Dynamic ends shortly after a change or its start, the app shows that as an error.** After
-  an emergency or a fault that holds for 20 seconds, and the error has the reason. When nothing was
-  locked it holds for about eight seconds, and the event list in Diagnostics has the reason.
+  an emergency, or a fault that Stop cannot end, that holds for 20 seconds, and the error has the
+  reason. After a fault that Stop can end it holds for about eight seconds, and the error has the
+  reason too. When Dynamic ended without a fault it also holds for about eight seconds, and the event
+  list in Diagnostics has the reason.
 - **A fault that Stop can end is no longer called locked.** Both windows say which button to press: Stop
   Dynamic, or Stop Fixed after a fault that Fixed left behind.
 - **While Dynamic runs, BladeControl refuses a change of the mode or the Custom levels that could end
@@ -150,7 +152,8 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   emergency, and BladeControl tried to write to the fans once more. Fan control still stays locked
   until the service starts anew, which restarting Windows does. Tested with a simulated laptop only.
 - **Firmware can be applied when only one fan is still in Manual.** This was refused, and that fan
-  could keep its speed. It does not work while fan control is locked.
+  could keep its speed. It works only while Dynamic is off and there is no fault and no lock. After a
+  fault that Stop can end, press Stop first.
 - **Firmware ends Fixed once both fans were read in Auto**, also when BladeControl cannot set the
   mode from before again. That used to be a fault. If something else changed the mode or levels while
   Fixed was on and they cannot be put back, they stay as they are now, and Diagnostics says what was
