@@ -70,12 +70,15 @@ can be verified.
 
 Consequences, measured rather than assumed:
 
-- The schedule self-corrects. Deadlines advance absolutely, a late loop runs back-to-back until
-  it catches up, and no period was skipped in the session above.
+- The schedule self-corrects. Deadlines advance absolutely, and a late loop runs its cycles without a
+  pause until it catches up. A question from the app or the command line that waits meanwhile gets its
+  turn between two of them; that turn was tested with a simulated laptop only. No period was skipped
+  in the session above.
 - **A loop more than two seconds behind does not catch up.** It drops the missed deadlines, counts
   them as skipped, and runs its next cycle one period later. This is meant for sleep, where the
-  loop used to replay every missed cycle on waking. Slow cycles that add up to more than two
-  seconds are treated the same way. Tested against a simulated clock only; not yet observed
+  loop used to replay every missed cycle on waking. Slow cycles, and questions answered between them,
+  that add up to more than two seconds are treated the same way, so a few skipped deadlines do not
+  prove a sleep. Tested against a simulated clock only; not yet observed
   across a real sleep.
 - **Dynamic may be off after a sleep.** If the sleep cut a reading or a command in two, Dynamic ends
   and nothing is locked, unless the laptop is too hot. If the laptop does not answer at that moment,
@@ -93,6 +96,14 @@ Consequences, measured rather than assumed:
   [mode-dependent GPU limits](#thermal-control-runs-in-the-mode-you-chose-and-follows-it)
   below) — it can mean more than a second of delay against 1 °C of margin below the hardware
   shutdown point, in whichever mode the session is running.
+- **A question to the service can delay Dynamic's next reading** by as long as its answer takes. The
+  service answers one at a time, so a reading that is due waits for one at most. Since a waiting
+  question no longer has to let a late loop catch up first, this can happen before every cycle. What
+  needs three hot readings can then come later by up to three questions, one before each of the three
+  readings, and what needs one reading by one question. If the loop falls more than two seconds behind
+  this way, one more period is added. A reading does not get older by waiting: it is taken after the
+  answer. The turn between two cycles was tested with a simulated laptop only, and the added delays
+  are worked out from the code, not measured on a laptop.
 - The GPU's own slowdown and shutdown (77 °C and 80 °C, or 89 °C and 92 °C where the higher limits
   apply) remain in force throughout and are not BladeControl's to defeat. They are the backstop; the ladder above is the first line, not the
   only one.
@@ -156,7 +167,8 @@ If you want to be sure who controls the fans during a sleep, stop Dynamic or Fix
 before closing the lid.
 
 The event list writes down what Windows tells the service about sleep and the screen, and when the
-service did not run for two seconds or more. Nothing acts on these lines. Whether Windows tells a service
+service did not run for two seconds or more. Nothing acts on these lines. The routine lines of Dynamic
+no longer push them out, but [the list has limits](#diagnostics). Whether Windows tells a service
 about Modern Standby at all has not been observed on a laptop yet. While this is being found out,
 Windows' Application log gets an entry for every power message to the service, battery changes included.
 
@@ -224,6 +236,12 @@ capability. Diagnostics reports the metric as unavailable and carries NVML's own
 - Runtime diagnostics — total events, last failure, emergency status — are reported
   independently of scheduler history. They describe the process lifetime, not one session, and
   a crashed-and-restarted runtime has the former without the latter.
+- **The event list is not a complete record.** The service keeps its newest 2,048 events and, from
+  before them, only the newest 256 of each rare kind. All lines about sleep, the screen and a
+  standstill are one kind, so a night with very many of them loses the first ones. The app shows up to
+  500 lines, and when they are full, the oldest of the most frequent kind normally goes first.
+- **The event list ends with the service.** It is only in memory, so a restart of Windows or of the
+  service empties it. To keep it, use "Copy diagnostics" before you restart.
 
 ---
 
