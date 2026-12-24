@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using BladeControl.Runtime;
@@ -45,6 +47,9 @@ public sealed partial class WpfViewSmokeTests
 
     [TestMethod]
     public void OnDiagnosticsNoLineEndsBetweenANumberAndItsUnit() => AssertPassed("Units");
+
+    [TestMethod]
+    public void EveryEventShowsItsDayAndTimeOnOneLineAndItsButtonNamesThem() => AssertPassed("Event days");
 
     [TestMethod]
     public void TheWheelMovesTheSheetOnceTheEventsAreAtTheirEnd() => AssertPassed("Wheel");
@@ -492,6 +497,34 @@ public sealed partial class WpfViewSmokeTests
             Assert.IsFalse(copied.Contains('\u00A0'), "The copy has a space that does not break.");
         }, Smallest);
     }
+
+    /// <summary>The keyboard stops at the button of a line, so its name has to tell the days apart too.</summary>
+    private static void AssertEveryEventShowsItsDay() =>
+        InTheFullWindow(new FakeRuntimeUiClient(), (full, shell) =>
+        {
+            for (int poll = 0; poll < 2; poll++)
+            {
+                shell.Connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
+            }
+
+            shell.SelectedPage = shell.Diagnostics;
+            Settle(full);
+            ListBox events = AllDescendants(full).OfType<ListBox>()
+                .Single(item => NameOf(item) == "Runtime events");
+            ToggleButton[] lines = [.. AllDescendants(events).OfType<ToggleButton>()];
+            Assert.IsTrue(lines.Length > 0, "There is no event.");
+            foreach (ToggleButton line in lines)
+            {
+                var item = (RuntimeEventViewModel)line.DataContext;
+                string when = item.Time.LocalDateTime.ToString("d MMM, HH:mm:ss.fff", CultureInfo.CurrentCulture);
+                Assert.AreEqual($"{when}, {item.Kind}. {item.Message}", NameOf(line));
+
+                TextBlock shown = AllDescendants(line).OfType<TextBlock>().First();
+                Assert.AreEqual(when, shown.Text);
+                Assert.IsTrue(shown.ActualHeight < shown.FontSize * 2, $"\"{when}\" is broken in two.");
+                Assert.IsNull(LayoutInformation.GetLayoutClip(shown), $"\"{when}\" is cut off.");
+            }
+        }, Smallest);
 
     [GeneratedRegex(@"\d (°?C|W|%|RPM|ms|s)(?!\w)")]
     private static partial Regex NumberAndUnit();

@@ -63,13 +63,15 @@ public sealed class RuntimeEventViewModel : ObservableObject
 {
     private bool _isExpanded;
 
-    public RuntimeEventViewModel(RuntimeEventDto item)
+    /// <param name="zone">The one of this computer when none is given.</param>
+    public RuntimeEventViewModel(RuntimeEventDto item, TimeZoneInfo? zone = null)
     {
         ArgumentNullException.ThrowIfNull(item);
         Kind = item.Kind;
         Sequence = item.Sequence;
         Time = item.Timestamp;
-        Timestamp = Display.EventTimestamp(item.Timestamp);
+        Timestamp = Display.EventTimestamp(item.Timestamp, zone);
+        WholeTimestamp = Timestamp;
         Message = item.Message;
         Detail = BuildDetail(item);
         Tone = EventTone(item);
@@ -83,6 +85,9 @@ public sealed class RuntimeEventViewModel : ObservableObject
 
     /// <summary>The time in words.</summary>
     public string Timestamp { get; }
+
+    /// <summary>The time in the copied text.</summary>
+    public string WholeTimestamp { get; }
 
     public string Message { get; }
 

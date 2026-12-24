@@ -557,6 +557,7 @@ public sealed partial class WpfViewSmokeTests
                 Try("Rest", AssertChartsOutOfViewRest);
                 Try("Read again", AssertDiagnosticsIsReadAgainWhenItComesIntoView);
                 Try("Units", AssertANumberKeepsItsUnit);
+                Try("Event days", AssertEveryEventShowsItsDay);
                 Try("Wheel", AssertTheWheelGoesOnBelowTheEvents);
                 Try("Drop-downs", AssertTheWheelNeverChangesAClosedDropDown);
                 Try("About", AssertSettingsSaysWhichVersionItIs);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
@@ -138,6 +139,62 @@ public sealed class EventListTests
             StringAssert.Contains(copy, $"PowerNotice: {item.Message}");
         }
     }
+
+    [TestMethod]
+    public void TwoEventsAtTheSameTimeOfTwoDaysAreToldApartInTheListAndInTheCopy()
+    {
+        using var log = new Log();
+        DateTime first = new(2026, 12, 9, 7, 0, 0, 123, DateTimeKind.Local);
+        DateTime second = first.AddDays(15);
+        log.Page.AppendEvents(
+            [
+                new RuntimeEventDto("PowerNotice", 1, first, Asleep),
+                new RuntimeEventDto("PowerNotice", 2, second, Asleep)
+            ],
+            gapDetected: false);
+
+        RuntimeEventViewModel[] shown = [.. log.Page.FilteredEvents];
+        Assert.AreEqual(2, shown.Length);
+        Assert.AreEqual(InTheList(second), shown[0].Timestamp);
+        Assert.AreEqual(InTheList(first), shown[1].Timestamp);
+
+        // What a screen reader gets of a line.
+        Assert.AreEqual($"{InTheList(second)}, PowerNotice. {Asleep}", shown[0].ToString());
+        Assert.AreEqual($"{InTheList(first)}, PowerNotice. {Asleep}", shown[1].ToString());
+
+        string copy = log.Page.BuildDiagnosticsText();
+        StringAssert.Contains(copy, $"  {InTheCopy(second)} #2 PowerNotice: {Asleep}");
+        StringAssert.Contains(copy, $"  {InTheCopy(first)} #1 PowerNotice: {Asleep}");
+    }
+
+    /// <summary>One moment, late on 31 December in London, where the hours are counted from.</summary>
+    [DataTestMethod]
+    [DataRow(3, "2027-01-01 00:00:30.123")]
+    [DataRow(0, "2026-12-31 21:00:30.123")]
+    [DataRow(-8, "2026-12-31 13:00:30.123")]
+    [DataRow(14, "2027-01-01 11:00:30.123")]
+    public void TheDayOfAnEventIsTheLocalOneAlsoShortlyAfterMidnight(int hours, string local)
+    {
+        var zone = TimeZoneInfo.CreateCustomTimeZone("Here", TimeSpan.FromHours(hours), "Here", "Here");
+        var moment = new DateTimeOffset(2026, 12, 31, 21, 0, 30, 123, TimeSpan.Zero);
+        DateTime here = DateTime.Parse(local, CultureInfo.InvariantCulture);
+
+        // The service can write the same moment with any offset.
+        foreach (int written in new[] { 0, 3, -8 })
+        {
+            var item = new RuntimeEventViewModel(
+                new RuntimeEventDto("PowerNotice", 1, moment.ToOffset(TimeSpan.FromHours(written)), Asleep),
+                zone);
+            Assert.AreEqual(InTheList(here), item.Timestamp);
+            Assert.AreEqual(InTheCopy(here), item.WholeTimestamp);
+        }
+    }
+
+    private static string InTheList(DateTime local) =>
+        local.ToString("d MMM, HH:mm:ss.fff", CultureInfo.CurrentCulture);
+
+    private static string InTheCopy(DateTime local) =>
+        local.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.CurrentCulture);
 
     /// <summary>Writes events as the service does, and hands them to the page in batches.</summary>
     private sealed class Log(int batch = RuntimeIpcDispatcher.MaximumEventBatchSize) : IDisposable

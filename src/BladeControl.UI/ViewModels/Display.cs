@@ -309,6 +309,7 @@ public static class Display
     public static string FirmwareFanValue(int rpm) =>
         rpm <= 0 ? Unavailable : rpm.ToString("N0", CultureInfo.CurrentCulture);
 
-    public static string EventTimestamp(DateTimeOffset value) =>
-        value.ToLocalTime().ToString("HH:mm:ss.fff", CultureInfo.CurrentCulture);
+    public static string EventTimestamp(DateTimeOffset value, TimeZoneInfo? zone = null) =>
+        TimeZoneInfo.ConvertTime(value, zone ?? TimeZoneInfo.Local)
+            .ToString("HH:mm:ss.fff", CultureInfo.CurrentCulture);
 }
