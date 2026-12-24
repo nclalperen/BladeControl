@@ -57,6 +57,15 @@ internal sealed class LaptopLooks
     private HandoverLimits? _unconfirmedLimits;
     private long _unconfirmedAfterReading;
 
+    /// <summary>Since when the limits are missing. Null while no window was open yet.</summary>
+    private DateTimeOffset? _waitingSince;
+
+    /// <summary>
+    /// A look or a report failed since then, or the driver named no limits. A new mode or a newly opened
+    /// window begins anew.
+    /// </summary>
+    private bool _waitFailed;
+
     public LaptopLooks(Func<DateTimeOffset> now)
     {
         _now = now;
@@ -103,7 +112,7 @@ internal sealed class LaptopLooks
         {
             lock (_sync)
             {
-                return KnownLocked is null && !_noAnswer && (_state is null || _justOpened);
+                return IsReadingLocked;
             }
         }
     }
@@ -116,6 +125,28 @@ internal sealed class LaptopLooks
             lock (_sync)
             {
                 return KnownLocked is null ? null : _limits;
+            }
+        }
+    }
+
+    /// <summary>
+    /// <see cref="GpuLimits"/> are only not known yet: a look, a report or the look that confirms it is
+    /// under way or about to be asked for. False once one failed, the driver named none, or they have
+    /// been missing for too long.
+    /// </summary>
+    public bool AreLimitsOnTheirWay
+    {
+        get
+        {
+            lock (_sync)
+            {
+                if (!_windowOnScreen || _waitFailed || _waitingSince is not { } since ||
+                    Since(since) > RuntimeConnection.OldestKnownAnswer)
+                {
+                    return false;
+                }
+
+                return KnownLocked is null ? IsReadingLocked : _limits is null;
             }
         }
     }
@@ -151,6 +182,9 @@ internal sealed class LaptopLooks
             ? _state
             : null;
 
+    private bool IsReadingLocked =>
+        KnownLocked is null && !_noAnswer && (_state is null || _justOpened);
+
     private bool ReportWouldCount =>
         _windowOnScreen &&
         KnownLocked is not null &&
@@ -173,6 +207,7 @@ internal sealed class LaptopLooks
                 _justOpened = true;
                 _noAnswer = false;
                 _reportWanted = _limits is null;
+                BeginWait();
             }
             else
             {
@@ -215,6 +250,12 @@ internal sealed class LaptopLooks
             ModeAndLevels mode = ModeAndLevels.Of(state);
             if (_mode != mode)
             {
+                // The first look belongs to the wait that is under way, unless that one failed.
+                if (_mode is not null || _waitFailed)
+                {
+                    BeginWait();
+                }
+
                 _mode = mode;
                 _modeChangedAt = _now();
                 _modeGeneration++;
@@ -228,6 +269,7 @@ internal sealed class LaptopLooks
                 _unconfirmedLimits = null;
             }
 
+            _waitFailed &= _limits is null;
             return true;
         }
     }
@@ -247,6 +289,7 @@ internal sealed class LaptopLooks
             {
                 _justOpened = false;
                 _noAnswer = true;
+                _waitFailed = true;
             }
 
             if (_unconfirmedLimits is not null && reading.Number > _unconfirmedAfterReading)
@@ -280,6 +323,12 @@ internal sealed class LaptopLooks
             {
                 ForgetStateLocked();
             }
+
+            // Nobody waited meanwhile. What had failed before stays so.
+            if (!_waitFailed)
+            {
+                BeginWait();
+            }
         }
     }
 
@@ -291,6 +340,7 @@ internal sealed class LaptopLooks
         lock (_sync)
         {
             ForgetStateLocked();
+            BeginWait();
             _mode = null;
             _modeGeneration++;
             _limits = null;
@@ -329,9 +379,15 @@ internal sealed class LaptopLooks
 
             if (_limits != limits)
             {
+                if (_limits is not null)
+                {
+                    BeginWait();
+                }
+
                 _limits = null;
             }
 
+            _waitFailed |= limits is null;
             _unconfirmedLimits = limits;
             _unconfirmedAfterReading = _readings;
         }
@@ -341,16 +397,32 @@ internal sealed class LaptopLooks
     {
         lock (_sync)
         {
-            _reportMissed |= report.ModeGeneration == _modeGeneration && _limits is null;
+            if (report.ModeGeneration == _modeGeneration && _limits is null)
+            {
+                _reportMissed = true;
+                _waitFailed = true;
+            }
         }
     }
 
     private void ForgetStateLocked()
     {
+        if (_limits is not null)
+        {
+            // They were known, and are hidden only until the next look.
+            BeginWait();
+        }
+
         _voidUpTo = _readings;
         _noAnswer = false;
         _state = null;
         _lastAskedAt = null;
+    }
+
+    private void BeginWait()
+    {
+        _waitingSince = _now();
+        _waitFailed = false;
     }
 
     private TimeSpan Since(DateTimeOffset moment) =>

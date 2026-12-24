@@ -133,6 +133,7 @@
                 </Grid>
                 <Grid controls:RoomStack.From="2">
                     <TextBlock Margin="0,2,0,0" Text="{Binding LimitsText}"
+                               AutomationProperties.Name="{Binding LimitsSpoken}"
                                Style="{StaticResource CompactCaptionTextStyle}"
                                Foreground="{StaticResource TextPrimaryBrush}"
                                Visibility="{Binding ShowsLimits, Converter={StaticResource BooleanToVisibilityConverter}}" />

@@ -200,6 +200,7 @@ public sealed class TakeoverTests
         {
             Assert.AreEqual("GPU: reading its limits", window.GpuLine?.Spoken);
             Assert.AreEqual("GPU at 52 °C, no mark", window.GpuLine?.Picture);
+            Assert.AreEqual("CPU slows down at 100 · GPU: reading its limits", window.LimitsSpoken);
         }
     }
 

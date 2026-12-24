@@ -414,6 +414,17 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         : null;
 
     /// <summary>
+    /// True while <see cref="GpuLimits"/> are only not known yet, because nothing holds the fans and the
+    /// app is still finding out which limits belong to the mode. False once that has failed or takes too
+    /// long.
+    /// </summary>
+    public bool AreGpuLimitsOnTheirWay =>
+        ServiceAnswers &&
+        RuntimeStateName is "Stopped" &&
+        !IsFixedWatched &&
+        _looks.AreLimitsOnTheirWay;
+
+    /// <summary>
     /// Whether the service says that a new Stop would hand the fans over or try to again. False
     /// also when it does not say.
     /// </summary>
@@ -1751,6 +1762,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         bool readingsWereStale = false;
         bool wasAfterWaking = false;
         bool wasGivingBack = false;
+        bool wereLimitsOnTheirWay = false;
         while (true)
         {
             try
@@ -1768,8 +1780,10 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             bool serviceAnswers = ServiceAnswers;
             bool isAfterWaking = IsAfterWaking;
             bool isGivingBack = IsGivingBack;
+            bool areLimitsOnTheirWay = AreGpuLimitsOnTheirWay;
             if ((stateWasKnown && !stateIsKnown) ||
                 (serviceAnswered && !serviceAnswers) ||
+                (wereLimitsOnTheirWay && !areLimitsOnTheirWay && GpuLimits is null) ||
                 wasAfterWaking != isAfterWaking ||
                 wasGivingBack != isGivingBack)
             {
@@ -1799,6 +1813,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             serviceAnswered = serviceAnswers;
             wasAfterWaking = isAfterWaking;
             wasGivingBack = isGivingBack;
+            wereLimitsOnTheirWay = areLimitsOnTheirWay;
         }
     }
 
@@ -2028,6 +2043,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(PerformanceInSession));
         Raise(nameof(CpuLimits));
         Raise(nameof(GpuLimits));
+        Raise(nameof(AreGpuLimitsOnTheirWay));
         Raise(nameof(StopWouldHandOver));
         Raise(nameof(StopCouldEndFault));
         Raise(nameof(StopCouldHaveEndedFault));

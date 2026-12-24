@@ -183,6 +183,10 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     /// <summary>The words of both lines in one, for when there is no room to draw them.</summary>
     public string LimitsText =>
+        string.Join(" · ", new[] { CpuLine?.InOneRow, GpuLine?.InOneRow }.OfType<string>());
+
+    /// <summary><see cref="LimitsText"/> for a screen reader.</summary>
+    public string LimitsSpoken =>
         string.Join(" · ", new[] { CpuLine?.Spoken, GpuLine?.Spoken }.OfType<string>());
 
     public string TakeoverSentence =>
@@ -730,6 +734,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             nameof(CpuTemperature), nameof(GpuTemperature),
             nameof(HasOldReadings), nameof(ReadingsNote), nameof(HasReadingsNote),
             nameof(CpuLine), nameof(GpuLine), nameof(ShowsLimits), nameof(LimitsText),
+            nameof(LimitsSpoken),
             nameof(ShowsTakeoverSentence), nameof(ShowsHistory),
             nameof(HistoryTitle), nameof(HistoryStart), nameof(HistoryEnd),
             nameof(IsBalancedSelected), nameof(IsSilentSelected), nameof(IsCustomSelected),
