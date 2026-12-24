@@ -371,6 +371,9 @@ internal static partial class Program
 
     private const string RestartWindows = "Restart Windows. Choose Restart, not Shut down.";
 
+    private const string FanControlIsLocked =
+        "Fan control stays locked until you restart Windows. Choose Restart, not Shut down.";
+
     /// <summary>
     /// Names what can help when it is not known that the laptop has the fans. One place for every
     /// command, so that they cannot differ.
@@ -391,9 +394,10 @@ internal static partial class Program
             if (emergency)
             {
                 // The laptop may get its fans back now, but the lock stays.
-                error.WriteLine(
-                    "Fan control stays locked until you restart Windows. " +
-                    "Choose Restart, not Shut down.");
+                error.WriteLine(afterAStop
+                    ? "If that does not help, restart Windows. Fan control stays locked until " +
+                        "then. Choose Restart, not Shut down."
+                    : FanControlIsLocked);
             }
             else if (afterAStop)
             {
