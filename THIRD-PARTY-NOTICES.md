@@ -143,16 +143,16 @@ interfaces.
   (`PawnIoProvenanceReader.IsSafeForThermalOwnership`). That check exists precisely because
   the driver arrives from outside BladeControl. Shipping our own copy would turn an
   independent verification into a self-attestation.
-- *Not required for the product to work.* Without PawnIO, static performance and fan control
-  remain fully available. Only closed-loop thermal control is withheld, and it is withheld
-  deliberately and visibly, because the authoritative CPU package temperature it depends on
-  is unavailable.
+- *Not required for the product to work.* Without PawnIO, the performance modes and the
+  laptop's own fan control (Firmware) remain available. Dynamic and Fixed are withheld, and they
+  are withheld deliberately and visibly, because the authoritative CPU package temperature they
+  depend on is unavailable.
 
 **What the installer does instead.** It searches the PawnIO service registry key — the same
 location the runtime's provenance reader uses, so the two cannot disagree — records the
 result in the `PAWNIOSERVICE` property, shows it on its last page, and installs
-regardless. It never downloads or installs anything. Diagnostics in the full window reports the full provenance, and the thermal
-Start path reports the specific reason when the dependency is missing.
+regardless. It never downloads or installs anything. Diagnostics in the full window reports the full provenance, and the app
+says the specific reason beside Dynamic and Fixed when the dependency is missing.
 
 **If bundling is revisited.** The prerequisites are: written clarification from the PawnIO
 author (the project offers alternative licensing at the address above) or a legal review
