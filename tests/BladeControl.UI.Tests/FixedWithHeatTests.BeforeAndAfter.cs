@@ -325,9 +325,11 @@ public sealed partial class FixedWithHeatTests
                 "Fan control stopped for safety. The laptop now controls the fans.",
                 "Diagnostics has the reason.",
                 "Fan control is locked until you restart Windows. Choose Restart, not Shut down.");
-            Assert.AreEqual(
-                "Fan control stopped for safety. The laptop now controls the fans.",
-                TroubleNotice.For(bench.Shell.Connection)?.Title);
+
+            // Windows has no room for both sentences in the title.
+            TroubleNotice? notice = TroubleNotice.For(bench.Shell.Connection);
+            Assert.AreEqual("Fan control stopped for safety.", notice?.Title);
+            StringAssert.StartsWith(notice?.Text, "The laptop now controls the fans. Diagnostics has");
             await Press(bench.Small.StopDynamicCommand);
             bench.AssertMessage(
                 "Fan control had already ended. Nothing was changed.",
