@@ -497,12 +497,21 @@ internal static partial class Program
                 writer.WriteLine(result.Message);
             }
 
-            if (result.FinalStatus is not null)
+            // The Stop read Auto, but other software may have taken a fan since.
+            bool notConfirmed = result.StopResult is { Succeeded: true } &&
+                !await LaptopHasTheFansAsync(ipc).ConfigureAwait(false);
+            if (notConfirmed)
             {
-                PrintThermalCompletionSummary(result, summary, output);
+                error.WriteLine("The service did not confirm that the laptop controls the fans.");
+                NameWhatHelps(result.FinalStatus, afterAStop: true, error);
             }
 
-            return result.Succeeded ? 0 : 1;
+            if (result.FinalStatus is not null)
+            {
+                PrintThermalCompletionSummary(result, notConfirmed, summary, output);
+            }
+
+            return result.Succeeded && !notConfirmed ? 0 : 1;
         }
         catch (Exception exception)
         {
@@ -560,6 +569,7 @@ internal static partial class Program
 
     private static void PrintThermalCompletionSummary(
         RuntimeThermalClientResult result,
+        bool handoffNotConfirmed,
         RuntimeSessionSummary summary,
         TextWriter output)
     {
@@ -598,13 +608,15 @@ internal static partial class Program
             $"  Maximum cycle execution          " +
             $"{status.Scheduler.MaximumCycleExecutionDuration.TotalMilliseconds:F1} ms");
         output.WriteLine($"  Skipped deadlines                {status.Scheduler.SkippedDeadlines}");
-        output.WriteLine($"  Safe Auto handoff                {shutdownState}");
+        output.WriteLine(
+            "  Safe Auto handoff                " +
+            (handoffNotConfirmed ? "Not confirmed by a later read" : shutdownState));
         output.WriteLine($"  Original performance restoration {shutdownState}");
         if (stopped)
         {
             output.WriteLine(
                 "  Historical-data note             Telemetry, watchdog, and scheduler " +
-                "fields above describe the finished session; no current hardware read was made.");
+                "fields above describe the finished session; they are not a current hardware read.");
         }
     }
 
