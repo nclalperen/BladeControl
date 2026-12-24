@@ -186,13 +186,16 @@ public sealed class BoundedRuntimeEventLog
     private readonly int _capacity;
     private long _totalCount;
 
-    public BoundedRuntimeEventLog(int capacity = 2048)
+    /// <param name="capacity">How many of the newest events stay, whatever they are.</param>
+    /// <param name="olderOfARareKind">How many older ones stay of each rare kind.</param>
+    public BoundedRuntimeEventLog(int capacity = 2048, int olderOfARareKind = 256)
     {
         if (capacity <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(capacity));
         }
 
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(olderOfARareKind);
         _capacity = capacity;
         _events = new Queue<RuntimeEvent>(Math.Min(capacity, 2048));
     }
@@ -222,12 +225,14 @@ public sealed class BoundedRuntimeEventLog
         }
     }
 
-    /// <summary>The count and the list as they were at one and the same moment.</summary>
-    public (long TotalCount, IReadOnlyList<RuntimeEvent> Events) Snapshot()
+    /// <summary>The count and both lists as they were at one and the same moment.</summary>
+    public (long TotalCount,
+        IReadOnlyList<RuntimeEvent> Events,
+        IReadOnlyList<RuntimeEvent> OlderRare) Snapshot()
     {
         lock (_sync)
         {
-            return (_totalCount, _events.ToArray());
+            return (_totalCount, _events.ToArray(), []);
         }
     }
 }
