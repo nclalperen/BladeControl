@@ -487,27 +487,57 @@ internal static partial class Program
 
             (result.Succeeded ? output : error).WriteLine(result.Message);
 
-            // The Stop read Auto, but other software may have taken a fan since.
-            bool notConfirmed = result.StopResult is { Succeeded: true } &&
-                !await LaptopHasTheFansAsync(ipc).ConfigureAwait(false);
-            if (notConfirmed)
-            {
-                error.WriteLine("The service did not confirm that the laptop controls the fans.");
-                NameWhatHelps(result.FinalStatus, afterAStop: true, error);
-            }
-
+            // Other software may have taken a fan since the Stop, and a Stop that did not succeed
+            // says little about the fans. Without an answer to a Stop there is no look.
+            bool? laptopHasTheFans = result.StopResult is null
+                ? null
+                : await LaptopHasTheFansAsync(ipc).ConfigureAwait(false);
+            NameWhoHasTheFans(result, laptopHasTheFans, output, error);
             if (result.FinalStatus is not null)
             {
-                PrintThermalCompletionSummary(result, notConfirmed, summary, output);
+                PrintThermalCompletionSummary(result, laptopHasTheFans, summary, output);
             }
 
-            return result.Succeeded && !notConfirmed ? 0 : 1;
+            return result.Succeeded && laptopHasTheFans is not false ? 0 : 1;
         }
         catch (Exception exception)
         {
             error.WriteLine($"Thermal IPC client stopped: {exception.Message}");
             error.WriteLine("No automatic retry was attempted.");
             return 1;
+        }
+    }
+
+    /// <summary>Adds to the message of the service what it leaves open.</summary>
+    /// <param name="laptopHasTheFans">What the look after a Stop said, or null without one.</param>
+    private static void NameWhoHasTheFans(
+        RuntimeThermalClientResult result,
+        bool? laptopHasTheFans,
+        TextWriter output,
+        TextWriter error)
+    {
+        RuntimeStatusDto? status = result.FinalStatus;
+        if (status?.State is "Running" or "Starting")
+        {
+            // Somebody has started Dynamic again. No advice may end that.
+            return;
+        }
+
+        if (laptopHasTheFans is false)
+        {
+            error.WriteLine("The service did not confirm that the laptop controls the fans.");
+            NameWhatHelps(status, afterAStop: true, error);
+        }
+        else if (result.StopResult is { Succeeded: false })
+        {
+            output.WriteLine("The laptop controls the fans.");
+        }
+
+        // The advice to try the Stop again names the lock itself.
+        bool lockWasNamed = laptopHasTheFans is false && status is { StopWouldHandOver: true };
+        if (status?.State is "EmergencyHandoff" && !lockWasNamed)
+        {
+            error.WriteLine(FanControlIsLocked);
         }
     }
 
@@ -559,7 +589,7 @@ internal static partial class Program
 
     private static void PrintThermalCompletionSummary(
         RuntimeThermalClientResult result,
-        bool handoffNotConfirmed,
+        bool? laptopHasTheFans,
         RuntimeSessionSummary summary,
         TextWriter output)
     {
@@ -572,6 +602,14 @@ internal static partial class Program
             : result.StopResult.Succeeded
                 ? "Completed"
                 : "Not confirmed by Runtime Core";
+
+        // The look is newer than the answer to the Stop.
+        string handoff = (laptopHasTheFans, result.StopResult?.Succeeded) switch
+        {
+            (false, true) => "Not confirmed by a later read",
+            (true, false) => "Both fans were read in Auto after the stop",
+            _ => shutdownState
+        };
 
         output.WriteLine();
         output.WriteLine("Thermal session completion summary");
@@ -598,9 +636,7 @@ internal static partial class Program
             $"  Maximum cycle execution          " +
             $"{status.Scheduler.MaximumCycleExecutionDuration.TotalMilliseconds:F1} ms");
         output.WriteLine($"  Skipped deadlines                {status.Scheduler.SkippedDeadlines}");
-        output.WriteLine(
-            "  Safe Auto handoff                " +
-            (handoffNotConfirmed ? "Not confirmed by a later read" : shutdownState));
+        output.WriteLine($"  Safe Auto handoff                {handoff}");
         output.WriteLine($"  Original performance restoration {shutdownState}");
         if (stopped)
         {
