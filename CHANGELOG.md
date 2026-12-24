@@ -190,13 +190,14 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   could read them and can set them. Until now such a change was not noticed. A change of only the
   CPU level, or between GPU Medium and High, still is not. Tested with a simulated laptop only.
 - **When other software has given both fans back to the laptop, Dynamic or Fixed ends without
-  writing to them**, also when a change of the fan speed is the first to notice. In that case it
-  used to count as an emergency, and BladeControl tried to write to the fans once more. Stop now
-  says that nothing was changed, instead of reporting a failed return of the fans, and the status
-  keeps the real reason. Fan control still stays locked until the service starts anew, which
-  restarting Windows does. Normally nothing is locked if that software changes the mode at the same
-  moment, before BladeControl has noticed the new mode, or if BladeControl finds the fans taken
-  within about 15 seconds after a sleep. Tested with a simulated laptop only.
+  writing to them**, also when BladeControl notices it only as it is about to change the fan speed
+  by itself. In that case it used to count as an emergency, and BladeControl tried to write to the
+  fans once more. Only a new Fixed speed that you choose before BladeControl has noticed takes the
+  fans again. Stop now says that nothing was changed, instead of reporting a failed return of the
+  fans, and the status keeps the real reason. Fan control still stays locked until the service
+  starts anew, which restarting Windows does. Normally nothing is locked if that software changes
+  the mode at the same moment, before BladeControl has noticed the new mode, or if BladeControl
+  finds the fans taken within about 15 seconds after a sleep. Tested with a simulated laptop only.
 - **Firmware can be applied when only one fan is still in Manual.** This was refused, and that fan
   could keep its speed. It works only while Dynamic is off and there is no fault and no lock. After a
   fault that Stop can end, press Stop first.
