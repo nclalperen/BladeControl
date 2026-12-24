@@ -23,8 +23,8 @@ Upstream: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor
 - Purpose: read-only CPU MSR access used internally by LibreHardwareMonitor to decode
   CPU Package temperature and related CPU sensors
 
-When PawnIO is absent, static Razer performance and fan functionality remains
-available. Thermal closed-loop control refuses to enter Manual fan mode because
+When PawnIO is absent, the performance modes and the laptop's own fan control
+remain available. Dynamic and Fixed refuse to enter Manual fan mode because
 the required authoritative CPU Package temperature is unavailable.
 
 BladeControl exposes no PawnIO handle, IOCTL, arbitrary MSR, EC, PCI, or physical

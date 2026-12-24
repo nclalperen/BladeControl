@@ -5,8 +5,8 @@ fans back. Fan, performance and thermal control for the Razer Blade 16 (2023), a
 that owns the hardware plus a desktop app that talks to it over local IPC.
 
 **Read [known limitations](known-limitations.md) before installing.** The short version: this works
-on exactly one laptop model, physical fan RPM is not available on that hardware, and Dynamic refuses
-to start with a graphics card it cannot verify.
+on exactly one laptop model, physical fan RPM is not available on that hardware, and Dynamic and Fixed
+refuse to start with a graphics card they cannot verify.
 
 ---
 
@@ -27,40 +27,55 @@ The [changelog](../CHANGELOG.md) has the full list.
 - The small panel has a graph of the last two minutes. "Start with Windows", the launch mode and what
   closing the panel does moved to Settings.
 - A tick means "in use". A dashed edge means chosen, but not applied yet.
-- When Dynamic can't start, the app says in plain words what is missing and what to do.
+- When Dynamic or Fixed can't start, the app says in plain words what is missing and what to do.
 - If Dynamic ends shortly after a change or its start, the app shows that as an error.
 - Settings says which version BladeControl is and whether the running service is the same one. "Copy
   diagnostics" is there too: it begins with the versions and replaces your user folder, the computer's
   name, and your user name in a path. Read it before you make it public.
-- The event list in Diagnostics keeps rare events, such as a start of Dynamic or a sleep, for hours of
-  Dynamic, and every line shows its day. It still ends with the service, so a restart of Windows
-  empties it.
+- The event list in Diagnostics keeps rare events, such as a start of Dynamic or a sleep, for hours
+  of Dynamic or Fixed, and every line shows its day. It still ends with the service, so a restart of
+  Windows empties it.
 - On a busy laptop the app and the command line get their answers sooner while Dynamic catches up.
 - Both windows can be used with the keyboard and have names for screen readers.
+
+**Fixed**
+
+- **Fixed now watches the temperatures.** If the laptop gets too hot, both fans go to 5,000 RPM for
+  at least 30 seconds, and back to your speed when it is cooler. The app says so.
+- If heat that lasts about five seconds or more does that for the third time within 10 minutes,
+  Fixed ends and BladeControl gives the fans back to the laptop. Nothing is locked then. The app
+  says when and why, as soon as it is confirmed that the laptop has the fans.
+- An emergency temperature, readings that stay missing, or other software that takes the fans end
+  Fixed the way they end Dynamic. An emergency locks fan control until Windows restarts.
+- Fixed is refused, with the reason, when the laptop is already too warm, when the temperatures
+  cannot be read, or when the limits of the graphics card are not known. **Without PawnIO there is
+  no Fixed any more.**
 
 **Performance**
 
 - You can change the performance mode and the Custom levels in the app while Dynamic runs.
-- **While Dynamic runs, a change is refused when the laptop is too warm for it**: with the CPU at
-  90 °C or more or the GPU at 75 °C or more, for every mode and level, and also when the temperatures
-  cannot be read. Nothing is changed and Dynamic goes on. The app says what is too warm and from when
-  it works again. In a game that can be most of the time: pause the game, or stop Dynamic, change, and
-  start it again once the laptop is cooler.
+- **While Dynamic runs or Fixed is on, a change is refused when the laptop is too warm for it**:
+  with the CPU at 90 °C or more or the GPU at 75 °C or more, for every mode and level, and also when
+  the temperatures cannot be read. Nothing is changed, and Dynamic or Fixed goes on. The app says
+  what is too warm and from when it works again. In a game that can be most of the time: pause the
+  game, or stop Dynamic (for Fixed, choose Firmware), change, and start again once the laptop is
+  cooler.
 - After a change in BladeControl to Balanced, or to Custom with GPU Medium or High, the higher
-  temperature limits of the GPU count at once if the GPU reports them right after the change, not only
-  5 to 15 seconds later.
-- A hot CPU or GPU no longer keeps Dynamic on the lower limits when the higher ones have been reported
+  temperature limits of the GPU count the first time the GPU reports them. That is normally right
+  after the change, no longer 5 to 15 seconds later.
+- A hot CPU or GPU no longer keeps the lower limits in force when the higher ones have been reported
   twice.
-- Dynamic notices when another program changes the GPU level inside Custom from or to Low, and uses the
-  limits of the new level.
-- In Silent and Custom, Dynamic starts only while the GPU is below 75 °C, in Balanced normally below
-  80 °C.
+- Dynamic and Fixed notice when another program changes the GPU level inside Custom from or to Low,
+  and use the limits of the new level.
+- In Silent and Custom, Dynamic and Fixed start only while the GPU is below 75 °C, in Balanced
+  normally below 80 °C.
 - Custom accepts every level it lists: CPU Low, Medium, High and Boost, GPU Low, Medium and High. All
   of them were set on one real laptop and their GPU limits were read, with a cool GPU and Dynamic off.
   **Dynamic with CPU High or Boost or GPU Medium or High, and these levels under load, were not tried
   on a laptop.**
-- `runtime perf custom` sets the levels from the command line, and `runtime perf` says what the laptop
-  is on afterwards. `thermal run` keeps trying for up to 30 seconds when the service is busy.
+- `runtime perf custom` sets the levels from the command line, and `runtime perf` says what the
+  laptop is on afterwards. `thermal run` keeps trying for up to 30 seconds when the service is busy.
+  `runtime status` shows whether the temperatures are watched for Fixed.
 
 **Handing the fans back**
 
@@ -73,12 +88,17 @@ The [changelog](../CHANGELOG.md) has the full list.
   service starts anew or is updated before that.
 - A fault that Stop can end is not called locked. The app says which button to press: Stop Dynamic, or
   Stop Fixed after a fault that Fixed left behind.
-- A sleep while Dynamic is on normally no longer locks fan control. Dynamic may be off afterwards. A
-  sleep in the middle of ending Fixed no longer leaves a fault that Stop cannot end.
+- A sleep while Dynamic or Fixed is on normally does not lock fan control, but it may be off
+  afterwards. If the laptop is slow to answer after waking, BladeControl tries for about 15 seconds
+  by itself to give the fans back. A sleep in the middle of ending Fixed no longer leaves a fault
+  that Stop cannot end.
+- A change of the mode or a level made with a key or by other software normally no longer locks fan
+  control. It can still end Dynamic or Fixed on a warm laptop, see below.
 
 **The download**
 
-- `SHA256SUMS.txt` can be checked with `sha256sum -c` as it is.
+- `SHA256SUMS.txt` can be checked with `sha256sum -c` as it is. If you downloaded only one file, use
+  `sha256sum --ignore-missing -c SHA256SUMS.txt`.
 
 **Licence**
 
@@ -88,39 +108,47 @@ The [changelog](../CHANGELOG.md) has the full list.
 
 ## Known problems
 
-**Changing the mode with a key or with other software while Dynamic runs can end Dynamic and lock fan
-control until you restart Windows.** BladeControl cannot refuse such a change. It then tries to hand
-the fans to the laptop. It happens, for example:
+**Changing the mode with a key or with other software can end Dynamic or Fixed on a warm laptop.**
+BladeControl cannot refuse such a change. It then tries to hand the fans to the laptop, and the
+event list says why. Nothing is locked: start Dynamic or Fixed again once the laptop is cool enough.
+If the laptop does not confirm that it has the fans, BladeControl shows a fault, and every Stop
+tries again. It happens, for example:
 
 - with the CPU at 90 °C or more, or the GPU at 80 °C or more;
-- when going from Balanced to Silent, or to Custom with GPU Low, already with the GPU at 79 °C, or at
-  77 °C for three readings;
-- when going from Silent, or from Custom with GPU Low, to Balanced, and the GPU warms up to 79 °C, or to
-  77 °C for three readings, within the next seconds. The lower limits count until the GPU has reported
-  the higher ones twice.
+- when going from Balanced to Silent, or to Custom with GPU Low, with the GPU already at 79 °C, or
+  at 77 °C for three readings;
+- when going from Silent, or from Custom with GPU Low, to Balanced, and the GPU warms up like that
+  within the next seconds.
 
-Choosing GPU Low inside Custom with other software is milder: Dynamic gives the GPU about five seconds to
-cool down before the lower limits can end it.
+The laptop can then be back in the mode from before the change; the event list names the mode.
 
-To be safe, change the mode in BladeControl, or stop Dynamic first.
+Fan control is still locked until you restart Windows at real heat (the CPU at 100 °C, or at 95 °C
+or more three times in a row, or the GPU at 89 °C or more), or if something else fails at the same
+time, such as a sensor or the connection to the laptop.
 
-**A change made in BladeControl can still end Dynamic and lock fan control**, for example:
+To avoid the interruption, change the mode in BladeControl, or stop Dynamic or Fixed first.
 
-- when the GPU does not report limits that BladeControl knows, three times in a row. Once is not enough
-  while Dynamic runs, but it is enough to refuse a start. That was seen once, in a build before the final
-  0.1.7, on a cool laptop; the next try worked;
+**A change made in BladeControl can still end Dynamic or Fixed and lock fan control**, for example:
+
+- when the GPU does not report limits that BladeControl knows, three times in a row. Once is not
+  enough while one of them is on, but it is enough to refuse a start. That was seen once, in a build
+  before the final 0.1.7, on a cool laptop; the next try worked;
 - when the GPU gets warm right after a change to more power and still reports the lower limits of the
   old mode. On a cool laptop with Dynamic off it reported the new ones within 0.2 seconds.
 
-**After a sleep Dynamic may be off.** If the sleep cut a temperature reading or a command in two,
-Dynamic ends and nothing is locked. Start it again. If the laptop does not answer right after waking,
-the fans may stay at their last speed, and BladeControl does not react to heat until a Stop has worked;
-the app then shows a fault and says to press Stop Dynamic. Too much heat still locks. None of this was
-tried across a real sleep.
+**After a sleep Dynamic or Fixed may be off.** If the sleep cut a temperature reading or a command
+in two, it ends and nothing is locked. Start it again. If the laptop does not answer right after
+waking, the app shows a fault, and BladeControl tries for about 15 seconds by itself to give the
+fans back. If that fails as well, the fans may stay at their last speed, and BladeControl does not
+react to heat until a Stop has worked. Too much heat normally still locks; the exception is a change
+of the mode with a key or other software, see above. None of this was tried across a real sleep.
 
-**Fixed does not watch temperature.** The app says so for as long as Fixed is on.
+**A low Fixed speed can end in an emergency.** Heat raises both fans to 5,000 RPM first, but how
+fast they follow from a low speed has not been measured. Right after Fixed is chosen in Custom with
+GPU Medium or High, the lowest GPU limits count, normally for about five seconds. So choose Fixed
+before a game starts, not in the middle of it.
 
-After an emergency, restart Windows, and choose Restart, not Shut down. Stopping Dynamic, closing the
+After an emergency, restart Windows, and choose Restart, not Shut down. Pressing Stop, closing the
 app or restarting the service does not open the lock. There is one exception: if the lock could not be
 saved or read, a new start of the service may be open. The event list in Diagnostics says so.
 
@@ -134,19 +162,19 @@ On one real Blade 16, with a cool GPU and only from the command line, earlier ve
 few minutes: every mode and level was set and read back with its GPU limits, and Dynamic kept running
 through changes from Balanced to Silent and, in 0.1.7, back.
 
-Not tried on a real laptop: the new windows, the refusal of a change on a warm laptop, a sleep while
-Dynamic or Fixed is on, a mode or level changed by other software while Dynamic runs, the lock across
-a restart of the service or of Windows, and Dynamic with CPU High or Boost or GPU Medium or High. The
-GPU limits have never been reached on one, and nobody has listened to the app with a real screen
-reader yet.
+Not tried on a real laptop: the new windows, a Fixed that watches the temperatures, the refusal of a
+change on a warm laptop, a sleep while Dynamic or Fixed is on, a mode or level changed by other
+software while Dynamic runs or Fixed is on, the lock across a restart of the service or of Windows,
+and Dynamic with CPU High or Boost or GPU Medium or High. The GPU limits have never been reached on
+one, and nobody has listened to the app with a real screen reader yet.
 
 ---
 
 ## What it does
 
 - **Performance modes**: Balanced, Silent, and Custom with a level each for CPU and GPU.
-- **Fan control**: the laptop's own control (Firmware), or fixed targets from 2000 to 5000 RPM in
-  100 RPM steps.
+- **Fan control**: the laptop's own control (Firmware), or fixed targets from 2,000 to 5,000 RPM in
+  100 RPM steps, which go to 5,000 RPM while the laptop is too hot.
 - **Dynamic**: sets the fans from a temperature curve every 500 ms, with safety steps for both CPU
   and GPU. The curve cannot be changed.
 - **Diagnostics**: where readings come from, how the control loop keeps time, and who controls the
@@ -154,11 +182,12 @@ reader yet.
 
 ## Safety model in one paragraph
 
-Dynamic borrows fan control from the firmware, holds it only while it can keep proving it still has
-it, and tries to give it back when it no longer can. Fixed holds a speed and does not watch temperature.
-BladeControl never modifies firmware and never disables a thermal protection. The CPU's own
-throttling and the GPU's hardware slowdown and shutdown remain in force throughout. Full detail in
-[the safety model](safety-model.md).
+Dynamic and Fixed borrow fan control from the firmware, hold it only while they can keep proving
+they still have it, and try to give it back when they no longer can. Both watch the temperatures:
+Dynamic follows them, and Fixed holds your speed until the laptop gets too hot. BladeControl never
+modifies firmware and never disables a thermal protection. The CPU's own throttling and the GPU's
+hardware slowdown and shutdown remain in force throughout. Full detail in [the safety
+model](safety-model.md).
 
 ## Requirements
 
@@ -169,10 +198,13 @@ throttling and the GPU's hardware slowdown and shutdown remain in force througho
 | Dependency | **PawnIO**, installed separately. Not bundled. |
 | Privileges | Administrator, for installing and for controlling the service |
 
-Dynamic needs PawnIO, whose driver signature is checked before its readings are trusted. Without
-it, Dynamic does not start; Fixed and the performance modes still work.
+Dynamic and Fixed need PawnIO, whose driver signature is checked before its readings are trusted.
+Without it, neither of them starts; Firmware and the performance modes still work.
 
-## Temperature steps in Dynamic
+## Temperature steps in Dynamic and Fixed
+
+The highest fan target is 5,000 RPM. Where Dynamic goes back to the curve, Fixed goes back to your
+speed, after 30 seconds at the earliest.
 
 | CPU | Action |
 |---|---|
@@ -190,24 +222,28 @@ The limits behind them were read for every mode and level, on a cool GPU:
 | Silent, or Custom with GPU Low | 75 °C | 72 °C | 77 °C | 79 °C |
 
 The GPU numbers come from limits the GPU reports about itself, and are accepted only when they match
-values seen on the validated laptop. For any other GPU, or any other values, Dynamic refuses to
-start.
+values seen on the validated laptop. For any other GPU, or any other values, Dynamic and Fixed
+refuse to start.
 
 ## Known behaviour worth expecting
 
-- **While Dynamic runs, a mode changed outside BladeControl is noticed within about five seconds, not
-  at once.** Inside Custom, a GPU level changed there from or to Low is normally noticed as fast. A
-  change of only the CPU level, or between GPU Medium and High, is not noticed.
+- **While Dynamic runs or Fixed is on, a mode changed outside BladeControl is noticed within about
+  five seconds, not at once.** Inside Custom, a GPU level changed there from or to Low is normally
+  noticed as fast. A change of only the CPU level, or between GPU Medium and High, is not noticed.
 - While Dynamic is off, the app reads the fans and the mode every ten seconds, but only with one of
   its windows open.
 - After an emergency, fan control and performance changes stay locked until Windows restarts, also
   when the service starts anew. The app tells you to restart Windows.
-- While Dynamic runs on a warm laptop, the modes and Apply are locked, with the reason beside them.
-- After a sleep Dynamic may be off. The event list in Diagnostics then says that BladeControl was
-  interrupted. The list also says what Windows told the service about sleep and the screen; nothing acts
-  on that.
-- If other software gives both fans back to the laptop while Dynamic runs, Dynamic ends, and fan control
-  stays locked until the service starts anew, which restarting Windows does.
+- While Dynamic runs or Fixed is on, and the laptop is warm, the modes and Apply are locked, with
+  the reason beside them.
+- After a sleep Dynamic or Fixed may be off. The event list in Diagnostics then says that
+  BladeControl was interrupted. The list also says what Windows told the service about sleep and the
+  screen; nothing acts on that.
+- If other software gives both fans back to the laptop while Dynamic runs or Fixed is on, Dynamic or
+  Fixed ends, and fan control stays locked until the service starts anew, which restarting Windows
+  does. Normally nothing is locked if that software changes the mode at the same moment, before
+  BladeControl has noticed the new mode, or if BladeControl finds the fans taken within about 15
+  seconds after a sleep.
 - Actual fan speed is not available on this laptop. The app shows targets, and says so.
 - Uninstalling keeps your settings.
 
