@@ -1059,7 +1059,7 @@ public abstract class InterruptionCases
             fan2: false);
         if (end == "the end of the service")
         {
-            await rig.DisposeAsync();
+            await new RuntimeIpcDispatcher(rig.Runtime).DisposeAsync();
         }
         else
         {
