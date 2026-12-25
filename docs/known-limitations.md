@@ -372,7 +372,8 @@ laptop only.
   for the third time within 10 minutes, or if a sleep or another interruption cuts a reading or a
   command, BladeControl gives the fans back to the laptop. Nothing is locked then, unless the laptop
   is too hot, and Fixed has to be chosen again. If the laptop does not confirm that it has the fans,
-  the app shows a fault and Stop tries again.
+  the app shows a fault and Stop tries again. After a sleep or another interruption BladeControl first
+  tries by itself for about 15 seconds, and the app normally shows the fault only after that.
 - **Nobody watches fans of which the laptop did not confirm the last command.** BladeControl does
   not know then who has them. After a sleep or another interruption it tries for about 15 seconds by
   itself to give them back; otherwise it writes nothing until somebody asks. The status says so, and

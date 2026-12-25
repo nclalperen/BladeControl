@@ -11,7 +11,9 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 - **The first line of both windows says who controls the fans**: the laptop, Dynamic or a Fixed
   speed. It names one only when the service confirmed it, and otherwise says "Not known who
   controls the fans." An emergency, a fault and a lost service fill it with colour. Stop is there
-  while Dynamic runs, and Reconnect when the service is lost.
+  while Dynamic runs, and Reconnect when the service is lost. When Dynamic or Fixed has ended by
+  itself and nothing is locked, the line also says when, why and how to go on, as soon as it is
+  confirmed that the laptop has the fans.
 - **"What to do" stands above everything else in the full window** after an emergency, a fault or a
   lost service, as short numbered steps.
 - **A Windows message tells you about an emergency or a fault** when no BladeControl window is in
@@ -23,7 +25,8 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   While Dynamic runs or Fixed is on, the white mark is the temperature at which BladeControl tries
   to hand the fans to the laptop and normally locks fan control, if the chip stays there for about a
   second. Otherwise it is where the chip slows itself down. A limit the service does not report is
-  shown as "not known".
+  shown as "not known". While neither is on, the GPU's line can say "reading" for some seconds after
+  the app was opened or the mode was changed.
 - **The small panel shows the CPU and GPU temperature of the last two minutes.** It leaves the
   graph out when it needs the room.
 - **The curve is drawn, not only listed.** While Dynamic runs, a dot shows the speed it asks for
@@ -55,10 +58,8 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   fans go to 5,000 RPM for at least 30 seconds, and back to your speed when it is cooler. If heat
   that lasts about five seconds or more does that for the third time within 10 minutes, Fixed ends
   and BladeControl gives the fans back to the laptop. Nothing is locked then. Both windows say when
-  heat has raised the fans. If heat, a sleep or another interruption, or a mode or a level changed
-  outside BladeControl ended Fixed without an emergency, they say when and why as soon as it is
-  confirmed that the laptop has the fans. A new speed that you choose while they are raised counts as
-  soon as the laptop is cooler. Tested with a simulated laptop only.
+  heat has raised the fans. A new speed that you choose while they are raised counts as soon as the
+  laptop is cooler. Tested with a simulated laptop only.
 - An emergency temperature, readings that stay missing, or other software that takes the fans now
   end Fixed the way they end Dynamic. An emergency locks fan control until Windows restarts.
 - **Fixed is refused, with the reason, when the laptop is already too warm**, when the temperatures
@@ -87,8 +88,9 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 - **If Dynamic ends shortly after a change or its start, the app shows that as an error.** After
   an emergency, or a fault that Stop cannot end, that holds for 20 seconds, and the error has the
   reason. After a fault that Stop can end it holds for about eight seconds, and the error has the
-  reason too. When Dynamic ended without a fault it also holds for about eight seconds, and the event
-  list in Diagnostics has the reason.
+  reason too. The same goes when a sleep or another interruption ended Dynamic without a fault. If it
+  ended without a fault because the mode or a level was changed outside BladeControl, that is no error
+  of your change: the message that it worked goes away, and the first line has the reason.
 - **A fault that Stop can end is no longer called locked.** Both windows say which button to press: Stop
   Dynamic, or Stop Fixed after a fault that Fixed left behind.
 - **While Dynamic runs or Fixed is on, BladeControl refuses a change of the mode or the Custom
@@ -102,7 +104,7 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   such as a sensor; the known limitations name the exceptions. Tested with a simulated laptop only.
 - **A mode or a level changed outside BladeControl no longer locks fan control by itself.** With a
   key or other software on a warm laptop, Dynamic or Fixed can still end. BladeControl then tries to
-  hand the fans to the laptop, the event list says why, and you can start again once the laptop is
+  hand the fans to the laptop, both windows say why, and you can start again once the laptop is
   cool enough. If the laptop does not confirm it, BladeControl shows a fault, and every Stop tries
   again. Fan control still locks until Windows restarts at real heat (the CPU at 100 °C, or at 95 °C
   or more three times in a row, or the GPU at 89 °C or more), or if something else fails at the same
@@ -133,6 +135,9 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   and begins with the versions of the app, the service and Windows. It replaces the path of your user
   folder, the computer's name, and your user name in a path or in "computer\user". Read it all the same
   before you make it public.
+- **Opening BladeControl again brings the open app to the front.** Until now every start opened one
+  more app, with one more icon by the clock. There can still be two, for example one with
+  administrator rights and one without, or an old and a new version after an update.
 - **The line above the charts says in plain words where the latest sample comes from**: read by
   Dynamic, while Fixed is on, while Dynamic is off, or for Diagnostics.
 - **The licence now permits shipping BladeControl together with six of Microsoft's .NET files** (an
@@ -154,14 +159,19 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 - **A sleep while Dynamic or Fixed is on normally does not lock fan control.** In 0.1.7 a
   temperature reading of Dynamic that was cut in two by a sleep counted as an emergency. Now Dynamic
   or Fixed ends in that case, BladeControl tries to hand the fans to the laptop, and you can start
-  it again; the event list in Diagnostics says that BladeControl was interrupted. If the laptop is
-  slow to answer after waking, BladeControl tries again every 2 seconds for about 15 seconds. This
-  also holds when the sleep cuts a press of Fixed, Firmware, Dynamic or Stop. The app shows a fault
-  meanwhile. If these tries fail as well, the fans may stay at their last speed, and BladeControl
-  does not react to heat; every Stop then tries again. Too much heat normally still locks (the
-  exception is a change of the mode made outside BladeControl, see the known limitations), and so
-  does a sensor that fails while BladeControl is running. Tested with a simulated laptop only, not
-  across a real sleep.
+  it again; the first line and the event list say that BladeControl was interrupted. If the laptop is
+  slow to answer after waking, BladeControl tries again every 2 seconds for about 15 seconds. The app
+  says in yellow meanwhile that it is giving the fans back, and normally shows a fault only after
+  that. BladeControl also tries again when the sleep cuts a press of Fixed, Firmware, Dynamic or Stop,
+  but the app can then show a fault at once. If these tries fail as well, the fans may stay at their
+  last speed, and BladeControl does not react to heat; every Stop then tries again. Too much heat
+  normally still locks (the exception is a change of the mode made outside BladeControl, see the known
+  limitations), and so does a sensor that fails while BladeControl is running. Tested with a simulated
+  laptop only, not across a real sleep.
+- **Right after a sleep the app waits up to ten seconds for the service before it calls it lost.** If
+  what it knew is too old by then, it normally says meanwhile that it is reading who controls the
+  fans, but an emergency keeps its words. In 0.1.7 it could show the state from before the sleep as
+  if it were new, or say at once that the service was offline. Not tried across a real sleep.
 - **A sleep in the middle of ending Fixed no longer leaves a fault that only a new start of the
   service ends.** If both fans were read in Auto, Fixed is over. If not, Fixed is still on or
   BladeControl and every new Stop try again as above. Tested with a simulated laptop only.
@@ -226,7 +236,9 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   Dynamic was started from the command line.
 - **The app no longer looks calm or healthy** while the service does not answer, after an emergency or
   a fault, or while nobody knows who controls the fans. The top of both windows says who controls the
-  fans instead of "Stopped".
+  fans instead of "Stopped". The icon by the clock could go on saying "Running" or "Stopped" when the
+  service had stopped answering. Now it says after about 25 seconds that it is not known who controls
+  the fans, or that Fixed may still be on.
 - **The app says when nothing was changed**, for example "Silent was already on. Nothing was
   changed." After an emergency, Stop says that fan control had already ended. Apply is locked while
   the chosen Custom levels are already on.
@@ -246,6 +258,7 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 - Diagnostics no longer shows a warning because the fans are in Manual while Dynamic runs or Fixed
   is on, and says when an older look at them was made. The event list no longer shows any event as
   good news.
+- A hint under the mouse pointer goes away together with its text. A small empty box could stay there.
 - With two different Fixed speeds, every place that shows the fan target names both, or the one
   higher speed while heat has raised the fans.
 - **The app and the command line get their answers sooner while BladeControl catches up on a busy

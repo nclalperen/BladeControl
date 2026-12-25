@@ -113,8 +113,9 @@ sc.exe qfailureflag BladeControl.Runtime
 - [ ] It connects on its own within ~90 s, with no user action and no aggressive spinning.
 - [ ] The bottom line of the panel shows **Online**; CPU and GPU temperatures populate.
 - [ ] Diagnostics reports the runtime as reachable and shows the PawnIO provenance report.
-- [ ] Run a second copy of `BladeControl.UI.exe`: it must connect too, and **not** start a
-      second runtime.
+- [ ] Start `BladeControl.UI.exe` again while the panel is open, and once more while it is hidden:
+      each time the new start ends by itself and the panel is in front. There is still one icon in
+      the notification area, and **no** second runtime.
 
 Verify the pipe ACL from a standard (non-administrator) account:
 

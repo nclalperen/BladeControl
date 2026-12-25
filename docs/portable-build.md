@@ -111,5 +111,6 @@ In this order:
 Your settings stay in `%LocalAppData%\BladeControl`.
 
 If the installed version is on this laptop too, open it afterwards and switch **Start BladeControl with
-Windows** on again there, if you want it. Both share one startup entry, and every start of a portable
-copy points an existing entry to that copy.
+Windows** on again there, if you want it. Both share one startup entry, and a portable copy points an
+existing entry to itself each time it opens. If BladeControl of the same version is open already, that
+one normally comes to the front instead, and the entry stays as it is.

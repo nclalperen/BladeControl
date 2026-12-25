@@ -17,7 +17,8 @@ The [changelog](../CHANGELOG.md) has the full list.
 **The app**
 
 - The first line of both windows says who controls the fans: the laptop, Dynamic or a Fixed speed. If
-  the service did not confirm it, the line says so.
+  the service did not confirm it, the line says so. When Dynamic or Fixed has ended by itself and
+  nothing is locked, it says when and why, as soon as it is confirmed that the laptop has the fans.
 - After an emergency, a fault or a lost service, the full window shows what to do, step by step. A
   Windows message tells you about an emergency or a fault when no BladeControl window is in front. For
   that the app has to be running, at least in the notification area.
@@ -28,7 +29,9 @@ The [changelog](../CHANGELOG.md) has the full list.
   closing the panel does moved to Settings.
 - A tick means "in use". A dashed edge means chosen, but not applied yet.
 - When Dynamic or Fixed can't start, the app says in plain words what is missing and what to do.
-- If Dynamic ends shortly after a change or its start, the app shows that as an error.
+- If Dynamic ends shortly after a change or its start, the app shows that as an error, unless it ended
+  without a fault because the mode or a level was changed outside BladeControl.
+- Opening BladeControl again brings the open app to the front, instead of starting one more.
 - Settings says which version BladeControl is and whether the running service is the same one. "Copy
   diagnostics" is there too: it begins with the versions and replaces your user folder, the computer's
   name, and your user name in a path. Read it before you make it public.
@@ -43,8 +46,7 @@ The [changelog](../CHANGELOG.md) has the full list.
 - **Fixed now watches the temperatures.** If the laptop gets too hot, both fans go to 5,000 RPM for
   at least 30 seconds, and back to your speed when it is cooler. The app says so.
 - If heat that lasts about five seconds or more does that for the third time within 10 minutes,
-  Fixed ends and BladeControl gives the fans back to the laptop. Nothing is locked then. The app
-  says when and why, as soon as it is confirmed that the laptop has the fans.
+  Fixed ends and BladeControl gives the fans back to the laptop. Nothing is locked then.
 - An emergency temperature, readings that stay missing, or other software that takes the fans end
   Fixed the way they end Dynamic. An emergency locks fan control until Windows restarts.
 - Fixed is refused, with the reason, when the laptop is already too warm, when the temperatures
@@ -109,8 +111,8 @@ The [changelog](../CHANGELOG.md) has the full list.
 ## Known problems
 
 **Changing the mode with a key or with other software can end Dynamic or Fixed on a warm laptop.**
-BladeControl cannot refuse such a change. It then tries to hand the fans to the laptop, and the
-event list says why. Nothing is locked: start Dynamic or Fixed again once the laptop is cool enough.
+BladeControl cannot refuse such a change. It then tries to hand the fans to the laptop, and both
+windows say why. Nothing is locked: start Dynamic or Fixed again once the laptop is cool enough.
 If the laptop does not confirm that it has the fans, BladeControl shows a fault, and every Stop
 tries again. It happens, for example:
 
@@ -138,8 +140,9 @@ To avoid the interruption, change the mode in BladeControl, or stop Dynamic or F
 
 **After a sleep Dynamic or Fixed may be off.** If the sleep cut a temperature reading or a command
 in two, it ends and nothing is locked. Start it again. If the laptop does not answer right after
-waking, the app shows a fault, and BladeControl tries for about 15 seconds by itself to give the
-fans back. If that fails as well, the fans may stay at their last speed, and BladeControl does not
+waking, BladeControl tries for about 15 seconds by itself to give the fans back. The app says so in
+yellow and normally shows a fault only after that; if the sleep cut a command, the fault can be there
+at once. If these tries fail, the fans may stay at their last speed, and BladeControl does not
 react to heat until a Stop has worked. Too much heat normally still locks; the exception is a change
 of the mode with a key or other software, see above. None of this was tried across a real sleep.
 
@@ -236,9 +239,9 @@ refuse to start.
   when the service starts anew. The app tells you to restart Windows.
 - While Dynamic runs or Fixed is on, and the laptop is warm, the modes and Apply are locked, with
   the reason beside them.
-- After a sleep Dynamic or Fixed may be off. The event list in Diagnostics then says that
-  BladeControl was interrupted. The list also says what Windows told the service about sleep and the
-  screen; nothing acts on that.
+- After a sleep Dynamic or Fixed may be off. Once the laptop has the fans, the first line says that
+  BladeControl was interrupted, and when it noticed that. The event list in Diagnostics also says what
+  Windows told the service about sleep and the screen; nothing acts on that.
 - If other software gives both fans back to the laptop while Dynamic runs or Fixed is on, Dynamic or
   Fixed ends, and fan control stays locked until the service starts anew, which restarting Windows
   does. Normally nothing is locked if that software changes the mode at the same moment, before
