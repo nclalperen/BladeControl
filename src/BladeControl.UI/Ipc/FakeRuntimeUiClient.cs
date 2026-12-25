@@ -132,6 +132,12 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     /// <summary>True once a status request has reached <see cref="StatusGate"/>.</summary>
     public bool IsStatusHeld { get; private set; }
 
+    /// <summary>When set, reading mode, levels and fans awaits this, as on a laptop that takes a while.</summary>
+    public TaskCompletionSource? ReadGate { get; set; }
+
+    /// <summary>True once such a reading has reached <see cref="ReadGate"/>.</summary>
+    public bool IsReadHeld { get; private set; }
+
     /// <summary>When set, the next state-changing command is rejected with this message.</summary>
     public string? RejectCommandsWith { get; set; }
 
@@ -260,13 +266,19 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
             : sample;
     }
 
-    public Task<PerformanceStateDto> GetPerformanceStateAsync(CancellationToken cancellationToken)
+    public async Task<PerformanceStateDto> GetPerformanceStateAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (ReadGate is { } gate)
+        {
+            IsReadHeld = true;
+            await gate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         EnsureOnline();
         EnsureReadable();
         PerformanceStateRequestCount++;
-        return Task.FromResult(PerformanceState);
+        return PerformanceState;
     }
 
     public Task<PerformanceStateDto> LookAtPerformanceStateAsync(

@@ -563,6 +563,9 @@ public sealed partial class AfterSleepTests
         bench.AssertLine(StatusTone.Warning, NotKnown, CannotRead);
         bench.AssertHeader("Not known who controls the fans", StatusTone.Warning);
         bench.AssertTile(Display.Unavailable, "not known", StatusTone.Warning);
+        Assert.AreEqual("Not known", bench.Shell.Performance.Note);
+        Assert.AreEqual("Not known", bench.Shell.FansThermal.Note);
+        Assert.AreEqual("Not known", bench.Shell.Row("Performance").Value);
         Assert.IsTrue(bench.Shell.FirstLine.ShowsStop);
     }
 
@@ -650,8 +653,7 @@ public sealed partial class AfterSleepTests
         await bench.PollFor(0.5);
         AssertAfterWaking(bench, hadDynamic: true);
         Assert.AreEqual($"Stop {who}", bench.Shell.FirstLine.StopName);
-        Assert.AreEqual("Not known", bench.Shell.Performance.Note);
-        Assert.AreEqual("Not known", bench.Shell.FansThermal.Note);
+        Assert.AreEqual("Reading.", bench.Shell.Performance.RefreshBlockedReason);
         Assert.AreEqual(
             "The service does not answer right now.",
             bench.Shell.Connection.StaticProfileBlockedReason);
@@ -1356,7 +1358,10 @@ public sealed partial class AfterSleepTests
         Assert.IsTrue(bench.Shell.Connection.IsOnline, "It is not called lost.");
         bench.AssertLine(StatusTone.Neutral, Reading);
         bench.AssertHeader("Reading who controls the fans", StatusTone.Neutral);
-        bench.AssertTile(Display.Unavailable, "not known", StatusTone.Neutral);
+        bench.AssertTile(Display.Unavailable, "reading", StatusTone.Neutral);
+        Assert.AreEqual("Reading…", bench.Shell.Performance.Note);
+        Assert.AreEqual("Reading…", bench.Shell.FansThermal.Note);
+        Assert.AreEqual("Reading…", bench.Shell.Row("Performance").Value);
         Assert.AreEqual(hadDynamic, bench.Shell.FirstLine.ShowsStop);
         Assert.AreEqual(string.Empty, bench.Shell.FirstLine.Note);
         bench.AssertNobodyIsAlarmed();

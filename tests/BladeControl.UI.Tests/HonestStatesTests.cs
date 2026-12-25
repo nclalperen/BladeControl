@@ -178,16 +178,16 @@ public sealed partial class HonestStatesTests
 
     /// <summary>The first line itself is in <see cref="FirstLineTests"/>.</summary>
     [DataTestMethod]
-    [DataRow("one fan in Manual", StatusTone.Warning)]
-    [DataRow("both fans in Manual", StatusTone.Warning)]
-    [DataRow("firmware, no answer", StatusTone.Warning)]
-    [DataRow("reading", StatusTone.Neutral)]
-    public async Task TheFanTileIsYellowWhileNobodyKnows(string state, StatusTone tone)
+    [DataRow("one fan in Manual", "not known", StatusTone.Warning)]
+    [DataRow("both fans in Manual", "not known", StatusTone.Warning)]
+    [DataRow("firmware, no answer", "not known", StatusTone.Warning)]
+    [DataRow("reading", "reading", StatusTone.Neutral)]
+    public async Task TheFanTileIsYellowWhileNobodyKnows(string state, string words, StatusTone tone)
     {
         using Bench bench = await Bench.InAsync(state);
 
         Assert.AreEqual(Display.Unavailable, bench.Panel.FanValue);
-        Assert.AreEqual("not known", bench.Panel.FanCaption);
+        Assert.AreEqual(words, bench.Panel.FanCaption);
         Assert.AreEqual(tone, bench.Panel.FanTone);
     }
 

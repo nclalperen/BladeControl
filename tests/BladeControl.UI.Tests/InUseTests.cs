@@ -291,6 +291,7 @@ public sealed class InUseTests
         };
         await bench.PollFor(10.5);
         Assert.IsNull(bench.ModeInUse(), "The two halves of the laptop disagree.");
+        Assert.AreEqual("Not known", bench.Shell.Performance.Note);
     }
 
     /// <summary>
