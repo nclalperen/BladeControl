@@ -75,8 +75,11 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   small panel's controls always on the right. It opens at 1400 × 940, or smaller on a small screen,
   and comes back at its last size and place. A size saved by an earlier version is dropped once.
 - **A tick means "in use", as far as the service confirmed it.** A dashed edge means you have
-  chosen something that is not applied yet. Messages that something worked go away after eight
-  seconds; errors stay.
+  chosen something that is not applied yet. Right after a change, after opening the app and after a
+  sleep, the app may still be waiting for the laptop's answer. Where it does not know yet what is in
+  use, the words beside Performance and Cooling then normally say "Reading…", and "Not known" if no
+  answer came or the answer does not fit together. Not seen on a real laptop yet. Messages that
+  something worked go away after eight seconds; errors stay.
 - **Every Custom level that is listed can be applied**: CPU Low, Medium, High and Boost, GPU Low,
   Medium and High. The service used to refuse all but CPU Low or Medium with GPU Low. An earlier test
   version set all twelve combinations on one Blade 16, with a cool GPU and Dynamic off, and the laptop

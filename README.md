@@ -132,8 +132,8 @@ with `Escape`.
 
 It is always 692 px high; on a screen with less room its middle part scrolls. The white mark on each
 line is where the chip slows itself down or, while Dynamic runs or Fixed is on, where the laptop takes
-the fans over. The numbers come from the service, and without one the panel says "not known", for
-the GPU at first also "reading". The fan target
+the fans over. The numbers come from the service, and without one the panel can say "not known" or,
+for the GPU and the fan target, "reading" while the answer is on its way. The fan target
 is the column worth explaining. **There is no measured fan speed on this
 machine** — the controller's fan register echoes the last commanded target, LibreHardwareMonitor
 exposes no fan sensors, NVML reports fan speed unavailable, and `Win32_Fan` leaves its speed
