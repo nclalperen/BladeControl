@@ -176,6 +176,13 @@ visible rather than being hidden.
   is not too old; otherwise it says that this is not known. While Dynamic runs it has a Stop
   button. An emergency, a fault, or a lost service fills it with color, with Stop Dynamic,
   Stop Fixed, Stop fan control or Reconnect. A screen reader and the Windows notification use the same words.
+- **"Not known" stands beside the choices only when it really is not known.** While a command runs, the
+  words beside "Performance" and "Cooling" say "Changing…". While the laptop is read again after it,
+  after the app or a window was opened and after a sleep, they say "Reading…", as does the row "Performance" in
+  Diagnostics, and the fan tile says "reading" unless it can name the target. That ends with the answer.
+  "Not known" stands there when the reading failed or is too old, when the service is silent or lost, and
+  when the answer does not fit: the two halves of the laptop disagree, or a fan is in Manual that nobody
+  set. What is locked, and what is chosen but not applied, is said instead of any of these.
 - **Fixed keeps one speed until the laptop gets too hot.** Runtime Core checks the temperatures
   while a Fixed holds the fans, speeds both up when it gets too hot, and goes back to the chosen speeds
   once it is cooler. While Fixed is chosen, the panel says that both speed up if it gets too hot; while
@@ -196,7 +203,8 @@ visible rather than being hidden.
   interruption it tries for about 15 seconds. As long as it certainly does, the first line, the header
   and the fan tile are yellow and say so, the choices wait, and there is no "What to do", no message of Windows and
   nothing spoken by itself. Stop stays. If the laptop has not confirmed it after that, the fault comes with everything that belongs
-  to it. After a changed clock, a change from outside or a press that was cut, it is a fault at once.
+  to it. After a changed clock or a change from outside it is a fault at once, and after a press that
+  was cut it can be one at once. A new speed for a watched Fixed that a pause cut shows yellow first.
 - **A protection that nobody confirms is not promised.** When the service falls silent or is lost while
   a Fixed was on, the first line says that it is not known if anything watches the temperature. In a
   fault, and after a change of the fans that failed, nobody watches, and it says that. It says nothing
