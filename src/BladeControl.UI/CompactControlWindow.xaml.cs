@@ -55,6 +55,25 @@ public partial class CompactControlWindow : Window
         Focus();
     }
 
+    /// <summary>Like <see cref="ShowAndActivate"/>, but an open panel stays where it was put.</summary>
+    public void ComeToFront()
+    {
+        if (!IsVisible)
+        {
+            ShowAndActivate();
+            return;
+        }
+
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+
+        KeepOnScreen();
+        Activate();
+        Focus();
+    }
+
     public void CloseExplicitly()
     {
         _explicitClose = true;

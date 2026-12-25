@@ -10,11 +10,14 @@ public sealed record RuntimeClientSelection(IRuntimeUiClient Client, bool IsDesi
 /// </summary>
 public static class RuntimeClientFactory
 {
+    public static bool IsDesignPreview(IEnumerable<string> arguments) =>
+        arguments.Contains("--design", StringComparer.OrdinalIgnoreCase);
+
     public static RuntimeClientSelection Create(IEnumerable<string> arguments)
     {
         ArgumentNullException.ThrowIfNull(arguments);
         string[] words = arguments.ToArray();
-        bool designPreview = words.Contains("--design", StringComparer.OrdinalIgnoreCase);
+        bool designPreview = IsDesignPreview(words);
         bool emergency = words.Contains("--emergency", StringComparer.OrdinalIgnoreCase);
 
         IRuntimeUiClient client = designPreview

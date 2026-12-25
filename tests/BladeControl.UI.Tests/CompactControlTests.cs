@@ -33,6 +33,22 @@ public sealed class CompactControlTests
         }
     }
 
+    [DataTestMethod]
+    [DataRow(true, false, UiLaunchMode.Compact, InitialUiSurface.Full, DisplayName = "full window open")]
+    [DataRow(true, false, UiLaunchMode.Full, InitialUiSurface.Full, DisplayName = "full window open, opens with it")]
+    [DataRow(false, true, UiLaunchMode.Compact, InitialUiSurface.Compact, DisplayName = "panel open")]
+    [DataRow(false, true, UiLaunchMode.Full, InitialUiSurface.Compact, DisplayName = "panel open, opens with the full window")]
+    [DataRow(false, false, UiLaunchMode.Compact, InitialUiSurface.Compact, DisplayName = "none open")]
+    [DataRow(false, false, UiLaunchMode.Full, InitialUiSurface.Full, DisplayName = "none open, opens with the full window")]
+    public void OpeningAgainBringsTheOpenWindowOrTheChosenOne(
+        bool fullIsOpen,
+        bool compactIsOpen,
+        UiLaunchMode launchMode,
+        InitialUiSurface expected) =>
+        Assert.AreEqual(
+            expected,
+            UiStartupPolicy.SelectSurfaceInFront(fullIsOpen, compactIsOpen, launchMode));
+
     [TestMethod]
     public void CompactAndFullModelsShareOneConnectionAndStartingTwiceKeepsOnePoller()
     {

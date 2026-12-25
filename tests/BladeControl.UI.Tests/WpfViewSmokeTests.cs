@@ -67,6 +67,9 @@ public sealed partial class WpfViewSmokeTests
     [TestMethod]
     public void NoChangeOfTheModeLeavesAWindowWhileTheServiceWouldRefuseIt() => AssertPassed("Too warm");
 
+    [TestMethod]
+    public void APanelThatIsOpenStaysInItsPlaceWhenItComesToTheFront() => AssertPassed("Front");
+
     private static void AssertPassed(string part)
     {
         Exception? failure = Run.Value["Start"] ?? Run.Value.GetValueOrDefault(part);
@@ -487,8 +490,7 @@ public sealed partial class WpfViewSmokeTests
             BladeControl.UI.CompactControlWindow? compactWindow = null;
             try
             {
-                application = new BladeControl.UI.App();
-                application.InitializeComponent();
+                application = LoadTheAppWithoutStartingIt();
                 var fake = new FakeRuntimeUiClient();
                 var connection = new RuntimeConnection(fake, new ImmediateUiDispatcher());
                 connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
@@ -564,6 +566,13 @@ public sealed partial class WpfViewSmokeTests
                 Try("Closing", AssertSettingsSaysWhatClosingDoes);
                 Try("Dot", AssertTheDotFollowsTheState);
                 Try("Too warm", AssertNothingIsSentWhileItIsTooWarm);
+                Try("Front", AssertAnOpenPanelStaysInItsPlace);
+                Try("Message hint", AssertTheHintOfAMessageGoesWithIt);
+                Try("Hint text", AssertAnOpenHintGoesWithItsText);
+                Try("Hint never", AssertAHintWithoutATextDoesNotOpen);
+                Try("Hint hidden", AssertAnOpenHintGoesWhenItsElementIsHidden);
+                Try("Hint taken", AssertAnOpenHintGoesWhenItsElementIsTakenAway);
+                Try("Hints", AssertEveryHintShowsItsText);
             }
             catch (Exception exception)
             {
@@ -596,6 +605,75 @@ public sealed partial class WpfViewSmokeTests
                 results[part] = exception;
             }
         }
+    }
+
+    private static void AssertAnOpenPanelStaysInItsPlace()
+    {
+        var connection = new RuntimeConnection(new FakeRuntimeUiClient(), new ImmediateUiDispatcher());
+        using var shell = new ShellViewModel(connection, new UiSettings(), isDesignPreview: false, _ => { });
+        using var model = new CompactControlViewModel(shell);
+        var panel = new BladeControl.UI.CompactControlWindow(model);
+        panel.ShowAndActivate();
+        try
+        {
+            Settle(panel);
+            double first = panel.Left;
+            double top = panel.Top;
+            panel.Left = first - 60;
+            Settle(panel);
+            panel.ComeToFront();
+            Settle(panel);
+            Assert.IsTrue(panel.IsVisible);
+            Assert.AreEqual((first - 60, top), (panel.Left, panel.Top));
+
+            panel.WindowState = WindowState.Minimized;
+            panel.ComeToFront();
+            Settle(panel);
+            Assert.AreEqual(WindowState.Normal, panel.WindowState);
+            Assert.AreEqual((first - 60, top), (panel.Left, panel.Top));
+
+            panel.Hide();
+            panel.ComeToFront();
+            Settle(panel);
+            Assert.IsTrue(panel.IsVisible);
+            Assert.AreEqual((first, top), (panel.Left, panel.Top));
+        }
+        finally
+        {
+            panel.CloseExplicitly();
+        }
+    }
+
+    /// <summary>
+    /// Constructing the app queues its start, which would read the real settings, make an icon and
+    /// hold the place of the one open app. So that one operation is taken back.
+    /// </summary>
+    private static BladeControl.UI.App LoadTheAppWithoutStartingIt()
+    {
+        DispatcherHooks hooks = Dispatcher.CurrentDispatcher.Hooks;
+        int cancelled = 0;
+        void Cancel(object sender, DispatcherHookEventArgs posted)
+        {
+            if (posted.Operation.Abort())
+            {
+                cancelled++;
+            }
+        }
+
+        hooks.OperationPosted += Cancel;
+        BladeControl.UI.App application;
+        try
+        {
+            application = new BladeControl.UI.App();
+        }
+        finally
+        {
+            hooks.OperationPosted -= Cancel;
+        }
+
+        Assert.AreEqual(1, cancelled, "Only the start of the app is queued here.");
+        application.InitializeComponent();
+        return application;
     }
 
     private static void AssertWarningsAreInTheWindows()
