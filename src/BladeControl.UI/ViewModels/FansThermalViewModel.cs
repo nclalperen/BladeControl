@@ -35,17 +35,26 @@ public sealed class FansThermalViewModel : PageViewModel
     private bool _curveAsked;
     private string? _lockedBy;
     private (int Fan1, int Fan2)? _shownFixedInForce;
+    private readonly Func<bool> _isChanging;
 
+    /// <param name="connection">What is known.</param>
+    /// <param name="lifetime">Ends with the app.</param>
+    /// <param name="copyToClipboard">Null where there is no clipboard.</param>
+    /// <param name="isChanging">
+    /// Whether a change of the app is not over yet, reading the laptop included. Null for never.
+    /// </param>
     public FansThermalViewModel(
         RuntimeConnection connection,
         CancellationToken lifetime,
-        Action<string>? copyToClipboard = null)
+        Action<string>? copyToClipboard = null,
+        Func<bool>? isChanging = null)
         : base(
             connection,
             lifetime,
             "Fans",
             "Curve")
     {
+        _isChanging = isChanging ?? (() => false);
         CurveEditor = new ThermalCurveEditorViewModel(copyToClipboard);
         ApplyFirmwareAutoCommand = new AsyncRelayCommand(
             ApplyFirmwareAutoAsync,
@@ -183,7 +192,11 @@ public sealed class FansThermalViewModel : PageViewModel
         get
         {
             CoolingMode? inUse = InUse.Cooling(Connection);
-            return StateNote.For(Connection, inUse is not null, _choice is not null && _choice != inUse);
+            return StateNote.For(
+                Connection,
+                inUse is not null,
+                _choice is not null && _choice != inUse,
+                _isChanging());
         }
     }
 
@@ -523,6 +536,9 @@ public sealed class FansThermalViewModel : PageViewModel
         InUse.Cooling(Connection) == mode ? ChoiceMark.InUse
         : _choice == mode && Connection.CanChoose ? ChoiceMark.Chosen
         : ChoiceMark.NotInUse;
+
+    /// <summary>A change is over, which the words beside the choices wait for.</summary>
+    internal void RaiseNote() => Raise(nameof(Note));
 
     private void RaiseMarks() => RaiseAll(
         nameof(FirmwareMark),

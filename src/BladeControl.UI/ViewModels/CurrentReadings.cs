@@ -29,7 +29,11 @@ internal static class CurrentReadings
         ];
     }
 
-    public static IReadOnlyList<DiagnosticItem> CoolingAndPerformance(RuntimeConnection connection)
+    /// <param name="connection">What is known.</param>
+    /// <param name="isChanging">A change of the app is not over yet, reading the laptop included.</param>
+    public static IReadOnlyList<DiagnosticItem> CoolingAndPerformance(
+        RuntimeConnection connection,
+        bool isChanging)
     {
         string? state = connection.RuntimeStateName;
         string session = connection.WasFixedWatched
@@ -63,7 +67,7 @@ internal static class CurrentReadings
                 "Performance",
                 performance?.Mode.Zone1PerformanceMode ??
                     StateNote.Unknown(connection, isKnown: false) ??
-                    StateNote.For(connection, isKnown: false, isChosen: false) ??
+                    StateNote.For(connection, isKnown: false, isChosen: false, isChanging) ??
                     Display.Unavailable,
 
                 // The levels apply only in Custom. In another mode they are left over from the

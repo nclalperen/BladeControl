@@ -88,6 +88,22 @@ public static class InUse
     }
 
     /// <summary>
+    /// What is in use is only not known yet: the app is reading it, or waits for the service. The first
+    /// line says "Reading" in the same moments, or "Connecting" before the first answer.
+    /// </summary>
+    /// <param name="connection">What is known.</param>
+    /// <param name="isChanging">A change of the app is not over yet, reading the laptop included.</param>
+    public static bool IsBeingRead(RuntimeConnection connection, bool isChanging)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return connection.IsStillConnecting ||
+            connection.IsAfterWaking ||
+            connection.IsReadingFans ||
+            connection.IsReadingPerformanceInSession ||
+            (IsSettling(connection, isChanging) && Cooling(connection) is null);
+    }
+
+    /// <summary>
     /// Whether the fan target the service reported may be shown as the one in force. Never while
     /// the first line says that nobody knows who controls the fans.
     /// </summary>
@@ -115,18 +131,33 @@ public static class InUse
 /// <summary>The few words beside a row of choices.</summary>
 public static class StateNote
 {
-    /// <summary>Why nothing can be changed, that it is not known what is in use, or what is not applied.</summary>
-    public static string? For(RuntimeConnection connection, bool isKnown, bool isChosen)
+    private const string Reading = "Reading…";
+
+    /// <summary>
+    /// Why nothing can be changed, that it is being read or not known what is in use, or what is not
+    /// applied.
+    /// </summary>
+    /// <param name="connection">What is known.</param>
+    /// <param name="isKnown">Whether it is known what is in use in this row.</param>
+    /// <param name="isChosen">Something is chosen in this row that is not in use.</param>
+    /// <param name="isChanging">A change of the app is not over yet, reading the laptop included.</param>
+    public static string? For(
+        RuntimeConnection connection,
+        bool isKnown,
+        bool isChosen,
+        bool isChanging)
     {
         ArgumentNullException.ThrowIfNull(connection);
         return Lock(connection) ??
             (isKnown ? isChosen ? "Not applied yet" : null
-            : !connection.IsOnline ? "Not known"
+            : !connection.IsOnline ? ReadingOrNotKnown(connection, isChanging)
             : connection.RuntimeStateName switch
             {
                 "Starting" => "Dynamic is starting",
                 "Stopping" => "Dynamic is stopping",
-                _ => connection.IsCommandInFlight ? "Changing…" : "Not known"
+                _ => connection.IsCommandInFlight
+                    ? "Changing…"
+                    : ReadingOrNotKnown(connection, isChanging)
             });
     }
 
@@ -139,10 +170,13 @@ public static class StateNote
             : "Not known until you restart Windows";
     }
 
+    private static string ReadingOrNotKnown(RuntimeConnection connection, bool isChanging) =>
+        InUse.IsBeingRead(connection, isChanging) ? Reading : "Not known";
+
     private static string? Lock(RuntimeConnection connection) =>
         !connection.IsLocked ? null
         : connection.IsGivingBack ? "Wait a moment"
         : connection.StopCouldEndFault ? $"Press {connection.StopName} first"
-        : connection.StopCouldHaveEndedFault ? "Not known"
+        : connection.StopCouldHaveEndedFault ? connection.IsAfterWaking ? Reading : "Not known"
         : "Locked, restart Windows";
 }

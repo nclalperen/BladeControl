@@ -83,23 +83,31 @@ public sealed class PerformanceViewModel : PageViewModel
     /// <summary>The selection was made by a person, and not copied from the laptop.</summary>
     private bool _isChoice;
     private bool _wasEmergency;
+    private readonly Func<bool> _isChanging;
 
+    /// <param name="connection">What is known.</param>
+    /// <param name="lifetime">Ends with the app.</param>
     /// <param name="allowsCpu">
     /// Which CPU levels can be chosen. <see cref="PerformanceLevelPolicy"/> unless a test locks
     /// one.
     /// </param>
     /// <param name="allowsGpu">The same for the GPU.</param>
+    /// <param name="isChanging">
+    /// Whether a change of the app is not over yet, reading the laptop included. Null for never.
+    /// </param>
     public PerformanceViewModel(
         RuntimeConnection connection,
         CancellationToken lifetime,
         Func<RazerCpuPerformanceLevel, bool>? allowsCpu = null,
-        Func<RazerGpuPerformanceLevel, bool>? allowsGpu = null)
+        Func<RazerGpuPerformanceLevel, bool>? allowsGpu = null,
+        Func<bool>? isChanging = null)
         : base(
             connection,
             lifetime,
             "Performance",
             "Performance")
     {
+        _isChanging = isChanging ?? (() => false);
         Modes =
         [
             new PolicyOptionViewModel(
@@ -232,7 +240,8 @@ public sealed class PerformanceViewModel : PageViewModel
     public string? Note => StateNote.For(
         Connection,
         IsModeKnown,
-        Modes.Concat(CpuLevels).Concat(GpuLevels).Any(option => option.Mark == ChoiceMark.Chosen));
+        Modes.Concat(CpuLevels).Concat(GpuLevels).Any(option => option.Mark == ChoiceMark.Chosen),
+        _isChanging());
 
     /// <summary>For how long the mode stays unknown, after an emergency or a fault.</summary>
     public string? Unknown => StateNote.Unknown(Connection, IsModeKnown);
@@ -245,7 +254,7 @@ public sealed class PerformanceViewModel : PageViewModel
         : Connection.RuntimeStateName is not ("Faulted" or "EmergencyHandoff")
             ? Connection.StaticProfileBlockedReason
         : Unknown is { } unknown ? $"{Note}. {unknown}."
-        : $"{Note}.";
+        : $"{Note?.TrimEnd('…')}.";
 
     private bool IsModeKnown => InUse.Performance(Connection) is not null;
 
@@ -551,7 +560,10 @@ public sealed class PerformanceViewModel : PageViewModel
         ApplyCommand.RaiseCanExecuteChanged();
     }
 
-    private void RaiseNotes() => RaiseAll(
+    /// <summary>
+    /// Also once a change is over, which the words beside the choices wait for.
+    /// </summary>
+    internal void RaiseNotes() => RaiseAll(
         nameof(Note),
         nameof(Unknown),
         nameof(HasUnknown),

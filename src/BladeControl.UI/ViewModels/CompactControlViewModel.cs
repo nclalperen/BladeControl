@@ -574,8 +574,9 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
             if (Connection.IsAfterWaking || Connection.IsGivingBack)
             {
-                return (Display.Unavailable, "not known",
-                    Connection.IsGivingBack ? StatusTone.Warning : StatusTone.Neutral);
+                return Connection.IsGivingBack
+                    ? (Display.Unavailable, "not known", StatusTone.Warning)
+                    : (Display.Unavailable, "reading", StatusTone.Neutral);
             }
 
             if (IsSilent && Connection.RuntimeStateName is not "Stopped")
@@ -614,7 +615,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
                     "Faulted" => "runtime fault",
                     "Starting" => "session starting",
                     "Stopping" => "session stopping",
-                    "Stopped" => "not known",
+                    "Stopped" => isRead ? "reading" : "not known",
                     _ => "target unavailable"
                 };
                 return (Display.Unavailable, caption,
@@ -635,7 +636,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
                 bool doubtful = !InUse.NamesFixed(Connection);
                 if (doubtful && isRead && Connection.FixedTargetsInForce is not null)
                 {
-                    return (Display.Unavailable, "not known", StatusTone.Neutral);
+                    return (Display.Unavailable, "reading", StatusTone.Neutral);
                 }
 
                 return Connection.Status?.CurrentEffectiveFanTargetRpm is { } target

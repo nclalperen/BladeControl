@@ -193,6 +193,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </summary>
     private long _performanceChanges;
     private long _performanceReadAfterChanges = -1;
+    private long _performanceNotReadAfterChanges = -1;
 
     /// <summary>
     /// The readings of the laptop in the order in which they were asked for: how many there were,
@@ -445,8 +446,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// says "Faulted" meanwhile, because the laptop has not confirmed it.
     /// </summary>
     /// <remarks>
-    /// Only what makes that certain counts. After a changed clock, a change from outside or a press that
-    /// was cut it does not try, or does not say so. A press that failed has another reason.
+    /// Only what makes that certain counts. After a changed clock or a change from outside it does not
+    /// try, or does not say so, and that is a fault at once. After a press that was cut it can be one at
+    /// once: it says so only after a new speed for a watched Fixed. A press that failed has another reason.
     /// </remarks>
     public bool IsGivingBack =>
         ServiceAnswers &&
@@ -597,6 +599,18 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             Interlocked.Read(ref _performanceChanges)
             ? _performance
             : null;
+
+    /// <summary>
+    /// True while <see cref="PerformanceInSession"/> is only not known yet: the laptop is being read, or
+    /// is about to be. False once that has failed, until the next change. While the service is Stopped,
+    /// <see cref="IsReadingFans"/> says it for the mode and the fans together.
+    /// </summary>
+    public bool IsReadingPerformanceInSession =>
+        ServiceAnswers && RuntimeStateName is "Running" && PerformanceInSession is null &&
+        Interlocked.Read(ref _performanceReadAfterChanges) !=
+            Interlocked.Read(ref _performanceChanges) &&
+        Interlocked.Read(ref _performanceNotReadAfterChanges) !=
+            Interlocked.Read(ref _performanceChanges);
 
     /// <summary>
     /// What the service decided last while Dynamic runs. Null when it is too old, from another
@@ -1187,7 +1201,12 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 return true;
             }
 
-            Publish(() => LastReadError = exception.Message);
+            Interlocked.Exchange(ref _performanceNotReadAfterChanges, order.Changes);
+            Publish(() =>
+            {
+                LastReadError = exception.Message;
+                RaiseKnowledge();
+            });
             return false;
         }
     }
@@ -1603,6 +1622,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         catch (RuntimeUiException exception) when (!exception.IsDisconnect)
         {
             _looks.Fail(reading);
+            Publish(RaiseKnowledge);
         }
     }
 
@@ -2047,6 +2067,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(KnownState));
         Raise(nameof(IsReadingFans));
         Raise(nameof(PerformanceInSession));
+        Raise(nameof(IsReadingPerformanceInSession));
         Raise(nameof(CpuLimits));
         Raise(nameof(GpuLimits));
         Raise(nameof(AreGpuLimitsOnTheirWay));

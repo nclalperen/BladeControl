@@ -249,6 +249,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
     private readonly Action<string>? _copyToClipboard;
     private readonly AppVersion _appVersion;
     private readonly PublicText _publicText;
+    private readonly Func<bool> _isChanging;
     private readonly ObservableCollection<RuntimeEventViewModel> _events = [];
     private readonly ObservableCollection<string> _kinds = ["All"];
     private string _selectedKind = "All";
@@ -256,12 +257,21 @@ public sealed class DiagnosticsViewModel : PageViewModel
     private bool _isAboutACopy;
     private bool _wasCopiedOnSettings;
 
+    /// <param name="connection">What is known.</param>
+    /// <param name="lifetime">Ends with the app.</param>
+    /// <param name="copyToClipboard">Null where there is no clipboard.</param>
+    /// <param name="appVersion">The app's own when none is given.</param>
+    /// <param name="publicText">The one of this computer when none is given.</param>
+    /// <param name="isChanging">
+    /// Whether a change of the app is not over yet, reading the laptop included. Null for never.
+    /// </param>
     public DiagnosticsViewModel(
         RuntimeConnection connection,
         CancellationToken lifetime,
         Action<string>? copyToClipboard = null,
         AppVersion? appVersion = null,
-        PublicText? publicText = null)
+        PublicText? publicText = null,
+        Func<bool>? isChanging = null)
         : base(
             connection,
             lifetime,
@@ -271,6 +281,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
         _copyToClipboard = copyToClipboard;
         _appVersion = appVersion ?? AppVersion.Own;
         _publicText = publicText ?? PublicText.OfThisComputer;
+        _isChanging = isChanging ?? (() => false);
         Readings = new DiagnosticGroup("Readings");
         CoolingAndPerformance = new DiagnosticGroup("Cooling and performance");
         Runtime = new DiagnosticGroup("Runtime");
@@ -386,6 +397,11 @@ public sealed class DiagnosticsViewModel : PageViewModel
     }
 
     public override void Activate() => Refresh();
+
+    /// <summary>What drives the fans and which mode is on, as soon as that is read or no longer known.</summary>
+    internal void RefreshCoolingAndPerformance() =>
+        CoolingAndPerformance.Replace(
+            CurrentReadings.CoolingAndPerformance(Connection, _isChanging()));
 
     public void ClearEvents()
     {
@@ -690,7 +706,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
         }
 
         Readings.Replace(CurrentReadings.Sensors(Connection));
-        CoolingAndPerformance.Replace(CurrentReadings.CoolingAndPerformance(Connection));
+        RefreshCoolingAndPerformance();
         Runtime.Replace(
         [
             new DiagnosticItem(

@@ -52,11 +52,15 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         _compactCloseBehavior = settings.CompactCloseBehavior;
         _startWithWindows = settings.StartWithWindows;
 
-        Performance = new PerformanceViewModel(connection, _lifetime.Token);
+        Performance = new PerformanceViewModel(
+            connection,
+            _lifetime.Token,
+            isChanging: () => IsChanging);
         FansThermal = new FansThermalViewModel(
             connection,
             _lifetime.Token,
-            copyToClipboard);
+            copyToClipboard,
+            () => IsChanging);
         Monitoring = new MonitoringViewModel(
             connection,
             _lifetime.Token,
@@ -65,7 +69,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             connection,
             _lifetime.Token,
             copyToClipboard,
-            appVersion);
+            appVersion,
+            isChanging: () => IsChanging);
 
         Settings = new SettingsViewModel(this, connection, appVersion, _lifetime.Token);
 
@@ -522,8 +527,16 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             _serviceNews = null;
             Raise(nameof(ResultAnnouncement));
 
-            // Also raised once a change is over, which the line and the header wait for.
+            // Also raised once a change is over, which the line, the header and the words beside the
+            // choices wait for.
             FirstLine.Refresh();
+            Performance.RaiseNotes();
+            FansThermal.RaiseNote();
+            if (Diagnostics.IsInView)
+            {
+                Diagnostics.RefreshCoolingAndPerformance();
+            }
+
             RaiseAll(nameof(StateText), nameof(StateTone));
         }
     }
@@ -537,6 +550,17 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         {
             Performance.Refresh();
             FansThermal.Refresh();
+        }
+        else if (args.PropertyName is nameof(RuntimeConnection.KnownState))
+        {
+            // The laptop was read, or that failed, or it is not known any more. The first line follows
+            // it at once, and nothing beside it may say something else until the next poll.
+            Performance.Refresh();
+            FansThermal.Refresh();
+            if (Diagnostics.IsInView)
+            {
+                Diagnostics.RefreshCoolingAndPerformance();
+            }
         }
 
         RaiseConnectionProperties();
