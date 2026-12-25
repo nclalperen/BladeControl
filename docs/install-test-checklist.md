@@ -8,8 +8,9 @@ registered, started, and exercised through live thermal sessions. Firmware was l
 Auto after uninstall, and user settings survived it. Results are recorded in
 [engineering-log.md](engineering-log.md).
 
-Cold-boot autostart has been run there too. What remains unexercised is a run on a clean machine
-that has never had BladeControl installed.
+Cold-boot autostart has been run there too. All of these runs were made with earlier versions. The
+second start in step 5 is new and has not been tried on a laptop, and neither has a run on a clean
+machine that has never had BladeControl installed.
 
 ## Where to run this
 

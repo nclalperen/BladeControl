@@ -111,10 +111,10 @@ The [changelog](../CHANGELOG.md) has the full list.
 ## Known problems
 
 **Changing the mode with a key or with other software can end Dynamic or Fixed on a warm laptop.**
-BladeControl cannot refuse such a change. It then tries to hand the fans to the laptop, and both
-windows say why. Nothing is locked: start Dynamic or Fixed again once the laptop is cool enough.
-If the laptop does not confirm that it has the fans, BladeControl shows a fault, and every Stop
-tries again. It happens, for example:
+BladeControl cannot refuse such a change. It then tries to hand the fans to the laptop, and once the
+laptop has them, both windows say why. Nothing is locked: start Dynamic or Fixed again once the
+laptop is cool enough. If the laptop does not confirm that it has the fans, BladeControl shows a
+fault, and every Stop tries again. It happens, for example:
 
 - with the CPU at 90 °C or more, or the GPU at 80 °C or more;
 - when going from Balanced to Silent, or to Custom with GPU Low, with the GPU already at 79 °C, or
@@ -239,9 +239,10 @@ refuse to start.
   when the service starts anew. The app tells you to restart Windows.
 - While Dynamic runs or Fixed is on, and the laptop is warm, the modes and Apply are locked, with
   the reason beside them.
-- After a sleep Dynamic or Fixed may be off. Once the laptop has the fans, the first line says that
-  BladeControl was interrupted, and when it noticed that. The event list in Diagnostics also says what
-  Windows told the service about sleep and the screen; nothing acts on that.
+- After a sleep Dynamic or Fixed may be off. If nothing is locked and the laptop has the fans, the
+  first line normally says that BladeControl was interrupted, and when it noticed that. The event
+  list in Diagnostics also says what Windows told the service about sleep and the screen; nothing
+  acts on that.
 - If other software gives both fans back to the laptop while Dynamic runs or Fixed is on, Dynamic or
   Fixed ends, and fan control stays locked until the service starts anew, which restarting Windows
   does. Normally nothing is locked if that software changes the mode at the same moment, before

@@ -104,11 +104,12 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   such as a sensor; the known limitations name the exceptions. Tested with a simulated laptop only.
 - **A mode or a level changed outside BladeControl no longer locks fan control by itself.** With a
   key or other software on a warm laptop, Dynamic or Fixed can still end. BladeControl then tries to
-  hand the fans to the laptop, both windows say why, and you can start again once the laptop is
-  cool enough. If the laptop does not confirm it, BladeControl shows a fault, and every Stop tries
-  again. Fan control still locks until Windows restarts at real heat (the CPU at 100 °C, or at 95 °C
-  or more three times in a row, or the GPU at 89 °C or more), or if something else fails at the same
-  time, such as a sensor or the connection to the laptop. Tested with a simulated laptop only.
+  hand the fans to the laptop. Once the laptop has them, both windows say why, and you can start again
+  when it is cool enough. If the laptop does not confirm it, BladeControl shows a fault, and every
+  Stop tries again. Fan control still locks until Windows restarts at real heat (the CPU at 100 °C,
+  or at 95 °C or more three times in a row, or the GPU at 89 °C or more), or if something else fails
+  at the same time, such as a sensor or the connection to the laptop. Tested with a simulated laptop
+  only.
 - **After an emergency, fan control and performance changes stay locked until Windows restarts**, also
   when the BladeControl service starts anew or is updated before that. The message about the emergency
   comes back too. Until now a new start of the service opened the lock. Choose Restart: with Windows'
@@ -159,19 +160,21 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 - **A sleep while Dynamic or Fixed is on normally does not lock fan control.** In 0.1.7 a
   temperature reading of Dynamic that was cut in two by a sleep counted as an emergency. Now Dynamic
   or Fixed ends in that case, BladeControl tries to hand the fans to the laptop, and you can start
-  it again; the first line and the event list say that BladeControl was interrupted. If the laptop is
-  slow to answer after waking, BladeControl tries again every 2 seconds for about 15 seconds. The app
-  says in yellow meanwhile that it is giving the fans back, and normally shows a fault only after
-  that. BladeControl also tries again when the sleep cuts a press of Fixed, Firmware, Dynamic or Stop,
-  but the app can then show a fault at once. If these tries fail as well, the fans may stay at their
-  last speed, and BladeControl does not react to heat; every Stop then tries again. Too much heat
-  normally still locks (the exception is a change of the mode made outside BladeControl, see the known
-  limitations), and so does a sensor that fails while BladeControl is running. Tested with a simulated
-  laptop only, not across a real sleep.
+  it again; the event list says that BladeControl was interrupted, and so does the first line once
+  the laptop has the fans. If the laptop is slow to answer after waking, BladeControl tries again
+  every 2 seconds for about 15 seconds. The app says in yellow meanwhile that it is giving the fans
+  back, and normally shows a fault only after that. BladeControl also tries again when the sleep
+  cuts a press of Fixed, Firmware, Dynamic or Stop, but the app can then show a fault at once. If
+  these tries fail as well, the fans may stay at their last speed, and BladeControl does not react
+  to heat; every Stop then tries again. Too much heat normally still locks (the exception is a
+  change of the mode made outside BladeControl, see the known limitations), and so does a sensor
+  that fails while BladeControl is running. Tested with a simulated laptop only, not across a real
+  sleep.
 - **Right after a sleep the app waits up to ten seconds for the service before it calls it lost.** If
   what it knew is too old by then, it normally says meanwhile that it is reading who controls the
-  fans, but an emergency keeps its words. In 0.1.7 it could show the state from before the sleep as
-  if it were new, or say at once that the service was offline. Not tried across a real sleep.
+  fans. After an emergency it says that this is not known, and names the last reported emergency. In
+  0.1.7 it could show the state from before the sleep as if it were new, or say at once that the
+  service was offline. Not tried across a real sleep.
 - **A sleep in the middle of ending Fixed no longer leaves a fault that only a new start of the
   service ends.** If both fans were read in Auto, Fixed is over. If not, Fixed is still on or
   BladeControl and every new Stop try again as above. Tested with a simulated laptop only.
