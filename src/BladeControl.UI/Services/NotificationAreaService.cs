@@ -167,7 +167,15 @@ public sealed class NotificationAreaService : IDisposable
         _dynamicItem.Enabled = _connection.CanStopThermalControl ||
             _connection.CanStartThermalControl;
         _autoItem.Enabled = _connection.CanApplyStaticProfile;
-        string text = _connection.IsOnline
+
+        // Once the last answer is too old to count, the words and the colour are those at the top of the
+        // windows. Whether a change is under way makes no difference to them then. Null in a fault, which
+        // stays what it is.
+        HeaderState? silent = _connection.IsOnline && !_connection.ServiceAnswers
+            ? HeaderState.For(_connection, isChanging: false)
+            : null;
+        string text = silent is not null ? "BladeControl · " + silent.Text
+            : _connection.IsOnline
             ? "BladeControl · " + (_connection.IsGivingBack ? "Giving the fans back"
                 : _connection.IsAfterWaking ? "Reading who controls the fans"
                 : _connection.WasFixedWatched ? "Fixed"
@@ -186,7 +194,7 @@ public sealed class NotificationAreaService : IDisposable
         _icon.Icon = _connection.IsGivingBack ? _iconWarning
             : _connection.IsAfterWaking ? _iconIdle
             : _connection.IsOnline
-            ? Display.RuntimeStateTone(runtimeState) switch
+            ? (silent?.Tone ?? Display.RuntimeStateTone(runtimeState)) switch
             {
                 StatusTone.Danger => _iconEmergency,
                 StatusTone.Warning => _iconWarning,

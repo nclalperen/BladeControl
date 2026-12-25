@@ -563,11 +563,13 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             _troublesOver++;
         }
 
+        // The wait after a sleep only puts off that it is silent. A service that was silent before the
+        // sleep has not answered by it.
         bool wasSilent = _wasSilent;
         _wasSilent = online &&
             Connection.RuntimeStateName is "EmergencyHandoff" &&
             !Connection.ServiceAnswers &&
-            !Connection.IsWaitingAfterWaking;
+            (wasSilent || !Connection.IsWaitingAfterWaking);
         if (_serviceLost && online)
         {
             _serviceLost = false;

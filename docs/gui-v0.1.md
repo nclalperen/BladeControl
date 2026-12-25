@@ -86,7 +86,7 @@ The UI is usable when Runtime Core is absent:
   count, the first line, the header, the fan tile and the icon near the clock say meanwhile that the fans are being
   read, without yellow. An emergency or a fault keeps its words, but if the service was still giving the fans back before the
   pause, that was no fault yet, and does not become one before the service has answered. After the ten seconds it is as at any other time: offline,
-  or not known. With a service that sends no `FixedProtection` none of this applies.
+  or not known, and in an emergency a screen reader says so then, once. With a service that sends no `FixedProtection` none of this applies.
 - Until the service has answered for the first time, and for at most 90 seconds, it counts as starting: every
   text says so, and none says offline.
 - Offline mode performs one conservative read-only reconnect probe every five seconds.
@@ -543,6 +543,11 @@ and returns to the compact panel while the runtime continues independently. When
 closing the window exits the UI, and the service runs on. Settings says both. Closing the compact panel follows `CompactCloseBehavior`.
 **Exit** always terminates only the GUI process: it does not stop an active thermal
 session, return the fans to Auto, or stop Runtime Core.
+
+The icon's text names the state of the service, for example Running, Fixed or Stopped. Once the last
+answer of the service is too old to count, the text and the colour are those of the header in the
+windows: "Not known who controls the fans", or "Fixed may still be on". A fault keeps its text and
+its red icon.
 
 After an emergency or a fault with no BladeControl window in front, the icon shows one Windows
 message in the app's own words; a click opens the compact panel. Windows removes it after a few

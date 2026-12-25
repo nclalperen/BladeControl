@@ -1761,6 +1761,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         bool serviceAnswered = false;
         bool readingsWereStale = false;
         bool wasAfterWaking = false;
+        bool wasWaitingAfterWaking = false;
         bool wasGivingBack = false;
         bool wereLimitsOnTheirWay = false;
         while (true)
@@ -1779,12 +1780,16 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             bool stateIsKnown = KnownState is not null;
             bool serviceAnswers = ServiceAnswers;
             bool isAfterWaking = IsAfterWaking;
+            bool isWaitingAfterWaking = IsWaitingAfterWaking;
             bool isGivingBack = IsGivingBack;
             bool areLimitsOnTheirWay = AreGpuLimitsOnTheirWay;
             if ((stateWasKnown && !stateIsKnown) ||
                 (serviceAnswered && !serviceAnswers) ||
                 (wereLimitsOnTheirWay && !areLimitsOnTheirWay && GpuLimits is null) ||
                 wasAfterWaking != isAfterWaking ||
+
+                // In an emergency nothing on screen waits for this, but the voice does.
+                (wasWaitingAfterWaking && !isWaitingAfterWaking) ||
                 wasGivingBack != isGivingBack)
             {
                 Publish(() =>
@@ -1812,6 +1817,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             stateWasKnown = stateIsKnown;
             serviceAnswered = serviceAnswers;
             wasAfterWaking = isAfterWaking;
+            wasWaitingAfterWaking = isWaitingAfterWaking;
             wasGivingBack = isGivingBack;
             wereLimitsOnTheirWay = areLimitsOnTheirWay;
         }
