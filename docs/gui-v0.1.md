@@ -188,24 +188,28 @@ visible rather than being hidden.
   while a Fixed holds the fans, speeds both up when it gets too hot, and goes back to the chosen speeds
   once it is cooler. While Fixed is chosen, the panel says that both speed up if it gets too hot; while
   it is on, the first line says so. With both fans at 5000 RPM nothing can speed up: both places then say that
-  this is the highest speed, and that the laptop takes over if it still gets too hot. That they go back, it says only once heat has raised them. While
+  this is the highest speed, and that the laptop takes over and Fixed ends if it gets too hot and stays so. That they go back, it says only once heat has raised them. While
   heat holds the fans up, the first line, the header and the fan tile are yellow and name the higher
   speed; the sliders and the flat line keep the chosen ones. At 5000 RPM on both fans nothing can speed
   up, so the header and the tile name the chosen speed, in yellow, and the first line says that the
-  laptop takes over if it gets hotter.
-- **Fan control "normally" locks when the laptop takes over.** The exceptions are a pause and a change of the
-  mode or a level outside BladeControl (see [safety-model.md](safety-model.md)).
+  laptop takes over and Fixed ends if it gets hotter and stays so.
+- **Only after Dynamic does heat lock fan control, and there "normally".** The exceptions are a pause and a
+  change of the mode or a level outside BladeControl (see [safety-model.md](safety-model.md)). While a Fixed
+  is watched, the sentence under the white marks says that Fixed ends. Missing readings, lost fans and
+  BladeControl's own errors still lock after a Fixed too.
 - **When Dynamic or Fixed ended by itself without a lock, the first line says when and why,** and what
   to do, until the next Dynamic, Fixed or Firmware that worked: an interruption such as a sleep, a
-  change of the mode or a level outside BladeControl, or for Fixed too hot again and again. It does so
-  only once the fans were read in Auto. For any other reason it points to the event list. The time is
+  change of the mode or a level outside BladeControl, or for Fixed heat that lasted, or too hot again and
+  again. After heat that lasted it says that nothing is locked and to choose Fixed again once it is cooler.
+  The service calls that `Emergency`; for the UI it is none: no message of Windows, no mark on the charts,
+  no advice to restart. It does so only once the fans were read in Auto. For any other reason it points to the event list. The time is
   when the service noticed it, which after a sleep is about when the laptop woke. No text says that the
   laptop slept: a very busy moment looks the same to the service.
 - **While the service still gives the fans back by itself, that is no fault yet.** After an
   interruption it tries for about 15 seconds. As long as it certainly does, the first line, the header
   and the fan tile are yellow and say so, the choices wait, and there is no "What to do", no message of Windows and
   nothing spoken by itself. Stop stays. If the laptop has not confirmed it after that, the fault comes with everything that belongs
-  to it. After a changed clock or a change from outside it is a fault at once, and after a press that
+  to it. After a changed clock, a change from outside or heat that ended a Fixed it is a fault at once, and after a press that
   was cut it can be one at once. A new speed for a watched Fixed that a pause cut shows yellow first.
 - **A protection that nobody confirms is not promised.** When the service falls silent or is lost while
   a Fixed was on, the first line says that it is not known if anything watches the temperature. In a
@@ -498,7 +502,8 @@ and GPU, and the fan target that was asked for. Readings that are too old are gr
 they are from; for a missing one it says when the last one was.
 
 Below them is one line for each chip, from 40 to 100 °C, with a white mark. While Dynamic runs or a watched Fixed is on the
-mark is where the laptop takes over if the chip stays that hot, and the line is yellow from where
+mark is where the laptop takes over if the chip stays that hot (the CPU for about five seconds, the GPU
+for about one; a second, higher limit of the GPU counts at once), and the line is yellow from where
 the fans run at full speed. In every other state it is where the chip slows itself down, and nothing
 is yellow. The numbers are the ones Runtime Core reports as in force; the app has none of its own.
 Without a number there is no mark but "not known", and without the service no line at all. While
