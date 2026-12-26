@@ -284,8 +284,10 @@ different:
   Balanced and in Custom with the GPU on Medium or High, and of 72 °C in Silent and in Custom with the
   GPU on Low. The 3 °C are BladeControl policy, not a number of the device: a Fixed speed can be low,
   and slow fans need time before the temperatures that hand the fans back. Those are the same as for
-  Dynamic, and so is the start: a Fixed that starts between the two numbers begins with full fans
-  (`TheGraphicsCardMovesFixedThreeDegreesEarlierThanDynamic`, `AWarmLaptopStillStartsFixed`). After a
+  Dynamic (`TheGraphicsCardMovesFixedThreeDegreesEarlierThanDynamic`), and so is the start. In Silent
+  and Custom a Fixed can therefore start with the GPU at 72 to 74 °C, and its first cycle then raises
+  the fans (`AWarmLaptopStillStartsFixed`). In Balanced a start is refused from 80 °C, so that cannot
+  happen there, except while the driver still reports the lower limits. After a
   start in Custom with the GPU on Medium or High it is 72 °C at first, until the driver has named the
   higher limits a second time. That normally takes about five seconds, however hot the CPU is. Until
   then the lower row of the GPU table also decides when the fans are handed back

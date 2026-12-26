@@ -883,10 +883,13 @@ internal static partial class Program
         Console.WriteLine($"  Max operating       {limits.MaxOperatingCelsius,3:F0} C   device specification");
         Console.WriteLine($"  HW slowdown         {limits.HardwareSlowdownCelsius,3:F0} C   device specification");
         Console.WriteLine($"  HW shutdown         {limits.HardwareShutdownCelsius,3:F0} C   device specification");
-        Console.WriteLine($"  Maximum cooling at  {limits.CriticalCoolingCelsius,3:F0} C   BladeControl action");
+        Console.WriteLine(
+            $"  Maximum cooling at  {limits.CriticalCoolingCelsius,3:F0} C   BladeControl action " +
+            $"in Dynamic; {GpuThermalLimits.FixedEarlierPolicyMarginCelsius:F0} C earlier in Fixed");
         Console.WriteLine(
             $"  Release cooling at  {limits.CriticalRecoveryCelsius,3:F0} C   BladeControl policy " +
-            $"({GpuThermalLimits.CriticalRecoveryPolicyMarginCelsius:F0} C hysteresis, 3 samples)");
+            $"in Dynamic ({GpuThermalLimits.CriticalRecoveryPolicyMarginCelsius:F0} C hysteresis, " +
+            $"3 samples); {GpuThermalLimits.FixedEarlierPolicyMarginCelsius:F0} C lower in Fixed");
         Console.WriteLine($"  Sustained handoff   {limits.SustainedEmergencyCelsius,3:F0} C   BladeControl action (3 samples)");
         Console.WriteLine(
             $"  Immediate handoff   {limits.ImmediateEmergencyCelsius,3:F0} C   BladeControl policy " +
