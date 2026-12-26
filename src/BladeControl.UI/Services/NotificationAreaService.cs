@@ -142,6 +142,17 @@ public sealed class NotificationAreaService : IDisposable
         return new System.Drawing.Icon(stream);
     }
 
+    /// <summary>
+    /// "Stopped" beside the name of the program reads as if the program or the fans had stopped, while
+    /// only Dynamic is off, which is the normal state.
+    /// </summary>
+    private static string StateWords(string runtimeState) => runtimeState switch
+    {
+        "Running" => "Dynamic on",
+        "Stopped" => "Dynamic off",
+        _ => runtimeState
+    };
+
     private void OnConnectionPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName is nameof(RuntimeConnection.State) or
@@ -179,7 +190,7 @@ public sealed class NotificationAreaService : IDisposable
             ? "BladeControl · " + (_connection.IsGivingBack ? "Giving the fans back"
                 : _connection.IsAfterWaking ? "Reading who controls the fans"
                 : _connection.WasFixedWatched ? "Fixed"
-                : runtimeState)
+                : StateWords(runtimeState))
             : _connection.IsStillConnecting ? "BladeControl · Runtime starting"
             : "BladeControl · Runtime offline";
         _icon.Text = text.Length <= 63 ? text : text[..63];
