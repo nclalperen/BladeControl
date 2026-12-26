@@ -159,8 +159,9 @@ that can be verified.
 
 Telemetry acquisition is **variable, not constant**: observed between roughly 160 ms and 909 ms
 across sessions on the same machine. The sums above use 407 ms, so they are not an upper limit: with
-909 ms the first one is about 1.6 s. Any future redesign should rest on a distribution, not on a
-single snapshot.
+909 ms the first one is about 1.6 s. In that slowest reading more than half of the time went to the
+GPU read, not to the CPU read as in the table above. Any future redesign should rest on a
+distribution, not on a single snapshot.
 
 ---
 
