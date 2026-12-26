@@ -20,6 +20,10 @@ Conventions used throughout:
 
 Do not change these without live re-validation.
 
+The CPU numbers were changed on 27 December 2026: a handoff now needs 10 samples in a row at
+95 °C or more, and a single sample at 100 °C is no reason of its own any more. This was not
+tried on a laptop yet. The table shows the old numbers.
+
 ### CPU
 
 | Condition | Action |

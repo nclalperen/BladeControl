@@ -17,11 +17,12 @@ There are three ways to run the fans, and three performance modes:
 
 - **Firmware**: the laptop decides, as it does without BladeControl.
 - **Fixed**: one speed that you choose, from 2,000 to 5,000 RPM. If the laptop gets too hot, both
-  fans go to 5,000 RPM until it is cooler. If heat that lasts does that again and again, Fixed ends
-  and BladeControl gives the fans back to the laptop.
-- **Dynamic**: the speed follows the temperature. If the laptop gets too hot, or the temperatures
-  stay missing, BladeControl tries to hand the fans back to it and normally locks fan control. The
-  same goes for Fixed if the laptop gets hotter still or the temperatures stay missing.
+  fans go to 5,000 RPM until it is cooler. If heat that lasts does that again and again, or if the
+  laptop gets hotter still and stays so, Fixed ends and BladeControl gives the fans back to the
+  laptop. Nothing is locked then.
+- **Dynamic**: the speed follows the temperature. If the laptop gets too hot and stays so, or the
+  temperatures stay missing, BladeControl tries to hand the fans back to it and normally locks fan
+  control. The same goes for Fixed if the temperatures stay missing.
 - **Performance profiles** — Balanced, Silent, and Custom with a CPU level of Low, Medium, High
   or Boost and a GPU level of Low, Medium or High. Applied through the firmware, one typed request
   at a time, never retried automatically. The higher levels
@@ -136,14 +137,13 @@ with `Escape`.
 
 It is always 692 px high; on a screen with less room its middle part scrolls. The white mark on each
 line is where the chip slows itself down or, while Dynamic runs or Fixed is on, where the laptop takes
-the fans over. The numbers come from the service, and without one the panel can say "not known" or,
-for the GPU and the fan target, "reading" while the answer is on its way. The fan target
-is the column worth explaining. **There is no measured fan speed on this
-machine** — the controller's fan register echoes the last commanded target, LibreHardwareMonitor
-exposes no fan sensors, NVML reports fan speed unavailable, and `Win32_Fan` leaves its speed
-fields empty. So the panel shows the *target* under Fixed and Dynamic, labelled as a target, and
-under firmware Auto it shows no number: there is no BladeControl target then, and the last one is a
-leftover from a mode you have already left.
+the fans over if the chip stays there. The numbers come from the service, and without one the panel can
+say "not known" or, for the GPU and the fan target, "reading" while the answer is on its way. The fan
+target is the column worth explaining. **BladeControl has no measured fan speed** — the controller's
+fan register echoes the last commanded target, LibreHardwareMonitor exposes no fan sensors, NVML
+reports fan speed unavailable, and `Win32_Fan` leaves its speed fields empty. So the panel shows the
+*target* under Fixed and Dynamic, labelled as a target, and under firmware Auto it shows no number:
+there is no BladeControl target then, and the last one is a leftover from a mode you have already left.
 
 One fan control is offered, not two, unless the fans were given different speeds. Only the full
 window has **Link fans** to set them apart. The machine has
