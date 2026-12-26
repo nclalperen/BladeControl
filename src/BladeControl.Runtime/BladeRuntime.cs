@@ -1368,9 +1368,11 @@ public sealed class BladeRuntime : IAsyncDisposable
                         ? _controller?.FinalState
                         : null,
                     CpuLimits = HandoverLimits.Cpu,
-                    GpuLimits = HasALoop
-                        ? HandoverLimits.From(_sessionGpuLimits)
-                        : null,
+                    GpuLimits = WatchedFixed is not null
+                        ? HandoverLimits.ForFixed(_sessionGpuLimits)
+                        : HasALoop
+                            ? HandoverLimits.From(_sessionGpuLimits)
+                            : null,
                     PerformanceChange = JudgePerformanceChange(),
                     StopWouldHandOver = StopWouldHandOver(),
                     FixedProtection = DescribeFixedProtection(),

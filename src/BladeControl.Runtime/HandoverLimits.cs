@@ -28,11 +28,19 @@ public sealed record HandoverLimits(
         TelemetryHealthEvaluator.CpuSustainedEmergencyTemperatureCelsius,
         TelemetryHealthEvaluator.CpuImmediateEmergencyTemperatureCelsius);
 
-    /// <summary>What the control loop makes of these GPU limits, or null without any.</summary>
+    /// <summary>What Dynamic makes of these GPU limits, or null without any.</summary>
     public static HandoverLimits? From(GpuThermalLimits? limits) => limits is null
         ? null
         : new HandoverLimits(
             limits.CriticalCoolingCelsius,
             limits.SustainedEmergencyCelsius,
             limits.ImmediateEmergencyCelsius);
+
+    /// <summary>The same for a Fixed that is watched, which has full fans a little earlier.</summary>
+    internal static HandoverLimits? ForFixed(GpuThermalLimits? limits) => From(limits) is { } ofDynamic
+        ? ofDynamic with
+        {
+            FullFans = ofDynamic.FullFans - GpuThermalLimits.FixedEarlierPolicyMarginCelsius
+        }
+        : null;
 }
