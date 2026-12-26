@@ -23,17 +23,17 @@ public sealed partial class EmergencyNotifierTests
     /// too old the icon is as it always was.
     /// </summary>
     [DataTestMethod]
-    [DataRow("Dynamic", "Running", "_iconIdle", NotKnownWho)]
+    [DataRow("Dynamic", "Dynamic on", "_iconIdle", NotKnownWho)]
     [DataRow("Starting", "Starting", "_iconWarning", NotKnownWho)]
     [DataRow("Stopping", "Stopping", "_iconWarning", NotKnownWho)]
-    [DataRow("Stopped", "Stopped", "_iconIdle", NotKnownWho)]
+    [DataRow("Stopped", "Dynamic off", "_iconIdle", NotKnownWho)]
     [DataRow("Fixed", "Fixed", "_iconIdle", MayBeFixed)]
     [DataRow("Fixed raised by heat", "Fixed", "_iconIdle", MayBeFixed)]
-    [DataRow("Fixed that nobody watches", "Stopped", "_iconIdle", MayBeFixed)]
+    [DataRow("Fixed that nobody watches", "Dynamic off", "_iconIdle", MayBeFixed)]
     [DataRow("Emergency", "EmergencyHandoff", "_iconWarning", NotKnownWho)]
-    [DataRow("Dynamic, older service", "Running", "_iconIdle", NotKnownWho)]
-    [DataRow("Stopped, older service", "Stopped", "_iconIdle", NotKnownWho)]
-    [DataRow("Fixed, older service", "Stopped", "_iconIdle", MayBeFixed)]
+    [DataRow("Dynamic, older service", "Dynamic on", "_iconIdle", NotKnownWho)]
+    [DataRow("Stopped, older service", "Dynamic off", "_iconIdle", NotKnownWho)]
+    [DataRow("Fixed, older service", "Dynamic off", "_iconIdle", MayBeFixed)]
     public void WhenTheServiceFallsSilentTheIconSaysWhatTheHeaderSays(
         string what,
         string before,

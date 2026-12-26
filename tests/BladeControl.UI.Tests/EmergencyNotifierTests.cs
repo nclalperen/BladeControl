@@ -291,7 +291,7 @@ public sealed partial class EmergencyNotifierTests
 
         client.IsOnline = true;
         Poll();
-        Assert.AreEqual("BladeControl \u00B7 Stopped", ReadIcon(area, "Text"));
+        Assert.AreEqual("BladeControl \u00B7 Dynamic off", ReadIcon(area, "Text"));
 
         void Poll() => connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
     });
@@ -305,7 +305,7 @@ public sealed partial class EmergencyNotifierTests
     {
         foreach ((string what, string before) in new[]
         {
-            ("Dynamic", "Running"), ("Fixed", "Fixed"), ("way back", "Giving the fans back")
+            ("Dynamic", "Dynamic on"), ("Fixed", "Fixed"), ("way back", "Giving the fans back")
         })
         {
             TimeSpan passed = TimeSpan.Zero;
