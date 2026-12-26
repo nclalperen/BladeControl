@@ -36,10 +36,10 @@ jobs:
       - name: Check out
         uses: actions/checkout@v7
 
-      - name: Set up .NET 8
+      - name: Set up .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '8.0.x'
+          global-json-file: global.json
 
       - name: Restore
         run: dotnet restore BladeControl.sln
@@ -73,10 +73,10 @@ jobs:
       - name: Check out
         uses: actions/checkout@v7
 
-      - name: Set up .NET 8
+      - name: Set up .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '8.0.x'
+          global-json-file: global.json
 
       - name: Install WiX
         run: dotnet tool install --global wix --version 5.0.2
@@ -117,10 +117,10 @@ jobs:
         uses: actions/checkout@v7
 
       # The check publishes a small stand-in program for the service.
-      - name: Set up .NET 8
+      - name: Set up .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '8.0.x'
+          global-json-file: global.json
 
       # The check looks for the MSI directly in artifacts.
       - name: Get the release files

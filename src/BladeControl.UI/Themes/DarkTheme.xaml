@@ -498,7 +498,7 @@
         <!--
         WPF's fallback editor menu is an internal ContextMenu/MenuItem subclass. Implicit styles
         are keyed by the exact runtime type, so styles for the public base controls never reach
-        that menu. On .NET 8 the stock plain-TextBox menu is exactly Cut, Copy and Paste (with no
+        that menu. The stock plain-TextBox menu is exactly Cut, Copy and Paste (with no
         separators). Supplying that command surface here keeps the real right-click path on the
         public, themed controls while retaining command routing to the edited TextBox.
         -->

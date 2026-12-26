@@ -216,9 +216,8 @@ Further known backend limits are recorded in [docs/gui-backend-needs.md](docs/gu
 
 ## Building from source
 
-Requires Microsoft's .NET 8 SDK on Windows x64, in a recent version.
-SDK 8.0.318 and 8.0.428 are known to build it; 8.0.134 and 8.0.206 stop with a compiler error.
-For the installer, the WiX 5 CLI:
+Requires Microsoft's .NET 10 SDK on Windows x64, in the version `global.json` names or a later
+patch of it. For the installer, the WiX 5 CLI:
 
 ```bash
 dotnet tool install --global wix --version 5.0.2

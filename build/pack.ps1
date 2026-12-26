@@ -126,6 +126,15 @@ foreach ($required in @(
         throw "Publish output is missing $required."
     }
 }
+# The SDK that builds decides which runtime patch is shipped, so print which one it was. The
+# product is self-contained: its users get runtime fixes only with a new version of it.
+$runtimes = Get-ChildItem -Recurse -File -Filter 'BladeControl.*.runtimeconfig.json' $publishRoot |
+    ForEach-Object {
+        (Get-Content -Raw -LiteralPath $_.FullName | ConvertFrom-Json).runtimeOptions.includedFrameworks
+    } |
+    ForEach-Object { "$($_.name) $($_.version)" } | Sort-Object -Unique
+if (-not $runtimes) { throw 'Could not read the shipped .NET runtime version from the publish output.' }
+$runtimes | ForEach-Object { Write-Host "  runtime: $_" }
 Write-Host ('  ui:      {0} files' -f (Get-ChildItem -File (Join-Path $publishRoot 'ui')).Count)
 Write-Host ('  service: {0} files' -f (Get-ChildItem -File (Join-Path $publishRoot 'service')).Count)
 Write-Host ('  cli:     {0} files' -f (Get-ChildItem -File (Join-Path $publishRoot 'cli')).Count)

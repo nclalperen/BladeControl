@@ -2,13 +2,13 @@
 
   <!--
     Hosting and IPC-security tests. Separate from BladeControl.Runtime.Tests because the
-    service host and the pipe ACL are Windows-only (net8.0-windows), whereas the runtime core
+    service host and the pipe ACL are Windows-only (net10.0-windows), whereas the runtime core
     and its tests are deliberately platform-neutral.
 
     Nothing here opens hardware, registers a service, or installs anything.
   -->
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
