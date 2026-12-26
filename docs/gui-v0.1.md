@@ -552,9 +552,9 @@ closing the window exits the UI, and the service runs on. Settings says both. Cl
 **Exit** always terminates only the GUI process: it does not stop an active thermal
 session, return the fans to Auto, or stop Runtime Core.
 
-The icon's text names the state of the service, for example Running, Fixed or Stopped. Once the last
-answer of the service is too old to count, the text and the colour are those of the header in the
-windows: "Not known who controls the fans", or "Fixed may still be on". A fault keeps its text and
+The icon's text names the state of the service, for example "Dynamic on", "Fixed" or "Dynamic off". Once
+the last answer of the service is too old to count, the text and the colour are those of the header in
+the windows: "Not known who controls the fans", or "Fixed may still be on". A fault keeps its text and
 its red icon.
 
 After an emergency or a fault with no BladeControl window in front, the icon shows one Windows
