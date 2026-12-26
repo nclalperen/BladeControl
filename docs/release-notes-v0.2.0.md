@@ -75,7 +75,7 @@ The [changelog](../CHANGELOG.md) has the full list.
   of them were set on one real laptop and their GPU limits were read, with a cool GPU and Dynamic off.
   A test version ran Dynamic there for about 30 seconds each at CPU Medium with GPU Low, CPU Low with
   GPU Medium, and CPU High with GPU High. **Not tried on a laptop: Dynamic at the other pairs with
-  CPU High or Boost or GPU Medium or High, and any pair with one of these levels under load.** <!-- after the laptop test: levels-under-load -->
+  CPU High or Boost or GPU Medium or High, and any pair with one of these levels under load.**
 - `runtime perf custom` sets the levels from the command line, and `runtime perf` says what the
   laptop is on afterwards. `thermal run` keeps trying for up to 30 seconds when the service is busy.
   `runtime status` shows whether the temperatures are watched for Fixed.
@@ -88,7 +88,8 @@ The [changelog](../CHANGELOG.md) has the full list.
 - Firmware ends Fixed once both fans were read in Auto, also when BladeControl cannot set the mode
   from before again.
 - After an emergency, fan control stays locked until Windows restarts, also when the BladeControl
-  service starts anew or is updated before that.
+  service starts anew or is updated before that. Version 0.1.7 and older did not save this lock. If
+  one of them reported an emergency, restart Windows before you update.
 - A fault that Stop can end is not called locked. The app says which button to press: Stop Dynamic, or
   Stop Fixed after a fault that Fixed left behind.
 - A sleep while Dynamic or Fixed is on normally does not lock fan control, but it may be off
@@ -145,10 +146,10 @@ waking, BladeControl tries for about 15 seconds by itself to give the fans back.
 yellow and normally shows a fault only after that; if the sleep cut a command, the fault can be there
 at once. If these tries fail, the fans may stay at their last speed, and BladeControl does not
 react to heat until a Stop has worked. Too much heat normally still locks; the exception is a change
-of the mode with a key or other software, see above. None of this was tried across a real sleep. <!-- after the laptop test: sleep-dynamic --> <!-- after the laptop test: sleep-fixed -->
+of the mode with a key or other software, see above. None of this was tried across a real sleep.
 
 **A low Fixed speed can end in an emergency.** Heat raises both fans to 5,000 RPM first, but how
-fast they follow from a low speed has not been measured. <!-- after the laptop test: fan-seconds --> Right after Fixed is chosen in Custom with
+fast they follow from a low speed has not been measured. Right after Fixed is chosen in Custom with
 GPU Medium or High, the lowest GPU limits count, normally for about five seconds. So choose Fixed
 before a game starts, not in the middle of it.
 
@@ -159,7 +160,9 @@ BladeControl itself never goes online. A later version is planned with .NET 10.
 
 After an emergency, restart Windows, and choose Restart, not Shut down. Pressing Stop, closing the
 app or restarting the service does not open the lock. There is one exception: if the lock could not be
-saved or read, a new start of the service may be open. The event list in Diagnostics says so.
+saved or read, a new start of the service may be open. The event list in Diagnostics says so. After a
+restart of Windows the app may say "Connecting to the BladeControl service." for up to about four
+minutes. That is no fault.
 
 ## How this was tested
 
@@ -168,7 +171,7 @@ Pictures of both windows were made there with sample data. **None of that shows 
 behaves.**
 
 On one real Razer Blade 16, always with a cool GPU, earlier versions and two test versions of this one
-were tried for some minutes each: <!-- after the laptop test: dynamic-this-version --> <!-- after the laptop test: fixed-10-min -->
+were tried for some minutes each:
 
 - From the command line, every mode and level was set and read back with its GPU limits, and Dynamic
   kept running through changes from Balanced to Silent and, in 0.1.7, back.
@@ -178,28 +181,35 @@ were tried for some minutes each: <!-- after the laptop test: dynamic-this-versi
   most about 71 °C CPU and 39 °C GPU).
 - The second test version held Fixed at 3,500 RPM for about 5 minutes while it watched the
   temperatures. Heat never raised the fans (at most about 60 °C CPU and 35 °C GPU in the first three
-  minutes). <!-- after the laptop test: fixed-10-min -->
+  minutes).
 - In the second test version, opening BladeControl again brought the open app to the front.
 
-Not tried on a real laptop:
+Not tried on a real laptop when these notes were closed:
 
-- Dynamic as it is in this version; it was changed after the first test version. <!-- after the laptop test: dynamic-this-version -->
+- Dynamic as it is in this version; it was changed after the first test version.
 - What heat does to Fixed, and the refusal of a change on a warm laptop.
 - Fixed with the temperatures watched at any other speed than 3,500 RPM or in any other mode than
   Balanced, a change of the mode or a level in BladeControl while it is on, and ending it with
-  Firmware. <!-- after the laptop test: fixed-more -->
-- A sleep while Dynamic or Fixed is on. <!-- after the laptop test: sleep-dynamic --> <!-- after the laptop test: sleep-fixed -->
-- Whether Windows tells the service about sleep at all. <!-- after the laptop test: sleep-told -->
-- What the new windows show in an emergency or after a fault, and the Windows message about it.
+  Firmware.
+- A sleep while Dynamic or Fixed is on.
+- Whether Windows tells the service about sleep at all.
+- What the new windows show in an emergency, after a fault or when the service is lost, and the
+  Windows message about an emergency or a fault.
+- How the app behaves after a real restart of Windows, for example how long it waits for the service.
 - Using the two windows with the keyboard only.
-- An update while Fixed is on. <!-- after the laptop test: update-while-fixed -->
+- An update while Fixed is on.
 - A mode or level changed by other software while Dynamic runs or Fixed is on.
+- What BladeControl does when the laptop does not confirm that it has the fans, or when other
+  software takes the fans or gives them back to the laptop.
 - The lock across a restart of the service or of Windows.
 - Dynamic at the other pairs with CPU High or Boost or GPU Medium or High, and any pair with one of
-  these levels under load. <!-- after the laptop test: levels-under-load -->
+  these levels under load.
 
 The GPU limits have never been reached on one, and nobody has listened to the app with a real screen
-reader yet. <!-- after the laptop test: screen-reader -->
+reader yet.
+
+These notes were closed before the finished installer was tried on the laptop. The release page says
+what that try showed.
 
 ---
 

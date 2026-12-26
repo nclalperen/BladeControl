@@ -749,14 +749,14 @@ All this was tested with a simulated laptop, not on a warm one.
 
 - **Acquisition and actuation share a thread.** A newly observed critical temperature can wait
   behind an in-flight fan write, and a reading takes time itself. On the reference machine one
-  reading took up to 0.77 seconds, nearly all of it for the CPU. In one run two readings were 1.4
-  seconds apart; right after it another program kept the laptop very busy. In a run that began on a
-  quiet laptop it was up to 1.2 seconds. So where a single critical reading hands the fans back, it
+  reading took up to about 0.8 seconds, nearly all of it for the CPU. In one run two readings were
+  1.4 seconds apart; right after it another program kept the laptop very busy. In a run that began on
+  a quiet laptop it was up to 1.2 seconds. So where a single critical reading hands the fans back, it
   can come 1.4 seconds after the one before it. These are the longest times that were seen, not an
-  upper limit. A handoff that needs several readings takes longer still. Three more things
-  hold up a reading: a question from the app or the command line, a change of the mode or the Custom
-  levels, and, while Fixed is on, a press of Fixed or Firmware, which can take a few seconds (see
-  *Fixed* above). For the questions see *Scheduler* in [known limitations](known-limitations.md).
-  Firmware slowdown and shutdown remain the backstop.
+  upper limit. A handoff that needs several readings takes longer still. Three more things hold up a
+  reading: a question from the app or the command line, a change of the mode or the Custom levels,
+  and, while Fixed is on, a press of Fixed or Firmware, which can take a few seconds (see *Fixed*
+  above). For the questions see *Scheduler* in [known limitations](known-limitations.md). Firmware
+  slowdown and shutdown remain the backstop.
 - **One validated machine.** See the hardware scope in the README. Everything above is validated
   on a single Razer Blade 16 (RZ09-0483).

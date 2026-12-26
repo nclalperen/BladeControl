@@ -10,8 +10,8 @@ Auto after uninstall, and user settings survived it. Results are recorded in
 
 Cold-boot autostart has been run there too. All of these runs were made with earlier versions. The
 second start in step 5 is new. It was tried there with a test version: each time only one app was open
-and its window came to the front. The icons in the notification area were not counted. <!-- after the laptop test: one-icon -->
-A run on a clean machine that has never had BladeControl installed has not been tried.
+and its window came to the front. The icons in the notification area were not counted. A run on a
+clean machine that has never had BladeControl installed has not been tried.
 
 ## Where to run this
 
@@ -150,7 +150,7 @@ This step needs the real controller; nothing can stand in for it.
       a repair rather than an upgrade: MSI leaves the service alone, the session keeps running,
       and the fans stay in Manual. That is correct, and it looks like the upgrade case failing.
 - [ ] The same upgrade while Fixed is on, with a package of another commit and on a cool laptop:
-      afterwards `Diagnostics\BladeControl.Cli.exe status` reports fan mode **Auto**. <!-- after the laptop test: update-while-fixed -->
+      afterwards `Diagnostics\BladeControl.Cli.exe status` reports fan mode **Auto**.
 
 ### The shipped CLI must refuse hardware writes while the service owns them
 

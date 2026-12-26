@@ -42,7 +42,7 @@ the fans back and to sleep.
 - **Both windows can be used with the keyboard and have names for screen readers.** In the mode and
   cooling buttons the arrow keys only move; Space or Enter chooses. An emergency, a fault, a lost
   service and the result of a change are announced. Nobody has listened to it with a real screen
-  reader yet. <!-- after the laptop test: screen-reader -->
+  reader yet.
 - **When Dynamic or Fixed can't start, the app says in plain words what is missing and what to do**,
   for example that the driver PawnIO is not installed. It also says when the laptop is only too
   warm, for Fixed as the answer to Apply Fixed. The technical reasons are in Diagnostics.
@@ -50,7 +50,7 @@ the fans back and to sleep.
   an update left the old service running, it says what to do. Diagnostics shows both versions.
 - **The event list in Diagnostics has lines about sleep**: what Windows told the service about sleep and
   the screen, and when the service did not run for two seconds or more. Nothing acts on these lines.
-  Whether Windows tells the service about sleep at all has not been tried on a laptop. <!-- after the laptop test: sleep-told --> Windows' own
+  Whether Windows tells the service about sleep at all has not been tried on a laptop. Windows' own
   Application log gets an entry for every power message too, battery changes included.
 - `runtime perf custom --cpu low|medium|high|boost --gpu low|medium|high` sets Custom from the
   command line.
@@ -66,8 +66,8 @@ the fans back and to sleep.
   and BladeControl gives the fans back to the laptop. Nothing is locked then. Both windows say when
   heat has raised the fans. A new speed that you choose while they are raised counts as soon as the
   laptop is cooler. On a real Razer Blade 16 a test version held Fixed at 3,500 RPM for about 5
-  minutes, and heat never raised the fans (CPU at most about 60 °C in the first three minutes). <!-- after the laptop test: fixed-10-min -->
-  What heat does to Fixed was tested with a simulated laptop only.
+  minutes, and heat never raised the fans (CPU at most about 60 °C in the first three minutes). What
+  heat does to Fixed was tested with a simulated laptop only.
 - An emergency temperature, readings that stay missing, or other software that takes the fans now
   end Fixed the way they end Dynamic. An emergency locks fan control until Windows restarts.
 - **Fixed is refused, with the reason, when the laptop is already too warm**, when the temperatures
@@ -86,7 +86,7 @@ the fans back and to sleep.
   chosen something that is not applied yet. Right after a change, after opening the app and after a
   sleep, the app may still be waiting for the laptop's answer. Where it does not know yet what is in
   use, the words beside Performance and Cooling then normally say "Reading…", and "Not known" if no
-  answer came or the answer does not fit together. Not seen on a real laptop yet. <!-- after the laptop test: reading-words --> Messages that
+  answer came or the answer does not fit together. Not seen on a real laptop yet. Messages that
   something worked go away after eight seconds; errors stay.
 - **Every Custom level that is listed can be applied**: CPU Low, Medium, High and Boost, GPU Low,
   Medium and High. The service used to refuse all but CPU Low or Medium with GPU Low. An earlier test
@@ -95,7 +95,7 @@ the fans back and to sleep.
   those of Balanced; the CPU level changes nothing about them. Another test version ran Dynamic there
   for about 30 seconds each at CPU Medium with GPU Low, CPU Low with GPU Medium, and CPU High with GPU
   High (at most about 71 °C CPU and 39 °C GPU). Not tried on a laptop: Dynamic at the other pairs that
-  were refused before, and, under load, any pair that was refused before. <!-- after the laptop test: levels-under-load -->
+  were refused before, and, under load, any pair that was refused before.
 - **The app lets you change the performance mode and the Custom levels while Dynamic runs.** You no
   longer have to stop Dynamic first; for the fans you still do.
 - **If Dynamic ends shortly after a change or its start, the app shows that as an error.** After
@@ -125,10 +125,11 @@ the fans back and to sleep.
   only.
 - **After an emergency, fan control and performance changes stay locked until Windows restarts**, also
   when the BladeControl service starts anew or is updated before that. The message about the emergency
-  comes back too. Until now a new start of the service opened the lock. Choose Restart: with Windows'
-  fast startup on, Shut down keeps the lock. If the lock could not be saved or read, the next start of
-  the service may be open; the event list in Diagnostics says so. Tested without a real restart of
-  Windows.
+  comes back too. Until now a new start of the service opened the lock. Version 0.1.7 and older did
+  not save this lock. If one of them reported an emergency, restart Windows before you update. Choose
+  Restart: with Windows' fast startup on, Shut down keeps the lock. If the lock could not be saved or
+  read, the next start of the service may be open; the event list in Diagnostics says so. Tested
+  without a real restart of Windows.
 - **Dynamic starts in Silent and in Custom only while the GPU is below 75 °C.** It used to start
   below 80 °C, where it could end within seconds and lock fan control. In Balanced it is still
   80 °C, or 75 °C while the GPU still reports the lower limits of another mode. The same
@@ -182,12 +183,12 @@ the fans back and to sleep.
   to heat; every Stop then tries again. Too much heat normally still locks (the exception is a
   change of the mode made outside BladeControl, see the known limitations), and so does a sensor
   that fails while BladeControl is running. Tested with a simulated laptop only, not across a real
-  sleep. <!-- after the laptop test: sleep-dynamic --> <!-- after the laptop test: sleep-fixed -->
+  sleep.
 - **Right after a sleep the app waits up to ten seconds for the service before it calls it lost.** If
   what it knew is too old by then, it normally says meanwhile that it is reading who controls the
   fans. After an emergency it says that this is not known, and names the last reported emergency. In
   0.1.7 it could show the state from before the sleep as if it were new, or say at once that the
-  service was offline. Not tried across a real sleep. <!-- after the laptop test: sleep-dynamic --> <!-- after the laptop test: sleep-fixed -->
+  service was offline. Not tried across a real sleep.
 - **A sleep in the middle of ending Fixed no longer leaves a fault that only a new start of the
   service ends.** If both fans were read in Auto, Fixed is over. If not, Fixed is still on or
   BladeControl and every new Stop try again as above. Tested with a simulated laptop only.
@@ -198,7 +199,7 @@ the fans back and to sleep.
   normally right after the change. If the graphics card reaches 77 °C before that, Dynamic or Fixed
   still ends and fan control is locked. A change to a stronger mode in a warm game, or several quick
   changes, also lock fan control less often when the graphics driver happens to answer late or one
-  degree off. Tested with a simulated laptop only. <!-- after the laptop test: dynamic-this-version -->
+  degree off. Tested with a simulated laptop only.
 - **A hot laptop no longer holds back the higher GPU limits.** Where they have to be reported twice, as
   after a change made with a key, the second report did not count with the CPU at 90 °C or more or the
   GPU at 80 °C or more. The lower limits then stayed, and Dynamic could end at 77 °C and lock fan
@@ -256,8 +257,9 @@ the fans back and to sleep.
   service had stopped answering. Now it says after about 25 seconds that it is not known who controls
   the fans, or that Fixed may still be on.
 - **The app says when nothing was changed**, for example "Silent was already on. Nothing was
-  changed." After an emergency, Stop says that fan control had already ended. Apply is locked while
-  the chosen Custom levels are already on.
+  changed." After an emergency, Stop says that fan control had already ended. If Dynamic had ended by
+  itself without an emergency or a fault just before you press it, Stop says that Dynamic had already
+  ended. Apply is locked while the chosen Custom levels are already on.
 - **Closing the app while it is still reading from the service can no longer end in a crash.** This was
   found with a test, not seen in the installed app.
 - **`thermal run` no longer stops following Dynamic while it runs well.** It could end with "Runtime
@@ -269,11 +271,15 @@ the fans back and to sleep.
   came.
 - **`thermal run` says correctly whether a stop was requested**, and also shows the last events of a
   Dynamic that ended while the service was busy.
-- **While the service is starting, no part of the app calls it offline.** While it does not answer,
-  Diagnostics shows nothing as good and says so under Connection.
+- **While the service is starting, no part of the app calls it offline.** Windows starts it late.
+  After a restart of Windows the app therefore normally waits until four minutes after that restart
+  before it says "Service lost". If you open it later, it waits 90 seconds, as before. Not tried
+  across a real restart of Windows. While the service does not answer, Diagnostics shows nothing as
+  good and says so under Connection.
 - Diagnostics no longer shows a warning because the fans are in Manual while Dynamic runs or Fixed
   is on, and says when an older look at them was made. The event list no longer shows any event as
-  good news.
+  good news. Diagnostics also said that only the current user can reach the service. In truth every
+  user signed in on this PC can, in 0.1.7 too, and now it says so.
 - A hint under the mouse pointer goes away together with its text. A small empty box could stay there.
 - With two different Fixed speeds, every place that shows the fan target names both, or the one
   higher speed while heat has raised the fans.
