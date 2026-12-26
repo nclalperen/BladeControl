@@ -129,8 +129,8 @@ public sealed class ThermalDecisionEngine
     }
 
     /// <summary>
-    /// An engine for Fixed. The readings, the limits and the emergencies are those of Dynamic;
-    /// only the curve and its slow way down are not there.
+    /// An engine for Fixed. The readings, the limits and the emergencies are those of Dynamic. The
+    /// curve and its slow way down are not there, and the GPU brings full fans a little earlier.
     /// </summary>
     internal ThermalDecisionEngine(FixedFanWatch fixedFans, ThermalPolicy policy)
     {
@@ -347,11 +347,12 @@ public sealed class ThermalDecisionEngine
         GpuThermalLimits limits = _policy.GpuLimits!;
         bool cpuHot = TelemetryHealthEvaluator.ClassifyCpuThermalSeverity(cpuTemperature) !=
             CpuThermalSeverity.Normal;
-        bool gpuHot = TelemetryHealthEvaluator.ClassifyGpuThermalSeverity(gpuTemperature, limits) !=
-            GpuThermalSeverity.Normal;
+        bool gpuHot = gpuTemperature >=
+            limits.CriticalCoolingCelsius - GpuThermalLimits.FixedEarlierPolicyMarginCelsius;
         bool cool =
             cpuTemperature <= TelemetryHealthEvaluator.CpuCriticalCoolingRecoveryTemperatureCelsius &&
-            gpuTemperature <= limits.CriticalRecoveryCelsius;
+            gpuTemperature <=
+                limits.CriticalRecoveryCelsius - GpuThermalLimits.FixedEarlierPolicyMarginCelsius;
 
         FanSpeeds? write = fixedFans.Judge(
             cpuHot,

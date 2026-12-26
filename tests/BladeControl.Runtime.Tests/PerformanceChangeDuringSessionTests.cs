@@ -593,7 +593,7 @@ public abstract class PerformanceChangeDuringSessionCases
         await rig.RunFor(5.5);
 
         rig.AssertStatusNames(GpuThermalLimits.Stricter(first, second));
-        Assert.AreEqual(new HandoverLimits(80, 85, 91), rig.Status.GpuLimits);
+        Assert.AreEqual(Kind.GpuLimits(new HandoverLimits(80, 85, 91)), rig.Status.GpuLimits);
     }
 
     [TestMethod]
@@ -2093,10 +2093,10 @@ public abstract class PerformanceChangeDuringSessionCases
         internal RuntimeStatusDto Status => RuntimeIpcDtoMapper.ToSummaryDto(Runtime.GetStatus());
 
         internal void AssertStatusNames(GpuThermalLimits expected) => Assert.AreEqual(
-            new HandoverLimits(
+            Kind.GpuLimits(new HandoverLimits(
                 expected.CriticalCoolingCelsius,
                 expected.SustainedEmergencyCelsius,
-                expected.ImmediateEmergencyCelsius),
+                expected.ImmediateEmergencyCelsius)),
             Status.GpuLimits);
 
         /// <param name="fromOutside">

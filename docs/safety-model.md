@@ -278,14 +278,24 @@ delay an upward response to a hot part.
 Readings, limits, both tables, the regular check and the handover are those of Dynamic. What is
 different:
 
-- **Up.** At the *keep control* temperature of either chip both fans go to 5000 RPM with that reading,
-  and stay there for at least 30 seconds (`HeatBringsBothFansToFullSpeedWithThatReading`). After a
-  start in Custom with the GPU on Medium or High that is 75 °C at first, until the driver has named the
+- **Up.** At the *keep control* temperature of the CPU, 90 °C, or 3 °C below that of the GPU, both fans
+  go to 5000 RPM with that reading, and stay there for at least 30 seconds
+  (`HeatBringsBothFansToFullSpeedWithThatReading`). On the reference part that is a GPU of 84 °C in
+  Balanced and in Custom with the GPU on Medium or High, and of 72 °C in Silent and in Custom with the
+  GPU on Low. The 3 °C are BladeControl policy, not a number of the device: a Fixed speed can be low,
+  and slow fans need time before the temperatures that hand the fans back. Those are the same as for
+  Dynamic (`TheGraphicsCardMovesFixedThreeDegreesEarlierThanDynamic`), and so is the start. In Silent
+  and Custom a Fixed can therefore start with the GPU at 72 to 74 °C, and its first cycle then raises
+  the fans (`AWarmLaptopStillStartsFixed`). In Balanced a start is refused from 80 °C, so that cannot
+  happen there, except while the driver still reports the lower limits. After a
+  start in Custom with the GPU on Medium or High it is 72 °C at first, until the driver has named the
   higher limits a second time. That normally takes about five seconds, however hot the CPU is. Until
   then the lower row of the GPU table also decides when the fans are handed back
   (`RightAfterTheStartTheLowestLimitRaisesTheFans`, `AHotProcessorDoesNotHoldBackTheHigherLimits`).
 - **Back.** After three cool readings in a row they return to the chosen speeds in one step
-  (`CoolerFansGoBackToTheChosenSpeedsInOneStep`, `ItTakesThreeCoolReadingsInARow`).
+  (`CoolerFansGoBackToTheChosenSpeedsInOneStep`, `ItTakesThreeCoolReadingsInARow`). Cool means the CPU
+  at 85 °C or less and the GPU 3 °C below its *release* temperature or less: on the reference part
+  81 °C where full fans begin at 84 °C, and 69 °C where they begin at 72 °C.
 - **Too often.** The third time within 10 minutes ends Fixed: its speed is too low for the work. That
   is a stop like one from the user and no emergency. The laptop gets its fans, nothing is locked, and
   Fixed can be chosen again (`TheThirdTimeEndsFixedWithoutALock`). A time counts if the fans really had

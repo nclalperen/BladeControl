@@ -29,6 +29,14 @@ internal sealed class SessionKind
     /// <summary>A CPU temperature that brings about a fan write.</summary>
     internal double CpuForAFanWrite => IsFixed ? 90 : 75;
 
+    /// <summary>
+    /// What the status names for the GPU where Dynamic acts at these temperatures. Fixed has full
+    /// fans 3 C earlier, and the laptop takes over at the same two.
+    /// </summary>
+    internal HandoverLimits GpuLimits(HandoverLimits ofDynamic) => IsFixed
+        ? ofDynamic with { FullFans = ofDynamic.FullFans - 3 }
+        : ofDynamic;
+
     /// <summary>Switches it on.</summary>
     internal void Start(BladeRuntime runtime)
     {

@@ -1368,9 +1368,11 @@ public sealed class BladeRuntime : IAsyncDisposable
                         ? _controller?.FinalState
                         : null,
                     CpuLimits = HandoverLimits.Cpu,
-                    GpuLimits = HasALoop
-                        ? HandoverLimits.From(_sessionGpuLimits)
-                        : null,
+                    GpuLimits = WatchedFixed is not null
+                        ? HandoverLimits.ForFixed(_sessionGpuLimits)
+                        : HasALoop
+                            ? HandoverLimits.From(_sessionGpuLimits)
+                            : null,
                     PerformanceChange = JudgePerformanceChange(),
                     StopWouldHandOver = StopWouldHandOver(),
                     FixedProtection = DescribeFixedProtection(),
@@ -1591,9 +1593,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// session holds the fans and every change is taken.
     /// </summary>
     /// <remarks>
-    /// The GPU number is where full fans begin with the lowest limits known for the part. They
-    /// are what a change can lead to, and what counts after any change for as long as the driver
-    /// still names them.
+    /// The GPU number is where full fans begin in Dynamic with the lowest limits known for the
+    /// part, also while Fixed is watched. Those limits are what a change can lead to, and what
+    /// counts after any change for as long as the driver still names them.
     /// </remarks>
     private PerformanceChangeVerdict? JudgePerformanceChange() =>
         SessionHoldsFans && _sessionGpuLimits is { } inForce
