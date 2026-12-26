@@ -13,8 +13,8 @@ namespace BladeControl.UI.Tests;
 public sealed class CoolingMessageTests
 {
     private const string Heat =
-        "Emergency firmware handoff required: CPU Package temperature reached 100.0 C, at or " +
-        "above the 100 C immediate limit.";
+        "Emergency handoff to Balanced + Auto completed: CPU Package temperature held at or above " +
+        "95 C for 10 consecutive samples (latest 100.0 C).";
 
     private const string RestartAdvice = "Choose Restart, not Shut down.";
 
@@ -37,9 +37,9 @@ public sealed class CoolingMessageTests
 
     [DataTestMethod]
     [DataRow(
-        "Emergency firmware handoff required: CPU Package temperature reached 100.0 C, at or above the 100 C immediate limit.",
+        "Emergency handoff to Balanced + Auto completed: CPU Package temperature held at or above 95 C for 10 consecutive samples (latest 100.0 C).",
         "Too hot.",
-        "CPU reached 100 °C.")]
+        "CPU stayed at 95 °C or more.")]
     [DataRow(
         "Emergency handoff to Balanced + Auto completed: GPU core temperature reached 78.5 C, within 2 C of the 80 C hardware shutdown limit.",
         "Too hot.",

@@ -438,7 +438,10 @@ public static class FixedMessage
     /// <summary>Not that the laptop slept: a very busy moment looks the same.</summary>
     internal const string WasInterrupted = "BladeControl was interrupted, for example by a sleep.";
 
-    /// <summary>What comes after the laptop itself had to take over.</summary>
+    /// <summary>
+    /// What comes after the laptop itself had to take over from Dynamic. Heat that ends a Fixed locks
+    /// nothing.
+    /// </summary>
     internal const string Locks = "fan control normally locks";
 
     /// <summary>One line in the small panel. That they go back again is said once they are raised.</summary>
@@ -480,7 +483,8 @@ public static class FixedMessage
             return IsAlreadyThatFast(connection)
                 ? new CoolingWords(
                     $"{title} The laptop got too hot.",
-                    $"The fans can't run faster. If it gets hotter, the laptop takes over and {Locks}.",
+                    "The fans can't run faster. If it gets hotter and stays so, the laptop takes over " +
+                        "and Fixed ends.",
                     StatusTone.Warning)
                 : new CoolingWords(
                     Raised(raisedTo),
@@ -494,7 +498,8 @@ public static class FixedMessage
     /// <summary>What heat does to a watched Fixed. At the highest speed nothing can speed up.</summary>
     private static string WhenTooHot(int fan1, int fan2) =>
         Math.Min(fan1, fan2) >= RuntimeUiPolicy.MaximumFanRpm
-            ? $"This is the highest speed. If the laptop still gets too hot, it takes over and {Locks}."
+            ? "This is the highest speed. If the laptop gets too hot and stays so, it takes over and " +
+                "Fixed ends."
             : SpeedsUp;
 
     /// <summary>
@@ -546,6 +551,10 @@ public static class FixedMessage
                 "It got too hot for this speed again and again. Choose a higher speed or Dynamic once " +
                     "it is cooler.",
                 null,
+                StatusTone.Warning),
+            FixedProtection.Emergency when who is "Fixed" => (
+                "The laptop got too hot. Nothing is locked.",
+                "Choose Fixed again once it is cooler.",
                 StatusTone.Warning),
             FixedProtection.Pause => (WasInterrupted, again, StatusTone.Neutral),
 

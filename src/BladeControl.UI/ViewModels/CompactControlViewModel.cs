@@ -189,9 +189,10 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     public string LimitsSpoken =>
         string.Join(" · ", new[] { CpuLine?.Spoken, GpuLine?.Spoken }.OfType<string>());
 
+    /// <summary>What the white marks mean. Only after Dynamic does heat lock fan control.</summary>
     public string TakeoverSentence =>
-        "If a chip stays at its white mark for about a second, the laptop takes over and " +
-        $"{FixedMessage.Locks}.";
+        "If a chip stays at its white mark, the laptop takes over and " +
+        $"{(Connection.RuntimeStateName is "Running" ? FixedMessage.Locks : "Fixed ends")}.";
 
     /// <summary>Only while Dynamic runs or Fixed is watched: nobody else follows that rule.</summary>
     public bool ShowsTakeoverSentence => Connection.ServiceAnswers &&
@@ -736,7 +737,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             nameof(HasOldReadings), nameof(ReadingsNote), nameof(HasReadingsNote),
             nameof(CpuLine), nameof(GpuLine), nameof(ShowsLimits), nameof(LimitsText),
             nameof(LimitsSpoken),
-            nameof(ShowsTakeoverSentence), nameof(ShowsHistory),
+            nameof(TakeoverSentence), nameof(ShowsTakeoverSentence), nameof(ShowsHistory),
             nameof(HistoryTitle), nameof(HistoryStart), nameof(HistoryEnd),
             nameof(IsBalancedSelected), nameof(IsSilentSelected), nameof(IsCustomSelected),
             nameof(ShowsLevels), nameof(LockedLevels), nameof(HasLockedLevels),
