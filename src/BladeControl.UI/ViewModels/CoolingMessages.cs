@@ -454,11 +454,14 @@ public static class FixedMessage
             : $"{InForce(connection)}. Not watching temperature.";
 
     /// <summary>While Fixed is chosen and not on.</summary>
-    public static CoolingWords Chosen(RuntimeConnection connection)
+    /// <param name="connection">What is known.</param>
+    /// <param name="fan1">The speed chosen for the first fan.</param>
+    /// <param name="fan2">The speed chosen for the second fan.</param>
+    public static CoolingWords Chosen(RuntimeConnection connection, int fan1, int fan2)
     {
         ArgumentNullException.ThrowIfNull(connection);
         return connection.CanWatchFixed
-            ? new CoolingWords("Fixed keeps one speed.", SpeedsUp, StatusTone.Neutral)
+            ? new CoolingWords("Fixed keeps one speed.", WhenTooHot(fan1, fan2), StatusTone.Neutral)
             : new CoolingWords(Title(connection), Detail, StatusTone.Warning);
     }
 
@@ -485,13 +488,14 @@ public static class FixedMessage
                     StatusTone.Warning);
         }
 
-        return new CoolingWords(
-            title,
-            Math.Min(chosen.Fan1, chosen.Fan2) >= RuntimeUiPolicy.MaximumFanRpm
-                ? $"This is the highest speed. If the laptop still gets too hot, it takes over and {Locks}."
-                : SpeedsUp,
-            StatusTone.Neutral);
+        return new CoolingWords(title, WhenTooHot(chosen.Fan1, chosen.Fan2), StatusTone.Neutral);
     }
+
+    /// <summary>What heat does to a watched Fixed. At the highest speed nothing can speed up.</summary>
+    private static string WhenTooHot(int fan1, int fan2) =>
+        Math.Min(fan1, fan2) >= RuntimeUiPolicy.MaximumFanRpm
+            ? $"This is the highest speed. If the laptop still gets too hot, it takes over and {Locks}."
+            : SpeedsUp;
 
     /// <summary>
     /// Dynamic or Fixed has ended without a lock, and nothing was started since. Null otherwise.
