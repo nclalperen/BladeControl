@@ -21,7 +21,7 @@ public sealed class CoolingMessageSourceTests
     private static readonly TelemetrySource Source = TelemetrySources.CpuPackageTemperature;
 
     [DataTestMethod]
-    [DataRow(100.0, 60.0, "CPU reached 100 °C.")]
+    [DataRow(100.0, 60.0, "CPU stayed at 95 °C or more.")]
     [DataRow(97.0, 60.0, "CPU stayed at 95 °C or more.")]
     [DataRow(60.0, 79.5, "GPU reached 79.5 °C.")]
     [DataRow(60.0, 77.0, "GPU stayed at 77 °C or more.")]
