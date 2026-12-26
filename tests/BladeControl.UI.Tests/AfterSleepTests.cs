@@ -1325,7 +1325,10 @@ public sealed partial class AfterSleepTests
         Assert.AreEqual(Wait, bench.Shell.Connection.PerformanceBlockedReason);
         Assert.AreEqual(Wait, bench.Shell.FansThermal.StartBlockedReason);
         bench.AssertNobodyIsAlarmed();
-        Assert.AreEqual("Not now", bench.Shell.Row("Thermal ownership ready").Value);
+        DiagnosticItem ready = bench.Shell.Row("Thermal ownership ready");
+        Assert.AreEqual("Not now", ready.Value);
+        Assert.AreEqual(Wait, ready.Detail);
+        Assert.AreEqual(StatusTone.Warning, ready.Tone);
         Assert.AreEqual(
             bench.Client.Status.LastFailureReason,
             bench.Shell.Row("Last failure").Value);

@@ -142,6 +142,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private readonly TimeSpan _startupGracePeriod;
     private readonly TimeSpan _ageCheckInterval;
     private readonly LaptopLooks _looks;
+    private readonly Func<TimeSpan>? _sinceWindowsStarted;
 
     /// <summary>
     /// Null when a clock of the day was handed in without a steady one: then nobody can tell a jump of
@@ -241,6 +242,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// A clock that nobody can set, to notice that the app itself stood still. Null for the real one, or
     /// for none when <paramref name="now"/> is not the real one either.
     /// </param>
+    /// <param name="sinceWindowsStarted">How long Windows runs. Null when that is not to count.</param>
     public RuntimeConnection(
         IRuntimeUiClient client,
         IUiDispatcher dispatcher,
@@ -249,7 +251,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Func<DateTimeOffset>? now = null,
         TimeSpan? startupGracePeriod = null,
         TimeSpan? ageCheckInterval = null,
-        Func<TimeSpan>? steadyClock = null)
+        Func<TimeSpan>? steadyClock = null,
+        Func<TimeSpan>? sinceWindowsStarted = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
@@ -259,6 +262,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         _startupGracePeriod = startupGracePeriod ?? StartupGracePeriod;
         _ageCheckInterval = ageCheckInterval ?? DefaultAgeCheckInterval;
         _looks = new LaptopLooks(_now);
+        _sinceWindowsStarted = sinceWindowsStarted;
         _beats = steadyClock is not null;
         if (steadyClock is not null || now is null)
         {

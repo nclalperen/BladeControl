@@ -217,6 +217,101 @@ public sealed class ReleaseEngineeringTests
         Assert.AreEqual(StatusTone.Danger, shell.FirstLine.Tone);
     }
 
+    /// <summary>
+    /// The service starts late with Windows, once only after more than two minutes. Until 90 seconds
+    /// after the start of the app or 4 minutes after the start of Windows, whichever is later, one
+    /// that never answered is still starting.
+    /// </summary>
+    /// <param name="windowsRuns">For how many seconds when the app starts. Null for not told.</param>
+    /// <param name="lostAfter">How many seconds after the start of the app it counts as lost.</param>
+    [DataTestMethod]
+    [DataRow(20, 220)]
+    [DataRow(149, 91)]
+    [DataRow(150, 90)]
+    [DataRow(200, 90)]
+    [DataRow(240, 90)]
+    [DataRow(259_200, 90)]
+    [DataRow(null, 90)]
+    public async Task AfterAStartOfWindowsTheServiceGetsItsTime(int? windowsRuns, int lostAfter)
+    {
+        var start = new DateTimeOffset(2026, 12, 26, 8, 0, 0, TimeSpan.Zero);
+        long seconds = 0;
+        using var connection = new RuntimeConnection(
+            new FakeRuntimeUiClient { IsOnline = false },
+            new ImmediateUiDispatcher(),
+            reconnectInterval: TimeSpan.FromHours(1),
+            now: () => start.AddSeconds(Interlocked.Read(ref seconds)),
+            ageCheckInterval: TimeSpan.FromHours(1),
+            sinceWindowsStarted: windowsRuns is { } runs
+                ? () => TimeSpan.FromSeconds(runs + Interlocked.Read(ref seconds))
+                : null);
+        using var shell = new ShellViewModel(connection, new UiSettings(), false);
+        using var panel = new CompactControlViewModel(shell);
+        connection.Start();
+
+        // Its own first look, and no other after that but the ones below.
+        await UiTestWait.UntilAsync(() => connection.TickCount > 0);
+        foreach (int now in new[] { 1, 89, lostAfter - 1 })
+        {
+            await PollAt(now);
+            Assert.IsTrue(connection.IsAwaitingRuntimeStartup, $"After {now} s.");
+            Assert.AreEqual("Connecting to the BladeControl service.", shell.FirstLine.Title);
+            Assert.IsNull(shell.FirstLine.Sign);
+            Assert.IsNull(shell.WhatToDo);
+            Assert.AreEqual("Starting…", panel.ConnectionText);
+            Assert.AreEqual("Starting", shell.Row("Connection").Value);
+            Assert.IsFalse(connection.CanIssueCommand, "Only the words wait.");
+        }
+
+        foreach (int now in new[] { lostAfter, lostAfter + 600 })
+        {
+            await PollAt(now);
+            Assert.IsFalse(connection.IsAwaitingRuntimeStartup, $"After {now} s.");
+            Assert.AreEqual("Not connected to the BladeControl service.", shell.FirstLine.Title);
+            Assert.AreEqual("Service lost", shell.FirstLine.Sign);
+            Assert.IsNotNull(shell.WhatToDo);
+            Assert.AreEqual("Offline", panel.ConnectionText);
+            Assert.AreEqual("Offline", shell.Row("Connection").Value);
+        }
+
+        async Task PollAt(long now)
+        {
+            Interlocked.Exchange(ref seconds, now);
+            await connection.PollOnceAsync(CancellationToken.None);
+            shell.FirstLine.Refresh();
+            panel.Refresh();
+        }
+    }
+
+    [TestMethod]
+    public async Task AServiceThatAnsweredAndWentIsLostAtOnceAlsoRightAfterAStartOfWindows()
+    {
+        var client = new FakeRuntimeUiClient();
+        using var connection = new RuntimeConnection(
+            client,
+            new ImmediateUiDispatcher(),
+            sinceWindowsStarted: () => TimeSpan.FromSeconds(30));
+        connection.Start();
+        await connection.PollOnceAsync(CancellationToken.None);
+        client.IsOnline = false;
+        await connection.PollOnceAsync(CancellationToken.None);
+
+        Assert.IsFalse(connection.IsAwaitingRuntimeStartup);
+        using var shell = new ShellViewModel(connection, new UiSettings(), false);
+        Assert.AreEqual("Service lost", shell.FirstLine.Sign);
+    }
+
+    /// <summary>Nothing else would notice if the app did not say how long Windows runs.</summary>
+    [TestMethod]
+    public void TheAppTellsHowLongWindowsRuns()
+    {
+        string app = File.ReadAllText(
+            Path.Combine(FindRepositoryRoot(), "src", "BladeControl.UI", "App.xaml.cs"));
+        StringAssert.Contains(
+            app,
+            "sinceWindowsStarted: () => TimeSpan.FromMilliseconds(Environment.TickCount64)");
+    }
+
     [TestMethod]
     public void ReconnectProbeStaysConservativeRatherThanSpinning() =>
         Assert.IsTrue(
