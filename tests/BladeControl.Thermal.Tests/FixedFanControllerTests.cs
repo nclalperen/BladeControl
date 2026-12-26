@@ -24,7 +24,7 @@ public sealed class FixedFanControllerTests
     [DataTestMethod]
     [DataRow(90.0, 50.0, ThermalDemandSource.Cpu)]
     [DataRow(91.0, 50.0, ThermalDemandSource.Cpu)]
-    [DataRow(50.0, 75.0, ThermalDemandSource.Gpu)]
+    [DataRow(50.0, 72.0, ThermalDemandSource.Gpu)]
     [DataRow(92.0, 76.0, ThermalDemandSource.Equal)]
     public void TheHotReadingItselfRaisesBothFans(
         double cpu,
@@ -49,7 +49,7 @@ public sealed class FixedFanControllerTests
     {
         var session = Session.OfFixed(Chosen);
 
-        session.Run(120, 89.9, 74.9);
+        session.Run(120, 89.9, 71.9);
 
         session.AssertWrites();
         Assert.IsNull(session.Controller.Fixed!.RaisedToRpm);
@@ -97,9 +97,9 @@ public sealed class FixedFanControllerTests
         var session = Session.OfFixed(Chosen);
         session.Controller.AdoptGpuThermalLimits(Limits(87, 89, 92));
 
-        session.Run(10, Cool, 86);
+        session.Run(10, Cool, 83.9);
         session.AssertWrites();
-        session.Cycle(Cool, 87);
+        session.Cycle(Cool, 84);
 
         session.AssertWrites(Raise);
     }
@@ -124,8 +124,8 @@ public sealed class FixedFanControllerTests
     }
 
     [DataTestMethod]
-    [DataRow(85.0, 72.0, 85.1, 72.0)]
-    [DataRow(85.0, 72.0, 85.0, 72.1)]
+    [DataRow(85.0, 69.0, 85.1, 69.0)]
+    [DataRow(85.0, 69.0, 85.0, 69.1)]
     public void GoingBackTakesThreeCoolReadingsInARow(
         double coolCpu,
         double coolGpu,
@@ -148,6 +148,62 @@ public sealed class FixedFanControllerTests
         session.Cycle(coolCpu, coolGpu);
 
         session.AssertWrites(Raise, Back);
+    }
+
+    /// <summary>
+    /// The graphics card raises Fixed 3 C before its first limit and lets it go back 3 C before its
+    /// return number. Dynamic does with the same readings what it always did.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(75.0, 77.0, 80.0)]
+    [DataRow(87.0, 89.0, 92.0)]
+    public void TheGraphicsCardMovesFixedThreeDegreesEarlierThanDynamic(
+        double maxOperating,
+        double slowdown,
+        double shutdown)
+    {
+        GpuThermalLimits limits = Limits(maxOperating, slowdown, shutdown);
+        var session = Session.OfFixed(Chosen);
+        session.Controller.AdoptGpuThermalLimits(limits);
+        var dynamic = new ThermalDecisionEngine(
+            BuiltInThermalProfiles.Default,
+            new ThermalPolicy { GpuLimits = limits });
+        dynamic.InitializeBaseline(Start);
+
+        Both(40, maxOperating - 3.1);
+        AssertBoth(fixedIsRaised: false, dynamicIsRaised: false);
+        Both(1, maxOperating - 3);
+        AssertBoth(fixedIsRaised: true, dynamicIsRaised: false);
+        Both(40, maxOperating - 0.1);
+        AssertBoth(fixedIsRaised: true, dynamicIsRaised: false);
+        Both(1, maxOperating);
+        AssertBoth(fixedIsRaised: true, dynamicIsRaised: true);
+        Both(80, maxOperating - 2.9);
+        AssertBoth(fixedIsRaised: true, dynamicIsRaised: true);
+        Both(3, maxOperating - 3);
+        AssertBoth(fixedIsRaised: true, dynamicIsRaised: false);
+        Both(80, maxOperating - 5.9);
+        AssertBoth(fixedIsRaised: true, dynamicIsRaised: false);
+        Both(2, maxOperating - 6);
+        AssertBoth(fixedIsRaised: true, dynamicIsRaised: false);
+        Both(1, maxOperating - 6);
+        AssertBoth(fixedIsRaised: false, dynamicIsRaised: false);
+        session.AssertWrites(Raise, Back);
+
+        void Both(int readings, double gpu)
+        {
+            for (int reading = 0; reading < readings; reading++)
+            {
+                session.Cycle(Cool, gpu);
+                _ = dynamic.Evaluate(session.Telemetry.GetSnapshot(), session.Clock.UtcNow);
+            }
+        }
+
+        void AssertBoth(bool fixedIsRaised, bool dynamicIsRaised)
+        {
+            Assert.AreEqual(fixedIsRaised, session.Controller.Fixed!.RaisedToRpm is not null);
+            Assert.AreEqual(dynamicIsRaised, dynamic.IsCriticalCoolingActive);
+        }
     }
 
     [TestMethod]
@@ -478,6 +534,19 @@ public sealed class FixedFanControllerTests
         var session = Session.Of(dynamic);
 
         AssertHandedOverAfter(readings, session, cpu, gpu, ThermalTroubleKind.Heat);
+    }
+
+    [DataTestMethod]
+    [DataRow(false, 91.0, 1)]
+    [DataRow(true, 91.0, 1)]
+    [DataRow(false, 89.0, 3)]
+    [DataRow(true, 89.0, 3)]
+    public void TheHigherEmergencyLimitsHandTheFansOver(bool dynamic, double gpu, int readings)
+    {
+        var session = Session.Of(dynamic);
+        session.Controller.AdoptGpuThermalLimits(Limits(87, 89, 92));
+
+        AssertHandedOverAfter(readings, session, Cool, gpu, ThermalTroubleKind.Heat);
     }
 
     [DataTestMethod]

@@ -36,11 +36,11 @@ public sealed class FixedHeatTests
     [DataTestMethod]
     [DataRow(OnBalanced, 91, 45, "CPU")]
     [DataRow(OnBalanced, 90, 45, "CPU")]
-    [DataRow(OnBalanced, 50, 87, "GPU")]
+    [DataRow(OnBalanced, 50, 84, "GPU")]
     [DataRow(OnBalanced, 91, 88, "Both")]
-    [DataRow(OnSilent, 50, 75, "GPU")]
-    [DataRow(OnLowLow, 50, 75, "GPU")]
-    [DataRow(OnLowHigh, 50, 87, "GPU")]
+    [DataRow(OnSilent, 50, 72, "GPU")]
+    [DataRow(OnLowLow, 50, 72, "GPU")]
+    [DataRow(OnLowHigh, 50, 84, "GPU")]
     public async Task HeatBringsBothFansToFullSpeedWithThatReading(
         string on,
         double cpu,
@@ -76,7 +76,7 @@ public sealed class FixedHeatTests
     public async Task RightAfterTheStartTheLowestLimitRaisesTheFans()
     {
         await using Rig rig = Rig.Fixed(OnLowHigh, 2000, 2600);
-        rig.Gpu = 75;
+        rig.Gpu = 72;
 
         await rig.RunFor(0.5);
 
@@ -96,23 +96,23 @@ public sealed class FixedHeatTests
         rig.Cpu = 92;
         await rig.RunFor(4.5);
         Assert.AreEqual(1, rig.Telemetry.QualificationReads);
-        Assert.AreEqual(new HandoverLimits(75, 77, 79), rig.GpuLimits);
+        Assert.AreEqual(new HandoverLimits(72, 77, 79), rig.GpuLimits);
 
         await rig.RunFor(1);
 
         Assert.AreEqual(2, rig.Telemetry.QualificationReads);
-        Assert.AreEqual(new HandoverLimits(87, 89, 91), rig.GpuLimits);
+        Assert.AreEqual(new HandoverLimits(84, 89, 91), rig.GpuLimits);
         rig.Gpu = 78;
         await rig.RunFor(30);
-        Assert.AreEqual(new HandoverLimits(87, 89, 91), rig.GpuLimits);
+        Assert.AreEqual(new HandoverLimits(84, 89, 91), rig.GpuLimits);
         Assert.AreEqual(new FixedProtection(true, 2000, 2000, 5000, "CPU"), rig.Protection);
         rig.AssertFansAre(5000, 5000);
     }
 
     [DataTestMethod]
-    [DataRow(OnBalanced, 89, 86)]
-    [DataRow(OnSilent, 89, 74)]
-    [DataRow(OnLowHigh, 89, 86)]
+    [DataRow(OnBalanced, 89, 83)]
+    [DataRow(OnSilent, 89, 71)]
+    [DataRow(OnLowHigh, 89, 83)]
     public async Task BelowTheNumbersTheFansKeepTheChosenSpeed(string on, double cpu, double gpu)
     {
         await using Rig rig = Rig.Fixed(on, 2000, 2600);
@@ -140,7 +140,7 @@ public sealed class FixedHeatTests
         rig.AssertFansAre(5000, 5000);
         int writes = rig.Transport.WriteCount;
 
-        (rig.Cpu, rig.Gpu) = (85, 84);
+        (rig.Cpu, rig.Gpu) = (85, 81);
         await rig.RunFor(29);
         rig.AssertFansAre(5000, 5000);
         Assert.AreEqual(writes, rig.Transport.WriteCount);
@@ -173,7 +173,7 @@ public sealed class FixedHeatTests
 
     [DataTestMethod]
     [DataRow(86, 45, DisplayName = "CPU")]
-    [DataRow(50, 85, DisplayName = "GPU")]
+    [DataRow(50, 82, DisplayName = "GPU")]
     public async Task ALaptopThatStaysWarmKeepsTheFansUp(double cpu, double gpu)
     {
         await using Rig rig = Rig.Fixed(OnBalanced, 2000, 2600);
@@ -496,21 +496,26 @@ public sealed class FixedHeatTests
             "Nothing was changed.");
     }
 
+    /// <summary>The start is refused from 75 C, so from 72 C it begins with full fans.</summary>
     [DataTestMethod]
-    [DataRow(OnBalanced, 89, 79)]
-    [DataRow(OnSilent, 89, 74)]
-    [DataRow(OnLowLow, 89, 74)]
-    [DataRow(OnLowHigh, 89, 74)]
-    public async Task AWarmLaptopStillStartsFixed(string on, double cpu, double gpu)
+    [DataRow(OnBalanced, 89, 79, false)]
+    [DataRow(OnSilent, 89, 71, false)]
+    [DataRow(OnSilent, 89, 74, true)]
+    [DataRow(OnLowLow, 89, 74, true)]
+    [DataRow(OnLowHigh, 89, 74, true)]
+    public async Task AWarmLaptopStillStartsFixed(string on, double cpu, double gpu, bool raised)
     {
         await using Rig rig = Rig.Laptop(on);
         (rig.Cpu, rig.Gpu) = (cpu, gpu);
 
         rig.Choose(2000, 2600);
 
-        await rig.RunFor(10);
-        Assert.AreEqual(WatchingAt(2000, 2600), rig.Protection);
         rig.AssertFansAre(2000, 2600);
+        await rig.RunFor(10);
+        Assert.AreEqual(
+            raised ? new FixedProtection(true, 2000, 2600, 5000, "GPU") : WatchingAt(2000, 2600),
+            rig.Protection);
+        rig.AssertFansAre(raised ? 5000 : 2000, raised ? 5000 : 2600);
     }
 
     [DataTestMethod]
@@ -597,7 +602,7 @@ public sealed class FixedHeatTests
                 Assert.AreEqual(gpu, rig.Transport.GpuLevel);
                 Assert.AreEqual(WatchingAt(2000, 2600), rig.Protection, $"{cpu}/{gpu}");
                 Assert.AreEqual(
-                    gpu == RazerGpuPerformanceLevel.Low ? 75 : 87,
+                    gpu == RazerGpuPerformanceLevel.Low ? 72 : 84,
                     rig.Runtime.GetStatus().GpuLimits?.FullFans,
                     $"{cpu}/{gpu}");
                 pairs++;

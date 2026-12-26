@@ -688,7 +688,7 @@ public abstract class LevelChangeFromOutsideCases
 
         /// <summary>What a client is told about the limits that count.</summary>
         internal void AssertStatusNames(HandoverLimits expected) => Assert.AreEqual(
-            expected,
+            Kind.GpuLimits(expected),
             RuntimeIpcDtoMapper.ToSummaryDto(Runtime.GetStatus()).GpuLimits);
 
         internal void AssertFansAreAt(int rpm)
