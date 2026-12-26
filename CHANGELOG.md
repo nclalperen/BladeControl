@@ -86,8 +86,9 @@ the fans back and to sleep.
   chosen something that is not applied yet. Right after a change, after opening the app and after a
   sleep, the app may still be waiting for the laptop's answer. Where it does not know yet what is in
   use, the words beside Performance and Cooling then normally say "Reading…", and "Not known" if no
-  answer came or the answer does not fit together. Not seen on a real laptop yet. Messages that
-  something worked go away after eight seconds; errors stay.
+  answer came or the answer does not fit together. On a real laptop "Reading…" was seen once so far,
+  beside Performance right after a start of Fixed. Messages that something worked go away after eight
+  seconds; errors stay.
 - **Every Custom level that is listed can be applied**: CPU Low, Medium, High and Boost, GPU Low,
   Medium and High. The service used to refuse all but CPU Low or Medium with GPU Low. An earlier test
   version set all twelve combinations on one Blade 16, with a cool GPU and Dynamic off, and the laptop
@@ -308,7 +309,8 @@ the fans back and to sleep.
   .NET after that day are not repaired in it, and updating .NET on your computer does not change it.
   BladeControl itself never goes online. A later version is planned with .NET 10.
 - What was not tried on a real laptop stands beside the entries above and in the
-  [release notes](docs/release-notes-v0.2.0.md), under *How this was tested*.
+  [release notes](docs/release-notes-v0.2.0.md), under *How this was tested*. All of it was written
+  before the finished installer was tried on the laptop. The release page says what that try showed.
 
 ## [0.1.7] — 2026-12-24
 

@@ -170,8 +170,8 @@ The changes are covered by automated tests on Windows machines at GitHub, agains
 Pictures of both windows were made there with sample data. **None of that shows how a real Blade
 behaves.**
 
-On one real Razer Blade 16, always with a cool GPU, earlier versions and two test versions of this one
-were tried for some minutes each:
+On one real Razer Blade 16, always with a GPU at 60 °C or less, earlier versions and three test versions
+of this one were tried for some minutes each:
 
 - From the command line, every mode and level was set and read back with its GPU limits, and Dynamic
   kept running through changes from Balanced to Silent and, in 0.1.7, back.
@@ -183,22 +183,28 @@ were tried for some minutes each:
   temperatures. Heat never raised the fans (at most about 60 °C CPU and 35 °C GPU in the first three
   minutes).
 - In the second test version, opening BladeControl again brought the open app to the front.
+- The third test version, whose service has the same program code as this version's, ran Dynamic from
+  the app for about 5 minutes, with a change from Balanced to Silent and back. Then it held Fixed at
+  3,500 RPM for about 4 minutes, with the same two changes, until Firmware ended it. Before that it ran
+  Fixed at 2,000 and at 5,000 RPM, for about 20 seconds at a time. Heat never raised the fans of Fixed
+  (in all of this at most about 83 °C CPU, for a moment, and 57 °C GPU).
 
 Not tried on a real laptop when these notes were closed:
 
-- Dynamic as it is in this version; it was changed after the first test version.
-- What heat does to Fixed, and the refusal of a change on a warm laptop.
-- Fixed with the temperatures watched at any other speed than 3,500 RPM or in any other mode than
-  Balanced, a change of the mode or a level in BladeControl while it is on, and ending it with
-  Firmware.
+- A change to or from Custom, or of a Custom level, while Dynamic runs or Fixed is on.
+- What heat does to Fixed, the refusal of a change on a warm laptop, and the refusal of Fixed, for
+  example when the laptop is too warm or PawnIO is missing.
+- Fixed with the temperatures watched for longer than about 5 minutes, and for more than a short time at
+  any other speed than 3,500 RPM or in any other mode than Balanced.
 - A sleep while Dynamic or Fixed is on.
 - Whether Windows tells the service about sleep at all.
 - What the new windows show in an emergency, after a fault or when the service is lost, and the
   Windows message about an emergency or a fault.
-- How the app behaves after a real restart of Windows, for example how long it waits for the service.
+- How the app of this version behaves after a real restart of Windows, for example how long it waits
+  for the service.
 - Using the two windows with the keyboard only.
 - An update while Fixed is on.
-- A mode or level changed by other software while Dynamic runs or Fixed is on.
+- A mode or level changed with a key or by other software while Dynamic runs or Fixed is on.
 - What BladeControl does when the laptop does not confirm that it has the fans, or when other
   software takes the fans or gives them back to the laptop.
 - The lock across a restart of the service or of Windows.

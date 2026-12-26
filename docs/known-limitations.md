@@ -2,6 +2,9 @@
 
 Stated plainly, because a limitation you find in the code is worse than one you were told.
 
+What this page says about tries on a real laptop is as of 26 December 2026, before the finished
+installer of 0.2.0 was tried there. The release page of 0.2.0 says what that try showed.
+
 ---
 
 ## Hardware scope
@@ -91,7 +94,7 @@ Consequences, measured rather than assumed:
   still locks. Tested with a simulated laptop only.
 - **Worst-case detection delay for a newly critical temperature is roughly one control period
   plus one cycle execution.** With the numbers above that is about 1.1 s, and it can be longer: in
-  later sessions on the same laptop one reading alone took up to 804 ms, and once two readings lay
+  later sessions on the same laptop one reading alone took up to 909 ms, and once two readings lay
   1.4 s apart, around a mode change while Dynamic ran. For the three-sample emergency ladders (1.5 s
   minimum by construction) this is comfortable. For the single-sample immediate handoffs — CPU
   100 °C, and the GPU's own hardware-shutdown-minus-one-degree point, which is 79 °C in Silent and in
@@ -154,9 +157,9 @@ one write: 407 + 239 ≈ **650 ms** on this hardware. Going below it means a che
 CPU temperature or fewer than eight HID exchanges per write, and eight is already the minimum
 that can be verified.
 
-Telemetry acquisition is **variable, not constant**: observed between roughly 160 ms and 804 ms
+Telemetry acquisition is **variable, not constant**: observed between roughly 160 ms and 909 ms
 across sessions on the same machine. The sums above use 407 ms, so they are not an upper limit: with
-804 ms the first one is about 1.5 s. Any future redesign should rest on a distribution, not on a
+909 ms the first one is about 1.6 s. Any future redesign should rest on a distribution, not on a
 single snapshot.
 
 ---
@@ -297,9 +300,11 @@ describes the rules. What it does not cover:
   simulated laptop only.
 - **How long the driver takes to move its thermal target is measured only on a cool laptop:** at most
   0.2 seconds in four mode changes with no session running. In five changes tried during a session
-  the first look already found the new limits. If it ever took longer than the five seconds between
-  the two discoveries, both would report the old limits and the session would settle on them. The
-  same applies to a session started immediately after a mode change.
+  the first look already found the new limits. In another one, to Silent, it found limits one degree
+  beside them, which do not count, and about seven seconds later the new ones were confirmed. If it
+  ever took longer than the five seconds between the two discoveries, both would report the old limits
+  and the session would settle on them. The same applies to a session started immediately after a mode
+  change.
 - **On a warm laptop a change through BladeControl is refused while Dynamic runs or Fixed is on:**
   from CPU 90 °C or GPU 75 °C, in every mode and for every target, so also for changes that would
   probably be safe. In a game that can be most of the time. Pause the game, or stop Dynamic (for
@@ -345,9 +350,9 @@ says that the graphics card did not name its temperature limits just now. For Dy
 thermal anchor one degree beside the known ones, for example 74 °C instead of 75 °C. If the app meets
 it before the press, it says that BladeControl does not know the card's heat limits, and looks again
 after about ten seconds. The anchor is worked out from two readings, and they can be one degree
-apart. This was seen once on the validated laptop, on 23 December 2026 in Silent, with the CPU at
-43 °C and the GPU at 33 °C. Nothing is written to the laptop when a start is refused this way. Start
-again; that worked there. How long such a slip lasts has not been measured. What happens when one
+apart. Such a refusal was seen once on the validated laptop, on 23 December 2026 in Silent, with the
+CPU at 43 °C and the GPU at 33 °C. Nothing is written to the laptop when a start is refused this way.
+Start again; that worked there. How long such a slip lasts has not been measured. What happens when one
 comes while one of them is on is in the [safety model](safety-model.md).
 
 ---
@@ -356,8 +361,9 @@ comes while one of them is on is in the [safety model](safety-model.md).
 
 Fixed reads the same temperatures as Dynamic and has the same limits. On a real Razer Blade 16 a
 test version held 3,500 RPM for about 5 minutes with the heat protection on. Heat never raised the fans:
-in the first three minutes the CPU reached at most about 60 °C and the GPU about 35 °C. What heat
-does to Fixed was tested with a simulated laptop only.
+in the first three minutes the CPU reached at most about 60 °C and the GPU about 35 °C. A later test
+version held it for about 4 minutes, with a change to Silent and back, and heat never raised the fans
+either. What heat does to Fixed was tested with a simulated laptop only.
 
 - **Fixed needs trustworthy temperatures.** Without PawnIO, or with a graphics card whose limits
   BladeControl does not know, Fixed is refused. Firmware and the performance modes still work.
@@ -569,15 +575,17 @@ release cycle for a layering improvement with no safety consequence.
   running session asks again after a start or a change; the third time in a row it tries to hand the
   fans back to firmware. After a start or a change made in BladeControl that normally locks fan
   control; after a change from outside it normally does not.
-- The GPU thermal ladders have never been exercised live. The GPU stayed at or below 48 °C
+- The GPU thermal ladders have never been exercised live. The GPU stayed at or below 57 °C
   throughout every session run here, and manufacturing a thermal emergency to reach them is
   deliberately out of scope. The CPU ladders have been exercised; the GPU ones are tested only
   against synthetic samples.
 - **Deriving the GPU limits again during a session has been seen only on a cool laptop**, with the GPU
-  at 45 °C or less, in earlier builds, and only for changes made through BladeControl: Balanced to
-  Silent four times and Silent to Balanced twice. The session went on each time. A change from
-  outside, a hot GPU, a discovery without usable limits during a session, and higher limits that
-  count at once are tested only against a simulated controller and simulated limits.
+  at 57 °C or less, in earlier builds and test versions of this one, and only for changes made through
+  BladeControl: with Dynamic, Balanced to Silent five times and Silent to Balanced three times, and
+  with Fixed once each. The session went on each time. At one of these changes to Silent the first
+  discovery had no usable limits; about seven seconds later the limits were confirmed. A change from
+  outside, a hot GPU, several discoveries in a row without usable limits, and higher limits that count
+  at once are tested only against a simulated controller and simulated limits.
 - The portable zip's UI and runtime executables have been launched, but only on a machine that
   already had the MSI installed. The newly added CLI has had its `--help` path exercised from
   the publish tree, not from an unpacked archive on a clean machine. Nothing here proves any of
