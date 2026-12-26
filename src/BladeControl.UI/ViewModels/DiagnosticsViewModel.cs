@@ -720,7 +720,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
                 "Pipe",
                 NamedPipeRuntimeUiClient.PipeName,
                 Connection.Client.IsLiveRuntimeChannel
-                    ? "Local named pipe, current user only."
+                    ? "Local named pipe, for users signed in on this PC."
                     : "Development preview client — not connected to hardware.",
                 Connection.Client.IsLiveRuntimeChannel ? StatusTone.Neutral : StatusTone.Warning),
             new DiagnosticItem(
@@ -938,7 +938,9 @@ public sealed class DiagnosticsViewModel : PageViewModel
         // The doctor speaks of the sensors. In an emergency or a fault nothing can be started now,
         // and what it found good is not known to hold while the service is silent.
         (string Value, string? Detail, StatusTone Tone) readiness =
-            doctor is null ? (Display.Unavailable, Connection.ThermalReadinessReason, StatusTone.Muted)
+            Connection.IsGivingBack
+                ? ("Not now", RuntimeConnection.WaitWhileGivingBack, StatusTone.Warning)
+            : doctor is null ? (Display.Unavailable, Connection.ThermalReadinessReason, StatusTone.Muted)
             : doctor.ThermalOwnershipReady &&
                 (Connection.IsLocked ? Connection.StopCouldHaveEndedFault : !Connection.ServiceAnswers)
                 ? ("Not known", "The service does not answer.", StatusTone.Warning)

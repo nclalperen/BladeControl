@@ -46,7 +46,8 @@ public partial class App : Application
         RuntimeClientSelection selection = RuntimeClientFactory.Create(arguments);
         var connection = new RuntimeConnection(
             selection.Client,
-            new WpfUiDispatcher(Dispatcher));
+            new WpfUiDispatcher(Dispatcher),
+            sinceWindowsStarted: () => TimeSpan.FromMilliseconds(Environment.TickCount64));
         // Design preview must never touch the real Run key.
         _startupRegistration = selection.IsDesignPreview ? null : new StartupRegistration();
         _shell = new ShellViewModel(

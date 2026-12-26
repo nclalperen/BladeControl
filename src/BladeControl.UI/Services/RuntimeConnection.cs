@@ -90,6 +90,15 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </remarks>
     public static readonly TimeSpan StartupGracePeriod = TimeSpan.FromSeconds(90);
 
+    /// <summary>
+    /// The same after a start of Windows, counted from that. The later of the two ends the waiting.
+    /// </summary>
+    /// <remarks>
+    /// Windows starts the service late. It was once still stopped after two minutes, and running by
+    /// 166 seconds (docs/engineering-log.md).
+    /// </remarks>
+    public static readonly TimeSpan ServiceDueAfterWindowsStart = TimeSpan.FromMinutes(4);
+
     /// <summary>How long a "not ready to start Dynamic" answer stands before it is asked again.</summary>
     /// <remarks>
     /// What blocks a start can go away by itself: the CPU cools down, or the driver catches up
@@ -130,6 +139,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private const int MaximumAnswersLookedThrough = 8;
 
     private const string Connecting = "Connecting to the BladeControl service.";
+
+    internal const string WaitWhileGivingBack =
+        "BladeControl is giving the fans back to the laptop. Wait a moment.";
 
     private const string NotConnected =
         "Not connected to the BladeControl service. It can't tell you who controls the fans.";
@@ -273,7 +285,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     /// <summary>
     /// True while the runtime has never answered and we are still inside the startup grace
-    /// window — i.e. the service is plausibly still starting rather than absent.
+    /// window, or Windows has only just started — i.e. the service is plausibly still starting
+    /// rather than absent.
     /// </summary>
     /// <remarks>
     /// Presentation only. Callers must keep using <see cref="State"/> for gating: this is
@@ -285,7 +298,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         !_hasEverConnected &&
         State != RuntimeConnectionState.Online &&
         _startedAt is { } started &&
-        _now() - started < _startupGracePeriod;
+        (_now() - started < _startupGracePeriod ||
+            _sinceWindowsStarted?.Invoke() < ServiceDueAfterWindowsStart);
 
     /// <summary>
     /// True as long as the first line says "Connecting": the service may still be starting, or has not
@@ -683,8 +697,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 "EmergencyHandoff" => LockedByEmergency,
                 "Faulted" when !string.IsNullOrWhiteSpace(_status?.EmergencyStatus) =>
                     LockedByEmergency,
-                "Faulted" when IsGivingBack =>
-                    "BladeControl is giving the fans back to the laptop. Wait a moment.",
+                "Faulted" when IsGivingBack => WaitWhileGivingBack,
                 "Faulted" when StopCouldEndFault =>
                     $"Press {StopName} first. Diagnostics has the reason.",
                 "Faulted" when StopCouldHaveEndedFault => "The service does not answer right now.",
