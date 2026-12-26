@@ -148,10 +148,11 @@ at once. If these tries fail, the fans may stay at their last speed, and BladeCo
 react to heat until a Stop has worked. Too much heat normally still locks; the exception is a change
 of the mode with a key or other software, see above. None of this was tried across a real sleep.
 
-**A low Fixed speed can end in an emergency.** Heat raises both fans to 5,000 RPM first, but how
-fast they follow from a low speed has not been measured. Right after Fixed is chosen in Custom with
-GPU Medium or High, the lowest GPU limits count, normally for about five seconds. So choose Fixed
-before a game starts, not in the middle of it.
+**A low Fixed speed can end in an emergency.** Heat raises both fans to 5,000 RPM first, but on the
+reference laptop they needed about 7 to 8 seconds to get there, counted by a person and not
+measured. With a sudden load an emergency can come sooner than that. Right after Fixed is chosen in
+Custom with GPU Medium or High, the lowest GPU limits count, normally for about five seconds. So
+choose Fixed before a game starts, not in the middle of it.
 
 **A Fixed speed can go to 5,000 RPM often in a game.** In Silent, and in Custom with the GPU on Low,
 a Fixed speed goes to 5,000 RPM from GPU 72 °C and comes back only when the GPU is at 69 °C or less

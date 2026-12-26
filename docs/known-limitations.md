@@ -372,8 +372,10 @@ raised the fans either. What heat does to Fixed was tested with a simulated lapt
   BladeControl does not know, Fixed is refused. Firmware and the performance modes still work.
 - **A low Fixed speed can end in an emergency.** Heat raises both fans to 5,000 RPM first, but for
   the graphics card only 5 °C lie between that and the emergency, and for the processor one reading
-  of 100 °C is enough. How fast the fans follow from a low speed has not been measured. After an
-  emergency fan control stays locked until Windows restarts.
+  of 100 °C is enough. On the reference laptop the fans began to speed up almost at once and needed
+  about 7 to 8 seconds to reach 5,000 RPM, counted by a person and not measured. With a sudden load
+  an emergency can come sooner than that. After an emergency fan control stays locked until Windows
+  restarts.
 - **Right after Fixed is chosen in Custom with the GPU on Medium or High, the lowest graphics limits
   count,** normally for about five seconds, until the driver has named the higher ones a second
   time. Until then the fans go to 5,000 RPM at GPU 72 °C, and three readings of 77 °C or one of
