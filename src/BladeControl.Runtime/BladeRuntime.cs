@@ -3394,12 +3394,15 @@ public sealed class BladeRuntime : IAsyncDisposable
             }
         }
 
+        // Also a Fixed that only may be on, which no controller watches.
+        bool isFixed = _controller?.Fixed is not null || _standaloneManualOriginal is not null;
         LockExcuse? excuse = _lockJudge.Excuse(
             kind,
             began,
             _clock.MonotonicNow,
             _clock.UtcNow,
-            _sessionGpuLimits?.SustainedEmergencyCelsius ?? double.PositiveInfinity);
+            _sessionGpuLimits?.SustainedEmergencyCelsius ?? double.PositiveInfinity,
+            heatLocks: !isFixed);
         if (excuse is null && comesFromOutsideChange)
         {
             excuse = _lockJudge.ExcuseAfterAnOutsideChange(
@@ -3409,8 +3412,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
 
         // Asked last, because the other two say more about what happened.
-        bool isHeatInFixed =
-            (kind == ThermalTroubleKind.Heat || isOnlyHeat) && _controller?.Fixed is not null;
+        bool isHeatInFixed = (kind == ThermalTroubleKind.Heat || isOnlyHeat) && isFixed;
         return excuse ?? (isHeatInFixed ? LockExcuse.HeatInFixed : null);
 
         static TimeSpan Earlier(TimeSpan began, TimeSpan? since) =>

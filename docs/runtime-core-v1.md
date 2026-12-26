@@ -21,8 +21,10 @@ ends it first or is refused, and the end of the service ends it. The rules are i
 `RuntimeStatus` and its IPC form carry `DynamicEnding`, with `EndedAt` and `EndedBecause`, when a pause,
 a change of the computer's clock or a change of the mode or a level outside BladeControl ended a running
 Dynamic without a lock. The words are `Pause`, which stands for the first two, and `OutsideChange`. Fixed
-uses the same words, and also `Heat`. It is null when the user or anything else ended Dynamic, and again
-after the next Dynamic or Firmware that worked and after any Fixed that got as far as writing.
+uses the same words in `FixedProtection`, and two more: `Heat`, when heat raised the fans too often, and
+`Emergency`, when it got so hot that the laptop had to take over. `DynamicEnding` is null when the user or
+anything else ended Dynamic, and again after the next Dynamic or Firmware that worked and after any Fixed
+that got as far as writing.
 
 The runtime publishes typed, bounded events and observes every exchange at the single
 `RazerClient` boundary. Its named pipe accepts strict, versioned JSON requests for the

@@ -175,14 +175,20 @@ public abstract class OutsideChangeCases
         await rig.AssertEndedWithoutLock("GPU core temperature");
     }
 
-    /// <summary>Where the sleep explains the ending, the event list names the sleep.</summary>
-    [TestMethod]
-    public async Task ASleepIsAskedFirst()
+    /// <summary>
+    /// Where the sleep explains the ending, the event list names the sleep, also with a CPU that
+    /// stands where an emergency begins to count for this one reading.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(91.0)]
+    [DataRow(96.0)]
+    [DataRow(100.0)]
+    public async Task ASleepIsAskedFirst(double cpu)
     {
         await using Rig rig = await Rig.RunningFor(Kind, 2, Balanced);
         rig.Clock.Pause(TimeSpan.FromMinutes(2));
         rig.ChangeOutside(Silent);
-        rig.Looks[2] = (91, 45);
+        rig.Looks[2] = (cpu, 45);
 
         await rig.RunFor(4);
 
@@ -480,22 +486,6 @@ public abstract class OutsideChangeCases
 
         Assert.AreEqual(RuntimeState.Running, rig.State, rig.Describe());
         rig.AssertNothingSaved();
-    }
-
-    /// <summary>After a sleep the CPU stands where an emergency begins to count, once.</summary>
-    [DataTestMethod]
-    [DataRow(96.0)]
-    [DataRow(100.0)]
-    public async Task ALookAtAHotCpuAfterASleepAndAChangeDoesNotLock(double cpu)
-    {
-        await using Rig rig = await Rig.RunningFor(Kind, 2, Balanced);
-        rig.Clock.Pause(TimeSpan.FromMinutes(2));
-        rig.ChangeOutside(Silent);
-        rig.Looks[2] = (cpu, 45);
-
-        await rig.RunFor(4);
-
-        await rig.AssertEndedWithoutLock("does not qualify");
     }
 
     // --- What still locks ----------------------------------------------------------------------

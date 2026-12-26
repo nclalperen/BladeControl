@@ -72,14 +72,15 @@ internal sealed record LockExcuse(TimeSpan? Interruption)
 /// <remarks>
 /// <para>Trouble locks, unless BladeControl stood still around it, the computer's clock was
 /// changed, or it comes from a change of the mode or a level that something outside BladeControl
-/// made. Neither of the first two excuses heat, and the third does not excuse real heat: see
-/// <see cref="ExcuseAfterAnOutsideChange"/>. Nothing excuses an error of BladeControl's own.</para>
+/// made. Neither of the first two excuses an emergency for heat, and the third does not excuse real
+/// heat: see <see cref="ExcuseAfterAnOutsideChange"/>. Nothing excuses an error of BladeControl's
+/// own.</para>
 /// <para>It is to be asked when the cause is found and before the fans are handed over: a
 /// standstill during the handover says nothing about the cause. Only for heat the first read of
 /// the handover can still show a change from outside.</para>
 /// <para>It knows nothing about who holds the fans or why, so that whatever watches temperatures
-/// can use it. That heat does not lock in Fixed is therefore for the caller to say
-/// (<see cref="LockExcuse.HeatInFixed"/>), and this judge is asked first.</para>
+/// can use it. That heat does not lock in Fixed is therefore for the caller to say, when it asks
+/// and with <see cref="LockExcuse.HeatInFixed"/>. This judge is asked first.</para>
 /// </remarks>
 internal sealed class LockJudge
 {
@@ -203,15 +204,20 @@ internal sealed class LockJudge
     /// <summary>Why this trouble does not lock, or null when it does.</summary>
     /// <param name="began">When the cycle, the command or the start began that it fell into.</param>
     /// <param name="gpuEmergencyCelsius">Where a GPU emergency begins to count at the moment.</param>
+    /// <param name="heatLocks">
+    /// Whether heat would lock what is on. If not, it cannot stand in the way of an excuse for
+    /// something else.
+    /// </param>
     internal LockExcuse? Excuse(
         ThermalTroubleKind kind,
         TimeSpan began,
         TimeSpan now,
         DateTimeOffset timeOfDay,
-        double gpuEmergencyCelsius)
+        double gpuEmergencyCelsius,
+        bool heatLocks)
     {
         if (kind is ThermalTroubleKind.Heat or ThermalTroubleKind.OwnError ||
-            IsHot(now, gpuEmergencyCelsius))
+            (heatLocks && IsHot(now, gpuEmergencyCelsius)))
         {
             return null;
         }
@@ -228,12 +234,15 @@ internal sealed class LockJudge
 
     /// <summary>
     /// Whether the newest value of a chip, still young enough to act on, stands where an
-    /// emergency begins to count.
+    /// emergency begins to count. For the CPU it also has to have lasted, because it jumps there
+    /// for a moment under ordinary work, and right after waking as well.
     /// </summary>
     private bool IsHot(TimeSpan now, double gpuEmergencyCelsius)
     {
-        return IsAtLeast(_cpu, TelemetryHealthEvaluator.CpuSustainedEmergencyTemperatureCelsius) ||
-            IsAtLeast(_gpu, gpuEmergencyCelsius);
+        bool cpuIsHot =
+            _hotCpuReadings >= HotCpuReadingsThatAreRealHeat &&
+            IsAtLeast(_cpu, TelemetryHealthEvaluator.CpuSustainedEmergencyTemperatureCelsius);
+        return cpuIsHot || IsAtLeast(_gpu, gpuEmergencyCelsius);
 
         bool IsAtLeast((double Celsius, TimeSpan At)? value, double limit) =>
             value is { } newest && IsYoung(newest.At, now) && newest.Celsius >= limit;
