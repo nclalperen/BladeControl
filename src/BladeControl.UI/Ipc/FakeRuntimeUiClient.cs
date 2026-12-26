@@ -641,7 +641,8 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 RejectReadsWith = null;
             }
 
-            bool hadSession = !endsFixed &&
+            // A session that is over keeps its name, but there is nothing left to stop.
+            bool hadSession = !endsFixed && before.State != "Stopped" &&
                 (before.SessionId.HasValue || before.State is "Running" or "EmergencyHandoff");
             bool hadFixed = endsFixed || before.State == "Faulted";
             string message = hadSession

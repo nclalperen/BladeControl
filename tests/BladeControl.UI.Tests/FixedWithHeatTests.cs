@@ -22,6 +22,9 @@ public sealed partial class FixedWithHeatTests
     private const string CannotRead = "BladeControl can't read them right now.";
     private const string PressFirmware = "Press Firmware to give them back to the laptop.";
     private const string SpeedsUp = "If the laptop gets too hot, both fans speed up.";
+    private const string Highest =
+        "This is the highest speed. If the laptop still gets too hot, it takes over and fan control " +
+        "normally locks.";
     private const string NobodyKnows =
         "A Fixed speed may still be on. Not known if anything watches the temperature.";
     private const string IgnoresHeat =
@@ -361,14 +364,90 @@ public sealed partial class FixedWithHeatTests
         Assert.IsFalse(bench.Full.Fans.HasFixedNotice);
     }
 
+    /// <summary>At the highest speed on both fans, heat has nothing to speed up.</summary>
+    [TestMethod]
+    public async Task AFixedThatIsOnlyChosenPromisesNoMoreThanTheHighestSpeed()
+    {
+        using var bench = new Bench();
+        await bench.PollFor(1);
+        bench.Small.SelectFixedCommand.Execute(null);
+        FansThermalViewModel fans = bench.Shell.FansThermal;
+        int told = 0;
+        fans.PropertyChanged += (_, args) =>
+            told += args.PropertyName == nameof(FansThermalViewModel.FixedNoticeDetail) ? 1 : 0;
+
+        // Linked, so one slider moves both.
+        fans.Fan1Target = 4900;
+        bench.AssertNotice("Fixed keeps one speed.", SpeedsUp);
+        told = 0;
+        fans.Fan1Target = 5000;
+        Assert.AreNotEqual(0, told, "The box follows the slider at once.");
+        bench.AssertNotice("Fixed keeps one speed.", Highest);
+        Assert.AreEqual(StatusTone.Neutral, fans.FixedNoticeTone);
+
+        told = 0;
+        fans.Fan2Target = 3500;
+        Assert.AreNotEqual(0, told);
+        bench.AssertNotice("Fixed keeps one speed.", SpeedsUp);
+
+        // Only one of them at the highest speed: the other can still speed up.
+        fans.LinkFans = false;
+        fans.Fan1Target = 5000;
+        bench.AssertNotice("Fixed keeps one speed.", SpeedsUp);
+        fans.Fan1Target = 3500;
+        fans.Fan2Target = 5000;
+        bench.AssertNotice("Fixed keeps one speed.", SpeedsUp);
+        fans.Fan1Target = 5000;
+        bench.AssertNotice("Fixed keeps one speed.", Highest);
+
+        // Once it is on, the first line says the same.
+        await Press(bench.Small.ApplyFixedCommand);
+        await bench.PollFor(1);
+        Assert.IsFalse(fans.HasFixedNotice);
+        bench.AssertLine(StatusTone.Neutral, "Fixed 5,000 RPM.", Highest);
+    }
+
+    [TestMethod]
+    public async Task ASilentServiceChangesNothingInTheBoxAndALostOneClosesIt()
+    {
+        using var bench = new Bench();
+        await bench.PollFor(1);
+        bench.Small.SelectFixedCommand.Execute(null);
+        bench.Shell.FansThermal.Fan1Target = 5000;
+        bench.FallSilent();
+        bench.AssertNotice("Fixed keeps one speed.", Highest);
+        await bench.LoseServiceAsync();
+        Assert.IsFalse(bench.Shell.FansThermal.HasFixedNotice);
+    }
+
+    /// <summary>The service gave the fans back by itself, just before the press.</summary>
+    [DataTestMethod]
+    [DataRow(true, "Fixed had already ended. Nothing was changed.")]
+    [DataRow(false, "The laptop has taken the fans.")]
+    public async Task AStopOfAFixedThatWasOverSaysSo(bool wasOver, string words)
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        bench.Client.EndFixedBecause(FixedProtection.Pause, laptopHasTheFans: false);
+        await bench.PollFor(1);
+        Assert.AreEqual("Stop Fixed", bench.Shell.FirstLine.StopName);
+        if (wasOver)
+        {
+            bench.Client.GiveBackByItself();
+        }
+
+        await Press(bench.Small.StopDynamicCommand);
+        await bench.PollFor(1);
+        bench.AssertMessage(words, StatusTone.Neutral);
+        Assert.AreEqual("Stopped", bench.Shell.Connection.RuntimeStateName);
+    }
+
     [DataTestMethod]
     [DataRow(3500, 3500, "Fixed 3,500 RPM.", SpeedsUp)]
     [DataRow(3500, 4200, "Fixed 3,500 RPM and 4,200 RPM.", SpeedsUp)]
     [DataRow(3500, 5000, "Fixed 3,500 RPM and 5,000 RPM.", SpeedsUp)]
     [DataRow(
         5000, 5000, "Fixed 5,000 RPM.",
-        "This is the highest speed. If the laptop still gets too hot, it takes over and fan control " +
-            "normally locks.")]
+        Highest)]
     public async Task AFixedThatIsOnIsCalm(int fan1, int fan2, string title, string detail)
     {
         using Bench bench = await Bench.InFixedAsync(fan1: fan1, fan2: fan2);
@@ -949,6 +1028,8 @@ public sealed partial class FixedWithHeatTests
                 bench.Small.SelectFixedCommand.Execute(null);
                 Assert.IsTrue(bench.Small.Fans.HasFixedNotice);
                 Assert.AreEqual("Fixed does not watch temperature.", bench.Small.Fans.FixedNoticeTitle);
+                Assert.AreEqual(IgnoresHeat, bench.Full.Fans.FixedNoticeDetail);
+                bench.Shell.FansThermal.Fan1Target = 5000;
                 Assert.AreEqual(IgnoresHeat, bench.Full.Fans.FixedNoticeDetail);
                 bench.AssertLine(
                     StatusTone.Neutral,

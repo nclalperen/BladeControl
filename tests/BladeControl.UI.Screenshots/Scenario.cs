@@ -186,6 +186,22 @@ internal sealed record Scenario(
             AlsoKeyboard = true,
             Focused = [("Fans", "Fixed"), ("Fans", "Fan target in RPM"), ("Fans", "Link fans")]
         },
+
+        // The longest words of the box: at the highest speed heat has nothing to speed up.
+        new(
+            "fixed-chosen-5000",
+            null,
+            (_, shell) =>
+            {
+                shell.FansThermal.Mode = CoolingMode.Fixed;
+                shell.FansThermal.Fan1Target = 5000;
+            },
+            ["Fans"])
+        {
+            Applies = "Apply Fixed",
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
         new("fixed", SetFixed, null, AllPages) { AlsoSmallest = true, HasGraph = true },
         new("fixed-two-speeds", SetTwoSpeeds, null, ["Fans"]) { AlsoScaled = true },
         new("fixed-5000", SetFixedAtMost, null, ["Fans"]),

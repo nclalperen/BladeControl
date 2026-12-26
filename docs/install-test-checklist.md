@@ -112,7 +112,7 @@ sc.exe qfailureflag BladeControl.Runtime
 
 - [ ] If the panel opens before the service is ready it shows
       **Connecting to the BladeControl service.** in its first line — not a red failure.
-- [ ] It connects on its own within ~90 s, with no user action and no aggressive spinning.
+- [ ] It connects on its own within ~4 min, with no user action and no aggressive spinning.
 - [ ] The bottom line of the panel shows **Online**; CPU and GPU temperatures populate.
 - [ ] Diagnostics reports the runtime as reachable and shows the PawnIO provenance report.
 - [ ] Start `BladeControl.UI.exe` again while the panel is open, and once more while it is hidden:

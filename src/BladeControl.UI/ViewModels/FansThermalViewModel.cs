@@ -219,6 +219,8 @@ public sealed class FansThermalViewModel : PageViewModel
                     _fan2Target = snapped;
                     Raise(nameof(Fan2Target));
                 }
+
+                Raise(nameof(FixedNoticeDetail));
             }
         }
     }
@@ -236,6 +238,8 @@ public sealed class FansThermalViewModel : PageViewModel
                     _fan1Target = snapped;
                     Raise(nameof(Fan1Target));
                 }
+
+                Raise(nameof(FixedNoticeDetail));
             }
         }
     }
@@ -261,12 +265,15 @@ public sealed class FansThermalViewModel : PageViewModel
         !Connection.MayFixedBeOn &&
         Connection.WhyNotFixed is null;
 
-    public string FixedNoticeTitle => FixedMessage.Chosen(Connection).Title;
+    public string FixedNoticeTitle => FixedNotice.Title;
 
-    public string FixedNoticeDetail => FixedMessage.Chosen(Connection).Detail;
+    /// <summary>It follows the sliders: at the highest speed heat has nothing to speed up.</summary>
+    public string FixedNoticeDetail => FixedNotice.Detail;
 
     /// <summary>A warning only with an older service, whose Fixed ignores heat.</summary>
-    public StatusTone FixedNoticeTone => FixedMessage.Chosen(Connection).Tone;
+    public StatusTone FixedNoticeTone => FixedNotice.Tone;
+
+    private CoolingWords FixedNotice => FixedMessage.Chosen(Connection, _fan1Target, _fan2Target);
 
     // Live state ------------------------------------------------------------
     public string EffectiveFanTarget => InUse.Target(Connection);
@@ -492,6 +499,11 @@ public sealed class FansThermalViewModel : PageViewModel
     private async Task StopDynamicAsync()
     {
         string? before = Connection.RuntimeStateName;
+
+        // Only a service that says when a Fixed ended can tell that one is over.
+        string? takenForOn = before is "Running" ? "Dynamic"
+            : Connection.StopEndsFixed && Connection.CanWatchFixed ? "Fixed"
+            : null;
         CoolingChange stop = Connection.StopEndsFixed ? CoolingChange.StopFixed
             : Connection.StopEndsSomethingNotSeen ? CoolingChange.StopFanControl
             : CoolingChange.Stop;
@@ -502,7 +514,10 @@ public sealed class FansThermalViewModel : PageViewModel
                 .StopThermalControlAsync(token).ConfigureAwait(false);
             Connection.AcceptCommandStatus(result.FinalStatus);
             return result.Succeeded
-                ? DescribeStop(before, result.FinalStatus.State)
+                ? DescribeStop(
+                    before,
+                    result.FinalStatus.State,
+                    result.SessionWasActive ? null : takenForOn)
                 : RuntimeCommandOutcome.Fail(result.Message) with
                 {
                     Failure = result.Message == ServiceSentence.NothingToHandOver
@@ -516,10 +531,17 @@ public sealed class FansThermalViewModel : PageViewModel
     /// What a Stop did that the service calls a success. After an emergency there was nothing left to
     /// stop, and in a fault it is the laptop taking the fans that counts.
     /// </summary>
-    private static RuntimeCommandOutcome DescribeStop(string? before, string after)
+    /// <param name="before">The state in which Stop was pressed, as far as the app knew.</param>
+    /// <param name="after">The state it ended in.</param>
+    /// <param name="alreadyOver">
+    /// "Dynamic" or "Fixed" when the app took it for on, but the service had nothing left to stop.
+    /// </param>
+    private static RuntimeCommandOutcome DescribeStop(string? before, string after, string? alreadyOver)
     {
         string? news = (before, after) switch
         {
+            (_, "Stopped") when alreadyOver is not null =>
+                $"{alreadyOver} had already ended. Nothing was changed.",
             ("EmergencyHandoff", "EmergencyHandoff") =>
                 "Fan control had already ended. Nothing was changed.",
             ("Faulted", "EmergencyHandoff") =>

@@ -366,6 +366,78 @@ public sealed class EndWithoutLockTests
         AssertChangeSaysNoEnd(bench);
     }
 
+    /// <summary>The app has not heard yet that Dynamic is over, and Stop is pressed.</summary>
+    [DataTestMethod]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    public async Task AStopOfADynamicThatHadEndedByItselfSaysSo(bool fullWindow, bool isOldService)
+    {
+        using Bench bench = await Bench.OpenAsync();
+        bench.Client.IsOldService = isOldService;
+        await bench.PollFor(1);
+        bench.Client.EndWithoutLock(laptopHasTheFans: true, NoLimits);
+        await bench.StopAsync(fullWindow ? bench.Full : bench.Small);
+        await bench.PollFor(1);
+
+        const string words = "Dynamic had already ended. Nothing was changed.";
+        foreach (CompactControlViewModel window in new[] { bench.Small, bench.Full })
+        {
+            Assert.AreEqual(words, window.OperationBrief);
+            Assert.AreEqual(words, window.OperationMessage);
+            Assert.IsFalse(window.OperationIsError);
+            Assert.AreEqual(StatusTone.Neutral, window.OperationTone);
+        }
+
+        Assert.AreEqual(words, bench.Shell.ResultAnnouncement);
+        await bench.PollFor(10);
+        bench.AssertNoMessage();
+    }
+
+    /// <summary>The words in a fault stay, also when the service was quicker than the press.</summary>
+    [TestMethod]
+    public async Task AStopWhileDynamicIsGivenBackKeepsItsWords()
+    {
+        using Bench bench = await Bench.OpenAsync();
+        bench.Client.EndWithoutLock(laptopHasTheFans: false, NoLimits);
+        await bench.PollFor(1);
+        bench.Client.GiveBackByItself();
+        await bench.StopAsync(bench.Small);
+        Assert.AreEqual("The laptop has taken the fans.", bench.Small.OperationBrief);
+    }
+
+    /// <summary>
+    /// While the service gives the fans back by itself, nothing is wrong yet and nobody has to press
+    /// anything, whatever its report on the sensors says and while a Stop is under way too.
+    /// </summary>
+    [TestMethod]
+    public async Task WhileTheFansAreGivenBackDiagnosticsSaysToWait()
+    {
+        using Bench bench = await Bench.OpenAsync();
+        bench.Client.EndWithoutLock(laptopHasTheFans: false, NoLimits);
+        await bench.PollFor(1);
+        AssertWaits();
+
+        TaskCompletionSource gate = bench.Hold();
+        bench.Small.StopDynamicCommand.Execute(null);
+        await UiTestWait.UntilAsync(() => bench.Client.StopThermalRequestCount == 1);
+        AssertWaits();
+        bench.Release(gate);
+        await UiTestWait.UntilAsync(() => !bench.Small.StopDynamicCommand.IsRunning);
+
+        void AssertWaits()
+        {
+            Assert.IsTrue(bench.Shell.Connection.IsGivingBack);
+            DiagnosticItem ready = bench.Shell.Row("Thermal ownership ready");
+            Assert.AreEqual("Not now", ready.Value);
+            Assert.AreEqual(
+                "BladeControl is giving the fans back to the laptop. Wait a moment.",
+                ready.Detail);
+            Assert.AreEqual(StatusTone.Warning, ready.Tone);
+        }
+    }
+
     // --- A fault that Stop can end -------------------------------------------------------
 
     [DataTestMethod]
@@ -399,6 +471,9 @@ public sealed class EndWithoutLockTests
         DiagnosticItem ready = bench.Shell.Row("Thermal ownership ready");
         Assert.AreEqual("Not now", ready.Value);
         Assert.AreEqual(StatusTone.Danger, ready.Tone);
+        Assert.AreEqual(
+            "A fault is in the way. Press Stop Dynamic. Last failure has the reason.",
+            ready.Detail);
 
         await bench.StopAsync(bench.Small);
         await bench.PollFor(1);
