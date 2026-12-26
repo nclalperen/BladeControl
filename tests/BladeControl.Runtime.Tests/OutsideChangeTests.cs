@@ -175,14 +175,20 @@ public abstract class OutsideChangeCases
         await rig.AssertEndedWithoutLock("GPU core temperature");
     }
 
-    /// <summary>Where the sleep explains the ending, the event list names the sleep.</summary>
-    [TestMethod]
-    public async Task ASleepIsAskedFirst()
+    /// <summary>
+    /// Where the sleep explains the ending, the event list names the sleep, also with a CPU that
+    /// stands where an emergency begins to count for this one reading.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(91.0)]
+    [DataRow(96.0)]
+    [DataRow(100.0)]
+    public async Task ASleepIsAskedFirst(double cpu)
     {
         await using Rig rig = await Rig.RunningFor(Kind, 2, Balanced);
         rig.Clock.Pause(TimeSpan.FromMinutes(2));
         rig.ChangeOutside(Silent);
-        rig.Looks[2] = (91, 45);
+        rig.Looks[2] = (cpu, 45);
 
         await rig.RunFor(4);
 
@@ -482,27 +488,12 @@ public abstract class OutsideChangeCases
         rig.AssertNothingSaved();
     }
 
-    /// <summary>After a sleep the CPU stands where an emergency begins to count, once.</summary>
-    [DataTestMethod]
-    [DataRow(96.0)]
-    [DataRow(100.0)]
-    public async Task ALookAtAHotCpuAfterASleepAndAChangeDoesNotLock(double cpu)
-    {
-        await using Rig rig = await Rig.RunningFor(Kind, 2, Balanced);
-        rig.Clock.Pause(TimeSpan.FromMinutes(2));
-        rig.ChangeOutside(Silent);
-        rig.Looks[2] = (cpu, 45);
-
-        await rig.RunFor(4);
-
-        await rig.AssertEndedWithoutLock("does not qualify");
-    }
-
     // --- What still locks ----------------------------------------------------------------------
 
     [DataTestMethod]
     [DataRow("CPU at 100 C")]
     [DataRow("CPU at 96 C for the tenth time in the look")]
+    [DataRow("CPU at 96 C for the tenth time in the look, after a cycle without a GPU value")]
     [DataRow("CPU at 96 C for the tenth time in the loop")]
     [DataRow("GPU at 89 C in the look")]
     [DataRow("GPU at 89 C")]
@@ -521,6 +512,17 @@ public abstract class OutsideChangeCases
                 rig.ChangeOutside(Silent);
                 await rig.RunFor(4.5);
                 Assert.AreEqual(looks + 1, rig.Telemetry.QualificationReads);
+                break;
+            case "CPU at 96 C for the tenth time in the look, after a cycle without a GPU value":
+                await rig.RunFor(2);
+                int looksBefore = rig.Telemetry.QualificationReads;
+                rig.Cpu = 96;
+                rig.ChangeOutside(Silent);
+                await rig.RunFor(4);
+                Assert.AreEqual(looksBefore, rig.Telemetry.QualificationReads);
+                rig.Gpu = null;
+                rig.Looks[looksBefore + 1] = (96, 45);
+                await rig.RunFor(0.5);
                 break;
             case "GPU at 89 C in the look":
                 rig.ChangeOutside(Silent);
@@ -562,6 +564,26 @@ public abstract class OutsideChangeCases
 
         await rig.RunFor(4);
 
+        await rig.AssertEndedWithoutLock("does not qualify");
+    }
+
+    /// <summary>
+    /// The look has both values, so it is known how hot the laptop is. Only the CPU keeps the new
+    /// mode from qualifying, for this one reading.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(92.0)]
+    [DataRow(100.0)]
+    public async Task AGoodLookAfterACycleWithoutAGpuValueDoesNotLock(double cpu)
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 4.5, Balanced);
+        rig.ChangeOutside(Silent);
+        rig.Gpu = null;
+        rig.Looks[2] = (cpu, 45);
+
+        await rig.RunFor(0.5);
+
+        Assert.AreEqual(2, rig.Telemetry.QualificationReads);
         await rig.AssertEndedWithoutLock("does not qualify");
     }
 

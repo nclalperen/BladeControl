@@ -324,8 +324,9 @@ different:
   `ANewSpeedWhileTheFansAreRaisedCountsLater`).
 - **The status** says `Stopped` while Fixed is on, because `Running` means Dynamic. Its field
   `FixedProtection` says whether Fixed is watched, which speeds were chosen, whether heat holds the fans
-  up and because of which chip, and when and why BladeControl ended Fixed without an emergency: heat, a
-  pause or a change from outside (`EveryStatusSaysWhatIsDoneForFixed`). `runtime status` shows the same.
+  up and because of which chip, and when and why BladeControl ended Fixed without a lock: heat that
+  raised the fans too often (`Heat`), heat that made the laptop take over (`Emergency`), a pause or a
+  change from outside (`EveryStatusSaysWhatIsDoneForFixed`). `runtime status` shows the same.
 
 There is one control loop at a time, for Dynamic or for Fixed. Each press of Fixed or Firmware waits
 for the cycle that is running, ends the loop, does its work, and starts the loop again if Fixed is on
@@ -626,16 +627,18 @@ counts.
 
 A pause excuses none of these:
 
-- **Heat.** An emergency for temperature, and any trouble while the newest value of a chip is no older
-  than two seconds and at the CPU's 95 °C or the GPU's hardware slowdown limit in force
-  (`HeatRightAfterAPauseIsNotExcused`).
-- **BladeControl's own errors** (`ABrokenRuleRightAfterAPauseLocks`,
+- **Heat in Dynamic.** An emergency for temperature, and any trouble while a chip is hot. The GPU is hot
+  with one value at the hardware slowdown limit in force, and the CPU only with the tenth reading in a
+  row at 95 °C or more. The newest value has to be no older than two seconds
+  (`HeatRightAfterAPauseIsNotExcused`, `ACpuThatStaysHotCountsAgainstAPauseInDynamic`). A CPU that jumps
+  there for a moment right after waking does not count (`AHotMomentOfTheCpuDoesNotCountAgainstAPause`).
+- **BladeControl's own errors**, in Dynamic and in Fixed (`ABrokenRuleRightAfterAPauseLocks`,
   `AnUnexpectedErrorRightAfterAPauseLocks`).
 
-They lock, except that an emergency for temperature alone never locks Fixed. One more exception: if
-the mode or a level was also changed from outside, that can still excuse
-heat below what counts as real heat there (`HeatAfterASleepAndAChangeDoesNotLock`). See *A change from
-outside does not lock*.
+These lock. In Fixed heat locks nothing, so it does not stand in the way either: a reading or a command
+that the pause has cut is excused there however hot the laptop is. One more exception in Dynamic: if the
+mode or a level was also changed from outside, that can still excuse heat below what counts as real heat
+there (`HeatAfterASleepAndAChangeDoesNotLock`). See *A change from outside does not lock*.
 
 How it ends depends on the last answer of the laptop. If that is both fans in Auto and both zones in
 one mode, the state is `Stopped`, also when the performance state could not be put back; the event
@@ -708,7 +711,9 @@ of these are true:
    shows it (`ACheckThatFallsIntoTheChangeDoesNotLock`, `AFanWriteThatTheChangeFallsIntoDoesNotLock`).
    For a fan write that is also so if only the speeds made it fail
    (`AnotherModeAndOtherSpeedsInAFanWriteDoNotLock`).
-3. **It is not real heat, and the reading of that cycle was good for both chips.** Real heat is the CPU at
+3. **It is not real heat, and a reading of that cycle was good for both chips.** That can be the reading of
+   the cycle itself or the one of its look at the limits
+   (`AGoodLookAfterACycleWithoutAGpuValueDoesNotLock`). Real heat is the CPU at
    95 °C or more for the tenth reading in a row, or the GPU at 89 °C or more, whatever the mode
    (`RealHeatStillCountsAsHeat`, `ASensorThatFailsInTheCycleAndInTheLookLocks`). A reading that was not
    good for both chips does not start that count of ten anew

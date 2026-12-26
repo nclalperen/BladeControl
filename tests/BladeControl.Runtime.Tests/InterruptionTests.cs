@@ -93,11 +93,14 @@ public abstract class InterruptionCases
     }
 
     /// <summary>A value from before the pause says nothing about the laptop after it.</summary>
-    [TestMethod]
-    public async Task AHotReadingThatIsCutInTwoDoesNotLock()
+    [DataTestMethod]
+    [DataRow(96.0, 45.0)]
+    [DataRow(100.0, 45.0)]
+    [DataRow(50.0, 90.0)]
+    public async Task AHotReadingThatIsCutInTwoDoesNotLock(double cpu, double gpu)
     {
         await using Rig rig = await Rig.RunningFor(Kind, 2);
-        rig.Cpu = 96;
+        (rig.Cpu, rig.Gpu) = (cpu, gpu);
         rig.InNextReading = () => rig.Clock.Pause(TwoMinutes);
 
         await rig.RunFor(1);
@@ -477,7 +480,8 @@ public abstract class InterruptionCases
     [DataRow("a sensor fails", "is unavailable")]
     [DataRow("the provider fails", "Telemetry provider failure")]
     [DataRow("too hot", "CPU Package temperature held at or above")]
-    [DataRow("too hot in the same reading", "is stale")]
+    [DataRow("GPU too hot in the same reading", "is stale")]
+    [DataRow("a hot moment of the CPU in the same reading", "is stale")]
     [DataRow("a value is missing in the same reading", "is stale")]
     public async Task AClockThatWasChangedExcusesNothingElse(string trouble, string reason)
     {
@@ -485,8 +489,12 @@ public abstract class InterruptionCases
         void SetForward() => rig.Clock.ClockChange = TimeSpan.FromHours(1);
         switch (trouble)
         {
-            case "too hot in the same reading":
+            case "a hot moment of the CPU in the same reading":
                 rig.Cpu = 96;
+                rig.InNextReading = SetForward;
+                break;
+            case "GPU too hot in the same reading":
+                rig.Gpu = 90;
                 rig.InNextReading = SetForward;
                 break;
             case "a value is missing in the same reading":
@@ -519,6 +527,13 @@ public abstract class InterruptionCases
         if (trouble == "too hot")
         {
             await rig.AssertEndedByHeat(reason);
+        }
+        else if (trouble == "a hot moment of the CPU in the same reading" ||
+            (Kind.IsFixed && trouble == "GPU too hot in the same reading"))
+        {
+            // One hot value of the CPU is no trouble, and heat locks nothing in Fixed. Only the old
+            // reading is left then, and the clock made it.
+            await rig.AssertEndedWithoutLock("The computer's clock was changed. ", reason);
         }
         else
         {
@@ -568,9 +583,8 @@ public abstract class InterruptionCases
     [DataRow("CPU at 96 C", "CPU Package temperature held at or above")]
     [DataRow("GPU at 93 C", "GPU core temperature reached 93")]
     [DataRow("GPU at 90 C", "GPU core temperature held at or above")]
-    [DataRow("CPU at 96 C and no GPU value", "GPU core temperature is unavailable")]
     [DataRow("GPU at 90 C and no CPU value", "CPU Package temperature is unavailable")]
-    [DataRow("CPU at 96 C and a fan write fails", "")]
+    [DataRow("GPU at 90 C and a fan write fails", "")]
     public async Task HeatRightAfterAPauseIsNotExcused(string trouble, string reason)
     {
         await using Rig rig = await Rig.RunningFor(Kind, 2);
@@ -589,14 +603,11 @@ public abstract class InterruptionCases
             case "GPU at 90 C":
                 rig.Gpu = 90;
                 break;
-            case "CPU at 96 C and no GPU value":
-                (rig.Cpu, rig.Gpu) = (96, null);
-                break;
             case "GPU at 90 C and no CPU value":
                 (rig.Cpu, rig.Gpu) = (null, 90);
                 break;
-            case "CPU at 96 C and a fan write fails":
-                rig.Cpu = 96;
+            case "GPU at 90 C and a fan write fails":
+                rig.Gpu = 90;
                 rig.AtCall(3, rig.FailThisCall);
                 break;
             default:
@@ -605,14 +616,101 @@ public abstract class InterruptionCases
 
         await rig.RunFor(6);
 
-        // With a missing value or a failed write as well, heat is not all that is wrong.
-        if (trouble.Contains(" and ", StringComparison.Ordinal))
+        // With a missing value or a failed write as well, heat is not all that is wrong. It keeps
+        // the pause from excusing that, but only where heat itself would lock.
+        if (!trouble.Contains(" and ", StringComparison.Ordinal))
         {
-            rig.AssertLocked(reason);
+            await rig.AssertEndedByHeat(reason);
+        }
+        else if (Kind.IsFixed)
+        {
+            await rig.AssertEndedWithoutLock(Interrupted2Min, reason);
         }
         else
         {
-            await rig.AssertEndedByHeat(reason);
+            rig.AssertLocked(reason);
+        }
+    }
+
+    /// <summary>
+    /// The CPU jumps there for a moment under ordinary work, and right after waking as well. That
+    /// makes nothing worse and nothing better.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(95.0, "no GPU value", true)]
+    [DataRow(100.0, "no GPU value", true)]
+    [DataRow(95.0, "a fan write fails", true)]
+    [DataRow(100.0, "a fan write fails", true)]
+    [DataRow(100.0, "no GPU value", false)]
+    [DataRow(100.0, "a fan write fails", false)]
+    public async Task AHotMomentOfTheCpuDoesNotCountAgainstAPause(
+        double cpu,
+        string trouble,
+        bool afterAPause)
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2);
+        if (afterAPause)
+        {
+            rig.Clock.Pause(TwoMinutes);
+        }
+
+        rig.Cpu = cpu;
+        if (trouble == "no GPU value")
+        {
+            rig.Gpu = null;
+        }
+        else
+        {
+            rig.AtCall(3, rig.FailThisCall);
+        }
+
+        await rig.RunFor(1);
+
+        if (afterAPause)
+        {
+            await rig.AssertEndedWithoutLock(Interrupted2Min);
+        }
+        else
+        {
+            rig.AssertLocked("");
+        }
+    }
+
+    /// <summary>
+    /// The two readings without a GPU value have a hot CPU as well and count. For an emergency
+    /// they do not, so it is their failing that ends the session.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(7, false)]
+    [DataRow(8, true)]
+    public async Task ACpuThatStaysHotCountsAgainstAPauseInDynamic(int goodReadings, bool isRealHeat)
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2);
+        rig.Clock.Pause(TwoMinutes);
+
+        // The check that is due looks at the limits, and a look would count as well.
+        await rig.RunFor(0.5);
+        int looks = rig.Telemetry.QualificationReads;
+        rig.Cpu = 96;
+        for (int reading = 0; reading < goodReadings; reading++)
+        {
+            await rig.RunFor(0.5);
+        }
+
+        Assert.AreEqual(RuntimeState.Running, rig.State, rig.Describe());
+        rig.Gpu = null;
+
+        await rig.RunFor(1);
+
+        Assert.AreEqual(looks, rig.Telemetry.QualificationReads);
+        const string Reason = "GPU core temperature is unavailable";
+        if (isRealHeat && !Kind.IsFixed)
+        {
+            rig.AssertLocked(Reason);
+        }
+        else
+        {
+            await rig.AssertEndedWithoutLock(Interrupted2Min, Reason);
         }
     }
 
