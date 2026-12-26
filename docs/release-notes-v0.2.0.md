@@ -168,7 +168,7 @@ Pictures of both windows were made there with sample data. **None of that shows 
 behaves.**
 
 On one real Razer Blade 16, always with a cool GPU, earlier versions and two test versions of this one
-were tried for some minutes each:
+were tried for some minutes each: <!-- after the laptop test: dynamic-this-version --> <!-- after the laptop test: fixed-10-min -->
 
 - From the command line, every mode and level was set and read back with its GPU limits, and Dynamic
   kept running through changes from Balanced to Silent and, in 0.1.7, back.
@@ -185,7 +185,13 @@ Not tried on a real laptop:
 
 - Dynamic as it is in this version; it was changed after the first test version. <!-- after the laptop test: dynamic-this-version -->
 - What heat does to Fixed, and the refusal of a change on a warm laptop.
+- Fixed with the temperatures watched at any other speed than 3,500 RPM or in any other mode than
+  Balanced, a change of the mode or a level in BladeControl while it is on, and ending it with
+  Firmware. <!-- after the laptop test: fixed-more -->
 - A sleep while Dynamic or Fixed is on. <!-- after the laptop test: sleep-dynamic --> <!-- after the laptop test: sleep-fixed -->
+- Whether Windows tells the service about sleep at all. <!-- after the laptop test: sleep-told -->
+- What the new windows show in an emergency or after a fault, and the Windows message about it.
+- Using the two windows with the keyboard only.
 - An update while Fixed is on. <!-- after the laptop test: update-while-fixed -->
 - A mode or level changed by other software while Dynamic runs or Fixed is on.
 - The lock across a restart of the service or of Windows.

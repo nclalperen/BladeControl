@@ -301,8 +301,8 @@ the fans back and to sleep.
   BladeControl brings its own copy, 8.0.34, the last one there is. Faults that Microsoft finds in
   .NET after that day are not repaired in it, and updating .NET on your computer does not change it.
   BladeControl itself never goes online. A later version is planned with .NET 10.
-- What was not tried on a real laptop stands in the [release notes](docs/release-notes-v0.2.0.md),
-  under *How this was tested*.
+- What was not tried on a real laptop stands beside the entries above and in the
+  [release notes](docs/release-notes-v0.2.0.md), under *How this was tested*.
 
 ## [0.1.7] — 2026-12-24
 
