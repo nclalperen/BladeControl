@@ -307,17 +307,18 @@ public abstract class InterruptionCases
 
     /// <summary>
     /// 13, 18 and 23 seconds after waking, or without a pause. The driver names no limits, and the
-    /// temperatures are good. Here too the first time counts.
+    /// temperatures are good. Here too the first time counts. A hot GPU keeps the pause from
+    /// excusing it, but not in Fixed, where heat locks nothing.
     /// </summary>
     [DataTestMethod]
-    [DataRow(true, 45, false, DisplayName = "after a pause")]
-    [DataRow(true, 90, true, DisplayName = "after a pause, with a hot GPU in the last look")]
-    [DataRow(false, 45, true, DisplayName = "without a pause")]
+    [DataRow(true, 45, DisplayName = "after a pause")]
+    [DataRow(true, 90, DisplayName = "after a pause, with a hot GPU in the last look")]
+    [DataRow(false, 45, DisplayName = "without a pause")]
     public async Task ThreeLooksWithoutLimitsCountFromTheFirst(
         bool afterAPause,
-        double gpuInTheLastLook,
-        bool locks)
+        double gpuInTheLastLook)
     {
+        bool locks = !afterAPause || (gpuInTheLastLook >= 89 && !Kind.IsFixed);
         await using Rig rig = new(Kind);
         Assert.IsTrue(rig.Runtime.InitializeHost());
         if (afterAPause)
