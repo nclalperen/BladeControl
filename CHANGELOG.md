@@ -9,11 +9,12 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 ### Added
 
 - **The first line of both windows says who controls the fans**: the laptop, Dynamic or a Fixed
-  speed. It names one only when the service confirmed it. Otherwise it says "Reading who controls the
-  fans." while it waits for the answer, or "Not known who controls the fans." An emergency, a fault
-  and a lost service fill it with colour. Stop is there while Dynamic runs, and Reconnect when the
-  service is lost. When Dynamic or Fixed has ended by itself and nothing is locked, the line also says
-  when, why and how to go on, as soon as it is confirmed that the laptop has the fans.
+  speed. It names one only when the service confirmed it. Otherwise it normally says "Reading who
+  controls the fans." while it waits for the answer, or "Not known who controls the fans." An
+  emergency, a fault and a lost service fill it with colour. Stop is there while Dynamic runs, and
+  Reconnect when the service is lost. When Dynamic or Fixed has ended by itself and nothing is locked,
+  the line also says when, why and how to go on, as soon as it is confirmed that the laptop has the
+  fans.
 - **"What to do" stands above everything else in the full window** after an emergency, a fault or a
   lost service, as short numbered steps.
 - **A Windows message tells you about an emergency or a fault** when no BladeControl window is in
@@ -88,8 +89,8 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   reported each of them back. With GPU Low the GPU has the limits of Silent, with GPU Medium or High
   those of Balanced; the CPU level changes nothing about them. Another test version ran Dynamic there
   for about 30 seconds each at CPU Medium with GPU Low, CPU Low with GPU Medium, and CPU High with GPU
-  High (at most about 71 °C CPU and 39 °C GPU). Dynamic at the other pairs that were refused before,
-  and all pairs under load, have not been tried on a laptop. <!-- after the laptop test: levels-under-load -->
+  High (at most about 71 °C CPU and 39 °C GPU). Not tried on a laptop: Dynamic at the other pairs that
+  were refused before, and, under load, any pair that was refused before. <!-- after the laptop test: levels-under-load -->
 - **The app lets you change the performance mode and the Custom levels while Dynamic runs.** You no
   longer have to stop Dynamic first; for the fans you still do.
 - **If Dynamic ends shortly after a change or its start, the app shows that as an error.** After

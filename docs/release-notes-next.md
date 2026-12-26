@@ -74,8 +74,8 @@ The [changelog](../CHANGELOG.md) has the full list.
 - Custom accepts every level it lists: CPU Low, Medium, High and Boost, GPU Low, Medium and High. All
   of them were set on one real laptop and their GPU limits were read, with a cool GPU and Dynamic off.
   A test version ran Dynamic there for about 30 seconds each at CPU Medium with GPU Low, CPU Low with
-  GPU Medium, and CPU High with GPU High. **Dynamic at the other pairs with CPU High or Boost or GPU
-  Medium or High, and all pairs under load, were not tried on a laptop.** <!-- after the laptop test: levels-under-load -->
+  GPU Medium, and CPU High with GPU High. **Not tried on a laptop: Dynamic at the other pairs with
+  CPU High or Boost or GPU Medium or High, and any pair with one of these levels under load.** <!-- after the laptop test: levels-under-load -->
 - `runtime perf custom` sets the levels from the command line, and `runtime perf` says what the
   laptop is on afterwards. `thermal run` keeps trying for up to 30 seconds when the service is busy.
   `runtime status` shows whether the temperatures are watched for Fixed.
@@ -184,7 +184,8 @@ Not tried on a real laptop:
 - An update while Fixed is on. <!-- after the laptop test: update-while-fixed -->
 - A mode or level changed by other software while Dynamic runs or Fixed is on.
 - The lock across a restart of the service or of Windows.
-- Dynamic at the other pairs with CPU High or Boost or GPU Medium or High, and any pair under load. <!-- after the laptop test: levels-under-load -->
+- Dynamic at the other pairs with CPU High or Boost or GPU Medium or High, and any pair with one of
+  these levels under load. <!-- after the laptop test: levels-under-load -->
 
 The GPU limits have never been reached on one, and nobody has listened to the app with a real screen
 reader yet. <!-- after the laptop test: screen-reader -->

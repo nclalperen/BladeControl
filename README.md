@@ -80,8 +80,11 @@ you choose something.
 
 - **Back to the laptop's own control:** choose **Firmware**. While Dynamic runs, press **Stop**
   in the box at the top instead.
-- **Update:** run the newer `.msi`. Your settings stay. BladeControl never goes online, so it does
-  not tell you about new versions.
+- **Update:** run the newer `.msi`. Your settings stay. An update ends Dynamic and Fixed, and
+  BladeControl tries to give the fans back to the laptop. Afterwards, if BladeControl is still open,
+  right-click its icon by the clock and choose Exit. Open it from the Start menu, check that it says
+  "The laptop controls the fans.", then choose Dynamic or Fixed again. BladeControl never goes
+  online, so it does not tell you about new versions.
 - **Back to an older version:** uninstall first, because the installer refuses to replace a newer
   version with an older one. Afterwards BladeControl opens with Windows again, even if you had
   switched that off.
@@ -156,8 +159,8 @@ Choosing Custom shows a row of CPU levels (Low, Medium, High, Boost) and one of 
 Medium, High). All of them can be applied: every pair was set and read back on one laptop, with its
 GPU limits, on a cool GPU and with Dynamic off. A test version also ran Dynamic on a cool laptop, for
 about 30 seconds each at CPU Medium with GPU Low, CPU Low with GPU Medium, and CPU High with GPU High.
-**Dynamic at the other pairs with CPU High or Boost or GPU Medium or High, and all pairs under load,
-have not been tried on a laptop.** <!-- after the laptop test: levels-under-load --> If the GPU's thermal limits at
+**Not tried on a laptop: Dynamic at the other pairs with CPU High or Boost or GPU Medium or High, and
+any pair with one of these levels under load.** <!-- after the laptop test: levels-under-load --> If the GPU's thermal limits at
 a level are not recognised, Dynamic and Fixed refuse to start there. A running session asks again;
 after the third time in a row it tries to hand the fans back to firmware. That normally locks fan
 control; right after a change made outside BladeControl it normally does not.

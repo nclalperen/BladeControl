@@ -79,7 +79,7 @@ Consequences, measured rather than assumed:
   loop used to replay every missed cycle on waking. Slow cycles, and questions answered between them,
   that add up to more than two seconds are treated the same way, so a few skipped deadlines do not
   prove a sleep. Tested against a simulated clock only; not yet observed
-  across a real sleep. <!-- after the laptop test: sleep-dynamic -->
+  across a real sleep. <!-- after the laptop test: sleep-dynamic --> <!-- after the laptop test: sleep-fixed -->
 - **Dynamic or Fixed may be off after a sleep.** If the sleep cut a reading or a command in two, it
   ends and nothing is locked, unless the laptop is too hot. If the laptop does not answer at that
   moment, BladeControl tries for about 15 seconds by itself to give the fans back. During these
@@ -92,7 +92,7 @@ Consequences, measured rather than assumed:
 - **Worst-case detection delay for a newly critical temperature is roughly one control period
   plus one cycle execution.** With the numbers above that is about 1.1 s, and it can be longer: in
   later sessions on the same laptop one reading alone took up to 804 ms, and once two readings lay
-  1.4 s apart, around a mode change while Dynamic ran. For the three-sample
+  1.4 s apart, around a mode change while Dynamic ran. <!-- after the laptop test: reading-time --> For the three-sample
   emergency ladders (1.5 s minimum by construction) this is comfortable. For the single-sample
   immediate handoffs — CPU 100 °C, and the GPU's own hardware-shutdown-minus-one-degree point,
   which is 79 °C in Silent and in Custom with the GPU on Low, and 91 °C in Balanced and in Custom with
@@ -157,7 +157,7 @@ that can be verified.
 
 Telemetry acquisition is **variable, not constant**: observed between roughly 160 ms and 804 ms
 across sessions on the same machine. The sums above use 407 ms, so they are not an upper limit: with
-804 ms the first one is about 1.5 s. Any future redesign should rest on a distribution, not on a
+804 ms the first one is about 1.5 s. <!-- after the laptop test: reading-time --> Any future redesign should rest on a distribution, not on a
 single snapshot.
 
 ---
@@ -567,7 +567,7 @@ release cycle for a layering improvement with no safety consequence.
   control; after a change from outside it normally does not.
 - The GPU thermal ladders have never been exercised live. The GPU stayed at or below 48 °C
   throughout every session run here, and manufacturing a thermal emergency to reach them is
-  deliberately out of scope. The CPU ladders have been exercised; the GPU ones are tested only
+  deliberately out of scope. <!-- after the laptop test: highest-gpu --> The CPU ladders have been exercised; the GPU ones are tested only
   against synthetic samples.
 - **Deriving the GPU limits again during a session has been seen only on a cool laptop**, with the GPU
   at 45 °C or less, in earlier builds, and only for changes made through BladeControl: Balanced to Silent
