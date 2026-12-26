@@ -6,6 +6,11 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-26
+
+A new design for both windows, Fixed with heat protection, every Custom level, and fixes to handing
+the fans back and to sleep.
+
 ### Added
 
 - **The first line of both windows says who controls the fans**: the laptop, Dynamic or a Fixed
@@ -289,6 +294,15 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 - The Dashboard and Performance pages and the bar at the side. The Dashboard's values are in
   Diagnostics, and performance is in the controls on the right. "Restore selection" is now "Undo".
+
+### Known
+
+- **This version still contains .NET 8, which Microsoft stopped supporting on 10 November 2026.**
+  BladeControl brings its own copy, 8.0.34, the last one there is. Faults that Microsoft finds in
+  .NET after that day are not repaired in it, and updating .NET on your computer does not change it.
+  BladeControl itself never goes online. A later version is planned with .NET 10.
+- What was not tried on a real laptop stands in the [release notes](docs/release-notes-v0.2.0.md),
+  under *How this was tested*.
 
 ## [0.1.7] — 2026-12-24
 
@@ -721,7 +735,8 @@ work; everything below is packaging, hosting and distribution.
 - **The GPU thermal ladders have never run live.** The GPU stayed at or below 48 C throughout,
   and manufacturing a thermal emergency to reach them is deliberately out of scope.
 
-[Unreleased]: https://github.com/nclalperen/BladeControl/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/nclalperen/BladeControl/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/nclalperen/BladeControl/releases/tag/v0.2.0
 [0.1.7]: https://github.com/nclalperen/BladeControl/releases/tag/v0.1.7
 [0.1.6]: https://github.com/nclalperen/BladeControl/releases/tag/v0.1.6
 [0.1.5]: https://github.com/nclalperen/BladeControl/releases/tag/v0.1.5

@@ -1,4 +1,4 @@
-# BladeControl, next version: release notes (draft)
+# BladeControl v0.2.0 — release notes
 
 A new design for both windows, a clearer picture of who controls the fans, and fixes to handing the
 fans back. Fan, performance and thermal control for the Razer Blade 16 (2023), as a Windows service
@@ -152,6 +152,11 @@ fast they follow from a low speed has not been measured. <!-- after the laptop t
 GPU Medium or High, the lowest GPU limits count, normally for about five seconds. So choose Fixed
 before a game starts, not in the middle of it.
 
+**This version still contains .NET 8, which Microsoft stopped supporting on 10 November 2026.**
+BladeControl brings its own copy, 8.0.34, the last one there is. Faults that Microsoft finds in .NET
+after that day are not repaired in it, and updating .NET on your computer does not change it.
+BladeControl itself never goes online. A later version is planned with .NET 10.
+
 After an emergency, restart Windows, and choose Restart, not Shut down. Pressing Stop, closing the
 app or restarting the service does not open the lock. There is one exception: if the lock could not be
 saved or read, a new start of the service may be open. The event list in Diagnostics says so.
@@ -275,15 +280,3 @@ refuse to start.
 GPL-3.0-or-later, with an additional permission for six of Microsoft's .NET files. See
 [LICENSE](../LICENSE) and [THIRD-PARTY-NOTICES](../THIRD-PARTY-NOTICES.md). The installer and the
 portable archive both carry the full text.
-
----
-
-## Pictures to add before publishing
-
-From `Last look - whole app`:
-
-- `01 full-dynamic-fans.png`
-- `08 full-emergency-heat-fans.png`
-- `13 compact-dynamic.png`
-- `14 compact-emergency-heat.png`
-- `16 compact-fixed.png`

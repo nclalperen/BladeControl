@@ -113,7 +113,7 @@ Consequences, measured rather than assumed:
   apply) remain in force throughout and are not BladeControl's to defeat. They are the backstop; the ladder above is the first line, not the
   only one.
 
-**This is accepted for v0.1.7 and documented rather than fixed.** What follows is the
+**This is accepted for v0.2.0 and documented rather than fixed.** What follows is the
 distribution data this paragraph used to promise and could not deliver: the per-provider split
 was measured inside the Windows session from the start and discarded every cycle, so only the
 aggregate was ever visible. It is now recorded and surfaced. Over 86 consecutive control cycles
@@ -549,6 +549,10 @@ release cycle for a layering improvement with no safety consequence.
   CLI under `Diagnostics\`; neither package adds it to the machine-wide `PATH`. The shipped
   command surface is not read-only: it includes direct hardware writes and self-tests as well
   as status and diagnostic commands.
+- **This version still contains .NET 8, which Microsoft stopped supporting on 10 November 2026.**
+  BladeControl brings its own copy, 8.0.34, the last one there is. Faults that Microsoft finds in
+  .NET after that day are not repaired in it, and updating .NET on your computer does not change it.
+  BladeControl itself never goes online. A later version is planned with .NET 10.
 
 ---
 

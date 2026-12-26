@@ -29,7 +29,7 @@ body:
     attributes:
       label: BladeControl version
       description: In Windows' Settings under Apps, Installed apps. If the install failed, the number in the name of the file.
-      placeholder: "0.1.7"
+      placeholder: "0.2.0"
     validations:
       required: true
   - type: textarea
