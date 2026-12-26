@@ -136,13 +136,15 @@ public sealed class HotCpuLimitConfirmationTests
     /// <summary>Its own limits answer its heat, before the graphics limits count and after.</summary>
     [DataTestMethod]
     [DataRow(1, 94.9, 3, false, DisplayName = "before, just below 95")]
-    [DataRow(1, 95, 1, false, DisplayName = "before, at 95 twice")]
-    [DataRow(1, 95, 1.5, true, DisplayName = "before, at 95 three times")]
-    [DataRow(1, 100, 0.5, true, DisplayName = "before, at 100 once")]
+    [DataRow(1, 95, 4.5, false, DisplayName = "before, at 95 nine times")]
+    [DataRow(1, 95, 5, true, DisplayName = "before, at 95 ten times")]
+    [DataRow(1, 100, 4.5, false, DisplayName = "before, at 100 nine times")]
+    [DataRow(1, 100, 5, true, DisplayName = "before, at 100 ten times")]
     [DataRow(6, 94.9, 10, false, DisplayName = "after, just below 95")]
-    [DataRow(6, 95, 1, false, DisplayName = "after, at 95 twice")]
-    [DataRow(6, 95, 1.5, true, DisplayName = "after, at 95 three times")]
-    [DataRow(6, 100, 0.5, true, DisplayName = "after, at 100 once")]
+    [DataRow(6, 95, 4.5, false, DisplayName = "after, at 95 nine times")]
+    [DataRow(6, 95, 5, true, DisplayName = "after, at 95 ten times")]
+    [DataRow(6, 100, 4.5, false, DisplayName = "after, at 100 nine times")]
+    [DataRow(6, 100, 5, true, DisplayName = "after, at 100 ten times")]
     public async Task ACpuAtItsOwnLimitsStillEndsTheSession(
         double hotFor,
         double celsius,

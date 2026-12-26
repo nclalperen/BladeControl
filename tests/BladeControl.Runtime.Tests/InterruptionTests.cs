@@ -476,7 +476,7 @@ public abstract class InterruptionCases
     [DataRow("a sensor is slow", "is stale")]
     [DataRow("a sensor fails", "is unavailable")]
     [DataRow("the provider fails", "Telemetry provider failure")]
-    [DataRow("too hot", "CPU Package temperature reached 100")]
+    [DataRow("too hot", "CPU Package temperature held at or above")]
     [DataRow("too hot in the same reading", "is stale")]
     [DataRow("a value is missing in the same reading", "is stale")]
     public async Task AClockThatWasChangedExcusesNothingElse(string trouble, string reason)
@@ -514,7 +514,7 @@ public abstract class InterruptionCases
                 break;
         }
 
-        await rig.RunFor(2);
+        await rig.RunFor(6);
 
         rig.AssertLocked(reason);
     }
@@ -557,14 +557,13 @@ public abstract class InterruptionCases
     // --- Real trouble still locks --------------------------------------------------------------
 
     [DataTestMethod]
-    [DataRow("CPU at 100 C", "CPU Package temperature reached 100")]
+    [DataRow("CPU at 100 C", "CPU Package temperature held at or above")]
     [DataRow("CPU at 96 C", "CPU Package temperature held at or above")]
     [DataRow("GPU at 93 C", "GPU core temperature reached 93")]
     [DataRow("GPU at 90 C", "GPU core temperature held at or above")]
     [DataRow("CPU at 96 C and no GPU value", "GPU core temperature is unavailable")]
     [DataRow("GPU at 90 C and no CPU value", "CPU Package temperature is unavailable")]
     [DataRow("CPU at 96 C and a fan write fails", "")]
-    [DataRow("CPU at 100 C in the look after a change from outside", "does not qualify")]
     public async Task HeatRightAfterAPauseLocks(string trouble, string reason)
     {
         await using Rig rig = await Rig.RunningFor(Kind, 2);
@@ -594,12 +593,10 @@ public abstract class InterruptionCases
                 rig.AtCall(3, rig.FailThisCall);
                 break;
             default:
-                rig.ChangeOutside(OnSilent);
-                rig.Looks[2] = (100, 45);
-                break;
+                throw new ArgumentOutOfRangeException(nameof(trouble), trouble, null);
         }
 
-        await rig.RunFor(4);
+        await rig.RunFor(6);
 
         rig.AssertLocked(reason);
     }

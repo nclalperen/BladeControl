@@ -32,6 +32,7 @@ public abstract class OutsideChangeCases
     [DataTestMethod]
     [DataRow("CPU at 90 C")]
     [DataRow("CPU at 99 C")]
+    [DataRow("CPU at 100 C, once")]
     [DataRow("GPU at 80 C")]
     [DataRow("GPU at 88 C")]
     [DataRow("no CPU temperature")]
@@ -55,6 +56,7 @@ public abstract class OutsideChangeCases
                 {
                     "CPU at 90 C" => (90, 45),
                     "CPU at 99 C" => (99, 45),
+                    "CPU at 100 C, once" => (100, 45),
                     "GPU at 80 C" => (50, 80),
                     "GPU at 88 C" => (50, 88),
                     "no CPU temperature" => (null, 45),
@@ -480,13 +482,15 @@ public abstract class OutsideChangeCases
     }
 
     /// <summary>After a sleep the CPU stands where an emergency begins to count, once.</summary>
-    [TestMethod]
-    public async Task ALookAtNinetySixAfterASleepAndAChangeDoesNotLock()
+    [DataTestMethod]
+    [DataRow(96.0)]
+    [DataRow(100.0)]
+    public async Task ALookAtAHotCpuAfterASleepAndAChangeDoesNotLock(double cpu)
     {
         await using Rig rig = await Rig.RunningFor(Kind, 2, Balanced);
         rig.Clock.Pause(TimeSpan.FromMinutes(2));
         rig.ChangeOutside(Silent);
-        rig.Looks[2] = (96, 45);
+        rig.Looks[2] = (cpu, 45);
 
         await rig.RunFor(4);
 
@@ -497,9 +501,8 @@ public abstract class OutsideChangeCases
 
     [DataTestMethod]
     [DataRow("CPU at 100 C")]
-    [DataRow("CPU at 96 C for the third time in the look")]
-    [DataRow("CPU at 96 C for the third time in the loop")]
-    [DataRow("CPU at 100 C in the look")]
+    [DataRow("CPU at 96 C for the tenth time in the look")]
+    [DataRow("CPU at 96 C for the tenth time in the loop")]
     [DataRow("GPU at 89 C in the look")]
     [DataRow("GPU at 89 C")]
     [DataRow("GPU at 93 C, not seen by the check yet")]
@@ -509,17 +512,14 @@ public abstract class OutsideChangeCases
         await using Rig rig = await Rig.RunningFor(Kind, 3.5, Balanced);
         switch (heat)
         {
-            case "CPU at 96 C for the third time in the look":
-                await rig.RunFor(0.5);
+            case "CPU at 96 C for the tenth time in the look":
+                // The regular check 10 seconds after the start looks after the ninth reading.
+                await rig.RunFor(2);
+                int looks = rig.Telemetry.QualificationReads;
                 rig.Cpu = 96;
                 rig.ChangeOutside(Silent);
-                await rig.RunFor(1);
-                Assert.AreEqual(2, rig.Telemetry.QualificationReads);
-                break;
-            case "CPU at 100 C in the look":
-                rig.ChangeOutside(Silent);
-                rig.Looks[2] = (100, 45);
-                await rig.RunFor(2);
+                await rig.RunFor(4.5);
+                Assert.AreEqual(looks + 1, rig.Telemetry.QualificationReads);
                 break;
             case "GPU at 89 C in the look":
                 rig.ChangeOutside(Silent);
@@ -544,22 +544,22 @@ public abstract class OutsideChangeCases
                     ? 100
                     : heat.StartsWith("CPU at 96 C", StringComparison.Ordinal) ? 96 : 50;
                 rig.Gpu = heat == "GPU at 89 C" ? 89 : 45;
-                await rig.RunFor(1.5);
+                await rig.RunFor(6);
                 break;
         }
 
         rig.AssertLocked();
     }
 
-    /// <summary>One or two readings from 95 C are no real heat, also not with the look.</summary>
+    /// <summary>Fewer than ten readings from 95 C are no real heat, also not with the look.</summary>
     [TestMethod]
-    public async Task ACpuAtNinetySixForTheSecondTimeInTheLookDoesNotLock()
+    public async Task ACpuAtNinetySixForTheNinthTimeInTheLookDoesNotLock()
     {
-        await using Rig rig = await Rig.RunningFor(Kind, 4.5, Balanced);
+        await using Rig rig = await Rig.RunningFor(Kind, 6, Balanced);
         rig.Cpu = 96;
         rig.ChangeOutside(Silent);
 
-        await rig.RunFor(0.5);
+        await rig.RunFor(4);
 
         await rig.AssertEndedWithoutLock("does not qualify");
     }
@@ -821,7 +821,7 @@ public abstract class OutsideChangeCases
 
     /// <summary>
     /// The control loop passes over a reading without the GPU, also when its CPU is cooler, and
-    /// ends the session with the third one from 95 C. That is real heat.
+    /// ends the session with the tenth one from 95 C. That is real heat.
     /// </summary>
     [TestMethod]
     public async Task ABadReadingBetweenHotOnesDoesNotMakeThemHarmless()
@@ -830,15 +830,16 @@ public abstract class OutsideChangeCases
         rig.ChangeOutside(Silent);
         await rig.RunUntilLooks(2);
         rig.Cpu = 96;
-        await rig.RunFor(1);
+        await rig.RunFor(4);
         (rig.Cpu, rig.Gpu) = (94, null);
         await rig.RunFor(0.5);
-        Assert.AreEqual(RuntimeState.Running, rig.State, rig.Describe());
         (rig.Cpu, rig.Gpu) = (96, 45);
+        await rig.RunFor(0.5);
+        Assert.AreEqual(RuntimeState.Running, rig.State, rig.Describe());
 
         await rig.RunFor(0.5);
 
-        rig.AssertLocked("3 consecutive samples");
+        rig.AssertLocked("10 consecutive samples");
     }
 
     /// <summary>A new session knows nothing about a change in the one before.</summary>
@@ -989,7 +990,7 @@ public abstract class OutsideChangeCases
     [DataTestMethod]
     [DataRow("GPU at 89 C")]
     [DataRow("CPU at 100 C")]
-    [DataRow("CPU at 96 C three times")]
+    [DataRow("CPU at 96 C ten times")]
     public async Task RealHeatAfterAStartThatShowsAChangeLocks(string heat)
     {
         await using Rig rig = Kind.IsFixed
@@ -1008,7 +1009,7 @@ public abstract class OutsideChangeCases
                 break;
         }
 
-        await rig.RunFor(2);
+        await rig.RunFor(6);
 
         rig.AssertLocked();
     }

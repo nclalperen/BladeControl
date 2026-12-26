@@ -69,8 +69,9 @@ internal sealed record LockExcuse(TimeSpan? Interruption)
 /// </remarks>
 internal sealed class LockJudge
 {
-    /// <summary>As many as end a session by themselves.</summary>
-    private const int HotCpuReadingsThatAreRealHeat = 3;
+    /// <summary>As many as end a session by themselves. Fewer are an ordinary jump.</summary>
+    private const int HotCpuReadingsThatAreRealHeat =
+        ThermalPolicy.DefaultCpuSustainedEmergencySamples;
 
     private readonly StandstillWatch _standstills;
     private (double Celsius, TimeSpan At)? _cpu;
@@ -84,8 +85,7 @@ internal sealed class LockJudge
     /// </summary>
     private int _hotCpuReadings;
 
-    /// <summary>The highest values since the cycle began, looks included.</summary>
-    private double _highestCpu = double.NegativeInfinity;
+    /// <summary>The highest value since the cycle began, looks included.</summary>
     private double _highestGpu = double.NegativeInfinity;
 
     /// <summary>Whether the reading of this cycle, or of the start, was good for both.</summary>
@@ -125,7 +125,6 @@ internal sealed class LockJudge
         if (CpuOf(sample) is { } cpu)
         {
             _cpu = (cpu, began);
-            _highestCpu = Math.Max(_highestCpu, cpu);
             if (cpu >= TelemetryHealthEvaluator.CpuSustainedEmergencyTemperatureCelsius)
             {
                 _hotCpuReadings++;
@@ -147,7 +146,6 @@ internal sealed class LockJudge
     internal void BeginCycle()
     {
         _readingWasGood = false;
-        _highestCpu = double.NegativeInfinity;
         _highestGpu = double.NegativeInfinity;
     }
 
@@ -181,7 +179,6 @@ internal sealed class LockJudge
         double gpuRealHeatCelsius)
     {
         bool isRealHeat =
-            _highestCpu >= TelemetryHealthEvaluator.CpuImmediateEmergencyTemperatureCelsius ||
             _hotCpuReadings >= HotCpuReadingsThatAreRealHeat ||
             _highestGpu >= gpuRealHeatCelsius;
         return kind == ThermalTroubleKind.OwnError || !_readingWasGood || isRealHeat

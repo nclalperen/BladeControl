@@ -20,7 +20,7 @@ public abstract class EmergencyLockCases
     {
         RuntimeLifecycleTests.RuntimeRig rig = new();
         var memory = new MemoryLock();
-        string reason = await OverheatAsync(rig, memory, confirmed);
+        string reason = await LoseTheSensorAsync(rig, memory, confirmed);
         Assert.AreEqual(confirmed, rig.Hardware.ModeState.IsKnownAuto);
         rig.Hardware.AutoSucceeds = true;
         memory.WhenRead = () => Assert.IsTrue(
@@ -51,7 +51,7 @@ public abstract class EmergencyLockCases
     {
         RuntimeLifecycleTests.RuntimeRig rig = new();
         var memory = new MemoryLock();
-        _ = await OverheatAsync(rig, memory, confirmed: true);
+        _ = await LoseTheSensorAsync(rig, memory, confirmed: true);
         await using BladeRuntime next = rig.CreateRuntime(emergencyLock: memory);
         Assert.IsTrue(next.InitializeHost());
         Assert.AreEqual(RuntimeState.EmergencyHandoff, next.State);
@@ -109,7 +109,7 @@ public abstract class EmergencyLockCases
     {
         RuntimeLifecycleTests.RuntimeRig rig = new();
         var memory = new MemoryLock();
-        string reason = await OverheatAsync(rig, memory, confirmed: !fanInManual);
+        string reason = await LoseTheSensorAsync(rig, memory, confirmed: !fanInManual);
         if (!fanInManual)
         {
             rig.Hardware.SetMode(new RazerPerformanceMode(0x07), RazerFanMode.Auto);
@@ -133,7 +133,7 @@ public abstract class EmergencyLockCases
     [DataTestMethod]
     [DataRow(true, DisplayName = "found by the controller")]
     [DataRow(false, DisplayName = "found by the watchdog")]
-    public async Task TheFansAreHandedOverBeforeAnythingIsSaved(bool tooHot)
+    public async Task TheFansAreHandedOverBeforeAnythingIsSaved(bool noTemperature)
     {
         RuntimeLifecycleTests.RuntimeRig rig = new();
         bool? autoWhenSaved = null;
@@ -141,9 +141,9 @@ public abstract class EmergencyLockCases
         memory.WhenSaved = () => autoWhenSaved ??= rig.Hardware.ModeState.IsKnownAuto;
         await using BladeRuntime runtime = rig.CreateRuntime(emergencyLock: memory);
         Kind.Start(runtime);
-        if (tooHot)
+        if (noTemperature)
         {
-            rig.Telemetry.FixedCpuTemperature = 100;
+            rig.Telemetry.MissingCpu = true;
         }
         else
         {
@@ -166,7 +166,7 @@ public abstract class EmergencyLockCases
         var memory = new MemoryLock { SaveFails = true };
         await using BladeRuntime runtime = rig.CreateRuntime(emergencyLock: memory);
         Kind.Start(runtime);
-        rig.Telemetry.FixedCpuTemperature = 100;
+        rig.Telemetry.MissingCpu = true;
 
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
 
@@ -188,7 +188,7 @@ public abstract class EmergencyLockCases
         await using BladeRuntime runtime = rig.CreateRuntime(emergencyLock: memory);
         rig.Telemetry.FixedCpuTemperature = 50;
         Kind.Start(runtime);
-        rig.Telemetry.FixedCpuTemperature = 100;
+        rig.Telemetry.MissingCpu = true;
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
         Assert.AreEqual(RuntimeState.Faulted, runtime.State);
         Assert.IsNull(memory.Reason);
@@ -201,9 +201,11 @@ public abstract class EmergencyLockCases
         StringAssert.Contains(runtime.GetStatus().EmergencyStatus, memory.Reason ?? "not saved");
     }
 
-    /// <summary>Runs one service into an emergency, ends it and lets the laptop cool down.</summary>
+    /// <summary>
+    /// Runs one service into an emergency, ends it and lets the sensor work again.
+    /// </summary>
     /// <returns>The cause as that service reported it.</returns>
-    private async Task<string> OverheatAsync(
+    private async Task<string> LoseTheSensorAsync(
         RuntimeLifecycleTests.RuntimeRig rig,
         MemoryLock memory,
         bool confirmed)
@@ -211,15 +213,15 @@ public abstract class EmergencyLockCases
         await using BladeRuntime runtime = rig.CreateRuntime(emergencyLock: memory);
         Kind.Start(runtime);
         rig.Hardware.AutoSucceeds = confirmed;
-        rig.Telemetry.FixedCpuTemperature = 100;
+        rig.Telemetry.MissingCpu = true;
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
 
         Assert.AreEqual(
             confirmed ? RuntimeState.EmergencyHandoff : RuntimeState.Faulted,
             runtime.State);
         string? reason = runtime.GetStatus().EmergencyStatus;
-        StringAssert.Contains(reason, "temperature reached");
-        rig.Telemetry.FixedCpuTemperature = 50;
+        StringAssert.Contains(reason, "CPU Package temperature is unavailable");
+        rig.Telemetry.MissingCpu = false;
         return reason!;
     }
 

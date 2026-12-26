@@ -517,10 +517,10 @@ public sealed class FixedFanControllerTests
     // --- Emergencies and the handover, the same for both -----------------------------------------
 
     [DataTestMethod]
-    [DataRow(false, 100.0, 50.0, 1)]
-    [DataRow(true, 100.0, 50.0, 1)]
-    [DataRow(false, 95.0, 50.0, 3)]
-    [DataRow(true, 95.0, 50.0, 3)]
+    [DataRow(false, 100.0, 50.0, 10)]
+    [DataRow(true, 100.0, 50.0, 10)]
+    [DataRow(false, 95.0, 50.0, 10)]
+    [DataRow(true, 95.0, 50.0, 10)]
     [DataRow(false, 50.0, 79.0, 1)]
     [DataRow(true, 50.0, 79.0, 1)]
     [DataRow(false, 50.0, 77.0, 3)]
@@ -601,7 +601,7 @@ public sealed class FixedFanControllerTests
         var session = Session.Of(dynamic);
         session.Laptop.HandoverFails = true;
 
-        session.Cycle(100);
+        session.Cycle(Cool, gpu: 79);
 
         session.AssertWrites("Auto");
         Assert.IsTrue(session.Controller.HandoverUnconfirmed);

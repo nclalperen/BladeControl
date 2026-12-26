@@ -404,7 +404,7 @@ public sealed partial class FixedWithHeatTests
         }
 
         Assert.AreEqual(
-            "CPU: full fans from 90, laptop takes over at 95 if it stays there, at 100 at once",
+            "CPU: full fans from 90, laptop takes over at 95 if it stays there",
             bench.Shell.FansThermal.CpuRow);
         StringAssert.StartsWith(
             bench.Shell.FansThermal.GpuRow,

@@ -814,7 +814,7 @@ public sealed class RuntimeConnectionTests
         Assert.AreEqual(BalancedGpu, doctor.GpuLimits);
     }
 
-    private static readonly HandoverLimits BalancedCpu = new(90, 95, 100);
+    private static readonly HandoverLimits BalancedCpu = new(90, 95, null, 100);
     private static readonly HandoverLimits BalancedGpu = new(87, 89, 91);
     private static readonly HandoverLimits SilentGpu = new(75, 77, 79);
 

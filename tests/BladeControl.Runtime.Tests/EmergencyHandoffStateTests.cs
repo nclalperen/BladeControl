@@ -29,9 +29,9 @@ public abstract class EmergencyHandoffStateCases
         await using BladeRuntime runtime = rig.CreateRuntime();
         Kind.Start(runtime);
         rig.Telemetry.FixedCpuTemperature =
-            TelemetryHealthEvaluator.CpuImmediateEmergencyTemperatureCelsius;
+            TelemetryHealthEvaluator.CpuSlowsItselfDownTemperatureCelsius;
 
-        await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
+        await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 12);
 
         Assert.AreEqual(1, rig.Hardware.AutoAttempts);
         Assert.AreEqual(
@@ -51,9 +51,9 @@ public abstract class EmergencyHandoffStateCases
         // the one Faulted is reserved for.
         rig.Hardware.AutoSucceeds = false;
         rig.Telemetry.FixedCpuTemperature =
-            TelemetryHealthEvaluator.CpuImmediateEmergencyTemperatureCelsius;
+            TelemetryHealthEvaluator.CpuSlowsItselfDownTemperatureCelsius;
 
-        await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
+        await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 12);
 
         Assert.AreEqual(
             RuntimeState.Faulted,
@@ -68,9 +68,9 @@ public abstract class EmergencyHandoffStateCases
         await using BladeRuntime runtime = rig.CreateRuntime();
         Kind.Start(runtime);
         rig.Telemetry.FixedCpuTemperature =
-            TelemetryHealthEvaluator.CpuImmediateEmergencyTemperatureCelsius;
+            TelemetryHealthEvaluator.CpuSlowsItselfDownTemperatureCelsius;
 
-        await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
+        await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 12);
         Assert.AreEqual(RuntimeState.EmergencyHandoff, Kind.StateOf(runtime));
 
         int autoAttempts = rig.Hardware.AutoAttempts;
@@ -228,9 +228,9 @@ public abstract class EmergencyHandoffStateCases
         await using BladeRuntime runtime = rig.CreateRuntime();
         Kind.Start(runtime);
         rig.Telemetry.FixedCpuTemperature =
-            TelemetryHealthEvaluator.CpuImmediateEmergencyTemperatureCelsius;
+            TelemetryHealthEvaluator.CpuSlowsItselfDownTemperatureCelsius;
 
-        await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
+        await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 12);
 
         Assert.AreEqual(RuntimeState.EmergencyHandoff, Kind.StateOf(runtime));
 

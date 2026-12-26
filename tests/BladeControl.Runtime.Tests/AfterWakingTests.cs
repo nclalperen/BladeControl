@@ -235,6 +235,7 @@ public abstract class AfterWakingCases
         }
 
         rig.Cpu = 100;
+        await rig.Cycle(9);
         StaySilent(rig);
         await rig.Cycle();
 
@@ -799,7 +800,7 @@ public sealed class AfterWakingTests : AfterWakingCases
         _ = Answered(await rig.PressDynamic());
         await rig.Ready();
         rig.Cpu = 100;
-        await rig.Cycle();
+        await rig.Cycle(10);
 
         RuntimeStatusDto status = await rig.Status();
         Assert.AreEqual("EmergencyHandoff", status.State);

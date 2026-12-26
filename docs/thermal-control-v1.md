@@ -11,7 +11,8 @@ or claim about the Razer factory fan curve.
 >   performance mode the machine was already in. Changed in v0.1.1; see
 >   [known-limitations.md](known-limitations.md).
 > - **The emergency response is a graded ladder, not a single threshold.** CPU 90 °C demands
->   maximum cooling rather than handing off; handoff is 95 °C sustained or 100 °C immediate.
+>   maximum cooling rather than handing off; handoff is 95 °C or more for ten samples in a row, and
+>   a single sample at 100 °C is no handoff.
 > - **GPU thresholds are derived per device and follow the performance mode.** The flat 80 °C
 >   below is the value this project specifically removed, having found it to be the temperature
 >   at which the reference GPU shuts itself down.

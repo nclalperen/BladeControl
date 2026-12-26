@@ -436,8 +436,8 @@ public abstract class LevelChangeFromOutsideCases
 
         if (emergency)
         {
-            rig.Telemetry.FixedCpuTemperature = 100;
-            await rig.Cycles(1);
+            rig.Telemetry.MissingCpu = true;
+            await rig.Cycles(2);
             Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
             rig.AssertLaptopHasTheFansAt(Low, RazerCpuPerformanceLevel.Medium);
             return;

@@ -24,16 +24,25 @@ public sealed record ThermalPolicy
 
     public int ConsecutiveInvalidSamplesBeforeEmergency { get; init; } = 2;
 
+    /// <summary>The default of <see cref="CpuSustainedEmergencySamples"/>.</summary>
+    public const int DefaultCpuSustainedEmergencySamples = 10;
+
     /// <summary>
-    /// Consecutive authoritative samples at or above the sustained-emergency temperature
+    /// Consecutive good samples of the CPU at or above its sustained-emergency temperature
     /// before control is handed back to firmware.
     /// </summary>
     /// <remarks>
-    /// Three samples at the 500 ms cadence is roughly 1–1.5 s continuously near Tjunction —
-    /// long enough to distinguish real sustained heat from the single-sample boost spikes a
-    /// desktop workload produces, short enough that genuine runaway is still caught quickly.
+    /// Ten samples at the 500 ms cadence is about five seconds. A CPU under ordinary work jumps to
+    /// its limit and back within one sample, and can stay near it for a few seconds. Waiting costs
+    /// little: the fans are asked for full speed from the first hot sample on, and the CPU slows
+    /// itself down at its limit.
     /// </remarks>
-    public int SustainedEmergencySamples { get; init; } = 3;
+    public int CpuSustainedEmergencySamples { get; init; } = DefaultCpuSustainedEmergencySamples;
+
+    /// <summary>
+    /// The same for the GPU, which does not jump like that: about 1 to 1.5 seconds.
+    /// </summary>
+    public int GpuSustainedEmergencySamples { get; init; } = 3;
 
     /// <summary>
     /// Consecutive samples at or below the recovery temperature before maximum cooling is
@@ -96,7 +105,7 @@ public sealed class ThermalDecisionEngine
     private double _triggerTemperature;
     private int _lowerSamples;
     private int _invalidSamples;
-    private int _sustainedEmergencySamples;
+    private int _cpuSustainedEmergencySamples;
     private int _criticalRecoverySamples;
     private bool _cpuCriticalCoolingActive;
     private int _gpuSustainedEmergencySamples;
@@ -449,26 +458,17 @@ public sealed class ThermalDecisionEngine
         CpuThermalSeverity severity =
             TelemetryHealthEvaluator.ClassifyCpuThermalSeverity(cpuTemperature);
 
-        // Tjunction: the CPU is already throttling itself and no fan target can help, so a
-        // single authoritative sample is enough.
-        if (severity == CpuThermalSeverity.ImmediateEmergency)
-        {
-            return EmergencyDecision(
-                $"CPU Package temperature reached {cpuTemperature:F1} C, at or above the " +
-                $"{TelemetryHealthEvaluator.CpuImmediateEmergencyTemperatureCelsius:F0} C " +
-                "immediate limit.",
-                now);
-        }
-
+        // However hot a single sample is, only heat that lasts ends the session. Until then the
+        // override below holds the fans at full speed.
         if (severity == CpuThermalSeverity.SustainedEmergency)
         {
-            _sustainedEmergencySamples++;
-            if (_sustainedEmergencySamples >= _policy.SustainedEmergencySamples)
+            _cpuSustainedEmergencySamples++;
+            if (_cpuSustainedEmergencySamples >= _policy.CpuSustainedEmergencySamples)
             {
                 return EmergencyDecision(
                     $"CPU Package temperature held at or above " +
                     $"{TelemetryHealthEvaluator.CpuSustainedEmergencyTemperatureCelsius:F0} C " +
-                    $"for {_sustainedEmergencySamples} consecutive samples " +
+                    $"for {_cpuSustainedEmergencySamples} consecutive samples " +
                     $"(latest {cpuTemperature:F1} C).",
                     now);
             }
@@ -477,7 +477,7 @@ public sealed class ThermalDecisionEngine
         {
             // Any sample below the sustained threshold means the heat did not persist, so
             // qualification restarts from zero rather than accumulating across a cool spell.
-            _sustainedEmergencySamples = 0;
+            _cpuSustainedEmergencySamples = 0;
         }
 
         UpdateCriticalCoolingOverride(cpuTemperature);
@@ -548,7 +548,7 @@ public sealed class ThermalDecisionEngine
         if (severity == GpuThermalSeverity.SustainedEmergency)
         {
             _gpuSustainedEmergencySamples++;
-            if (_gpuSustainedEmergencySamples >= _policy.SustainedEmergencySamples)
+            if (_gpuSustainedEmergencySamples >= _policy.GpuSustainedEmergencySamples)
             {
                 return EmergencyDecision(
                     $"GPU core temperature held at or above the " +

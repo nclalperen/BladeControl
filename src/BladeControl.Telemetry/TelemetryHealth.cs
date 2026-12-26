@@ -21,11 +21,11 @@ public enum CpuThermalSeverity
     /// <summary>Hot enough to demand maximum cooling, not hot enough to abandon control.</summary>
     CriticalCooling,
 
-    /// <summary>Hot enough to hand off if it persists across consecutive samples.</summary>
-    SustainedEmergency,
-
-    /// <summary>At Tjunction; hand off from a single authoritative sample.</summary>
-    ImmediateEmergency
+    /// <summary>
+    /// Hot enough to hand off if it persists across consecutive samples. There is no tier above:
+    /// the temperature where the CPU slows itself down belongs here too.
+    /// </summary>
+    SustainedEmergency
 }
 
 public sealed record TelemetryHealth(
@@ -89,13 +89,14 @@ public static class TelemetryHealthEvaluator
     /// <summary>CPU temperature that starts qualifying a sustained emergency.</summary>
     public const double CpuSustainedEmergencyTemperatureCelsius = 95;
 
-    /// <summary>CPU temperature that hands off to firmware from a single sample.</summary>
+    /// <summary>CPU temperature at which the CPU slows itself down.</summary>
     /// <remarks>
-    /// Tjunction for the reference Intel Core i9-13950HX. At this point the CPU is already
-    /// throttling itself and there is nothing left for a fan curve to achieve, so waiting for
-    /// confirmation would only delay the handoff.
+    /// Tjunction for the reference Intel Core i9-13950HX. Only reported, never acted on: such a CPU
+    /// reaches it in short bursts under ordinary work and protects itself there, so a single sample
+    /// is no reason to give the fans back. If it stays there, it is above
+    /// <see cref="CpuSustainedEmergencyTemperatureCelsius"/> and counts like any sample from there.
     /// </remarks>
-    public const double CpuImmediateEmergencyTemperatureCelsius = 100;
+    public const double CpuSlowsItselfDownTemperatureCelsius = 100;
 
     public static TelemetryHealth Evaluate(
         TelemetrySnapshot snapshot,
@@ -135,7 +136,7 @@ public static class TelemetryHealthEvaluator
     /// <para>A 90 C reading is not a broken sensor; it is a working sensor reporting a hot
     /// CPU. The loop answers heat with the graded severity ladder
     /// (<see cref="ClassifyCpuThermalSeverity"/>) — maximum fans first, handoff only when heat
-    /// persists or reaches Tjunction. Missing, invalid and stale readings are still faults and
+    /// persists. Missing, invalid and stale readings are still faults and
     /// still hand off unchanged, and GPU policy is untouched.</para>
     /// </remarks>
     public static TelemetryHealth EvaluateForControlLoop(
@@ -218,11 +219,6 @@ public static class TelemetryHealthEvaluator
     /// </remarks>
     public static CpuThermalSeverity ClassifyCpuThermalSeverity(double celsius)
     {
-        if (celsius >= CpuImmediateEmergencyTemperatureCelsius)
-        {
-            return CpuThermalSeverity.ImmediateEmergency;
-        }
-
         if (celsius >= CpuSustainedEmergencyTemperatureCelsius)
         {
             return CpuThermalSeverity.SustainedEmergency;

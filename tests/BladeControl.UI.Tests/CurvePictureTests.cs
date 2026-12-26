@@ -24,7 +24,7 @@ public sealed class CurvePictureTests
             "The fans follow whichever asks for more, the CPU or the GPU.",
             bench.Page.CurveNote);
         Assert.AreEqual(
-            "CPU: full fans from 90, laptop takes over at 95 if it stays there, at 100 at once",
+            "CPU: full fans from 90, laptop takes over at 95 if it stays there",
             bench.Page.CpuRow);
         Assert.AreEqual(
             "GPU: full fans from 87, laptop takes over at 89 if it stays there, at 91 at once",
@@ -34,7 +34,7 @@ public sealed class CurvePictureTests
 
         CurvePicture picture = bench.Page.Picture!;
         Assert.IsTrue(picture.IsInUse);
-        Assert.AreEqual(new HandoverLimits(90, 95, 100), picture.CpuLimits);
+        Assert.AreEqual(new HandoverLimits(90, 95, null, 100), picture.CpuLimits);
         Assert.IsNull(picture.Fixed);
         Assert.AreEqual(3400, picture.Now?.Rpm);
         Assert.AreEqual(61.5, picture.Now?.Temperature);

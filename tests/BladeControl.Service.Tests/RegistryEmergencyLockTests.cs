@@ -31,10 +31,10 @@ public sealed class RegistryEmergencyLockTests
         {
             runtime.StartThermalControl();
             telemetry.FixedCpuTemperature = 100;
-            await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
+            await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 12);
             Assert.AreEqual(RuntimeState.EmergencyHandoff, runtime.State);
             reason = runtime.GetStatus().EmergencyStatus;
-            StringAssert.Contains(reason, "temperature reached");
+            StringAssert.Contains(reason, "temperature held");
         }
 
         telemetry.FixedCpuTemperature = 50;

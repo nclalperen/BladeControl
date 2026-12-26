@@ -170,8 +170,15 @@ described in *Giving ownership back*.
 |---|---|
 | ≥ 90 °C | maximum validated fan target; keep control |
 | ≤ 85 °C × 3 samples | release the override |
-| ≥ 95 °C × 3 samples | hand back to firmware Auto |
-| ≥ 100 °C × 1 sample | hand back at the first sample |
+| ≥ 95 °C × 10 samples in a row | hand back to firmware Auto |
+
+Ten samples are normally about five seconds. This CPU jumps to its limit under ordinary work and is
+cool again with the next sample, so a short jump raises the fans and ends nothing
+(`ARecordedLoadWithShortJumpsRaisesTheFansAndEndsNothing`). One good sample below 95 °C starts the count
+again (`OneCoolerReadingStartsTheCountAgain`). At 100 °C the CPU slows itself down. BladeControl has no
+rule of its own there: such a sample counts like one at 95 °C
+(`OnlyTenHotReadingsInARowGiveTheFansBack`). Waiting costs little, because full speed is asked for from
+90 °C on, with the first sample. The GPU does not jump like that and keeps its shorter counts.
 
 The GPU ladder is **not one table**. Its thresholds are derived from the thermal target the
 driver is currently enforcing, and that target follows the performance mode, so the mode in
@@ -435,7 +442,7 @@ offers no Stop in `Stopped`.)
    `FirmwareGivesBackASingleFanAndOpensTheRestAgain` for the service. Raised too often:
    `TheThirdTimeEndsFixedWithoutALock`. Emergency:
    `TwoMissingSensorSamplesCauseOneEmergencyHandoff`,
-   `TjunctionTemperatureCausesImmediateEmergencyHandoff`, `AFailedWatchdogReadStillWritesAuto`.)
+   `LastingHeatAtTjunctionCausesAnEmergencyHandoff`, `AFailedWatchdogReadStillWritesAuto`.)
 2. **The fans come first.** The step that puts the performance state back runs only after both fans
    were read in Auto. If that step still finds both in Auto and then has to undo its own write, the
    undoing never puts a fan into Manual, also if other software has taken one in that moment. If it
@@ -689,9 +696,9 @@ of these are true:
    For a fan write that is also so if only the speeds made it fail
    (`AnotherModeAndOtherSpeedsInAFanWriteDoNotLock`).
 3. **It is not real heat, and the reading of that cycle was good for both chips.** Real heat is the CPU at
-   100 °C once or at 95 °C or more for the third reading in a row, or the GPU at 89 °C or more, whatever
-   the mode (`RealHeatStillLocks`, `ASensorThatFailsInTheCycleAndInTheLookLocks`). A reading that was not
-   good for both chips does not start that count of three anew
+   95 °C or more for the tenth reading in a row, or the GPU at 89 °C or more, whatever the mode
+   (`RealHeatStillLocks`, `ASensorThatFailsInTheCycleAndInTheLookLocks`). A reading that was not good for
+   both chips does not start that count of ten anew
    (`ABadReadingBetweenHotOnesDoesNotMakeThemHarmless`).
 
 A change is over with the first good reading that has the GPU below the emergency point in force, 77 °C or

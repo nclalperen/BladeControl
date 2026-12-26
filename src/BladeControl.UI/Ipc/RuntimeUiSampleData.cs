@@ -13,7 +13,7 @@ public static class RuntimeUiSampleData
     public const string Build = "0.1.0+sample";
 
     /// <summary>Where Dynamic acts on the CPU.</summary>
-    public static HandoverLimits CpuLimits { get; } = new(90, 95, 100);
+    public static HandoverLimits CpuLimits { get; } = new(90, 95, null, 100);
 
     /// <summary>Where Dynamic acts on the GPU in Balanced, which the samples are on.</summary>
     public static HandoverLimits GpuLimits { get; } = new(87, 89, 91);

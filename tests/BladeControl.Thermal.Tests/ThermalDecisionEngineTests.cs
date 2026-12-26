@@ -225,11 +225,16 @@ public sealed class ThermalDecisionEngineTests
     {
         ThermalDecisionEngine engine = NewEngine();
 
-        // 100 C rather than 90: reaching Tjunction is what hands off from a single sample now.
-        _ = engine.Evaluate(Snapshot(100, 40, Start), Start);
+        // Only heat that lasts is an emergency: ten samples in a row.
+        for (int index = 0; index < 10; index++)
+        {
+            DateTimeOffset now = Start.AddMilliseconds(500 * index);
+            _ = engine.Evaluate(Snapshot(100, 40, now), now);
+        }
 
+        Assert.IsTrue(engine.IsEmergencyStopped);
         Assert.ThrowsException<InvalidOperationException>(() =>
-            engine.Evaluate(Snapshot(50, 40, Start.AddSeconds(1)), Start.AddSeconds(1)));
+            engine.Evaluate(Snapshot(50, 40, Start.AddSeconds(5)), Start.AddSeconds(5)));
     }
 
     private static ThermalDecisionEngine NewEngine()

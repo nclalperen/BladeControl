@@ -607,7 +607,7 @@ public abstract class PerformanceChangeDuringSessionCases
         Assert.IsNull(rig.Status.GpuLimits, "Stopped.");
 
         rig.Start();
-        rig.Telemetry.FixedCpuTemperature = 100;
+        rig.Telemetry.MissingCpu = true;
         await rig.RunFor(1);
         Assert.AreEqual("EmergencyHandoff", rig.Status.State);
         Assert.IsNull(rig.Status.GpuLimits, "After an emergency.");
@@ -616,12 +616,12 @@ public abstract class PerformanceChangeDuringSessionCases
     [TestMethod]
     public async Task TheStatusNamesTheCpuLimitsInEveryState()
     {
-        var expected = new HandoverLimits(90, 95, 100);
+        var expected = new HandoverLimits(90, 95, null, 100);
         await using Rig rig = new(Kind, RazerPerformanceMode.Balanced, Balanced);
         Assert.AreEqual(expected, rig.Status.CpuLimits, "Stopped.");
         rig.Start();
         Assert.AreEqual(expected, rig.Status.CpuLimits, "Running.");
-        rig.Telemetry.FixedCpuTemperature = 100;
+        rig.Telemetry.MissingCpu = true;
         await rig.RunFor(1);
         Assert.AreEqual("EmergencyHandoff", rig.Status.State);
         Assert.AreEqual(expected, rig.Status.CpuLimits, "After an emergency.");
@@ -638,11 +638,12 @@ public abstract class PerformanceChangeDuringSessionCases
     /// <summary>The numbers have to be the ones the loop acts on, not a copy of them.</summary>
     [DataTestMethod]
     [DataRow(false, -0.1, 10, false, DisplayName = "just below 95 for long")]
-    [DataRow(false, 0, 3, true, DisplayName = "at 95 for long")]
-    [DataRow(true, -0.1, 0.5, false, DisplayName = "just below 100, once")]
-    [DataRow(true, 0, 0.5, true, DisplayName = "at 100, once")]
+    [DataRow(false, 0, 4.5, false, DisplayName = "at 95 nine times")]
+    [DataRow(false, 0, 5, true, DisplayName = "at 95 ten times")]
+    [DataRow(true, 0, 4.5, false, DisplayName = "at 100 nine times")]
+    [DataRow(true, 0, 5, true, DisplayName = "at 100 ten times")]
     public async Task TheSessionHandsOverWhereTheStatusSaysForTheCpu(
-        bool atOnce,
+        bool whereItSlowsDown,
         double offset,
         double seconds,
         bool handsOver)
@@ -652,7 +653,7 @@ public abstract class PerformanceChangeDuringSessionCases
         Assert.IsNotNull(limits);
 
         rig.Telemetry.FixedCpuTemperature =
-            (atOnce ? limits.HandsOverAtOnce : limits.HandsOverIfItStays) + offset;
+            (whereItSlowsDown ? limits.SlowsDownAt : limits.HandsOverIfItStays) + offset;
         await rig.RunFor(seconds);
 
         Assert.AreEqual(
@@ -1824,7 +1825,7 @@ public abstract class PerformanceChangeDuringSessionCases
         await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
         rig.Telemetry.GpuThermalLimits = Silent;
         _ = rig.Runtime.ApplyPerformanceProfile(PerformanceProfile.Silent);
-        rig.Telemetry.FixedCpuTemperature = 100;
+        rig.Telemetry.MissingCpu = true;
         await rig.RunFor(1);
 
         Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);

@@ -251,7 +251,7 @@ internal static partial class LayoutCheck
         [
             ("CPU", runs
                 ? connection.CpuLimits?.HandsOverIfItStays
-                : connection.CpuLimits?.HandsOverAtOnce),
+                : connection.CpuLimits?.SlowsDownAt),
             ("GPU", connection.GpuLimits?.HandsOverIfItStays)
         ];
         if (scenario.IsInFirstSeconds != connection.AreGpuLimitsOnTheirWay &&

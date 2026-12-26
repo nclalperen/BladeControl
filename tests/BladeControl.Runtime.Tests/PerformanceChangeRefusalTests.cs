@@ -404,8 +404,8 @@ public abstract class PerformanceChangeRefusalCases
         Assert.IsNull((await rig.Status()).PerformanceChange, "Stopped.");
 
         rig.Start();
-        rig.Cpu = 100;
-        await rig.RunFor(0.5);
+        rig.Cpu = null;
+        await rig.RunFor(1);
         Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
         Assert.IsNull((await rig.Status()).PerformanceChange, "After an emergency.");
     }
@@ -441,10 +441,10 @@ public abstract class PerformanceChangeRefusalCases
         Assert.AreEqual("Applied", (await rig.Ask("Silent")).Outcome);
 
         rig.Cpu = 95;
-        await rig.RunFor(1);
-        Assert.AreEqual(RuntimeState.Running, rig.State, "Two readings.");
+        await rig.RunFor(4.5);
+        Assert.AreEqual(RuntimeState.Running, rig.State, "Nine readings.");
         await rig.RunFor(0.5);
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State, "Three.");
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State, "Ten.");
     }
 
     /// <summary>Only temperatures are let off once, not the way to give the fans back.</summary>

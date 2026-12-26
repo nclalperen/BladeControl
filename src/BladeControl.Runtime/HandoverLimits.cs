@@ -3,7 +3,7 @@ using BladeControl.Telemetry;
 namespace BladeControl.Runtime;
 
 /// <summary>
-/// The three temperatures at which a running session acts on a chip, in degrees Celsius.
+/// The temperatures at which a running session acts on a chip, in degrees Celsius.
 /// </summary>
 /// <remarks>
 /// A report, never an input: nothing in the control path reads it. Used on both sides of the
@@ -15,18 +15,25 @@ namespace BladeControl.Runtime;
 /// also where the chip begins to slow itself down.
 /// </param>
 /// <param name="HandsOverAtOnce">
-/// Here a single reading is enough. For the CPU this is also where the chip slows itself down.
+/// Here a single reading is enough. Null when no single reading is, as for the CPU.
+/// </param>
+/// <param name="SlowsDownAt">
+/// Where the chip slows itself down, when that is none of the numbers above. It is the chip's own
+/// limit, and a session does nothing there. The app falls back to
+/// <paramref name="HandsOverIfItStays"/> when it is null, as for the GPU.
 /// </param>
 public sealed record HandoverLimits(
     double FullFans,
     double HandsOverIfItStays,
-    double HandsOverAtOnce)
+    double? HandsOverAtOnce,
+    double? SlowsDownAt = null)
 {
     /// <summary>What the control loop uses for the CPU, whatever the performance mode.</summary>
     internal static HandoverLimits Cpu { get; } = new(
         TelemetryHealthEvaluator.CpuCriticalCoolingTemperatureCelsius,
         TelemetryHealthEvaluator.CpuSustainedEmergencyTemperatureCelsius,
-        TelemetryHealthEvaluator.CpuImmediateEmergencyTemperatureCelsius);
+        HandsOverAtOnce: null,
+        SlowsDownAt: TelemetryHealthEvaluator.CpuSlowsItselfDownTemperatureCelsius);
 
     /// <summary>What Dynamic makes of these GPU limits, or null without any.</summary>
     public static HandoverLimits? From(GpuThermalLimits? limits) => limits is null

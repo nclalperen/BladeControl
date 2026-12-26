@@ -90,7 +90,7 @@ public sealed class StandaloneStopAfterSessionTests
         BladeRuntime runtime = rig.CreateRuntime();
         runtime.StartThermalControl();
         rig.Telemetry.FixedCpuTemperature = 100;
-        await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
+        await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 12);
         Assert.AreEqual(RuntimeState.EmergencyHandoff, runtime.State);
 
         // The latch refuses Fixed too, so nothing can take the fans back before the service
