@@ -121,9 +121,10 @@ Runtime Core rejects fan-profile applies unless its state is `Stopped`, and perf
 unless it is `Stopped` or `Running`. The UI offers each in the same states, so the mode and the
 levels can be changed while Dynamic runs, and the fans only once it is stopped.
 
-While Dynamic runs or a watched Fixed is on, a change of the mode can end it and lock fan control. So Runtime Core refuses one
-when the laptop is too warm for it, and says in every status (`PerformanceChange`) whether it would.
-The UI follows that answer and has no limit of its own:
+While Dynamic runs or a watched Fixed is on, a change of the mode can leave the laptop too hot for it and
+end it, and with Dynamic that normally locks fan control. So Runtime Core refuses one when the laptop is
+too warm for it, and says in every status (`PerformanceChange`) whether it would. The UI follows that
+answer and has no limit of its own:
 
 - **Too warm:** the three modes and Apply are locked, and a sentence names the chip, its temperature,
   from when on it works, and the way out: Stop for Dynamic, Firmware for Fixed. It stands under the modes, or beside Apply while the levels
@@ -193,10 +194,11 @@ visible rather than being hidden.
   speed; the sliders and the flat line keep the chosen ones. At 5000 RPM on both fans nothing can speed
   up, so the header and the tile name the chosen speed, in yellow, and the first line says that the
   laptop takes over and Fixed ends if it gets hotter and stays so.
-- **Only after Dynamic does heat lock fan control, and there "normally".** The exceptions are a pause and a
-  change of the mode or a level outside BladeControl (see [safety-model.md](safety-model.md)). While a Fixed
-  is watched, the sentence under the white marks says that Fixed ends. Missing readings, lost fans and
-  BladeControl's own errors still lock after a Fixed too.
+- **Only after Dynamic does heat lock fan control, and there "normally".** The one exception is heat that
+  comes from a change of the mode or a level outside BladeControl, as long as it is not real heat; a
+  pause such as a sleep is none (see [safety-model.md](safety-model.md)). While a Fixed is watched, the
+  sentence under the white marks says that Fixed ends. Missing readings, lost fans and BladeControl's own
+  errors still lock after a Fixed too.
 - **When Dynamic or Fixed ended by itself without a lock, the first line says when and why,** and what
   to do, until the next Dynamic, Fixed or Firmware that worked: an interruption such as a sleep, a
   change of the mode or a level outside BladeControl, or for Fixed heat that lasted, or too hot again and

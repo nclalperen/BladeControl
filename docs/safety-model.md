@@ -588,8 +588,9 @@ with the lock (`AStartThatFailsKeepsTheLockAsWell`). If the service itself fails
 starts it again, but may leave it stopped if it keeps failing.
 
 The service remembers the lock in a registry key that Windows keeps only in memory and drops when it
-restarts (`TheKeyIsOneThatARestartOfWindowsRemoves` shows the kind of key; no restart was tried).
-Nothing else is stored. The fans are handed over before the key is written
+restarts (`TheKeyIsOneThatARestartOfWindowsRemoves` shows the kind of key; on 27 December 2026 a restart
+of Windows ended the lock of a real emergency on the reference laptop, with a test version). Nothing else
+is stored. The fans are handed over before the key is written
 (`TheFansAreHandedOverBeforeAnythingIsSaved`). If it cannot be written or read, the handover and the
 start work all the same, and the event list says so. After a failed write the next start may be open;
 after a failed read this one is (`AKeyThatCannotBeWrittenChangesNothingButTheEventList`,
@@ -677,8 +678,9 @@ If both fans are found in Auto after a pause, the laptop may have taken them whi
 written, and the state is `Stopped` (`FansThatTheLaptopHasAfterWakingAreNoFault`).
 
 A change of the computer's clock can make a new reading look older than two seconds. If it took less by
-the running clock and has both values, that does not lock either, and the event list names the clock. It
-excuses nothing else (`AClockThatIsSetForwardInsideAReadingDoesNotLock`,
+the running clock and has both values, that does not lock either, and the event list names the clock. In
+Dynamic it locks all the same while a chip is hot, as described above for a pause. The change of the
+clock excuses nothing else (`AClockThatIsSetForwardInsideAReadingDoesNotLock`,
 `AClockThatWasChangedExcusesNothingElse`).
 
 All this was tested with a simulated clock, simulated sensors and a simulated laptop, not across a real

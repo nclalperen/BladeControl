@@ -22,7 +22,11 @@ The [changelog](../CHANGELOG.md) has the full list.
 - After an emergency, a fault or a lost service, the full window shows what to do, step by step. A
   Windows message tells you about an emergency or a fault when no BladeControl window is in front. For
   that the app has to be running, at least in the notification area. There is no such message when
-  heat ends Fixed, because nothing is locked then; the first line says it.
+  heat ends Fixed and the laptop confirms that it has the fans, because nothing is locked then; the
+  first line says it.
+- **Locked means:** BladeControl has tried to give the fans back to the laptop, and changes neither
+  the fan speed nor the performance mode until you restart Windows. If the laptop did not confirm
+  that it has the fans, the app says so.
 - A line for the CPU and one for the GPU show how far each is from its limit.
 - The full window is one sheet to scroll: Curve, Charts, Diagnostics and Settings, with the controls
   always on the right. The Dashboard and Performance pages are gone.

@@ -6,7 +6,7 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 ## [Unreleased]
 
-## [0.2.0] — 2026-12-26
+## [0.2.0] — 2026-12-27
 
 A new design for both windows, Fixed with heat protection, every Custom level, and fixes to handing
 the fans back and to sleep.
@@ -26,8 +26,8 @@ the fans back and to sleep.
   front. It comes once for each, and waits while a full-screen program is open, the screen is
   locked or nobody has used the PC for a minute. A click on it opens the small panel. The app has
   to be running, at least in the notification area, and "Do not disturb" in Windows may hide the
-  message. There is no such message when heat ends Fixed, because nothing is locked then; the first
-  line says it.
+  message. There is no such message when heat ends Fixed and the laptop confirms that it has the fans,
+  because nothing is locked then; the first line says it.
 - **A line for the CPU and one for the GPU show how far each is from its limit**, from 40 to 100 °C.
   While Dynamic runs or Fixed is on, the white mark is the temperature at which BladeControl tries
   to hand the fans to the laptop if the chip stays there: the CPU for about five seconds, the GPU for
@@ -82,13 +82,13 @@ the fans back and to sleep.
 - **One hot moment of the processor no longer ends Dynamic, and it no longer locks fan control.** In
   0.1.7 one reading of 100 °C was enough, or three readings in a row of 95 °C or more. Now it takes 10
   readings in a row of 95 °C or more, about five seconds. A reading of 100 °C counts like one of 95 °C.
-  The same rule holds for Fixed, besides the third time within 10 minutes named above. The first
-  reading of 90 °C or more still brings full fans. The graphics card has its own steps, which this does
-  not change. This processor can touch 100 °C for a moment, also with little to do, and slows itself
-  down there. Heat that lasts still locks fan control when it ends Dynamic, but not when it ends Fixed.
-  On 27 December 2026 a test version with the old rule ended a Fixed on a real Razer Blade 16 after one
-  reading of 100 °C, right after one of 70 °C, and locked fan control. That is why the rule changed.
-  The new rule was tested with a simulated laptop only.
+  The same rule holds for Fixed. Fixed also ends when heat raises its fans for the third time within 10
+  minutes. The first reading of 90 °C or more still brings full fans. The graphics card has its own
+  steps, which this does not change. This processor can touch 100 °C for a moment, also with little to
+  do, and slows itself down there. Heat that lasts still locks fan control when it ends Dynamic, but not
+  when it ends Fixed. On 27 December 2026 a test version with the old rule ended a Fixed on a real Razer
+  Blade 16 after one reading of 100 °C, right after one of 70 °C, and locked fan control. That is why the
+  rule changed. The new rule was tested with a simulated laptop only.
 - **The small panel is new.** Temperatures, performance and cooling are in one column, and one part
   opens at a time. One slider sets both fans; two appear when their speeds differ. "Link fans" is in
   the full window. "Why?" opens the full window with the whole reason. "Start with Windows", the
