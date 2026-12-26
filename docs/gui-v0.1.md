@@ -87,8 +87,9 @@ The UI is usable when Runtime Core is absent:
   read, without yellow. An emergency or a fault keeps its words, but if the service was still giving the fans back before the
   pause, that was no fault yet, and does not become one before the service has answered. After the ten seconds it is as at any other time: offline,
   or not known, and in an emergency a screen reader says so then, once. With a service that sends no `FixedProtection` none of this applies.
-- Until the service has answered for the first time, and for at most 90 seconds, it counts as starting: every
-  text says so, and none says offline.
+- Until the service has answered for the first time, it counts as starting: every text says so, and none says
+  offline. That holds until 90 seconds after the start of the app or 4 minutes after the start of Windows,
+  whichever is later, because Windows starts the service late.
 - Offline mode performs one conservative read-only reconnect probe every five seconds.
   Reconnect also permits an immediate manual probe. The single poll gate prevents
   duplicate loops and overlapping status requests.
@@ -186,7 +187,8 @@ visible rather than being hidden.
 - **Fixed keeps one speed until the laptop gets too hot.** Runtime Core checks the temperatures
   while a Fixed holds the fans, speeds both up when it gets too hot, and goes back to the chosen speeds
   once it is cooler. While Fixed is chosen, the panel says that both speed up if it gets too hot; while
-  it is on, the first line says so. That they go back, it says only once heat has raised them. While
+  it is on, the first line says so. With both fans at 5000 RPM nothing can speed up: both places then say that
+  this is the highest speed, and that the laptop takes over if it still gets too hot. That they go back, it says only once heat has raised them. While
   heat holds the fans up, the first line, the header and the fan tile are yellow and name the higher
   speed; the sliders and the flat line keep the chosen ones. At 5000 RPM on both fans nothing can speed
   up, so the header and the tile name the chosen speed, in yellow, and the first line says that the
@@ -229,7 +231,7 @@ visible rather than being hidden.
 - **A fault that Stop can end is not called a lock.** A fault without an emergency lasts until a Stop
   that works or a new start of the service. While the service would try the handover again, both
   windows say "Press Stop Dynamic first", or "Press Stop Fixed first" after Fixed, and "Thermal ownership ready" on Diagnostics says "Not now",
-  in red. Once the service falls silent in such a fault, both windows say "Not known" and that the
+  in red. While the service still gives the fans back by itself, it says "Not now" in yellow, and to wait a moment. Once the service falls silent in such a fault, both windows say "Not known" and that the
   service does not answer right now. The first line then advises to restart Windows. Every other fault,
   and every emergency, is called "Locked", also while the service is silent.
 - **While the service does not answer, or nobody knows who controls the fans, nothing looks calm.** The
@@ -244,6 +246,8 @@ visible rather than being hidden.
   already ended. Nothing was changed.", and when the laptop takes the fans after a fault it says that.
   Such news is neither a success nor an error, and goes away like a success. In a fault in which
   BladeControl had found the fans in Auto there is nothing to stop: it says "Nothing was changed." and why.
+  If Dynamic or Fixed was over before the press, and the UI had not heard of it yet, it says "Dynamic had
+  already ended. Nothing was changed.", or the same with "Fixed".
 - **A new speed for a Fixed that heat holds up counts later.** The message says "Fixed was applied. The
   new speed counts as soon as the laptop is cooler.", and is no success either.
 - **A failed command says what did not happen, what the laptop is on, and the runtime's reason word
