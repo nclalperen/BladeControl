@@ -7,7 +7,7 @@ namespace BladeControl.Runtime;
 /// <summary>Why trouble does not lock fan control.</summary>
 /// <param name="Interruption">
 /// How long BladeControl stood still, or null when the computer's clock was changed or the reason
-/// is <see cref="OutsideChange"/>.
+/// is one of the two below.
 /// </param>
 internal sealed record LockExcuse(TimeSpan? Interruption)
 {
@@ -15,11 +15,22 @@ internal sealed record LockExcuse(TimeSpan? Interruption)
     internal static LockExcuse OutsideChange { get; } =
         new(Interruption: null) { IsOutsideChange = true };
 
+    /// <summary>
+    /// The CPU or the GPU got too hot while Fixed was on. A fixed speed can simply be too low for
+    /// the work, and that says nothing against a new one once the laptop is cooler.
+    /// </summary>
+    internal static LockExcuse HeatInFixed { get; } =
+        new(Interruption: null) { IsHeatInFixed = true };
+
     internal bool IsOutsideChange { get; private init; }
+
+    internal bool IsHeatInFixed { get; private init; }
 
     /// <summary>The word for it in the status.</summary>
     internal string EndedBecause =>
-        IsOutsideChange ? FixedProtection.OutsideChange : FixedProtection.Pause;
+        IsHeatInFixed ? FixedProtection.Emergency
+        : IsOutsideChange ? FixedProtection.OutsideChange
+        : FixedProtection.Pause;
 
     /// <summary>
     /// The beginning of what the event list says. "Interrupted" fits a sleep and a crowded
@@ -29,7 +40,9 @@ internal sealed record LockExcuse(TimeSpan? Interruption)
         ? $"BladeControl was interrupted for {InWords(duration)}."
         : IsOutsideChange
             ? "The mode or a level was changed outside BladeControl."
-            : "The computer's clock was changed.";
+            : IsHeatInFixed
+                ? "The CPU or the GPU got too hot."
+                : "The computer's clock was changed.";
 
     internal static string InWords(TimeSpan duration)
     {
@@ -65,7 +78,8 @@ internal sealed record LockExcuse(TimeSpan? Interruption)
 /// standstill during the handover says nothing about the cause. Only for heat the first read of
 /// the handover can still show a change from outside.</para>
 /// <para>It knows nothing about who holds the fans or why, so that whatever watches temperatures
-/// can use it.</para>
+/// can use it. That heat does not lock in Fixed is therefore for the caller to say
+/// (<see cref="LockExcuse.HeatInFixed"/>), and this judge is asked first.</para>
 /// </remarks>
 internal sealed class LockJudge
 {

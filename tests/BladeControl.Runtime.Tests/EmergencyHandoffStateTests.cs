@@ -35,9 +35,10 @@ public abstract class EmergencyHandoffStateCases
 
         Assert.AreEqual(1, rig.Hardware.AutoAttempts);
         Assert.AreEqual(
-            RuntimeState.EmergencyHandoff,
+            Kind.StateAfterHeat,
             Kind.StateOf(runtime),
             "Firmware Auto was established and verified; that is the protection working.");
+        Kind.AssertEndedByHeat(runtime);
     }
 
     [TestMethod]
@@ -62,7 +63,7 @@ public abstract class EmergencyHandoffStateCases
     }
 
     [TestMethod]
-    public async Task EmergencyHandoffDoesNotAutomaticallyRestartThermalControl()
+    public async Task HeatDoesNotAutomaticallyRestartThermalControl()
     {
         RuntimeLifecycleTests.RuntimeRig rig = new();
         await using BladeRuntime runtime = rig.CreateRuntime();
@@ -71,7 +72,7 @@ public abstract class EmergencyHandoffStateCases
             TelemetryHealthEvaluator.CpuSlowsItselfDownTemperatureCelsius;
 
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 12);
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, Kind.StateOf(runtime));
+        Assert.AreEqual(Kind.StateAfterHeat, Kind.StateOf(runtime));
 
         int autoAttempts = rig.Hardware.AutoAttempts;
         int fanWrites = rig.Hardware.FanWrites;
@@ -84,7 +85,7 @@ public abstract class EmergencyHandoffStateCases
             () => runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 40).AsTask());
 
         Assert.AreEqual(
-            RuntimeState.EmergencyHandoff,
+            Kind.StateAfterHeat,
             Kind.StateOf(runtime),
             "The runtime must stay handed off until a person acts.");
         Assert.AreEqual(autoAttempts, rig.Hardware.AutoAttempts, "No second handoff attempt.");
@@ -135,7 +136,7 @@ public abstract class EmergencyHandoffStateCases
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 10);
 
         Assert.AreEqual(1, rig.Hardware.AutoAttempts);
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, Kind.StateOf(runtime));
+        Assert.AreEqual(Kind.StateAfterHeat, Kind.StateOf(runtime));
     }
 
     // --- The GPU ladder, driven through the runtime -------------------------------------------
@@ -176,7 +177,7 @@ public abstract class EmergencyHandoffStateCases
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 10);
 
         Assert.AreEqual(1, rig.Hardware.AutoAttempts);
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, Kind.StateOf(runtime));
+        Assert.AreEqual(Kind.StateAfterHeat, Kind.StateOf(runtime));
     }
 
     /// <summary>
@@ -195,7 +196,7 @@ public abstract class EmergencyHandoffStateCases
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
 
         Assert.AreEqual(1, rig.Hardware.AutoAttempts);
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, Kind.StateOf(runtime));
+        Assert.AreEqual(Kind.StateAfterHeat, Kind.StateOf(runtime));
         Assert.IsTrue(
             FakeRuntimeTelemetry.ReferenceGpuLimits.ImmediateEmergencyCelsius <
                 FakeRuntimeTelemetry.ReferenceGpuLimits.HardwareShutdownCelsius,
@@ -232,7 +233,7 @@ public abstract class EmergencyHandoffStateCases
 
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 12);
 
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, Kind.StateOf(runtime));
+        Assert.AreEqual(Kind.StateAfterHeat, Kind.StateOf(runtime));
 
         // Same ordering the normal stop path guarantees: firmware Auto first, then the
         // captured performance state. Restoring performance before Auto would leave a manual

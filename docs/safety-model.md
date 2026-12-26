@@ -310,7 +310,15 @@ different:
   starts the five seconds anew. So a single jump or a sleep never counts, and a load that jumps again
   and again does (`SingleJumpsNeverEndFixed`, `HeatOnBothSidesOfAPauseDoesNotCount`,
   `ALoadThatJumpsEveryTenSecondsEndsFixed`). A Fixed of 5000 RPM on both fans cannot be raised and never
-  ends this way (`HeatNeverEndsAFixedOfFullSpeed`). The emergency temperatures end it like any other.
+  ends this way (`HeatNeverEndsAFixedOfFullSpeed`).
+- **An emergency for temperature** hands the fans over at the same temperatures and in the same cycle as
+  in Dynamic, but it locks nothing and saves nothing (`HeatLocksDynamicAndNotFixed`). The state is
+  `Stopped`, and the status says why with the word `Emergency`. Once the laptop is cool enough, Fixed,
+  Firmware and Dynamic can be chosen again. A fixed speed can simply be too low for the work, and that
+  says nothing against a new one. If the laptop did not confirm that it has the fans, the state is
+  `Faulted`, and Stop tries again (`HeatWithoutAConfirmedHandoverIsAFaultUntilAStopWorks`). Missing
+  readings, a laptop that does not answer and BladeControl's own errors lock Fixed like Dynamic. So
+  wherever this document says that heat alone locks, it means Dynamic.
 - **A new speed** starts that count anew. While heat holds the fans up nothing is written for it; it
   counts as soon as the laptop is cooler (`ANewSpeedStartsTheCountAnew`,
   `ANewSpeedWhileTheFansAreRaisedCountsLater`).
@@ -551,7 +559,8 @@ the service starts again and tries.
 
 An emergency handoff of Dynamic or Fixed that reached verified firmware Auto is reported as
 `EmergencyHandoff`, distinct from `Faulted`
-(`SuccessfulAutoHandoffEndsInEmergencyHandoffNotFaulted`). The protection working is not the same
+(`SuccessfulAutoHandoffEndsInEmergencyHandoffNotFaulted`). The one exception is heat that ends Fixed: that
+is no lock, and everything below does not hold for it (see *Fixed*). The protection working is not the same
 event as the protection being unable to run, and conflating them made a correct safety action look
 like a broken runtime.
 
@@ -559,7 +568,7 @@ If the laptop cannot be read first, Auto is normally still written once, and a r
 (`AFailedWatchdogReadStillWritesAuto`).
 
 The runtime latches in that state and will not resume on its own
-(`EmergencyHandoffDoesNotAutomaticallyRestartThermalControl`). The lock stays until Windows restarts.
+(`HeatDoesNotAutomaticallyRestartThermalControl`). The lock stays until Windows restarts.
 If the emergency handoff itself was not confirmed, the state is `Faulted`. A later Stop that works
 turns that into `EmergencyHandoff`, and the lock stays (`AStopThatWorksAfterAnEmergencyKeepsTheLock`).
 
@@ -619,11 +628,12 @@ A pause excuses none of these:
 
 - **Heat.** An emergency for temperature, and any trouble while the newest value of a chip is no older
   than two seconds and at the CPU's 95 °C or the GPU's hardware slowdown limit in force
-  (`HeatRightAfterAPauseLocks`).
+  (`HeatRightAfterAPauseIsNotExcused`).
 - **BladeControl's own errors** (`ABrokenRuleRightAfterAPauseLocks`,
   `AnUnexpectedErrorRightAfterAPauseLocks`).
 
-They lock, with one exception: if the mode or a level was also changed from outside, that can still excuse
+They lock, except that an emergency for temperature alone never locks Fixed. One more exception: if
+the mode or a level was also changed from outside, that can still excuse
 heat below what counts as real heat there (`HeatAfterASleepAndAChangeDoesNotLock`). See *A change from
 outside does not lock*.
 
@@ -643,7 +653,7 @@ Firmware are refused as in every fault
 (`APressBetweenTwoTriesIsRefusedAndTheTriesGoOn`,
 `AStopBetweenTwoTriesTriesAtOnceAndTheOthersGoOn`). The end of the service ends the tries with one more
 (`TheEndOfTheServiceIsOneMoreTryAndStartsNoLoop`). After real trouble nobody tries by itself
-(`AfterAnEmergencyNobodyTriesByItself`, `AfterAnEndByHeatNobodyTriesByItself`,
+(`AfterHeatNobodyTriesByItself`, `AfterAnEndByHeatNobodyTriesByItself`,
 `AfterAChangeOfTheClockNobodyTriesByItself`). The event list says how long BladeControl was
 interrupted, and the status says in `DynamicEnding` when and why BladeControl ended Dynamic by itself
 (`EveryStatusSaysWhenAndWhyAPauseEndedDynamic`). The same holds for a Stop of Dynamic that a pause cuts
@@ -673,6 +683,9 @@ sleep.
 
 ### A change from outside does not lock
 
+Where heat locks here, it locks Dynamic. It ends Fixed without a lock, with the word `Emergency` in the
+status instead of `OutsideChange`.
+
 A keyboard shortcut or another program can change the mode, or a level inside Custom, while Dynamic or
 Fixed holds the fans. On a warm laptop that can end the session. The fans are then handed over at the
 same moment and in the same way as ever (`TheHandoverIsTheSameAsBeforeTheRule`), but nothing is locked,
@@ -683,7 +696,7 @@ of these are true:
    yet, or a read that belongs to the ending shows it: both zones in known modes, and at least one not in
    the mode of the session, or in Custom another GPU level. In such a read another CPU level alone does
    not count: it moves no GPU limit, no check notices it by itself, and it may be hours old
-   (`HeatLongAfterAChangeOfTheCpuLevelLocks`). It does count once BladeControl takes it in: when a press
+   (`HeatLongAfterAChangeOfTheCpuLevelCountsAsHeat`). It does count once BladeControl takes it in: when a press
    in BladeControl asks for just that level, or when the levels are read because the driver named other
    limits. What the fans say does not matter. While it is not certain what a change made in BladeControl
    has done, nothing counts as one from outside. A press that got no answer to its first read has written
@@ -697,20 +710,20 @@ of these are true:
    (`AnotherModeAndOtherSpeedsInAFanWriteDoNotLock`).
 3. **It is not real heat, and the reading of that cycle was good for both chips.** Real heat is the CPU at
    95 °C or more for the tenth reading in a row, or the GPU at 89 °C or more, whatever the mode
-   (`RealHeatStillLocks`, `ASensorThatFailsInTheCycleAndInTheLookLocks`). A reading that was not good for
-   both chips does not start that count of ten anew
+   (`RealHeatStillCountsAsHeat`, `ASensorThatFailsInTheCycleAndInTheLookLocks`). A reading that was not
+   good for both chips does not start that count of ten anew
    (`ABadReadingBetweenHotOnesDoesNotMakeThemHarmless`).
 
 A change is over with the first good reading that has the GPU below the emergency point in force, 77 °C or
-89 °C, once no limits wait to be confirmed. Heat after that locks as ever (`HeatLongAfterTheChangeLocks`).
+89 °C, once no limits wait to be confirmed. Heat after that locks as ever (`HeatLongAfterTheChangeCountsAsHeat`).
 It is also over once BladeControl itself has written a change, whatever came of that one
-(`HeatAfterAChangeMadeHereOnTopOfOneFromOutsideLocks`, `AChangeMadeHereThatFailsLocks`), and with the end
+(`HeatAfterAChangeMadeHereOnTopOfOneFromOutsideCountsAsHeat`, `AChangeMadeHereThatFailsLocks`), and with the end
 of the session (`ANewSessionForgetsTheChange`).
 
 A change to a mode with more power can heat the GPU before the regular check has seen it. The first read
 of the handover shows it then, and that counts too (`HeatBeforeTheCheckHasSeenAChangeUpwardsDoesNotLock`).
 If that read fails, nothing shows the change, and it locks
-(`HeatLocksWhenTheFirstReadOfTheHandoverFails`). The handover then puts back the mode that the session
+(`HeatCountsAsHeatWhenTheFirstReadOfTheHandoverFails`). The handover then puts back the mode that the session
 knew. The event list names the mode that is on afterwards.
 
 If the read after the writes of a start shows only half of the change, or also other speeds or a fan in
@@ -720,8 +733,8 @@ before its first write, or its writes put the old mode back, or it works. When i
 start is compared with the mode and the levels that the session begins with. If one of them shows another
 mode or another GPU level, the change counts as not over from the beginning, so heat from it does not lock
 (`NoCallOfAStartLetsAChangeLock`, `HeatAfterAStartThatAWholeChangeFellIntoDoesNotLock`). Real heat locks,
-and so does heat after the change is over (`RealHeatAfterAStartThatShowsAChangeLocks`,
-`HeatLongAfterAStartThatShowsAChangeLocks`).
+and so does heat after the change is over (`RealHeatAfterAStartThatShowsAChangeCountsAsHeat`,
+`HeatLongAfterAStartThatShowsAChangeCountsAsHeat`).
 
 A change before the first read of the mode or the level leaves no read that shows it, so the start is
 simply judged in the new state. If that has lower limits, a GPU too warm for them is refused. If it has

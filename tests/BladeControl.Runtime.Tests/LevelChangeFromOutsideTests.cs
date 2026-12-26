@@ -356,7 +356,7 @@ public abstract class LevelChangeFromOutsideCases
         rig.Telemetry.FixedGpuTemperature = 80;
         await rig.Cycles(60);
         Assert.AreEqual(
-            high ? RuntimeState.Running : RuntimeState.EmergencyHandoff,
+            high ? RuntimeState.Running : Kind.StateAfterHeat,
             rig.State);
     }
 

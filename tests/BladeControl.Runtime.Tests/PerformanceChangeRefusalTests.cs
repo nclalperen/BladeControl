@@ -444,7 +444,7 @@ public abstract class PerformanceChangeRefusalCases
         await rig.RunFor(4.5);
         Assert.AreEqual(RuntimeState.Running, rig.State, "Nine readings.");
         await rig.RunFor(0.5);
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State, "Ten.");
+        Assert.AreEqual(Kind.StateAfterHeat, rig.State, "Ten.");
     }
 
     /// <summary>Only temperatures are let off once, not the way to give the fans back.</summary>

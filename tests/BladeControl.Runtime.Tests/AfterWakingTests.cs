@@ -223,10 +223,11 @@ public abstract class AfterWakingCases
 
     // --- Real trouble: nobody tries by itself --------------------------------------------------
 
+    /// <summary>Also not for Fixed, which heat ends without a lock.</summary>
     [DataTestMethod]
     [DataRow(false)]
     [DataRow(true, DisplayName = "right after a pause")]
-    public async Task AfterAnEmergencyNobodyTriesByItself(bool afterAPause)
+    public async Task AfterHeatNobodyTriesByItself(bool afterAPause)
     {
         await using Rig rig = await Running();
         if (afterAPause)
@@ -241,10 +242,11 @@ public abstract class AfterWakingCases
 
         await rig.AssertNoLoopIsLeft();
         RuntimeStatusDto status = await rig.Status();
+        bool locks = !Kind.IsFixed;
         Assert.AreEqual("Faulted", status.State);
-        Assert.IsNotNull(status.EmergencyStatus);
+        Assert.AreEqual(locks, status.EmergencyStatus is not null, status.EmergencyStatus);
         Assert.IsTrue(status.StopWouldHandOver);
-        Assert.AreEqual(1, rig.SavedLocks.Count);
+        Assert.AreEqual(locks ? 1 : 0, rig.SavedLocks.Count);
         int writes = rig.Transport.WriteCount;
 
         Assert.IsFalse((await Stop(rig)).Succeeded);
@@ -255,9 +257,10 @@ public abstract class AfterWakingCases
         Answer(rig);
         _ = await Stop(rig);
         status = await rig.Status();
-        Assert.AreEqual("EmergencyHandoff", status.State);
-        Assert.IsNotNull(status.EmergencyStatus);
-        Assert.IsFalse((await rig.Press(Kind.Name)).Succeeded, "The lock stays.");
+        Assert.AreEqual(Kind.StateAfterHeat.ToString(), status.State);
+        Assert.AreEqual(locks, status.EmergencyStatus is not null, status.EmergencyStatus);
+        rig.Cpu = 50;
+        Assert.AreEqual(!locks, (await rig.Press(Kind.Name)).Succeeded, "Only a lock stays.");
         Assert.AreEqual(0, LinesOfTries(rig).Length);
     }
 

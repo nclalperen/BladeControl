@@ -13,7 +13,8 @@ namespace BladeControl.Runtime.Tests;
 /// </summary>
 /// <remarks>
 /// <para>The laptop gets its fans, and nothing is locked: the change is the cause, and not heat.
-/// Real heat still locks, and so does everything that such a change does not explain.</para>
+/// Real heat is still heat, and it locks Dynamic. Everything else that such a change does not
+/// explain locks both.</para>
 /// <para>These drive the production Razer client over a simulated HID device.</para>
 /// </remarks>
 public abstract class OutsideChangeCases
@@ -507,7 +508,7 @@ public abstract class OutsideChangeCases
     [DataRow("GPU at 89 C")]
     [DataRow("GPU at 93 C, not seen by the check yet")]
     [DataRow("CPU at 100 C after several changes")]
-    public async Task RealHeatStillLocks(string heat)
+    public async Task RealHeatStillCountsAsHeat(string heat)
     {
         await using Rig rig = await Rig.RunningFor(Kind, 3.5, Balanced);
         switch (heat)
@@ -548,7 +549,7 @@ public abstract class OutsideChangeCases
                 break;
         }
 
-        rig.AssertLocked();
+        await rig.AssertEndedByHeat();
     }
 
     /// <summary>Fewer than ten readings from 95 C are no real heat, also not with the look.</summary>
@@ -661,7 +662,7 @@ public abstract class OutsideChangeCases
     }
 
     [TestMethod]
-    public async Task HeatAfterAChangeMadeHereOnTopOfOneFromOutsideLocks()
+    public async Task HeatAfterAChangeMadeHereOnTopOfOneFromOutsideCountsAsHeat()
     {
         await using Rig rig = await Rig.RunningFor(Kind, 2, Balanced);
         rig.ChangeOutside(Custom);
@@ -673,12 +674,12 @@ public abstract class OutsideChangeCases
 
         await rig.RunFor(2);
 
-        rig.AssertLocked("GPU core temperature held");
+        await rig.AssertEndedByHeat("GPU core temperature held");
     }
 
     /// <summary>A driver that names the low limits late after a press is no change from outside.</summary>
     [TestMethod]
-    public async Task ADriverThatIsLateAfterALevelChosenHereLocks()
+    public async Task ADriverThatIsLateAfterALevelChosenHereIsNoChangeFromOutside()
     {
         await using Rig rig = await Rig.RunningFor(
             Kind,
@@ -697,7 +698,7 @@ public abstract class OutsideChangeCases
 
         await rig.RunFor(20);
 
-        rig.AssertLocked("GPU core temperature");
+        await rig.AssertEndedByHeat("GPU core temperature");
     }
 
     [DataTestMethod]
@@ -770,7 +771,7 @@ public abstract class OutsideChangeCases
 
     /// <summary>Two faults at once: nothing that was read shows the change.</summary>
     [TestMethod]
-    public async Task HeatLocksWhenTheFirstReadOfTheHandoverFails()
+    public async Task HeatCountsAsHeatWhenTheFirstReadOfTheHandoverFails()
     {
         await using Rig rig = await Rig.RunningFor(Kind, 1, Silent);
         rig.ChangeOutside(Balanced);
@@ -782,12 +783,12 @@ public abstract class OutsideChangeCases
         await rig.RunFor(0.5);
 
         Assert.AreEqual(1, rig.Transport.FailCallNumbers.Count, "The handover was reached.");
-        rig.AssertLocked("GPU core temperature held");
+        await rig.AssertEndedByHeat("GPU core temperature held");
     }
 
     /// <summary>The first good reading below the limit in force ends it, however warm it is.</summary>
     [TestMethod]
-    public async Task HeatLongAfterTheChangeLocks()
+    public async Task HeatLongAfterTheChangeCountsAsHeat()
     {
         await using Rig rig = await Rig.RunningFor(Kind, 2, Balanced);
         rig.ChangeOutside(Silent);
@@ -798,7 +799,7 @@ public abstract class OutsideChangeCases
 
         await rig.RunFor(2);
 
-        rig.AssertLocked("GPU core temperature held");
+        await rig.AssertEndedByHeat("GPU core temperature held");
     }
 
     /// <summary>
@@ -806,7 +807,7 @@ public abstract class OutsideChangeCases
     /// that gets warm a minute later.
     /// </summary>
     [TestMethod]
-    public async Task HeatLongAfterAChangeOfTheCpuLevelLocks()
+    public async Task HeatLongAfterAChangeOfTheCpuLevelCountsAsHeat()
     {
         await using Rig rig = await Rig.RunningFor(Kind, 2, Custom);
         rig.Transport.CpuLevel = RazerCpuPerformanceLevel.Medium;
@@ -816,7 +817,7 @@ public abstract class OutsideChangeCases
 
         await rig.RunFor(2);
 
-        rig.AssertLocked("GPU core temperature held");
+        await rig.AssertEndedByHeat("GPU core temperature held");
     }
 
     /// <summary>
@@ -839,7 +840,7 @@ public abstract class OutsideChangeCases
 
         await rig.RunFor(0.5);
 
-        rig.AssertLocked("10 consecutive samples");
+        await rig.AssertEndedByHeat("10 consecutive samples");
     }
 
     /// <summary>A new session knows nothing about a change in the one before.</summary>
@@ -855,7 +856,7 @@ public abstract class OutsideChangeCases
 
         await rig.RunFor(2);
 
-        rig.AssertLocked("GPU core temperature held");
+        await rig.AssertEndedByHeat("GPU core temperature held");
     }
 
     // --- A start that a whole change falls into ------------------------------------------------
@@ -907,7 +908,7 @@ public abstract class OutsideChangeCases
     /// the laptop that a start makes. Whatever becomes of the start, nothing locks, except at the
     /// calls named here, and nothing is a fault.
     /// </summary>
-    /// <param name="stillLock">
+    /// <param name="stillHeat">
     /// Where the change goes to higher limits after the driver has named the low ones, and before
     /// the first read of the mode or the level. No read ever shows the old one, so for BladeControl
     /// the change came before the start.
@@ -916,9 +917,9 @@ public abstract class OutsideChangeCases
     [DataRow("down", "")]
     [DataRow("up", "0 1 2 3")]
     [DataRow("a level", "0 1 2 3 4 5 6")]
-    public async Task NoCallOfAStartLetsAChangeLock(string change, string stillLock)
+    public async Task NoCallOfAStartLetsAChangeLock(string change, string stillHeat)
     {
-        List<int> locks = [];
+        List<int> countsAsHeat = [];
         List<string> others = [];
         for (int call = 0; call <= CallsOfAStart; call++)
         {
@@ -954,9 +955,10 @@ public abstract class OutsideChangeCases
 
             await rig.RunFor(12);
 
-            if (rig.Lock.Saved.Count > 0)
+            // Heat that is not put down to the change: it locks Dynamic and ends Fixed.
+            if (rig.Lock.Saved.Count > 0 || rig.EndedBecause == FixedProtection.Emergency)
             {
-                locks.Add(call);
+                countsAsHeat.Add(call);
             }
             else if (rig.Runtime.State is RuntimeState.Faulted or RuntimeState.EmergencyHandoff ||
                 (started && isInTheNewState && rig.EndedBecause != "OutsideChange"))
@@ -982,16 +984,16 @@ public abstract class OutsideChangeCases
         }
 
         Assert.AreEqual(
-            $"Locks at: {stillLock}. Other trouble: ",
-            $"Locks at: {string.Join(" ", locks)}. Other trouble: {string.Join(" | ", others)}");
+            $"Heat at: {stillHeat}. Other trouble: ",
+            $"Heat at: {string.Join(" ", countsAsHeat)}. Other trouble: {string.Join(" | ", others)}");
     }
 
-    /// <summary>The start itself shows the change here, and real heat locks all the same.</summary>
+    /// <summary>The start itself shows the change here, and real heat is heat all the same.</summary>
     [DataTestMethod]
     [DataRow("GPU at 89 C")]
     [DataRow("CPU at 100 C")]
     [DataRow("CPU at 96 C ten times")]
-    public async Task RealHeatAfterAStartThatShowsAChangeLocks(string heat)
+    public async Task RealHeatAfterAStartThatShowsAChangeCountsAsHeat(string heat)
     {
         await using Rig rig = Kind.IsFixed
             ? StartWithAChange(Balanced, laptop => laptop.ChangeOutside(Silent), call: 5)
@@ -1011,7 +1013,7 @@ public abstract class OutsideChangeCases
 
         await rig.RunFor(6);
 
-        rig.AssertLocked();
+        await rig.AssertEndedByHeat();
     }
 
     [TestMethod]
@@ -1450,6 +1452,30 @@ public abstract class OutsideChangeCases
             Assert.AreEqual(RuntimeState.Running, State, Describe());
         }
 
+        /// <summary>
+        /// Heat ended it, and not the change from outside. The laptop has the fans. Only Dynamic
+        /// is locked then.
+        /// </summary>
+        internal async Task AssertEndedByHeat(string reason = "")
+        {
+            if (!Kind.IsFixed)
+            {
+                AssertLocked(reason);
+                return;
+            }
+
+            Kind.AssertEndedByHeat(Runtime);
+            AssertNothingSaved();
+            Assert.AreEqual(0, Events.OfType<EmergencyHandoffEvent>().Count());
+            string line = Events.OfType<SessionStoppedEvent>().Last().Message;
+            StringAssert.StartsWith(line, SessionKind.HeatEndedFixed);
+            StringAssert.Contains(line, reason);
+            Assert.AreEqual(RazerFanMode.Auto, Transport.Zone1FanMode);
+            Assert.AreEqual(RazerFanMode.Auto, Transport.Zone2FanMode);
+            await AssertAStopChangesNothing();
+            await AssertItStartsAgain();
+        }
+
         /// <summary>Locked until Windows restarts.</summary>
         internal void AssertLocked(string reason = "")
         {
@@ -1632,7 +1658,7 @@ public sealed class FixedOutsideChangeTests : OutsideChangeCases
     /// limits are confirmed and the GPU was read below them, it is over.
     /// </summary>
     [TestMethod]
-    public async Task HeatLongAfterAStartThatShowsAChangeLocks()
+    public async Task HeatLongAfterAStartThatShowsAChangeCountsAsHeat()
     {
         await using Rig rig = StartWithAChange(
             Balanced,
@@ -1645,7 +1671,7 @@ public sealed class FixedOutsideChangeTests : OutsideChangeCases
 
         await rig.RunFor(2);
 
-        rig.AssertLocked("GPU core temperature held");
+        await rig.AssertEndedByHeat("GPU core temperature held");
     }
 
     /// <summary>Its writes began in the new mode, so that is what a Stop puts back.</summary>

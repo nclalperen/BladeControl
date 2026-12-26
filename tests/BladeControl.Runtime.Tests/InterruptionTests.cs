@@ -516,7 +516,14 @@ public abstract class InterruptionCases
 
         await rig.RunFor(6);
 
-        rig.AssertLocked(reason);
+        if (trouble == "too hot")
+        {
+            await rig.AssertEndedByHeat(reason);
+        }
+        else
+        {
+            rig.AssertLocked(reason);
+        }
     }
 
     // --- Awake only for a moment ---------------------------------------------------------------
@@ -564,7 +571,7 @@ public abstract class InterruptionCases
     [DataRow("CPU at 96 C and no GPU value", "GPU core temperature is unavailable")]
     [DataRow("GPU at 90 C and no CPU value", "CPU Package temperature is unavailable")]
     [DataRow("CPU at 96 C and a fan write fails", "")]
-    public async Task HeatRightAfterAPauseLocks(string trouble, string reason)
+    public async Task HeatRightAfterAPauseIsNotExcused(string trouble, string reason)
     {
         await using Rig rig = await Rig.RunningFor(Kind, 2);
         rig.Clock.Pause(TwoMinutes);
@@ -598,7 +605,15 @@ public abstract class InterruptionCases
 
         await rig.RunFor(6);
 
-        rig.AssertLocked(reason);
+        // With a missing value or a failed write as well, heat is not all that is wrong.
+        if (trouble.Contains(" and ", StringComparison.Ordinal))
+        {
+            rig.AssertLocked(reason);
+        }
+        else
+        {
+            await rig.AssertEndedByHeat(reason);
+        }
     }
 
     /// <summary>
@@ -1544,6 +1559,29 @@ public abstract class InterruptionCases
             Assert.IsTrue(result!.Succeeded, result.Message);
             AssertMachineIs(mode, RazerFanMode.Auto);
             await AssertOverAndFree();
+        }
+
+        /// <summary>
+        /// Heat ended it. The laptop has the fans, and only Dynamic is locked then.
+        /// </summary>
+        internal async Task AssertEndedByHeat(string reason)
+        {
+            if (!Kind.IsFixed)
+            {
+                AssertLocked(reason);
+                return;
+            }
+
+            Kind.AssertEndedByHeat(Runtime);
+            AssertNothingSaved();
+            Assert.AreEqual(0, Events.OfType<EmergencyHandoffEvent>().Count());
+            string line = Events.OfType<SessionStoppedEvent>().Last().Message;
+            StringAssert.StartsWith(line, SessionKind.HeatEndedFixed);
+            StringAssert.Contains(line, reason);
+            Assert.AreEqual(RazerFanMode.Auto, Transport.Zone1FanMode);
+            Assert.AreEqual(RazerFanMode.Auto, Transport.Zone2FanMode);
+            await AssertAStopChangesNothing();
+            await AssertItStartsAgain();
         }
 
         /// <summary>As without a pause: locked until Windows restarts, for this cause.</summary>

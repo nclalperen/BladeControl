@@ -61,6 +61,39 @@ internal sealed class SessionKind
             ? RuntimeState.Running
             : runtime.State;
 
+    /// <summary>
+    /// The state once the laptop had to take over because of heat. Only Dynamic is locked then.
+    /// </summary>
+    internal RuntimeState StateAfterHeat =>
+        IsFixed ? RuntimeState.Stopped : RuntimeState.EmergencyHandoff;
+
+    /// <summary>The beginning of what the event list says when heat ended Fixed.</summary>
+    internal const string HeatEndedFixed =
+        "The CPU or the GPU got too hot. Fixed ended and the laptop has the fans. " +
+        "Nothing is locked. ";
+
+    /// <summary>What the status says once heat has ended it and the laptop has the fans.</summary>
+    internal void AssertEndedByHeat(BladeRuntime runtime)
+    {
+        RuntimeStatus status = runtime.GetStatus();
+        Assert.AreEqual(StateAfterHeat, status.State);
+        Assert.IsFalse(status.StopWouldHandOver);
+        Assert.IsFalse(status.FixedProtection.IsWatching);
+        Assert.IsNull(status.LastFailureReason);
+        Assert.IsNull(status.DynamicEnding);
+        if (IsFixed)
+        {
+            Assert.IsNull(status.EmergencyStatus);
+            Assert.AreEqual("Emergency", status.FixedProtection.EndedBecause);
+            Assert.IsNotNull(status.FixedProtection.EndedAt);
+        }
+        else
+        {
+            Assert.IsNotNull(status.EmergencyStatus);
+            Assert.AreEqual(new FixedProtection(false), status.FixedProtection);
+        }
+    }
+
     /// <summary>What the status says about why BladeControl ended it, or null.</summary>
     internal string? EndedBecause(BladeRuntime runtime) => IsFixed
         ? runtime.GetStatus().FixedProtection.EndedBecause

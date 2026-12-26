@@ -98,6 +98,7 @@ public sealed class StatusRenderingTests
 
     [DataTestMethod]
     [DataRow("Heat", "it got too hot three times within 10 minutes")]
+    [DataRow("Emergency", "the CPU or the GPU got so hot that the laptop had to take over")]
     [DataRow("Pause", "BladeControl was interrupted")]
     [DataRow("OutsideChange", "the mode or a level was changed outside BladeControl")]
     public void WhyFixedEndedIsShown(string because, string shown)

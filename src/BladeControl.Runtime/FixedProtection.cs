@@ -15,11 +15,12 @@ namespace BladeControl.Runtime;
 /// <see cref="Cpu"/>, <see cref="Gpu"/> or <see cref="Both"/> while the fans are raised.
 /// </param>
 /// <param name="EndedAt">
-/// When BladeControl ended Fixed without an emergency, until the next Fixed, Firmware or Dynamic.
+/// When BladeControl ended Fixed without locking fan control, until the next Fixed, Firmware or Dynamic.
 /// Null when the user ended it.
 /// </param>
 /// <param name="EndedBecause">
-/// <see cref="Heat"/>, <see cref="Pause"/> or <see cref="OutsideChange"/>, together with it.
+/// <see cref="Heat"/>, <see cref="Emergency"/>, <see cref="Pause"/> or <see cref="OutsideChange"/>,
+/// together with it.
 /// </param>
 public sealed record FixedProtection(
     bool IsWatching,
@@ -36,6 +37,12 @@ public sealed record FixedProtection(
 
     /// <summary>The fans had to be raised too often.</summary>
     public const string Heat = "Heat";
+
+    /// <summary>
+    /// The CPU stayed at its emergency limit, or the GPU reached one of its own. The laptop got the
+    /// fans at once, and nothing is locked. Only Fixed ends like this: the same heat in Dynamic locks.
+    /// </summary>
+    public const string Emergency = "Emergency";
 
     /// <summary>The laptop slept, or BladeControl was interrupted in another way.</summary>
     public const string Pause = "Pause";

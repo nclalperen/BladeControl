@@ -400,7 +400,7 @@ public abstract class PerformanceChangeDuringSessionCases
         await rig.RunFor(seconds);
 
         Assert.AreEqual(
-            handsOver ? RuntimeState.EmergencyHandoff : RuntimeState.Running,
+            handsOver ? Kind.StateAfterHeat : RuntimeState.Running,
             rig.State);
     }
 
@@ -657,7 +657,7 @@ public abstract class PerformanceChangeDuringSessionCases
         await rig.RunFor(seconds);
 
         Assert.AreEqual(
-            handsOver ? RuntimeState.EmergencyHandoff : RuntimeState.Running,
+            handsOver ? Kind.StateAfterHeat : RuntimeState.Running,
             rig.State);
     }
 
@@ -1473,7 +1473,7 @@ public abstract class PerformanceChangeDuringSessionCases
 
         Assert.AreEqual(3, rig.Telemetry.QualificationReads);
         Assert.AreEqual(
-            handsOver ? RuntimeState.EmergencyHandoff : RuntimeState.Running,
+            handsOver ? Kind.StateAfterHeat : RuntimeState.Running,
             rig.State);
     }
 
@@ -2117,7 +2117,7 @@ public abstract class PerformanceChangeDuringSessionCases
             }
 
             Assert.AreEqual(
-                expected == Silent ? RuntimeState.EmergencyHandoff : RuntimeState.Running,
+                expected == Silent ? Kind.StateAfterHeat : RuntimeState.Running,
                 State,
                 $"Expected {expected.Describe()} to govern {BetweenTheTwoLadders} C.");
         }
