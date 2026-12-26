@@ -9,11 +9,11 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 ### Added
 
 - **The first line of both windows says who controls the fans**: the laptop, Dynamic or a Fixed
-  speed. It names one only when the service confirmed it, and otherwise says "Not known who
-  controls the fans." An emergency, a fault and a lost service fill it with colour. Stop is there
-  while Dynamic runs, and Reconnect when the service is lost. When Dynamic or Fixed has ended by
-  itself and nothing is locked, the line also says when, why and how to go on, as soon as it is
-  confirmed that the laptop has the fans.
+  speed. It names one only when the service confirmed it. Otherwise it says "Reading who controls the
+  fans." while it waits for the answer, or "Not known who controls the fans." An emergency, a fault
+  and a lost service fill it with colour. Stop is there while Dynamic runs, and Reconnect when the
+  service is lost. When Dynamic or Fixed has ended by itself and nothing is locked, the line also says
+  when, why and how to go on, as soon as it is confirmed that the laptop has the fans.
 - **"What to do" stands above everything else in the full window** after an emergency, a fault or a
   lost service, as short numbered steps.
 - **A Windows message tells you about an emergency or a fault** when no BladeControl window is in
@@ -36,7 +36,7 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 - **Both windows can be used with the keyboard and have names for screen readers.** In the mode and
   cooling buttons the arrow keys only move; Space or Enter chooses. An emergency, a fault, a lost
   service and the result of a change are announced. Nobody has listened to it with a real screen
-  reader yet.
+  reader yet. <!-- after the laptop test: screen-reader -->
 - **When Dynamic or Fixed can't start, the app says in plain words what is missing and what to do**,
   for example that the driver PawnIO is not installed. It also says when the laptop is only too
   warm, for Fixed as the answer to Apply Fixed. The technical reasons are in Diagnostics.
@@ -44,7 +44,7 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   an update left the old service running, it says what to do. Diagnostics shows both versions.
 - **The event list in Diagnostics has lines about sleep**: what Windows told the service about sleep and
   the screen, and when the service did not run for two seconds or more. Nothing acts on these lines.
-  Whether Windows tells the service about sleep at all has not been tried on a laptop. Windows' own
+  Whether Windows tells the service about sleep at all has not been tried on a laptop. <!-- after the laptop test: sleep-told --> Windows' own
   Application log gets an entry for every power message too, battery changes included.
 - `runtime perf custom --cpu low|medium|high|boost --gpu low|medium|high` sets Custom from the
   command line.
@@ -59,7 +59,9 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   that lasts about five seconds or more does that for the third time within 10 minutes, Fixed ends
   and BladeControl gives the fans back to the laptop. Nothing is locked then. Both windows say when
   heat has raised the fans. A new speed that you choose while they are raised counts as soon as the
-  laptop is cooler. Tested with a simulated laptop only.
+  laptop is cooler. On a real Razer Blade 16 a test version held Fixed at 3,500 RPM for about 5
+  minutes, and heat never raised the fans (CPU at most about 60 °C in the first three minutes). <!-- after the laptop test: fixed-10-min -->
+  What heat does to Fixed was tested with a simulated laptop only.
 - An emergency temperature, readings that stay missing, or other software that takes the fans now
   end Fixed the way they end Dynamic. An emergency locks fan control until Windows restarts.
 - **Fixed is refused, with the reason, when the laptop is already too warm**, when the temperatures
@@ -78,14 +80,16 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   chosen something that is not applied yet. Right after a change, after opening the app and after a
   sleep, the app may still be waiting for the laptop's answer. Where it does not know yet what is in
   use, the words beside Performance and Cooling then normally say "Reading…", and "Not known" if no
-  answer came or the answer does not fit together. Not seen on a real laptop yet. Messages that
+  answer came or the answer does not fit together. Not seen on a real laptop yet. <!-- after the laptop test: reading-words --> Messages that
   something worked go away after eight seconds; errors stay.
 - **Every Custom level that is listed can be applied**: CPU Low, Medium, High and Boost, GPU Low,
   Medium and High. The service used to refuse all but CPU Low or Medium with GPU Low. An earlier test
   version set all twelve combinations on one Blade 16, with a cool GPU and Dynamic off, and the laptop
   reported each of them back. With GPU Low the GPU has the limits of Silent, with GPU Medium or High
-  those of Balanced; the CPU level changes nothing about them. Dynamic at the levels that were refused
-  before, and those levels under load, have not been tried on a laptop.
+  those of Balanced; the CPU level changes nothing about them. Another test version ran Dynamic there
+  for about 30 seconds each at CPU Medium with GPU Low, CPU Low with GPU Medium, and CPU High with GPU
+  High (at most about 71 °C CPU and 39 °C GPU). Dynamic at the other pairs that were refused before,
+  and all pairs under load, have not been tried on a laptop. <!-- after the laptop test: levels-under-load -->
 - **The app lets you change the performance mode and the Custom levels while Dynamic runs.** You no
   longer have to stop Dynamic first; for the fans you still do.
 - **If Dynamic ends shortly after a change or its start, the app shows that as an error.** After
@@ -172,12 +176,12 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   to heat; every Stop then tries again. Too much heat normally still locks (the exception is a
   change of the mode made outside BladeControl, see the known limitations), and so does a sensor
   that fails while BladeControl is running. Tested with a simulated laptop only, not across a real
-  sleep.
+  sleep. <!-- after the laptop test: sleep-dynamic --> <!-- after the laptop test: sleep-fixed -->
 - **Right after a sleep the app waits up to ten seconds for the service before it calls it lost.** If
   what it knew is too old by then, it normally says meanwhile that it is reading who controls the
   fans. After an emergency it says that this is not known, and names the last reported emergency. In
   0.1.7 it could show the state from before the sleep as if it were new, or say at once that the
-  service was offline. Not tried across a real sleep.
+  service was offline. Not tried across a real sleep. <!-- after the laptop test: sleep-dynamic --> <!-- after the laptop test: sleep-fixed -->
 - **A sleep in the middle of ending Fixed no longer leaves a fault that only a new start of the
   service ends.** If both fans were read in Auto, Fixed is over. If not, Fixed is still on or
   BladeControl and every new Stop try again as above. Tested with a simulated laptop only.
@@ -188,7 +192,7 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   normally right after the change. If the graphics card reaches 77 °C before that, Dynamic or Fixed
   still ends and fan control is locked. A change to a stronger mode in a warm game, or several quick
   changes, also lock fan control less often when the graphics driver happens to answer late or one
-  degree off. Tested with a simulated laptop only.
+  degree off. Tested with a simulated laptop only. <!-- after the laptop test: dynamic-this-version -->
 - **A hot laptop no longer holds back the higher GPU limits.** Where they have to be reported twice, as
   after a change made with a key, the second report did not count with the CPU at 90 °C or more or the
   GPU at 80 °C or more. The lower limits then stayed, and Dynamic could end at 77 °C and lock fan

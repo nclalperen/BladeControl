@@ -25,7 +25,7 @@ There are three ways to run the fans, and three performance modes:
 - **Performance profiles** — Balanced, Silent, and Custom with a CPU level of Low, Medium, High
   or Boost and a GPU level of Low, Medium or High. Applied through the firmware, one typed request
   at a time, never retried automatically. The higher levels
-  [have not been tried under load or with Dynamic](#performance-levels).
+  [have not been tried under load, and only in part with Dynamic](#performance-levels). <!-- after the laptop test: levels-under-load -->
 
 ## Is it for my laptop?
 
@@ -154,8 +154,10 @@ Both share one runtime connection and one polling loop.
 
 Choosing Custom shows a row of CPU levels (Low, Medium, High, Boost) and one of GPU levels (Low,
 Medium, High). All of them can be applied: every pair was set and read back on one laptop, with its
-GPU limits, on a cool GPU and with Dynamic off. **Dynamic with CPU High or Boost or GPU Medium or
-High, and these levels under load, have not been tried on a laptop.** If the GPU's thermal limits at
+GPU limits, on a cool GPU and with Dynamic off. A test version also ran Dynamic on a cool laptop, for
+about 30 seconds each at CPU Medium with GPU Low, CPU Low with GPU Medium, and CPU High with GPU High.
+**Dynamic at the other pairs with CPU High or Boost or GPU Medium or High, and all pairs under load,
+have not been tried on a laptop.** <!-- after the laptop test: levels-under-load --> If the GPU's thermal limits at
 a level are not recognised, Dynamic and Fixed refuse to start there. A running session asks again;
 after the third time in a row it tries to hand the fans back to firmware. That normally locks fan
 control; right after a change made outside BladeControl it normally does not.

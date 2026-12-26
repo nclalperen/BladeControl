@@ -73,8 +73,9 @@ The [changelog](../CHANGELOG.md) has the full list.
   normally below 80 °C.
 - Custom accepts every level it lists: CPU Low, Medium, High and Boost, GPU Low, Medium and High. All
   of them were set on one real laptop and their GPU limits were read, with a cool GPU and Dynamic off.
-  **Dynamic with CPU High or Boost or GPU Medium or High, and these levels under load, were not tried
-  on a laptop.**
+  A test version ran Dynamic there for about 30 seconds each at CPU Medium with GPU Low, CPU Low with
+  GPU Medium, and CPU High with GPU High. **Dynamic at the other pairs with CPU High or Boost or GPU
+  Medium or High, and all pairs under load, were not tried on a laptop.** <!-- after the laptop test: levels-under-load -->
 - `runtime perf custom` sets the levels from the command line, and `runtime perf` says what the
   laptop is on afterwards. `thermal run` keeps trying for up to 30 seconds when the service is busy.
   `runtime status` shows whether the temperatures are watched for Fixed.
@@ -144,10 +145,10 @@ waking, BladeControl tries for about 15 seconds by itself to give the fans back.
 yellow and normally shows a fault only after that; if the sleep cut a command, the fault can be there
 at once. If these tries fail, the fans may stay at their last speed, and BladeControl does not
 react to heat until a Stop has worked. Too much heat normally still locks; the exception is a change
-of the mode with a key or other software, see above. None of this was tried across a real sleep.
+of the mode with a key or other software, see above. None of this was tried across a real sleep. <!-- after the laptop test: sleep-dynamic --> <!-- after the laptop test: sleep-fixed -->
 
 **A low Fixed speed can end in an emergency.** Heat raises both fans to 5,000 RPM first, but how
-fast they follow from a low speed has not been measured. Right after Fixed is chosen in Custom with
+fast they follow from a low speed has not been measured. <!-- after the laptop test: fan-seconds --> Right after Fixed is chosen in Custom with
 GPU Medium or High, the lowest GPU limits count, normally for about five seconds. So choose Fixed
 before a game starts, not in the middle of it.
 
@@ -161,15 +162,32 @@ The changes are covered by automated tests on Windows machines at GitHub, agains
 Pictures of both windows were made there with sample data. **None of that shows how a real Blade
 behaves.**
 
-On one real Blade 16, with a cool GPU and only from the command line, earlier versions were tried for a
-few minutes: every mode and level was set and read back with its GPU limits, and Dynamic kept running
-through changes from Balanced to Silent and, in 0.1.7, back.
+On one real Razer Blade 16, always with a cool GPU, earlier versions and two test versions of this one
+were tried for some minutes each:
 
-Not tried on a real laptop: the new windows, a Fixed that watches the temperatures, the refusal of a
-change on a warm laptop, a sleep while Dynamic or Fixed is on, a mode or level changed by other
-software while Dynamic runs or Fixed is on, the lock across a restart of the service or of Windows,
-and Dynamic with CPU High or Boost or GPU Medium or High. The GPU limits have never been reached on
-one, and nobody has listened to the app with a real screen reader yet.
+- From the command line, every mode and level was set and read back with its GPU limits, and Dynamic
+  kept running through changes from Balanced to Silent and, in 0.1.7, back.
+- From the new small panel, the first test version ran Dynamic for 11 minutes, with a change from
+  Balanced to Silent on the way (at most about 75 °C CPU and 41 °C GPU). It also ran Dynamic for about
+  30 seconds each at CPU Medium with GPU Low, CPU Low with GPU Medium, and CPU High with GPU High (at
+  most about 71 °C CPU and 39 °C GPU).
+- The second test version held Fixed at 3,500 RPM for about 5 minutes while it watched the
+  temperatures. Heat never raised the fans (at most about 60 °C CPU and 35 °C GPU in the first three
+  minutes). <!-- after the laptop test: fixed-10-min -->
+- In the second test version, opening BladeControl again brought the open app to the front.
+
+Not tried on a real laptop:
+
+- Dynamic as it is in this version; it was changed after the first test version. <!-- after the laptop test: dynamic-this-version -->
+- What heat does to Fixed, and the refusal of a change on a warm laptop.
+- A sleep while Dynamic or Fixed is on. <!-- after the laptop test: sleep-dynamic --> <!-- after the laptop test: sleep-fixed -->
+- An update while Fixed is on. <!-- after the laptop test: update-while-fixed -->
+- A mode or level changed by other software while Dynamic runs or Fixed is on.
+- The lock across a restart of the service or of Windows.
+- Dynamic at the other pairs with CPU High or Boost or GPU Medium or High, and any pair under load. <!-- after the laptop test: levels-under-load -->
+
+The GPU limits have never been reached on one, and nobody has listened to the app with a real screen
+reader yet. <!-- after the laptop test: screen-reader -->
 
 ---
 
