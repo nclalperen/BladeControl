@@ -103,7 +103,10 @@ internal sealed class LockJudge
     /// <summary>The highest value since the cycle began, looks included.</summary>
     private double _highestGpu = double.NegativeInfinity;
 
-    /// <summary>Whether the reading of this cycle, or of the start, was good for both.</summary>
+    /// <summary>
+    /// Whether a reading since the cycle began, or that of the start, was good for both chips. A
+    /// look counts too: it says how hot they are as well as any other.
+    /// </summary>
     private bool _readingWasGood;
 
     internal LockJudge(StandstillWatch standstills)
@@ -126,16 +129,14 @@ internal sealed class LockJudge
         bool isLook)
     {
         _last = (sample, began, beganAtTimeOfDay);
-        if (!isLook)
-        {
-            _readingWasGood =
-                TelemetryHealthEvaluator.EvaluateCpuTemperatureIntegrity(
-                    sample.CpuPackageTemperatureCelsius,
-                    doneAtTimeOfDay).IsHealthy &&
-                TelemetryHealthEvaluator.EvaluateGpuTemperatureIntegrity(
-                    sample.GpuTemperatureCelsius,
-                    doneAtTimeOfDay).IsHealthy;
-        }
+        bool isGood =
+            TelemetryHealthEvaluator.EvaluateCpuTemperatureIntegrity(
+                sample.CpuPackageTemperatureCelsius,
+                doneAtTimeOfDay).IsHealthy &&
+            TelemetryHealthEvaluator.EvaluateGpuTemperatureIntegrity(
+                sample.GpuTemperatureCelsius,
+                doneAtTimeOfDay).IsHealthy;
+        _readingWasGood = isGood || (isLook && _readingWasGood);
 
         if (CpuOf(sample) is { } cpu)
         {
@@ -144,7 +145,7 @@ internal sealed class LockJudge
             {
                 _hotCpuReadings++;
             }
-            else if (!isLook && _readingWasGood)
+            else if (!isLook && isGood)
             {
                 _hotCpuReadings = 0;
             }
@@ -165,6 +166,7 @@ internal sealed class LockJudge
     }
 
     /// <summary>Whether the reading of this cycle was good and has the GPU below a limit.</summary>
+    /// <remarks>To be asked before the cycle looks at the limits, because a look counts too.</remarks>
     internal bool GpuIsBelow(double celsius) => _readingWasGood && _gpu?.Celsius < celsius;
 
     /// <summary>Forgets every reading, when a new session begins.</summary>

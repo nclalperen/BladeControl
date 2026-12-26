@@ -711,7 +711,9 @@ of these are true:
    shows it (`ACheckThatFallsIntoTheChangeDoesNotLock`, `AFanWriteThatTheChangeFallsIntoDoesNotLock`).
    For a fan write that is also so if only the speeds made it fail
    (`AnotherModeAndOtherSpeedsInAFanWriteDoNotLock`).
-3. **It is not real heat, and the reading of that cycle was good for both chips.** Real heat is the CPU at
+3. **It is not real heat, and a reading of that cycle was good for both chips.** That can be the reading of
+   the cycle itself or the one of its look at the limits
+   (`AGoodLookAfterACycleWithoutAGpuValueDoesNotLock`). Real heat is the CPU at
    95 °C or more for the tenth reading in a row, or the GPU at 89 °C or more, whatever the mode
    (`RealHeatStillCountsAsHeat`, `ASensorThatFailsInTheCycleAndInTheLookLocks`). A reading that was not
    good for both chips does not start that count of ten anew
