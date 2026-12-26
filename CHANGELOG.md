@@ -61,13 +61,14 @@ the fans back and to sleep.
 ### Changed
 
 - **Fixed now watches the temperatures.** If the processor or the graphics card gets too hot, both
-  fans go to 5,000 RPM for at least 30 seconds, and back to your speed when it is cooler. If heat
-  that lasts about five seconds or more does that for the third time within 10 minutes, Fixed ends
-  and BladeControl gives the fans back to the laptop. Nothing is locked then. Both windows say when
-  heat has raised the fans. A new speed that you choose while they are raised counts as soon as the
-  laptop is cooler. On a real Razer Blade 16 a test version held Fixed at 3,500 RPM for about 5
-  minutes, and heat never raised the fans (CPU at most about 60 °C in the first three minutes). What
-  heat does to Fixed was tested with a simulated laptop only.
+  fans go to 5,000 RPM for at least 30 seconds, and back to your speed when it is cooler. The
+  graphics card raises a Fixed speed 3 °C earlier than Dynamic goes to full fans, so that slow fans
+  have more time. If heat that lasts about five seconds or more does that for the third time within
+  10 minutes, Fixed ends and BladeControl gives the fans back to the laptop. Nothing is locked then.
+  Both windows say when heat has raised the fans. A new speed that you choose while they are raised
+  counts as soon as the laptop is cooler. On a real Razer Blade 16 a test version held Fixed at
+  3,500 RPM for about 5 minutes, and heat never raised the fans (CPU at most about 60 °C in the
+  first three minutes). What heat does to Fixed was tested with a simulated laptop only.
 - An emergency temperature, readings that stay missing, or other software that takes the fans now
   end Fixed the way they end Dynamic. An emergency locks fan control until Windows restarts.
 - **Fixed is refused, with the reason, when the laptop is already too warm**, when the temperatures
@@ -212,11 +213,12 @@ the fans back and to sleep.
   BladeControl. This counts towards the three times in a row described under 0.1.7. Tested with a
   simulated laptop only.
 - **Dynamic and Fixed notice when another program changes the GPU level inside Custom from or to
-  Low**, normally within about five seconds. After a change to Low both fans then run at full speed
-  from 75 °C at once. The temperatures at which Dynamic or Fixed ends follow about five seconds
-  later, so the change does not end it at once. Stopping leaves the new levels on if BladeControl
-  could read them and can set them. Until now such a change was not noticed. A change of only the
-  CPU level, or between GPU Medium and High, still is not. Tested with a simulated laptop only.
+  Low**, normally within about five seconds. After a change to Low the fans go to full at once, with
+  Dynamic from 75 °C and with Fixed from 72 °C. The temperatures at which Dynamic or Fixed ends
+  follow about five seconds later, so the change does not end it at once. Stopping leaves the new
+  levels on if BladeControl could read them and can set them. Until now such a change was not
+  noticed. A change of only the CPU level, or between GPU Medium and High, still is not. Tested with
+  a simulated laptop only.
 - **When other software has given both fans back to the laptop, Dynamic or Fixed ends without
   writing to them**, also when BladeControl notices it only as it is about to change the fan speed
   by itself. In that case it used to count as an emergency, and BladeControl tried to write to the

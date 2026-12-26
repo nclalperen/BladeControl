@@ -293,11 +293,11 @@ describes the rules. What it does not cover:
   ladder still holds 87-based thresholds against a real target of 75.
 - **A change of the levels inside Custom, made outside BladeControl, is noticed only when it changes
   the GPU limits,** so from or to GPU Low, and normally within about five seconds; right after a
-  start or another change it can take longer. After a change to Low the fans go to full from 75 °C
-  at once. The points at which the session ends follow about five seconds later, so for that time
-  they can be 12 °C too high. A change of the CPU level alone, or between GPU Medium and High, is
-  not noticed: the app shows the old level while Dynamic runs, and Stop puts it back. Tested with a
-  simulated laptop only.
+  start or another change it can take longer. After a change to Low the fans go to full at once,
+  with Dynamic from 75 °C and with Fixed from 72 °C. The points at which the session ends follow
+  about five seconds later, so for that time they can be 12 °C too high. A change of the CPU level
+  alone, or between GPU Medium and High, is not noticed: the app shows the old level while Dynamic
+  runs, and Stop puts it back. Tested with a simulated laptop only.
 - **How long the driver takes to move its thermal target is measured only on a cool laptop:** at most
   0.2 seconds in four mode changes with no session running. In five changes tried during a session
   the first look already found the new limits. In another one, to Silent, it found limits one degree
@@ -359,23 +359,28 @@ comes while one of them is on is in the [safety model](safety-model.md).
 
 ## Fixed watches the temperatures, within limits
 
-Fixed reads the same temperatures as Dynamic and has the same limits. On a real Razer Blade 16 a
-test version held 3,500 RPM for about 5 minutes with the heat protection on. Heat never raised the fans:
-in the first three minutes the CPU reached at most about 60 °C and the GPU about 35 °C. A later test
-version held it for about 4 minutes, with a change to Silent and back, and heat never raised the fans
-either. What heat does to Fixed was tested with a simulated laptop only.
+Fixed reads the same temperatures as Dynamic and hands the fans back at the same ones. The graphics
+card raises a Fixed speed 3 °C earlier than Dynamic goes to full fans, so that slow fans have more
+time, and it has to be 3 °C cooler than in Dynamic before they go back. On a real Razer Blade 16 a
+test version held 3,500 RPM for about 5 minutes with the heat protection on. Heat never raised the
+fans: in the first three minutes the CPU reached at most about 60 °C and the GPU about 35 °C. A
+later test version held it for about 4 minutes, with a change to Silent and back, and heat never
+raised the fans either. What heat does to Fixed was tested with a simulated laptop only.
 
 - **Fixed needs trustworthy temperatures.** Without PawnIO, or with a graphics card whose limits
   BladeControl does not know, Fixed is refused. Firmware and the performance modes still work.
 - **A low Fixed speed can end in an emergency.** Heat raises both fans to 5,000 RPM first, but for
-  the graphics card only 2 °C lie between that and the emergency, and for the processor one reading
+  the graphics card only 5 °C lie between that and the emergency, and for the processor one reading
   of 100 °C is enough. How fast the fans follow from a low speed has not been measured. After an
   emergency fan control stays locked until Windows restarts.
 - **Right after Fixed is chosen in Custom with the GPU on Medium or High, the lowest graphics limits
   count,** normally for about five seconds, until the driver has named the higher ones a second
-  time. Until then the fans go to 5,000 RPM at GPU 75 °C, and three readings of 77 °C or one of
+  time. Until then the fans go to 5,000 RPM at GPU 72 °C, and three readings of 77 °C or one of
   79 °C are an emergency that locks fan control, although these temperatures are ordinary there.
   Choose Fixed before a game starts, not in the middle of it.
+- In Silent, and in Custom with the GPU on Low, a Fixed speed goes to 5,000 RPM from GPU 72 °C and
+  comes back only when the GPU is at 69 °C or less and the CPU is cool too. In a game it may stay at
+  5,000 RPM most of the time.
 - **Fixed can end by itself.** If heat that lasts about five seconds or more has to raise the fans
   for the third time within 10 minutes, or if a sleep or another interruption cuts a reading or a
   command, BladeControl gives the fans back to the laptop. Nothing is locked then, unless the laptop

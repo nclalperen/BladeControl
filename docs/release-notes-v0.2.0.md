@@ -153,6 +153,10 @@ fast they follow from a low speed has not been measured. Right after Fixed is ch
 GPU Medium or High, the lowest GPU limits count, normally for about five seconds. So choose Fixed
 before a game starts, not in the middle of it.
 
+**A Fixed speed can go to 5,000 RPM often in a game.** In Silent, and in Custom with the GPU on Low,
+a Fixed speed goes to 5,000 RPM from GPU 72 °C and comes back only when the GPU is at 69 °C or less
+and the CPU is cool too. In a game it may stay at 5,000 RPM most of the time.
+
 **This version still contains .NET 8, which Microsoft stopped supporting on 10 November 2026.**
 BladeControl brings its own copy, 8.0.34, the last one there is. Faults that Microsoft finds in .NET
 after that day are not repaired in it, and updating .NET on your computer does not change it.
@@ -183,17 +187,19 @@ of this one were tried for some minutes each:
   temperatures. Heat never raised the fans (at most about 60 °C CPU and 35 °C GPU in the first three
   minutes).
 - In the second test version, opening BladeControl again brought the open app to the front.
-- The third test version, whose service has the same program code as this version's, ran Dynamic from
-  the app for about 5 minutes, with a change from Balanced to Silent and back. Then it held Fixed at
-  3,500 RPM for about 4 minutes, with the same two changes, until Firmware ended it. Before that it ran
-  Fixed at 2,000 and at 5,000 RPM, for about 20 seconds at a time. Heat never raised the fans of Fixed
-  (in all of this at most about 83 °C CPU, for a moment, and 57 °C GPU).
+- The third test version ran Dynamic from the app for about 5 minutes, with a change from Balanced
+  to Silent and back. Then it held Fixed at 3,500 RPM for about 4 minutes, with the same two
+  changes, until Firmware ended it. Before that it ran Fixed at 2,000 and at 5,000 RPM, for about 20
+  seconds at a time. Heat never raised the fans of Fixed (in all of this at most about 83 °C CPU,
+  for a moment, and 57 °C GPU). In this version the graphics card raises a Fixed speed 3 °C earlier
+  than in the second and third test versions.
 
 Not tried on a real laptop when these notes were closed:
 
 - A change to or from Custom, or of a Custom level, while Dynamic runs or Fixed is on.
-- What heat does to Fixed, the refusal of a change on a warm laptop, and the refusal of Fixed, for
-  example when the laptop is too warm or PawnIO is missing.
+- What heat does to Fixed, also that the graphics card now raises it 3 °C earlier, the refusal of a
+  change on a warm laptop, and the refusal of Fixed, for example when the laptop is too warm or
+  PawnIO is missing.
 - Fixed with the temperatures watched for longer than about 5 minutes, and for more than a short time at
   any other speed than 3,500 RPM or in any other mode than Balanced.
 - A sleep while Dynamic or Fixed is on.
@@ -253,7 +259,8 @@ Without it, neither of them starts; Firmware and the performance modes still wor
 ## Temperature steps in Dynamic and Fixed
 
 The highest fan target is 5,000 RPM. Where Dynamic goes back to the curve, Fixed goes back to your
-speed, after 30 seconds at the earliest.
+speed, after 30 seconds at the earliest. For the GPU, Fixed raises the fans and goes back 3 °C below
+the numbers in the table; the steps that hand the fans back are the same.
 
 | CPU | Action |
 |---|---|
