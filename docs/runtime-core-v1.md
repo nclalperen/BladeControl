@@ -147,7 +147,8 @@ started, and the time zone. A start of the service with the record on also names
 the record shows when the laptop was in use. While neither Dynamic nor Fixed is on and the app is closed,
 there is hardly more than that.
 
-**Not written:** the real speed of the fans, because nothing reads it, and which programs were running.
+**Not written:** the real speed of the fans, which the service reads only to show it, and which programs
+were running.
 The service leaves out the names of the computer and of the asking program, folder paths, the numbers by
 which one device can be told from another, and any text that a program sent. It cannot recognise every
 name inside an error message, so read a file before you share it. The record reads nothing from the

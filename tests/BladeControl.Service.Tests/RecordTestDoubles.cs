@@ -476,29 +476,31 @@ internal sealed class RecordRig : IAsyncDisposable
     }
 
     /// <param name="answerTo">The number of the request that the answer names. This one has 1.</param>
+    /// <param name="answerCommand">The command that the answer names, when it is another one.</param>
     internal static RazerExchangeTrace Trace(
         byte command,
         byte[] sent,
         byte[]? got,
         byte answerTo = 1,
         byte answerClass = 0x0D,
-        byte status = 2)
+        byte status = 2,
+        byte? answerCommand = null)
     {
         return new RazerExchangeTrace(
             1,
             0x0D,
             command,
-            Report(0, 1, 0x0D, sent),
-            got is null ? [] : Report(status, answerTo, answerClass, got));
+            Report(0, 1, 0x0D, command, sent),
+            got is null ? [] : Report(status, answerTo, answerClass, answerCommand ?? command, got));
 
-        byte[] Report(byte state, byte number, byte group, byte[] arguments)
+        byte[] Report(byte state, byte number, byte group, byte id, byte[] arguments)
         {
             var report = new byte[91];
             report[1] = state;
             report[2] = number;
             report[6] = (byte)arguments.Length;
             report[7] = group;
-            report[8] = command;
+            report[8] = id;
             arguments.CopyTo(report, 9);
             report[89] = RazerPacketCodec.CalculateChecksum(report.AsSpan(1));
             return report;

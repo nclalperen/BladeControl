@@ -1504,6 +1504,99 @@ public sealed class RecordTests
             "razer   0D82 ask zone 1 | sent 00 01 00 00 | got 00 01 00 00, status 01 | #1");
     }
 
+    /// <summary>The other speed, 0D81, is the one that was asked for.</summary>
+    [TestMethod]
+    public async Task TheMeasuredSpeedSaysThatItIsMeasured()
+    {
+        await using var rig = new RecordRig();
+        Take(RecordRig.Trace(0x81, [0, 1, 0], [0, 1, 34]));
+        Take(RecordRig.Trace(0x88, [0, 1, 0], [0, 1, 34]));
+        Take(RecordRig.Trace(0x88, [0, 2, 0], [0, 2, 0]));
+        Take(RecordRig.Trace(0x88, [0, 2, 0], null));
+        Take(RecordRig.Trace(0x88, [0, 1, 0], [0, 1, 34], status: 1));
+        Take(RecordRig.Trace(0x88, [0, 1, 0], [0, 1, 34], answerTo: 2));
+        rig.Record.Round();
+
+        string[] lines = rig.Disk.All().Split("\r\n");
+        StringAssert.EndsWith(
+            lines[^7],
+            "razer   0D81 ask fan 1: 3400 rpm | sent 00 01 00 | got 00 01 22 | #1");
+        StringAssert.EndsWith(
+            lines[^6],
+            "razer   0D88 ask measured speed of fan 1: 3400 rpm | sent 00 01 00 | got 00 01 22 | #2");
+        StringAssert.EndsWith(
+            lines[^5],
+            "razer   0D88 ask measured speed of fan 2: 0 rpm or no value | " +
+            "sent 00 02 00 | got 00 02 00 | #3");
+        StringAssert.EndsWith(
+            lines[^4],
+            "razer   0D88 ask measured speed of fan 2 | sent 00 02 00 | no answer | #4");
+        StringAssert.EndsWith(
+            lines[^3],
+            "razer   0D88 ask measured speed of fan 1 | sent 00 01 00 | got 00 01 22, status 01 | #5");
+        StringAssert.EndsWith(
+            lines[^2],
+            "razer   0D88 ask measured speed of fan 1 | sent 00 01 00 | " +
+            "answer to another request (0D88), got 00 01 22 | #6");
+
+        void Take(RazerExchangeTrace trace) =>
+            rig.Record.Take(new ProtocolExchangeEvent(
+                rig.NextNumber,
+                rig.Clock.UtcNow,
+                "exchange",
+                trace));
+    }
+
+    /// <summary>The speed asked for would read as the measured one, or a level as a speed.</summary>
+    [DataTestMethod]
+    [DataRow((byte)0x88, (byte)0x81, "0D88 ask measured speed of fan 1", "0D81")]
+    [DataRow((byte)0x81, (byte)0x88, "0D81 ask fan 1", "0D88")]
+    [DataRow((byte)0x87, (byte)0x81, "0D87 ask CPU level", "0D81")]
+    public async Task AnAnswerToAnotherCommandGivesNoValues(
+        byte command,
+        byte answerCommand,
+        string words,
+        string answered)
+    {
+        await using var rig = new RecordRig();
+        rig.Record.Take(new ProtocolExchangeEvent(
+            rig.NextNumber,
+            rig.Clock.UtcNow,
+            "exchange",
+            RecordRig.Trace(command, [0, 1, 0], [0, 1, 3], answerCommand: answerCommand)));
+        rig.Record.Round();
+
+        StringAssert.EndsWith(
+            rig.Disk.All().Split("\r\n")[^2],
+            $"razer   {words} | sent 00 01 00 | answer to another command ({answered}), got 00 01 03 | #1");
+    }
+
+    /// <summary>
+    /// The runtime raises no event for these questions, as for the regular look, so the record has
+    /// no line for them. docs/runtime-core-v1.md says so.
+    /// </summary>
+    [TestMethod]
+    public async Task TheServicesOwnReadingOfTheRealSpeedHasNoLine()
+    {
+        await using var rig = new RecordRig();
+        int asked = 0;
+        rig.Hardware.AnswerMeasuredFanSpeed = _ =>
+        {
+            asked++;
+            return 3800;
+        };
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+
+        _ = await rig.AskAsync(RuntimeIpcOperation.LookAtPerformanceState);
+        rig.Record.Round();
+
+        Assert.AreEqual(2, asked, "Both fans were asked.");
+        Assert.AreEqual(3800, (await rig.StatusAsync()).FanSpeed?.Fan1Rpm);
+        string written = rig.Disk.All();
+        StringAssert.Contains(written, "  look  ");
+        Assert.IsFalse(written.Contains("0D88"), written);
+    }
+
     [TestMethod]
     public void ASenderIsKnownByItsWholePath()
     {

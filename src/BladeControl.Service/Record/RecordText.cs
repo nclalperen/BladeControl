@@ -95,8 +95,8 @@ internal class RecordText
     [
         "BladeControl record, format 1. One line per thing, oldest first.",
         Clean(Invariant($"{about}  |  times: clock of this PC, {Local(now):zzz}")),
-        "C Celsius, W watts, % load, MHz clock, rpm = asked for, never measured. \"-\" = the sensor " +
-            "gave nothing. #n = number of the event.",
+        "C Celsius, W watts, % load, MHz clock, rpm = asked for, unless the line says measured. " +
+            "\"-\" = the sensor gave nothing. #n = number of the event.",
         "order = asked by a person or program, razer = command to the laptop and its answer, " +
             "decide = what the service chose"
     ];
@@ -263,8 +263,9 @@ internal class RecordText
             byte group = exchange.ResponseReport.Span[7];
             byte command = exchange.ResponseReport.Span[8];
             bool sameClass = group == exchange.CommandClass;
+            bool sameCommand = sameClass && command == exchange.CommandId;
             bool another = exchange.AnswersAnotherRequest;
-            if (another || !sameClass)
+            if (another || !sameCommand)
             {
                 // An answer of another class can hold the serial number, so its bytes stay out.
                 answer = (another ? "answer to another request" : "answer to another command") +
@@ -272,7 +273,7 @@ internal class RecordText
                     (sameClass ? $", {answer}" : string.Empty);
             }
 
-            if (another || !sameClass || status != success)
+            if (another || !sameCommand || status != success)
             {
                 // Its bytes are no values for what was asked here.
                 got = [];
@@ -317,9 +318,16 @@ internal class RecordText
                 (got.Length > 3 ? $": {Mode(got)}" : string.Empty),
             0x87 => $"ask {Chip(sent[1])} level" +
                 (got.Length > 2 ? $": {Level(got[2])}" : string.Empty),
+            0x88 => Invariant($"ask measured speed of fan {zone}") +
+                (got.Length > 2 ? $": {Measured(got[2] * 100)}" : string.Empty),
             _ => "command"
         };
     }
+
+    /// <remarks>An answer without a value reads as 0 too, so 0 does not say that the fan stands.</remarks>
+    private static string Measured(int rpm) => rpm == 0
+        ? "0 rpm or no value"
+        : Invariant($"{rpm} rpm");
 
     private static string Mode(ReadOnlySpan<byte> arguments)
     {
