@@ -25,7 +25,7 @@ public sealed class StressProcessTests
     {
         using StressOwner owner = Start(TestProcess.Child);
         Beat(owner, () => owner.Hello.IsCompleted);
-        Assert.IsNotNull(owner.Hello.Result, $"{owner.Result.Result}");
+        Assert.IsNotNull(owner.Hello.Result, Outcome(owner));
         Assert.AreEqual(StressVersion.Own, owner.Hello.Result.Version);
         Assert.IsNull(owner.Latest);
 
