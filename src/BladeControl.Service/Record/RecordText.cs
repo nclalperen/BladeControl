@@ -253,27 +253,25 @@ internal class RecordText
 
     internal static string Describe(RazerExchangeTrace exchange)
     {
+        ReadOnlySpan<byte> response = exchange.ResponseReport.Span;
         ReadOnlySpan<byte> sent = Arguments(exchange.RequestReport.Span);
-        ReadOnlySpan<byte> got = Arguments(exchange.ResponseReport.Span);
+        ReadOnlySpan<byte> got = Arguments(response);
         const byte success = 2;
-        byte status = exchange.HasResponse ? exchange.ResponseReport.Span[1] : success;
+        byte status = response.Length > 1 ? response[1] : success;
         string answer = exchange.HasResponse ? $"got {Hex(got)}" : "no answer";
         if (exchange.HasResponse)
         {
-            byte group = exchange.ResponseReport.Span[7];
-            byte command = exchange.ResponseReport.Span[8];
-            bool sameClass = group == exchange.CommandClass;
-            bool sameCommand = sameClass && command == exchange.CommandId;
-            bool another = exchange.AnswersAnotherRequest;
-            if (another || !sameCommand)
+            string? wrong = WhatIsWrongWithTheAnswer(exchange);
+            if (wrong is not null)
             {
                 // An answer of another class can hold the serial number, so its bytes stay out.
-                answer = (another ? "answer to another request" : "answer to another command") +
-                    Invariant($" ({group:X2}{command:X2})") +
-                    (sameClass ? $", {answer}" : string.Empty);
+                answer = response.Length <= 8
+                    ? wrong
+                    : wrong + Invariant($" ({response[7]:X2}{response[8]:X2})") +
+                        (response[7] == exchange.CommandClass ? $", {answer}" : string.Empty);
             }
 
-            if (another || !sameCommand || status != success)
+            if (wrong is not null || status != success)
             {
                 // Its bytes are no values for what was asked here.
                 got = [];
@@ -289,6 +287,35 @@ internal class RecordText
         return Invariant($"{exchange.CombinedCommand:X4} {Words(exchange.CommandId, sent, got)}") +
             $" | sent {Hex(sent)} | {answer}" +
             (status == success ? string.Empty : Invariant($", status {status:X2}"));
+    }
+
+    /// <summary>Why the client does not take it for an answer to its request, or null.</summary>
+    private static string? WhatIsWrongWithTheAnswer(RazerExchangeTrace exchange)
+    {
+        if (exchange.AnswersAnotherRequest)
+        {
+            return "answer to another request";
+        }
+
+        if (exchange.IsDamaged)
+        {
+            return "damaged answer";
+        }
+
+        ReadOnlySpan<byte> response = exchange.ResponseReport.Span;
+        if (response[2] != exchange.TransactionId)
+        {
+            // Only 0x00 is left here.
+            return "answer without a number";
+        }
+
+        if (response[7] != exchange.CommandClass || response[8] != exchange.CommandId)
+        {
+            return "answer to another command";
+        }
+
+        // How many packets are still to come. The client never asks for more than one.
+        return response[3] != 0 || response[4] != 0 ? "part of a longer answer" : null;
     }
 
     /// <summary>The bytes that carry the values. The rest of a report is the same every time.</summary>

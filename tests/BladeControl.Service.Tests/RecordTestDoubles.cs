@@ -493,6 +493,7 @@ internal sealed class RecordRig : IAsyncDisposable
 
     /// <param name="answerTo">The number of the request that the answer names. This one has 1.</param>
     /// <param name="answerCommand">The command that the answer names, when it is another one.</param>
+    /// <param name="spoil">What happens to the finished answer, its checksum included.</param>
     internal static RazerExchangeTrace Trace(
         byte command,
         byte[] sent,
@@ -500,14 +501,21 @@ internal sealed class RecordRig : IAsyncDisposable
         byte answerTo = 1,
         byte answerClass = 0x0D,
         byte status = 2,
-        byte? answerCommand = null)
+        byte? answerCommand = null,
+        Func<byte[], byte[]>? spoil = null)
     {
         return new RazerExchangeTrace(
             1,
             0x0D,
             command,
             Report(0, 1, 0x0D, command, sent),
-            got is null ? [] : Report(status, answerTo, answerClass, answerCommand ?? command, got));
+            got is null ? [] : Answer(got));
+
+        byte[] Answer(byte[] values)
+        {
+            byte[] report = Report(status, answerTo, answerClass, answerCommand ?? command, values);
+            return spoil is null ? report : spoil(report);
+        }
 
         byte[] Report(byte state, byte number, byte group, byte id, byte[] arguments)
         {

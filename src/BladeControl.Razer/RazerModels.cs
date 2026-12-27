@@ -256,6 +256,17 @@ public sealed class RazerExchangeTrace
         _responseReport[2] != 0x00 &&
         _responseReport[2] != TransactionId &&
         _responseReport[89] == RazerPacketCodec.CalculateChecksum(_responseReport.AsSpan(1));
+
+    /// <summary>
+    /// Whether an answer came that <see cref="RazerPacketCodec.DecodeHidFeatureReport"/> refuses,
+    /// whatever request it names: a wrong length, report ID, checksum or data size.
+    /// </summary>
+    public bool IsDamaged =>
+        HasResponse &&
+        (_responseReport.Length != RazerPacketCodec.HidFeatureReportLength ||
+         _responseReport[0] != RazerPacketCodec.HidReportId ||
+         _responseReport[6] > RazerPacketCodec.ArgumentLength ||
+         _responseReport[89] != RazerPacketCodec.CalculateChecksum(_responseReport.AsSpan(1)));
 }
 
 public sealed record RazerFanReading(

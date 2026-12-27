@@ -149,8 +149,9 @@ there is hardly more than that.
 
 The real speed of the fans is written whenever the service asks the laptop for it. While Dynamic or Fixed
 is on, that is one fan about every two seconds, if there is time for it. While neither is on, it is both
-fans when the app looks. After slow or failed answers the service pauses these questions. Once fan control
-is locked it asks no more, so the record shows the speed up to the lock and not after it.
+fans, right after the performance state was read for the app or the command line. After slow or failed
+answers the service pauses these questions. Once fan control is locked it asks no more, so the record
+shows the speed up to the lock and not after it.
 
 **Not written:** which programs were running. The other commands of the app's regular looks have no lines
 of their own, only what each look found.
