@@ -1156,8 +1156,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                     await ended.WaitAsync(cancellationToken).ConfigureAwait(true);
                     cancellationToken.ThrowIfCancellationRequested();
 
-                    // The answer counts from when it is asked for, and that is now.
+                    // The answer counts from when it is asked for, and that is now, by both clocks.
                     Interlocked.Exchange(ref _commandSentAtTicks, _now().UtcTicks);
+                    Interlocked.Exchange(ref _commandSentAtSteadyTicks, SteadyNow.Ticks);
                 }
             }
 
