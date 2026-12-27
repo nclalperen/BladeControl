@@ -1,0 +1,4 @@
+# Do the fans gain speed at once when Fixed goes from the lowest speed to the highest?
+# About 5 minutes.
+mode Balanced
+fixed 2000 for 120 then 5000 for 30
