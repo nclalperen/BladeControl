@@ -1,3 +1,5 @@
+using System.Windows.Input;
+using System.Windows.Threading;
 using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
@@ -129,7 +131,7 @@ internal sealed partial record Scenario
             Panel = (_, panel) =>
             {
                 RunTest(panel, StressLoad.Cpu, 5, beats: 16);
-                panel.SelectSilentCommand.Execute(null);
+                Click(panel.SelectSilentCommand);
             },
             HasMessage = false
         },
@@ -141,7 +143,7 @@ internal sealed partial record Scenario
             Panel = (_, panel) =>
             {
                 RunTest(panel, StressLoad.Cpu, 5, beats: 16);
-                panel.SelectSilentCommand.Execute(null);
+                Click(panel.SelectSilentCommand);
                 EndTestFor(panel, panel.ApplyCustomCommand);
             },
             HasMessage = true,
@@ -170,7 +172,7 @@ internal sealed partial record Scenario
                 HoldBack(fake, panel);
                 panel.SelectFixedCommand.Execute(null);
                 fake.RejectCommandsWith = Longest;
-                panel.ApplyFixedCommand.Execute(null);
+                Click(panel.ApplyFixedCommand);
                 EndTestFor(panel, panel.ApplyFixedCommand);
                 fake.RejectCommandsWith = null;
                 panel.SelectFixedCommand.Execute(null);
@@ -321,6 +323,13 @@ internal sealed partial record Scenario
     /// <summary>Eleven minutes, so that after 20 seconds there are still more than ten left.</summary>
     private static void HoldBack(FakeRuntimeUiClient fake, CompactControlViewModel panel) =>
         RunTest(panel, StressLoad.Both, 11, beats: 40);
+
+    /// <summary>
+    /// From within the window's queue, as every click comes. Outside of it a command that has to wait would
+    /// go on on another thread.
+    /// </summary>
+    private static void Click(ICommand command) =>
+        Dispatcher.CurrentDispatcher.Invoke(() => command.Execute(null));
 
     /// <summary>
     /// The change waits for the test, and the test for its beats. So waiting for the change alone would

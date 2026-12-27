@@ -29,15 +29,15 @@
                 <Border Style="{StaticResource SegmentGroupStyle}">
                     <StackPanel Orientation="Horizontal">
                         <controls:ChoiceButton Content="CPU" IsChecked="{Binding IsCpu}" IsEnabled="{Binding CanChooseCpu}"
-                                               controls:Choice.LockedHelp="{Binding CpuHelp}"
+                                               AutomationProperties.HelpText="{Binding CpuHelp, TargetNullValue=''}"
                                                ToolTip="{Binding CpuHelp}" ToolTipService.ShowOnDisabled="True"
                                                Style="{StaticResource SegmentToggleStyle}" GroupName="StressLoad" />
                         <controls:ChoiceButton Content="GPU" IsChecked="{Binding IsGpu}" IsEnabled="{Binding CanChooseGpu}"
-                                               controls:Choice.LockedHelp="{Binding GpuHelp}"
+                                               AutomationProperties.HelpText="{Binding GpuHelp, TargetNullValue=''}"
                                                ToolTip="{Binding GpuHelp}" ToolTipService.ShowOnDisabled="True"
                                                Style="{StaticResource SegmentToggleStyle}" GroupName="StressLoad" />
                         <controls:ChoiceButton Content="CPU and GPU" IsChecked="{Binding IsBoth}" IsEnabled="{Binding CanChooseBoth}"
-                                               controls:Choice.LockedHelp="{Binding BothHelp}"
+                                               AutomationProperties.HelpText="{Binding BothHelp, TargetNullValue=''}"
                                                ToolTip="{Binding BothHelp}" ToolTipService.ShowOnDisabled="True"
                                                Style="{StaticResource SegmentToggleStyle}" GroupName="StressLoad" />
                     </StackPanel>
@@ -48,15 +48,15 @@
                 <Border Style="{StaticResource SegmentGroupStyle}">
                     <StackPanel Orientation="Horizontal">
                         <controls:ChoiceButton Content="2 min" IsChecked="{Binding Is2Minutes}" IsEnabled="{Binding CanChooseMinutes}"
-                                               controls:Choice.LockedHelp="{Binding WhileItRuns}"
+                                               AutomationProperties.HelpText="{Binding WhileItRuns, TargetNullValue=''}"
                                                ToolTip="{Binding WhileItRuns}" ToolTipService.ShowOnDisabled="True"
                                                Style="{StaticResource SegmentToggleStyle}" GroupName="StressTime" />
                         <controls:ChoiceButton Content="5 min" IsChecked="{Binding Is5Minutes}" IsEnabled="{Binding CanChooseMinutes}"
-                                               controls:Choice.LockedHelp="{Binding WhileItRuns}"
+                                               AutomationProperties.HelpText="{Binding WhileItRuns, TargetNullValue=''}"
                                                ToolTip="{Binding WhileItRuns}" ToolTipService.ShowOnDisabled="True"
                                                Style="{StaticResource SegmentToggleStyle}" GroupName="StressTime" />
                         <controls:ChoiceButton Content="10 min" IsChecked="{Binding Is10Minutes}" IsEnabled="{Binding CanChooseMinutes}"
-                                               controls:Choice.LockedHelp="{Binding WhileItRuns}"
+                                               AutomationProperties.HelpText="{Binding WhileItRuns, TargetNullValue=''}"
                                                ToolTip="{Binding WhileItRuns}" ToolTipService.ShowOnDisabled="True"
                                                Style="{StaticResource SegmentToggleStyle}" GroupName="StressTime" />
                     </StackPanel>
