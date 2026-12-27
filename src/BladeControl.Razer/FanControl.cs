@@ -287,12 +287,13 @@ public sealed partial class RazerClient
         bool hadFanInManual)
     {
         GivenBack given = GiveFansBack(plan.Operations);
-        string? failure = given.FirstFailure is { } failed
-            ? $"{failed.Operation.Description} failed: {failed.FailureReason}"
-            : null;
         if (given.StoppedAtAFault)
         {
-            return FanApplyAttempt.Failed(plan, given.Results, failure!, hadFanInManual);
+            return FanApplyAttempt.Failed(
+                plan,
+                given.Results,
+                given.Explain(DescribeFailure(given)!),
+                hadFanInManual);
         }
 
         FanControlState state;
@@ -305,21 +306,30 @@ public sealed partial class RazerClient
             return FanApplyAttempt.Failed(
                 plan,
                 given.Results,
-                failure ?? $"Post-apply state read failed: {exception.Message}",
+                given.Explain(
+                    DescribeFailure(given) ??
+                    $"Post-apply state read failed: {exception.Message}"),
                 hadFanInManual);
         }
 
+        given = given.JudgedBy(state);
         FanControlVerification verification = VerifyFanMode(state, profile);
         return new FanApplyAttempt(
             plan,
-            verification.Succeeded ? given.Confirmed() : given.Results,
+            given.Results,
             state,
             [],
-            verification.Succeeded || failure is null
+            verification.Succeeded
                 ? verification
-                : new FanControlVerification(false, failure),
+                : new FanControlVerification(
+                    false,
+                    given.Explain(DescribeFailure(given) ?? verification.Message)),
             hadFanInManual);
     }
+
+    private static string? DescribeFailure(GivenBack given) => given.Failure is { } failed
+        ? $"{failed.Operation.Description} failed: {failed.FailureReason}"
+        : null;
 
     private static FanControlPlan BuildFanControlPlan(
         FanControlState currentState,
@@ -514,18 +524,19 @@ public sealed partial class RazerClient
         ];
         GivenBack given = GiveFansBack(recoveryPlan);
         FanControlState? finalState = TryReadFanControlState();
+        given = given.JudgedBy(finalState);
         bool succeeded = !given.StoppedAtAFault && finalState?.IsKnownAuto == true;
         return new FanAutoRecoveryResult(
             succeeded,
-            succeeded ? given.Confirmed() : given.Results,
+            given.Results,
             finalState,
             succeeded
                 ? "Fan firmware control restored to Balanced + Auto."
-                : given.FirstFailure is { } failed
+                : given.Explain(given.Failure is { } failed
                     ? $"FAN AUTO RESTORATION FAILED: {failed.Operation.Description}: " +
                       failed.FailureReason
                     : "FAN AUTO RESTORATION FAILED: readback did not confirm " +
-                      "Balanced + Auto.");
+                      "Balanced + Auto."));
     }
 
     private FanAutoRecoveryResult AssessFailedAutoTransition(FanApplyAttempt attempt)
