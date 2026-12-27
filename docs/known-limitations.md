@@ -257,6 +257,10 @@ capability. Diagnostics reports the metric as unavailable and carries NVML's own
   500 lines, and when they are full, the oldest of the most frequent kind normally goes first.
 - **The event list ends with the service.** It is only in memory, so a restart of Windows or of the
   service empties it. To keep it, use "Copy diagnostics" before you restart.
+- **The service's record stays on the disk, if it is switched on**, but it has gaps too. When the power
+  goes, the last seconds can be missing. Some faults make no event, and with the app closed they get
+  their file only when something asks the service for its status again.
+  [The record](runtime-core-v1.md#the-record) says what is in it, who can read it and how to delete it.
 
 ---
 

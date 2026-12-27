@@ -92,7 +92,9 @@ you choose something.
   switched that off.
 - **Remove:** in Windows' Settings under Apps, Installed apps. As the service stops, it tries to give
   the fans back to the laptop. Your settings stay in `%LocalAppData%\BladeControl`, and PawnIO
-  stays installed.
+  stays installed. If the service wrote a record, it stays too, in `C:\ProgramData\BladeControl`: at
+  most 50 MB, which every user of the PC can read.
+  [The record](docs/runtime-core-v1.md#the-record) says what is in it and how to delete it.
 
 ## If something is wrong
 

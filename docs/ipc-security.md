@@ -69,6 +69,10 @@ The consequence worth stating plainly: on a machine where an untrusted person ha
 interactive session, that person can change fan and performance settings. That is the same
 privilege they already have over the physical machine, including its power button.
 
+The same person can switch the service's record on and off. They can read it, as every user of the PC
+can, but they cannot change or delete its files. No text that a program sent gets into it.
+[The record](runtime-core-v1.md#the-record) says what does.
+
 ## Client-side server verification
 
 `RuntimePipeSecurity.VerifyServerIsPrivileged` reads the connected pipe's security descriptor

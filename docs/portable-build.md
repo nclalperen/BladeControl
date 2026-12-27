@@ -108,7 +108,8 @@ In this order:
 3. If a runtime runs in a console window, stop it with `Ctrl+C`.
 4. Delete the folder.
 
-Your settings stay in `%LocalAppData%\BladeControl`.
+Your settings stay in `%LocalAppData%\BladeControl`. A runtime in a console window writes no record. A
+folder `C:\ProgramData\BladeControl` comes from the installed version, and is not removed with this one.
 
 If the installed version is on this laptop too, open it afterwards and switch **Start BladeControl with
 Windows** on again there, if you want it. Both share one startup entry, and a portable copy points an

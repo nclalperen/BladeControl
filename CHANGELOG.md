@@ -6,6 +6,16 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 ## [Unreleased]
 
+### Added
+
+- **The service can write a record of what it does**: readings, commands to the laptop, decisions, orders
+  and trouble, as plain text. It is still there after a crash or a restart of Windows, and each trouble
+  gets a file of its own. In a release it is off until it is switched on, in a test build it is on. It is
+  in `C:\ProgramData\BladeControl` and never takes more than 50 MB. Every user of the PC can read it. It
+  holds neither the real fan speed nor which programs were running. An uninstall leaves it, and deleting
+  it needs administrator rights. Read a file before you share it.
+  [The record](docs/runtime-core-v1.md#the-record) has the details.
+
 ## [0.2.0] — 2026-12-27
 
 A new design for both windows, Fixed with heat protection, every Custom level, and fixes to handing

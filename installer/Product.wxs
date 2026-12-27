@@ -312,6 +312,11 @@
       running app), and a reinstall should find the user's preferences where they left them.
       Nothing there is a secret and nothing there grows without bound.
 
+      The service's record stays as well, if it wrote one: %ProgramData%\BladeControl, never more
+      than 50 MB, readable by every user, deleted only by an administrator. So does the choice
+      whether it is written, the value Record in HKLM\SOFTWARE\BladeControl. The service makes
+      both, and this installer knows neither.
+
       PawnIO, LibreHardwareMonitor's dependencies and the NVIDIA driver are system or
       third-party components that BladeControl merely reads; uninstall leaves every one of
       them exactly as it found them.

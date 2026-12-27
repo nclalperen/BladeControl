@@ -590,7 +590,9 @@ starts it again, but may leave it stopped if it keeps failing.
 The service remembers the lock in a registry key that Windows keeps only in memory and drops when it
 restarts (`TheKeyIsOneThatARestartOfWindowsRemoves` shows the kind of key; on 27 December 2026 a restart
 of Windows ended the lock of a real emergency on the reference laptop, with a test version). Nothing else
-is stored. The fans are handed over before the key is written
+is stored about the lock. [The record](runtime-core-v1.md#the-record), if it is switched on, may tell of
+the emergency, but the service never reads it to decide anything. The fans are handed over before the
+key is written
 (`TheFansAreHandedOverBeforeAnythingIsSaved`). If it cannot be written or read, the handover and the
 start work all the same, and the event list says so. After a failed write the next start may be open;
 after a failed read this one is (`AKeyThatCannotBeWrittenChangesNothingButTheEventList`,
