@@ -263,6 +263,48 @@ internal sealed record Scenario(
         },
         new("fixed-old-service", SetFixed, null, ["Fans"]) { IsOldService = true },
 
+        // In Custom the laptop can keep the fans faster than a low Fixed.
+        new(
+            "fixed-low-in-custom",
+            fake =>
+            {
+                SetPerformance(fake, "Custom");
+                SetFixedAt(fake, 2000);
+            },
+            null,
+            ["Fans"])
+        {
+            Applies = "Apply Fixed",
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+        new("fixed-low-chosen-in-custom", fake => SetPerformance(fake, "Custom"), null, ["Fans"])
+        {
+            Panel = (_, panel) =>
+            {
+                panel.SelectFixedCommand.Execute(null);
+                panel.FanTarget = 2000;
+            },
+            Applies = "Apply Fixed",
+            AlsoScaled = true
+        },
+
+        // The least room: a refusal, the box about heat and two sliders.
+        new("fixed-low-refused-in-custom", fake => SetPerformance(fake, "Custom"), null, ["Fans"])
+        {
+            Panel = (fake, panel) =>
+            {
+                RefuseFixed(fake, panel);
+                panel.SelectFixedCommand.Execute(null);
+                panel.LinkFans = false;
+                panel.Fan1Target = 2000;
+                panel.Fan2Target = 4200;
+            },
+            HasMessage = true,
+            Applies = "Apply Fixed",
+            AlsoScaled = true
+        },
+
         // Heat has held the fans up for a while: Diagnostics and the chart.
         new(
             "fixed-raised-a-while",
@@ -1421,11 +1463,13 @@ internal sealed record Scenario(
     }
 
     /// <summary>Both fans at the highest speed, so heat cannot raise them.</summary>
-    private static void SetFixedAtMost(FakeRuntimeUiClient fake)
+    private static void SetFixedAtMost(FakeRuntimeUiClient fake) => SetFixedAt(fake, 5000);
+
+    private static void SetFixedAt(FakeRuntimeUiClient fake, int rpm)
     {
         SetFixed(fake);
-        fake.Status = fake.Status with { CurrentEffectiveFanTargetRpm = 5000 };
-        SetFans(fake, "Manual", "Manual", 5000);
+        fake.Status = fake.Status with { CurrentEffectiveFanTargetRpm = rpm };
+        SetFans(fake, "Manual", "Manual", rpm);
     }
 
     /// <summary>The service ends Fixed by itself, and the laptop has the fans.</summary>
