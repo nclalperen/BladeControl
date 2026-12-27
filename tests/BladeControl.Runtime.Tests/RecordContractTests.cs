@@ -41,6 +41,61 @@ public sealed class RecordContractTests
     }
 
     [TestMethod]
+    public async Task EveryStatusThatIsSentHoldsTheRecord()
+    {
+        await using var rig = new Rig(new MadeUpRecord());
+
+        var statuses = new List<RuntimeStatusDto> { await rig.StatusAsync() };
+        async Task AskAsync(RuntimeIpcOperation operation, object? payload = null)
+        {
+            RuntimeIpcResponse answer = await rig.SendAsync(operation, payload);
+            Assert.IsTrue(answer.Succeeded, answer.Error);
+            statuses.Add(answer.Data switch
+            {
+                StopThermalControlResultDto stopped => stopped.FinalStatus,
+                RuntimeEventBatchDto batch => batch.Status,
+                _ => (RuntimeStatusDto)answer.Data!
+            });
+        }
+
+        await AskAsync(RuntimeIpcOperation.StopThermalControl);
+        await AskAsync(RuntimeIpcOperation.StartThermalControl, new StartThermalControlRequest("default"));
+        await AskAsync(RuntimeIpcOperation.StopThermalControl);
+        await AskAsync(RuntimeIpcOperation.GetRuntimeEvents, new GetRuntimeEventsRequest(0));
+
+        Assert.AreEqual(5, statuses.Count);
+        foreach (RuntimeStatusDto status in statuses)
+        {
+            Assert.AreEqual(Example, status.Record);
+        }
+    }
+
+    [TestMethod]
+    public async Task TheSwitchReachesTheRecordAndTheAnswerIsItsStatus()
+    {
+        var record = new MadeUpRecord();
+        await using var rig = new Rig(record);
+
+        RuntimeIpcResponse off =
+            await rig.SendAsync(RuntimeIpcOperation.SetRecord, new SetRecordRequest(false));
+        Assert.IsTrue(off.Succeeded);
+        Assert.AreEqual(new RecordStatus(false, false), off.Data);
+
+        record.Refuses = true;
+        RuntimeIpcResponse on =
+            await rig.SendAsync(RuntimeIpcOperation.SetRecord, new SetRecordRequest(true));
+        Assert.IsFalse(on.Succeeded);
+        Assert.AreEqual("not stored", on.Error);
+        Assert.AreEqual(new RecordStatus(false, false), (await rig.StatusAsync()).Record);
+    }
+
+    /// <summary>These have a type now. What is sent stays as it was.</summary>
+    [TestMethod]
+    public void TheResultOfAProfileIsSentAsBefore() => Assert.AreEqual(
+        "{\"Succeeded\":true,\"Outcome\":\"Applied\",\"Message\":\"ok\"}",
+        JsonSerializer.Serialize<object>(new ApplyProfileResultDto(true, "Applied", "ok")));
+
+    [TestMethod]
     public async Task ASwitchWithoutOnOrOffIsRefused()
     {
         await using var rig = new Rig();
@@ -107,12 +162,24 @@ public sealed class RecordContractTests
     /// <summary>The status as a program knows it that is older than the record.</summary>
     private sealed record OlderStatus(string State);
 
+    private sealed class MadeUpRecord : IRuntimeRecord
+    {
+        internal bool Refuses { get; set; }
+
+        public RecordStatus Status { get; private set; } = Example;
+
+        public RecordStatus Set(bool on) => Refuses
+            ? throw new InvalidOperationException("not stored")
+            : Status = new RecordStatus(on, Writing: false);
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         private readonly BladeRuntime _runtime = new RuntimeLifecycleTests.RuntimeRig().CreateRuntime();
         private readonly RuntimeIpcDispatcher _dispatcher;
 
-        internal Rig() => _dispatcher = new RuntimeIpcDispatcher(_runtime);
+        internal Rig(IRuntimeRecord? record = null) =>
+            _dispatcher = new RuntimeIpcDispatcher(_runtime, record: record);
 
         internal async Task<RuntimeIpcResponse> SendAsync(
             RuntimeIpcOperation operation,
