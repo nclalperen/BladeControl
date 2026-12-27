@@ -474,11 +474,16 @@ this order may be sent a second time, under narrow rules:
    Auto" reads like an empty answer, so that is asked about once more, and the second answer counts.
 3. Only if the fan is still in Manual, and in the mode of the order or the mode that BladeControl last
    knew there, the same order is sent once more. In every other case nothing is sent: the laptop has the
-   fan, somebody has chosen another mode meanwhile, or the look cannot tell.
+   fan, somebody has chosen another mode meanwhile, or the look cannot tell. A mode that BladeControl
+   cannot name never leads to a second order, also if it was the last known one
+   (`AnUnknownModeThatWasKnownBeforeSendsNothing`).
 4. If a look or a second order fails in another way than by a foreign answer, nothing more is asked or
-   sent before the full read.
+   sent before the full read. The same holds if the order for fan 2 fails in another way than fan 1's:
+   then there is no look, and the handover is not confirmed
+   (`AnotherFaultAtFanTwoLeavesNoLookAtFanOne`).
 5. The full read of the laptop decides, as always. If it shows both fans in Auto, they were given back,
-   whatever the answers were.
+   also if an answer was foreign. If no look has shown where a fan is, one empty answer to that read is
+   not enough: it is asked about once more (`OneEmptyAnswerDoesNotConfirmAFanThatNobodySaw`).
 
 This holds for every handover, and for the way back after a failed take or a failed fan write. It adds
 at most six exchanges, not counting questions that are repeated because of foreign answers. Those come
@@ -491,9 +496,11 @@ sent once, and after such a fault at fan 1 fan 2 is not tried.
 
 Two ends to know. If another program takes the fan in the same mode between the order and the look, that
 looks like an order that did not arrive, and BladeControl gives the fan back once more. And if
-**Firmware** is chosen during Fixed, the order for fan 1 is lost, and the look cannot tell or the second
-order is lost too, then the laptop has fan 2 while fan 1 stays in Manual, and Fixed is not watched any
-more. The app then says that a Fixed speed may still be on, and Firmware can be chosen again
+**Firmware** is chosen during Fixed and the order for fan 1 is lost, fan 1 can stay in Manual while the
+laptop has fan 2, and Fixed is not watched any more. That happens if fan 1 is not given back a second
+time, whatever the cause: the look cannot tell, somebody has chosen another mode, or fan 2's order failed
+in another way. It also happens if the second order is lost too. The app then says that a Fixed speed may
+still be on, and Firmware can be chosen again
 (`ALookThatCannotTellEndsAsAHandoverThatWasNotConfirmed`).
 
 ---
@@ -645,7 +652,8 @@ event as the protection being unable to run, and conflating them made a correct 
 like a broken runtime.
 
 If the laptop cannot be read first, Auto is normally still written once, and a read afterwards decides
-(`AFailedWatchdogReadStillWritesAuto`).
+(`AFailedWatchdogReadStillWritesAuto`). After an answer to another request a fan may get it once more, see
+"A foreign answer to giving a fan back".
 
 The runtime latches in that state and will not resume on its own
 (`HeatDoesNotAutomaticallyRestartThermalControl`). The lock stays until Windows restarts.
