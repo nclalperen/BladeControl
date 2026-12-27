@@ -88,7 +88,7 @@ public sealed class StressDiagnosticsTests
             connection,
             CancellationToken.None,
             appVersion: new AppVersion("0.2.0"),
-            publicText: new PublicText(@"C:\Users\ann", ["TEST"], "TEST", "ann"),
+            publicText: new PublicText(@"C:\Users\ann", ["ANN-PC"], "ANN-PC", "ann"),
             stressTest: () => StressTestWords.ForDiagnostics(script.Test));
         AssertLine(
             diagnostics,
