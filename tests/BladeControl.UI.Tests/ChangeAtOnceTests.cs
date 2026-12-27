@@ -128,10 +128,11 @@ public sealed class ChangeAtOnceTests
     /// <param name="fails">Which of them is a failure.</param>
     /// <param name="readings">
     /// Questions in all. A failed one is made up for only when nothing later stands. What was asked
-    /// before the change is answered differently after it, so that reading asks again as well.
+    /// before the change is answered differently after it, so that reading asks twice more, also when
+    /// the later one has counted by then.
     /// </param>
     [DataTestMethod]
-    [DataRow(true, "none", 6)]
+    [DataRow(true, "none", 7)]
     [DataRow(true, "earlier", 5)]
     [DataRow(true, "later", 8)]
     [DataRow(false, "none", 7)]

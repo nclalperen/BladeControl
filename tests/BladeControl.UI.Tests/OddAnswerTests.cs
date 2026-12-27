@@ -14,7 +14,8 @@ public sealed class OddAnswerTests
 {
     private const string OneHalf = "one half empty";
     private const string BothHalves = "both halves empty";
-    private const string Level = "a level empty";
+    private const string CpuLevel = "the CPU's level empty";
+    private const string GpuLevel = "the GPU's level empty";
 
     /// <summary>What the laptop is really in: nothing in it is what an empty answer looks like.</summary>
     private static readonly PerformanceStateDto Real = new(
@@ -27,7 +28,8 @@ public sealed class OddAnswerTests
     [DataTestMethod]
     [DataRow(OneHalf)]
     [DataRow(BothHalves)]
-    [DataRow(Level)]
+    [DataRow(CpuLevel)]
+    [DataRow(GpuLevel)]
     public async Task OneOddAnswerAtTheRegularLookChangesNothing(string kind)
     {
         using Bench bench = await Bench.OpenAsync();
@@ -35,6 +37,7 @@ public sealed class OddAnswerTests
         Assert.IsNotNull(bench.Connection.GpuLimits);
         string before = bench.Screen();
         StringAssert.Contains(before, "Custom");
+        int questions = bench.Client.LookRequestCount;
 
         bench.Client.NextAnswers.Enqueue(() => Odd(kind));
         for (int poll = 0; poll < 20; poll++)
@@ -44,23 +47,27 @@ public sealed class OddAnswerTests
         }
 
         Assert.AreEqual(0, bench.Client.NextAnswers.Count, "It was asked for.");
+        Assert.AreEqual(questions + 3, bench.Client.LookRequestCount);
     }
 
     [DataTestMethod]
     [DataRow(OneHalf)]
     [DataRow(BothHalves)]
-    [DataRow(Level)]
+    [DataRow(CpuLevel)]
+    [DataRow(GpuLevel)]
     public async Task OneOddAnswerToRefreshChangesNothing(string kind)
     {
         using Bench bench = await Bench.OpenAsync();
         await bench.PollFor(12);
         string before = bench.Screen();
         bench.WatchAnswers();
+        int questions = bench.Client.PerformanceStateRequestCount;
 
         bench.Client.NextAnswers.Enqueue(() => Odd(kind));
         await RunAsync(bench.Shell.Performance.RefreshCommand);
 
         Assert.AreEqual(0, bench.Client.NextAnswers.Count, "It was asked for.");
+        Assert.AreEqual(questions + 3, bench.Client.PerformanceStateRequestCount);
         Assert.AreEqual(before, bench.Screen());
         Assert.IsNull(bench.Connection.LastReadError);
         bench.AssertOnlySeen(Real);
@@ -72,7 +79,8 @@ public sealed class OddAnswerTests
     [DataTestMethod]
     [DataRow(OneHalf)]
     [DataRow(BothHalves)]
-    [DataRow(Level)]
+    [DataRow(CpuLevel)]
+    [DataRow(GpuLevel)]
     public async Task OneOddAnswerRightAfterACommandIsNotShown(string kind)
     {
         using Bench bench = await Bench.OpenAsync(client => client.PerformanceState = Real with
@@ -99,7 +107,8 @@ public sealed class OddAnswerTests
     [DataTestMethod]
     [DataRow(OneHalf)]
     [DataRow(BothHalves)]
-    [DataRow(Level)]
+    [DataRow(CpuLevel)]
+    [DataRow(GpuLevel)]
     public async Task AnOddSecondAnswerAfterACommandIsNoFailedReading(string kind)
     {
         using Bench bench = await Bench.OpenAsync(client => client.PerformanceState = Real with
@@ -126,7 +135,8 @@ public sealed class OddAnswerTests
     [DataTestMethod]
     [DataRow(OneHalf)]
     [DataRow(BothHalves)]
-    [DataRow(Level)]
+    [DataRow(CpuLevel)]
+    [DataRow(GpuLevel)]
     public async Task AnOddSecondAnswerAfterARefusedCommandLeavesNothingOut(string kind)
     {
         using Bench bench = await Bench.OpenAsync();
@@ -150,7 +160,8 @@ public sealed class OddAnswerTests
     [DataTestMethod]
     [DataRow(OneHalf)]
     [DataRow(BothHalves)]
-    [DataRow(Level)]
+    [DataRow(CpuLevel)]
+    [DataRow(GpuLevel)]
     public async Task ARealChangeIsShownAtOnceAlsoWithAnOddSecondAnswer(string kind)
     {
         using Bench bench = await Bench.OpenAsync();
@@ -172,7 +183,8 @@ public sealed class OddAnswerTests
     [DataTestMethod]
     [DataRow(OneHalf)]
     [DataRow(BothHalves)]
-    [DataRow(Level)]
+    [DataRow(CpuLevel)]
+    [DataRow(GpuLevel)]
     public async Task AnOddAnswerToTheFirstQuestionIsNotShown(string kind)
     {
         using Bench bench = await Bench.OpenAsync(client =>
@@ -183,6 +195,132 @@ public sealed class OddAnswerTests
 
         Assert.AreEqual(Real, bench.Connection.KnownState);
         Assert.AreEqual("Custom", bench.ModeInUse);
+    }
+
+    /// <summary>
+    /// All orders there are when an answer has counted before. The rule sees only which answers are
+    /// equal, so what the letters stand for makes no difference to it.
+    /// </summary>
+    /// <param name="answers">L is the state on the screen, and what is answered after these.</param>
+    /// <param name="counts">L also where no answer counts: the old state stays.</param>
+    /// <param name="questions">What this look asks.</param>
+    [DataTestMethod]
+    [DataRow("L", 'L', 1)]
+    [DataRow("MM", 'M', 2)]
+    [DataRow("MLM", 'M', 3)]
+    [DataRow("MLL", 'L', 3)]
+    [DataRow("MNM", 'M', 3)]
+    [DataRow("MNN", 'N', 3)]
+    [DataRow("MLN", 'L', 3)]
+    [DataRow("MNL", 'L', 3)]
+    [DataRow("MNO", 'L', 3)]
+    public async Task EveryOrderAtTheRegularLook(string answers, char counts, int questions)
+    {
+        using Bench bench = await Bench.OpenAsync();
+        await bench.PollFor(12);
+        Assert.AreEqual(Named('L'), bench.Connection.KnownState);
+        int before = bench.Client.LookRequestCount;
+
+        Enqueue(bench.Client, answers);
+        await bench.PollFor(10);
+
+        Assert.AreEqual(Named(counts), bench.Connection.KnownState);
+        Assert.AreEqual(Named(counts), bench.Connection.Performance);
+        Assert.AreEqual(before + questions, bench.Client.LookRequestCount);
+        Assert.AreEqual(0, bench.Client.NextAnswers.Count);
+    }
+
+    /// <summary>All orders there are when no answer has counted yet.</summary>
+    /// <param name="answers">From the first question on. After these it is L.</param>
+    /// <param name="counts">Where no answer counts, the next poll asks twice and finds L.</param>
+    /// <param name="questions">Of the first two polls.</param>
+    [DataTestMethod]
+    [DataRow("MM", 'M', 2)]
+    [DataRow("MNM", 'M', 3)]
+    [DataRow("MNN", 'N', 3)]
+    [DataRow("MNO", 'L', 5)]
+    public async Task EveryOrderWithNothingKnown(string answers, char counts, int questions)
+    {
+        using Bench bench = await Bench.OpenAsync(client => Enqueue(client, answers));
+
+        Assert.AreEqual(Named(counts), bench.Connection.KnownState);
+        Assert.AreEqual(Named(counts), bench.Connection.Performance);
+        Assert.AreEqual(questions, bench.Client.PerformanceStateRequestCount);
+        Assert.AreEqual(0, bench.Client.NextAnswers.Count);
+        Assert.IsNull(bench.Connection.LastReadError);
+    }
+
+    /// <summary>
+    /// The laptop was in what an answer without values looks like. So the odd answer in the middle
+    /// equals the last one that counted, and still has no say.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(OneHalf, false)]
+    [DataRow(BothHalves, false)]
+    [DataRow(CpuLevel, false)]
+    [DataRow(GpuLevel, false)]
+    [DataRow(OneHalf, true)]
+    [DataRow(BothHalves, true)]
+    [DataRow(CpuLevel, true)]
+    [DataRow(GpuLevel, true)]
+    public async Task ARealChangeIsShownAlsoWhenTheOddAnswerLooksLikeTheStateBefore(
+        string kind,
+        bool withRefresh)
+    {
+        using Bench bench = await Bench.OpenAsync(client => client.PerformanceState = Odd(kind));
+        await bench.PollFor(12);
+        Assert.AreEqual(Odd(kind), bench.Connection.KnownState);
+        bench.WatchAnswers();
+        int questions = bench.Client.PerformanceStateRequestCount;
+
+        bench.Client.PerformanceState = Real;
+        bench.EnqueueOddSecond(Real, kind);
+        if (withRefresh)
+        {
+            await RunAsync(bench.Shell.Performance.RefreshCommand);
+            Assert.AreEqual(
+                "Refreshed. The laptop is on Custom \u00B7 CPU Medium \u00B7 GPU Medium.",
+                bench.Shell.Performance.StatusMessage);
+        }
+        else
+        {
+            await bench.PollFor(10);
+        }
+
+        Assert.AreEqual(Real, bench.Connection.KnownState);
+        Assert.AreEqual(questions + 3, bench.Client.PerformanceStateRequestCount);
+        Assert.AreEqual(0, bench.Client.NextAnswers.Count);
+        bench.AssertOnlySeen(Real);
+        bench.AssertNoReadFailed();
+    }
+
+    /// <summary>
+    /// The price of one question per look while nothing changes: an odd first answer that looks like
+    /// the state before cannot be told from it. It holds a change up until the next look, no longer.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(OneHalf)]
+    [DataRow(BothHalves)]
+    [DataRow(CpuLevel)]
+    [DataRow(GpuLevel)]
+    public async Task AnOddFirstAnswerThatLooksLikeTheStateBeforeHoldsAChangeUpForOneLook(string kind)
+    {
+        using Bench bench = await Bench.OpenAsync(client => client.PerformanceState = Odd(kind));
+        await bench.PollFor(12);
+        int questions = bench.Client.LookRequestCount;
+
+        bench.Client.PerformanceState = Real;
+        bench.Client.NextAnswers.Enqueue(() => Odd(kind));
+        await bench.PollFor(10);
+
+        Assert.AreEqual(0, bench.Client.NextAnswers.Count, "It was asked for.");
+        Assert.AreEqual(Odd(kind), bench.Connection.KnownState);
+        Assert.AreEqual(questions + 1, bench.Client.LookRequestCount);
+
+        await bench.PollFor(10);
+
+        Assert.AreEqual(Real, bench.Connection.KnownState);
+        Assert.AreEqual(questions + 3, bench.Client.LookRequestCount);
     }
 
     /// <summary>The look asks a second time, and no more than that.</summary>
@@ -314,14 +452,34 @@ public sealed class OddAnswerTests
     {
         OneHalf => Real with { Mode = new RuntimeModeDto("Balanced", "Auto", "Custom", "Auto") },
         BothHalves => Real with { Mode = new RuntimeModeDto("Balanced", "Auto", "Balanced", "Auto") },
-        _ => Real with { CpuLevel = "Low" }
+        CpuLevel => Real with { CpuLevel = "Low" },
+        GpuLevel => Real with { GpuLevel = "Low" },
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
+
+    /// <summary>L is the state from before; M, N and O differ from it and from each other.</summary>
+    private static PerformanceStateDto Named(char letter) => letter switch
+    {
+        'L' => Real,
+        'M' => Real with { Mode = new RuntimeModeDto("Silent", "Auto", "Silent", "Auto") },
+        'N' => Odd(OneHalf),
+        'O' => Odd(GpuLevel),
+        _ => throw new ArgumentOutOfRangeException(nameof(letter), letter, null)
+    };
+
+    private static void Enqueue(FakeRuntimeUiClient client, string letters)
+    {
+        foreach (char letter in letters)
+        {
+            client.NextAnswers.Enqueue(() => Named(letter));
+        }
+    }
 
     private static void EnqueueThreeDifferent(FakeRuntimeUiClient client)
     {
         client.NextAnswers.Enqueue(() => Odd(OneHalf));
         client.NextAnswers.Enqueue(() => Odd(BothHalves));
-        client.NextAnswers.Enqueue(() => Odd(Level));
+        client.NextAnswers.Enqueue(() => Odd(CpuLevel));
     }
 
     private static async Task RunAsync(AsyncRelayCommand command)

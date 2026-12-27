@@ -1678,13 +1678,15 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>
-    /// Asks for mode, levels and fans, and asks again at once when the answer is not the one that
-    /// counted last. Then the first answer that comes a second time counts, also with an odd one in
-    /// between.
+    /// Asks for mode, levels and fans. The first answer counts at once if it equals the last one that
+    /// counted. Otherwise the first answer that comes twice counts, among three at most. From the
+    /// second question on the last one that counted has no say. Three different answers are no answer.
     /// </summary>
     /// <remarks>
-    /// <para>Every reading of the laptop goes through here. While nothing changes it is one question.
-    /// The speeds differ from one to the next and are not compared.</para>
+    /// <para>Every reading whose mode, fans or levels are shown goes through here. While nothing
+    /// changes it is one question. The speeds differ from one to the next and are not compared.</para>
+    /// <para>The last one that counted has no say later, because an odd answer can look just like the
+    /// state before a change. With one odd answer among three the real state still comes twice.</para>
     /// <para>After a command or a change that was noticed the last answer vouches for nothing: an
     /// answer without values can look just like the state from before.</para>
     /// </remarks>
@@ -1703,7 +1705,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         {
             PerformanceStateDto answer = await ask(cancellationToken).ConfigureAwait(false);
             PerformanceStateDto withoutSpeeds = answer with { Fan1Rpm = 0, Fan2Rpm = 0 };
-            bool isAsLastCounted = _lastCounted is { } last &&
+            bool isAsLastCounted = question == 0 &&
+                _lastCounted is { } last &&
                 last.PossibleChanges == Interlocked.Read(ref _possibleChanges) &&
                 last.WithoutSpeeds == withoutSpeeds;
             if (isAsLastCounted || before.Contains(withoutSpeeds))
