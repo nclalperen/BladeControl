@@ -11,6 +11,13 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 - **A script for testing the fans of the RZ09-0483 step by step**, in `tools/fan-run`, for people who
   build BladeControl. It is not part of the installer. Its README names the risk first.
 
+### Changed
+
+- **BladeControl now uses .NET 10**, because Microsoft stopped supporting .NET 8 on 10 November 2026.
+  You have nothing to install: BladeControl still brings its own copy. If the service fails at the
+  very beginning of its start, while it makes sure that it is the only one running, it now ends with a
+  failure code, as after a later failure. That was tested with a simulated failure only.
+
 ## [0.2.0] — 2026-12-27
 
 A new design for both windows, Fixed with heat protection, every Custom level, and fixes to handing
