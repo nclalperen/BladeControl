@@ -1389,7 +1389,7 @@ public sealed class RecordTests
         await HoldTheFansAsync(rig);
 
         // The made-up laptop does not change its mode by itself.
-        ChangeToBalanced(rig, RazerFanMode.Manual);
+        ChangeToBalanced(rig, held: true);
         var order = new ApplyPerformanceProfileRequest("Balanced", null, null);
         if (taken)
         {
@@ -1485,7 +1485,7 @@ public sealed class RecordTests
         Begin(rig, kind);
         await HoldTheFansAsync(rig);
 
-        ChangeToBalanced(rig, RazerFanMode.Manual);
+        ChangeToBalanced(rig, held: true);
         foreach (string way in new[] { "service message", "callback" })
         {
             rig.Runtime.NotePowerNotice($"Windows says the laptop is awake again (18, {way}).");
@@ -1509,9 +1509,11 @@ public sealed class RecordTests
         _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
     }
 
-    private static void ChangeToBalanced(RecordRig rig, RazerFanMode fans = RazerFanMode.Auto)
+    private static void ChangeToBalanced(RecordRig rig, bool held = false)
     {
-        rig.Hardware.SetMode(RazerPerformanceMode.Balanced, fans);
+        rig.Hardware.SetMode(
+            RazerPerformanceMode.Balanced,
+            held ? RazerFanMode.Manual : RazerFanMode.Auto);
         rig.Telemetry.GpuThermalLimits = FakeRuntimeTelemetry.BalancedGpuLimits;
     }
 
