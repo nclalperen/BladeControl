@@ -11,7 +11,7 @@ permissions:
 
 env:
   # In every part. There are as many parts for the one clock as for the other.
-  RUNS: 25
+  RUNS: 400
 
 jobs:
   build:
@@ -64,7 +64,7 @@ jobs:
       fail-fast: false
       matrix:
         clock: [Old, Repaired]
-        part: [1]
+        part: [1, 2, 3, 4, 5, 6, 7]
 
     steps:
       - name: Set up .NET 8
