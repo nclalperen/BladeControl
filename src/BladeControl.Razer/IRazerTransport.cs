@@ -25,6 +25,18 @@ internal interface IRazerTransport : IDisposable
         }
     }
 
+    /// <summary>
+    /// Whether the questions now are the look before a second "Auto", and every fan has been sent its
+    /// first one. At the end of the service nothing has to be kept for a first one then.
+    /// </summary>
+    bool IsBeforeASecondAuto
+    {
+        get => false;
+        set
+        {
+        }
+    }
+
     /// <summary>The service ends. From now on all exchanges together have only a short time.</summary>
     void BeginTheEnd()
     {

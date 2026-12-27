@@ -62,7 +62,10 @@ public sealed partial class RazerClient
             modesBefore[index] = TakeOutLastKnownMode(orders[index]);
         }
 
-        // Both orders come first, so that the second fan does not wait for a look at the first.
+        // Both orders come first, so that the second fan does not wait for a look at the first. One that
+        // was refused before it was sent is still to come, and a look must not use up its time.
+        bool nobodyWaits = orders.All(order =>
+            _autoWasSentTo.Contains(ZoneOf(order)) || _firstAutoWasLost.Contains(ZoneOf(order)));
         string? stoppedBy = null;
         for (int index = 0; index < orders.Count; index++)
         {
@@ -79,10 +82,17 @@ public sealed partial class RazerClient
                 continue;
             }
 
-            LookAtAFan look = LookWhetherAutoArrived(
-                first.Operation,
-                modesBefore[index],
-                out stoppedBy);
+            LookAtAFan look;
+            _transport.IsBeforeASecondAuto = nobodyWaits;
+            try
+            {
+                look = LookWhetherAutoArrived(first.Operation, modesBefore[index], out stoppedBy);
+            }
+            finally
+            {
+                _transport.IsBeforeASecondAuto = false;
+            }
+
             if (look == LookAtAFan.Failed && !eachOnItsOwn)
             {
                 break;

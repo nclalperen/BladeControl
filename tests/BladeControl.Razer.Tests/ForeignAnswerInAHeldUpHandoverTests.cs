@@ -193,6 +193,30 @@ public sealed class ForeignAnswerInAHeldUpHandoverTests
         StringAssert.EndsWith(finished.Message, Repeated);
     }
 
+    /// <summary>
+    /// At the end of the service a look may use the time that is kept for first orders, but only once no
+    /// fan still waits for one.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("refused foreign", "foreign", "1 2 1 2", "1 2")]
+    [DataRow("refused refused", "foreign", "2 2", "")]
+    public void ALookUsesNoTimeOfAFanThatWaitsForItsFirstOrder(
+        string fan1,
+        string fan2,
+        string orders,
+        string looksWithThatTime)
+    {
+        using var laptop = new PlannedLaptop(fan1, fan2);
+        RazerClient client = laptop.CreateClient();
+        Assert.IsFalse(HandOver(client).Succeeded);
+
+        _ = client.FinishHandOver();
+
+        Assert.AreEqual(orders, laptop.Orders);
+        Assert.AreEqual(looksWithThatTime, string.Join(" ", laptop.AskedBeforeASecondAuto));
+        Assert.IsFalse(laptop.IsBeforeASecondAuto);
+    }
+
     /// <summary>The second order of the finish is refused, and a later finish sends it.</summary>
     [TestMethod]
     public void ASecondOrderThatTheFinishCouldNotSendIsSentLater()
@@ -251,6 +275,11 @@ public sealed class ForeignAnswerInAHeldUpHandoverTests
 
         public RazerDeviceInfo DeviceInfo => _laptop.DeviceInfo;
 
+        public bool IsBeforeASecondAuto { get; set; }
+
+        /// <summary>The fan of every question that was asked while that was set.</summary>
+        internal List<byte> AskedBeforeASecondAuto { get; } = [];
+
         internal bool TheFirstLookHangs { get; set; }
 
         internal bool TheFullReadFails { get; set; }
@@ -271,6 +300,11 @@ public sealed class ForeignAnswerInAHeldUpHandoverTests
             {
                 Queue<string> fates = packet.Arguments[1] == 1 ? _fan1 : _fan2;
                 return CarryOut(request, fates.Count == 0 ? "fine" : fates.Dequeue());
+            }
+
+            if (IsBeforeASecondAuto)
+            {
+                AskedBeforeASecondAuto.Add(packet.Arguments[1]);
             }
 
             if (_laptop.WriteCount >= 2)

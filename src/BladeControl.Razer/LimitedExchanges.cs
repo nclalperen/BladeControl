@@ -34,7 +34,8 @@ internal sealed class LimitedExchanges(
 
     /// <summary>
     /// What the questions of that handover have to leave once the laptop has become slow: enough for one
-    /// "Auto" to each fan. The look before it has six questions and could use up everything.
+    /// "Auto" to each fan. The look before it has six questions and could use up everything. Once both
+    /// were sent, a look before a second "Auto" leaves half of what there is for that one instead.
     /// </summary>
     internal static readonly TimeSpan LeastForTheOrders = 2 * LongestExchange;
 
@@ -73,6 +74,9 @@ internal sealed class LimitedExchanges(
 
     /// <summary>Set and read by the one caller whose turn it is.</summary>
     public bool IsForAHandover { get; set; }
+
+    /// <summary>The same.</summary>
+    public bool IsBeforeASecondAuto { get; set; }
 
     /// <exception cref="CallNotBackException">
     /// It did not come back in time, or was not sent. Every other exception is the exchange's own.
@@ -208,9 +212,11 @@ internal sealed class LimitedExchanges(
         // What is no handover can also need the cutting on top of its limit.
         TimeSpan isKept = !IsForAHandover
             ? LeastForTheHandover + LimitedCall.LongestCutting
-            : isAQuestion && _isSlow
-                ? LeastForTheOrders
-                : TimeSpan.Zero;
+            : IsBeforeASecondAuto
+                ? leftForTheEnd.Left / 2
+                : isAQuestion && _isSlow
+                    ? LeastForTheOrders
+                    : TimeSpan.Zero;
         return new CallLimit(
             Shorter(whole, Longer(leftForTheEnd.Left - isKept, TimeSpan.Zero)),
             leftForTheEnd);
