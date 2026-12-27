@@ -308,7 +308,7 @@ public abstract class InterruptionCases
     /// <summary>
     /// 13, 18 and 23 seconds after waking, or without a pause. The driver names no limits, and the
     /// temperatures are good. Here too the first time counts. A hot GPU keeps the pause from
-    /// excusing it, but not in Fixed, where heat locks nothing.
+    /// excusing it, but not in Fixed or with the switch off, where heat locks nothing.
     /// </summary>
     [DataTestMethod]
     [DataRow(true, 45, DisplayName = "after a pause")]
@@ -318,7 +318,7 @@ public abstract class InterruptionCases
         bool afterAPause,
         double gpuInTheLastLook)
     {
-        bool locks = !afterAPause || (gpuInTheLastLook >= 89 && !Kind.IsFixed);
+        bool locks = !afterAPause || (gpuInTheLastLook >= 89 && Kind.HeatLocks);
         await using Rig rig = new(Kind);
         Assert.IsTrue(rig.Runtime.InitializeHost());
         if (afterAPause)
@@ -530,9 +530,9 @@ public abstract class InterruptionCases
             await rig.AssertEndedByHeat(reason);
         }
         else if (trouble == "a hot moment of the CPU in the same reading" ||
-            (Kind.IsFixed && trouble == "GPU too hot in the same reading"))
+            (!Kind.HeatLocks && trouble == "GPU too hot in the same reading"))
         {
-            // One hot value of the CPU is no trouble, and heat locks nothing in Fixed. Only the old
+            // One hot value of the CPU is no trouble, and here heat locks nothing. Only the old
             // reading is left then, and the clock made it.
             await rig.AssertEndedWithoutLock("The computer's clock was changed. ", reason);
         }
@@ -623,7 +623,7 @@ public abstract class InterruptionCases
         {
             await rig.AssertEndedByHeat(reason);
         }
-        else if (Kind.IsFixed)
+        else if (!Kind.HeatLocks)
         {
             await rig.AssertEndedWithoutLock(Interrupted2Min, reason);
         }
@@ -705,7 +705,7 @@ public abstract class InterruptionCases
 
         Assert.AreEqual(looks, rig.Telemetry.QualificationReads);
         const string Reason = "GPU core temperature is unavailable";
-        if (isRealHeat && !Kind.IsFixed)
+        if (isRealHeat && Kind.HeatLocks)
         {
             rig.AssertLocked(Reason);
         }
@@ -842,10 +842,10 @@ public abstract class InterruptionCases
         double hot)
     {
         await using Rig rig = await Rig.RunningFor(kind, 4.5, OnSilent);
-        if (trouble != "a sensor fails")
+        if (trouble is not ("a sensor fails" or "the CPU is too hot"))
         {
             // So that there is a mode to put back. The second failing reading of a sensor comes
-            // only after the check, which would take the new mode in.
+            // only after the check, which would take the new mode in, and so does the tenth hot one.
             rig.ChangeOutside(OnBalanced);
         }
 
@@ -891,13 +891,25 @@ public abstract class InterruptionCases
                     rig.FailThisCall();
                 });
                 break;
+            case "the CPU is too hot":
+                rig.Cpu = 100;
+                break;
+            case "the GPU is too hot":
+                rig.Gpu = 93;
+                break;
+            case "the GPU is too hot and the handover fails":
+                rig.Gpu = 93;
+                rig.FailEveryCall();
+                break;
             default:
                 rig.Telemetry.WorkDuration = TimeSpan.FromSeconds(3);
                 rig.FailEveryCall();
                 break;
         }
 
-        // Twice, because a pause uses up the time of the first one.
+        // More than once, because a pause uses up the time of the first one, and ten hot readings of
+        // the CPU take five seconds.
+        await rig.RunFor(2);
         await rig.RunFor(2);
         await rig.RunFor(2);
 
@@ -1308,7 +1320,8 @@ public abstract class InterruptionCases
                 new SharedTestOwnershipGate(),
                 Clock,
                 profile,
-                emergencyLock: Lock);
+                emergencyLock: Lock,
+                heatLocksDynamic: kind.HeatLocksDynamic);
             Runtime.EventPublished += Events.Add;
             _dispatcher = new RuntimeIpcDispatcher(Runtime);
         }
@@ -1541,6 +1554,7 @@ public abstract class InterruptionCases
                 $"{Kind.Name} ended and the laptop has the fans. Nothing is locked.");
             StringAssert.Contains(line, technicalReason);
             AssertThePauseEndedIt();
+            Assert.AreEqual("Pause", Kind.EndedBecause(Runtime));
         }
 
         /// <summary>
@@ -1661,11 +1675,11 @@ public abstract class InterruptionCases
         }
 
         /// <summary>
-        /// Heat ended it. The laptop has the fans, and only Dynamic is locked then.
+        /// Heat ended it. The laptop has the fans, and it is locked only where heat locks.
         /// </summary>
         internal async Task AssertEndedByHeat(string reason)
         {
-            if (!Kind.IsFixed)
+            if (Kind.HeatLocks)
             {
                 AssertLocked(reason);
                 return;
@@ -1675,7 +1689,7 @@ public abstract class InterruptionCases
             AssertNothingSaved();
             Assert.AreEqual(0, Events.OfType<EmergencyHandoffEvent>().Count());
             string line = Events.OfType<SessionStoppedEvent>().Last().Message;
-            StringAssert.StartsWith(line, SessionKind.HeatEndedFixed);
+            StringAssert.StartsWith(line, Kind.HeatEndedIt);
             StringAssert.Contains(line, reason);
             Assert.AreEqual(RazerFanMode.Auto, Transport.Zone1FanMode);
             Assert.AreEqual(RazerFanMode.Auto, Transport.Zone2FanMode);
@@ -2054,6 +2068,33 @@ public sealed class InterruptionTests : InterruptionCases
         await rig.RunFor(0.5);
 
         rig.AssertLocked("internal invariant failure");
+    }
+}
+
+/// <summary>With Dynamic and the switch for its lock off.</summary>
+[TestClass]
+public sealed class SwitchedOffInterruptionTests : InterruptionCases
+{
+    private protected override SessionKind Kind => SessionKind.DynamicWithoutTheLock;
+
+    /// <summary>
+    /// The switch decides only what comes after the handover. The laptop gets its fans with the same
+    /// reading and the same calls.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("the CPU is too hot")]
+    [DataRow("the GPU is too hot")]
+    [DataRow("the GPU is too hot and the handover fails")]
+    public async Task HeatHandsOverWithTheSameCallsAsWithTheLock(string heat)
+    {
+        (string calls, int readings) =
+            await HandOver(SessionKind.Dynamic, heat, withPause: false, hot: 90);
+        (string callsWithoutTheLock, int readingsWithoutTheLock) =
+            await HandOver(Kind, heat, withPause: false, hot: 90);
+
+        Assert.AreEqual(calls, callsWithoutTheLock);
+        Assert.AreEqual(readings, readingsWithoutTheLock);
+        StringAssert.Contains(calls, "02:01", "It did hand over.");
     }
 }
 

@@ -16,19 +16,20 @@ internal sealed record LockExcuse(TimeSpan? Interruption)
         new(Interruption: null) { IsOutsideChange = true };
 
     /// <summary>
-    /// The CPU or the GPU got too hot while Fixed was on. A fixed speed can simply be too low for
-    /// the work, and that says nothing against a new one once the laptop is cooler.
+    /// The CPU or the GPU got too hot where heat does not lock. That is so in Fixed: its speed can
+    /// simply be too low for the work, and that says nothing against a new one once the laptop is
+    /// cooler. For Dynamic <see cref="BladeRuntime.HeatLocksDynamicByDefault"/> decides.
     /// </summary>
-    internal static LockExcuse HeatInFixed { get; } =
-        new(Interruption: null) { IsHeatInFixed = true };
+    internal static LockExcuse Heat { get; } =
+        new(Interruption: null) { IsHeat = true };
 
     internal bool IsOutsideChange { get; private init; }
 
-    internal bool IsHeatInFixed { get; private init; }
+    internal bool IsHeat { get; private init; }
 
     /// <summary>The word for it in the status.</summary>
     internal string EndedBecause =>
-        IsHeatInFixed ? FixedProtection.Emergency
+        IsHeat ? FixedProtection.Emergency
         : IsOutsideChange ? FixedProtection.OutsideChange
         : FixedProtection.Pause;
 
@@ -40,7 +41,7 @@ internal sealed record LockExcuse(TimeSpan? Interruption)
         ? $"BladeControl was interrupted for {InWords(duration)}."
         : IsOutsideChange
             ? "The mode or a level was changed outside BladeControl."
-            : IsHeatInFixed
+            : IsHeat
                 ? "The CPU or the GPU got too hot."
                 : "The computer's clock was changed.";
 
@@ -79,8 +80,8 @@ internal sealed record LockExcuse(TimeSpan? Interruption)
 /// standstill during the handover says nothing about the cause. Only for heat the first read of
 /// the handover can still show a change from outside.</para>
 /// <para>It knows nothing about who holds the fans or why, so that whatever watches temperatures
-/// can use it. That heat does not lock in Fixed is therefore for the caller to say, when it asks
-/// and with <see cref="LockExcuse.HeatInFixed"/>. This judge is asked first.</para>
+/// can use it. Where heat does not lock is therefore for the caller to say, when it asks and with
+/// <see cref="LockExcuse.Heat"/>. This judge is asked first.</para>
 /// </remarks>
 internal sealed class LockJudge
 {

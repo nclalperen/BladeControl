@@ -22,7 +22,9 @@ ends it first or is refused, and the end of the service ends it. The rules are i
 a change of the computer's clock or a change of the mode or a level outside BladeControl ended a running
 Dynamic without a lock. The words are `Pause`, which stands for the first two, and `OutsideChange`. Fixed
 uses the same words in `FixedProtection`, and two more: `Heat`, when heat raised the fans too often, and
-`Emergency`, when it got so hot that the laptop had to take over. `DynamicEnding` is null when the user or
+`Emergency`, when it got so hot that the laptop had to take over. `DynamicEnding` can say `Emergency` too,
+but only with the switch `HeatLocksDynamicByDefault` in `BladeRuntime` off. It is on, and then that heat
+locks Dynamic instead (see [safety-model.md](safety-model.md)). `DynamicEnding` is null when the user or
 anything else ended Dynamic, and again after the next Dynamic or Firmware that worked and after any Fixed
 that got as far as writing.
 
