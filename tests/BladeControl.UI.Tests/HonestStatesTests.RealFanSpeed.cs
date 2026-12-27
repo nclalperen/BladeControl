@@ -329,13 +329,16 @@ public sealed partial class HonestStatesTests
         "In RPM, measured in the laptop (Razer 0x0D88). Read 9 s ago. The last value made no sense and " +
             "was left out.")]
     [DataRow(
-        "SomethingNew", 9.0,
-        "In RPM, measured in the laptop (Razer 0x0D88). Read 9 s ago. The last try failed.")]
+        "TooSlow", 9.0,
+        "In RPM, measured in the laptop (Razer 0x0D88). Read 9 s ago. The last answer took too long, so " +
+            "the service waits 30 seconds.")]
+    [DataRow("SomethingNew", 9.0, "In RPM, measured in the laptop (Razer 0x0D88). Read 9 s ago.")]
     [DataRow(null, 16.0, "The last reading is too old to show.")]
     [DataRow("ReadFailed", 16.0, "The last try failed.")]
     [DataRow("NotReadYet", null, "Not read yet.")]
     [DataRow("ReadFailed", null, "The last try failed.")]
     [DataRow("OddValue", null, "The last value made no sense and was left out.")]
+    [DataRow("TooSlow", null, "The last answer took too long, so the service waits 30 seconds.")]
     [DataRow("SomethingNew", null, "Not available.")]
     public async Task EveryWordOfTheServiceHasItsSentence(string? word, double? age, string detail)
     {

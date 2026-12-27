@@ -17,9 +17,11 @@ internal static class CurrentReadings
     private const string NotReadYet = "NotReadYet";
     private const string ReadFailed = "ReadFailed";
     private const string OddValue = "OddValue";
+    private const string TooSlow = "TooSlow";
 
     private const string LastTryFailed = "The last try failed.";
     private const string LastValueLeftOut = "The last value made no sense and was left out.";
+    private const string LastTooSlow = "The last answer took too long, so the service waits 30 seconds.";
 
     public static IReadOnlyList<DiagnosticItem> Sensors(RuntimeConnection connection)
     {
@@ -254,9 +256,10 @@ internal static class CurrentReadings
                 $"In RPM, measured in the laptop (Razer 0x0D88). Read {age.TotalSeconds:0} s ago.");
             return whyNot switch
             {
-                null => read,
+                ReadFailed => $"{read} {LastTryFailed}",
                 OddValue => $"{read} {LastValueLeftOut}",
-                _ => $"{read} {LastTryFailed}"
+                TooSlow => $"{read} {LastTooSlow}",
+                _ => read
             };
         }
 
@@ -269,6 +272,7 @@ internal static class CurrentReadings
                 NotReadYet => "Not read yet.",
                 ReadFailed => LastTryFailed,
                 OddValue => LastValueLeftOut,
+                TooSlow => LastTooSlow,
                 _ => "Not available."
             };
     }
