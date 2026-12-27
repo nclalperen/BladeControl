@@ -568,7 +568,7 @@ public sealed partial class HonestStatesTests
         if (state == "custom")
         {
             bench.Panel.SelectFixedCommand.Execute(null);
-            Assert.AreEqual("Asked for, not a measured speed.", bench.Panel.ApplyNote);
+            Assert.AreEqual(FansNeedTime, bench.Panel.ApplyNote);
             Assert.IsNull(bench.Panel.ModeBlockedReason);
         }
     }

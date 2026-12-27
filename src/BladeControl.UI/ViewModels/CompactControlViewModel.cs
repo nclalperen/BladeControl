@@ -461,7 +461,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     /// </remarks>
     public string? ApplyNote =>
         IsFixedOpen ? Fans.ProfileBlockedReason ??
-            (WhyNotFixed is null ? "Asked for, not a measured speed." : null)
+            (WhyNotFixed is null ? FanWords.NeedTime : null)
         : !IsDynamicOpen
             ? IsLevelsOpen || ModeLockedHelp is null ? Performance.ApplyBlockedReason : null
         : WhyNotDynamic is null ? DynamicBlockedReason : null;
@@ -480,6 +480,34 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     public MissingForDynamic? WhyNotFixed => IsFixedOpen ? Connection.WhyNotFixed : null;
 
     public bool HasWhyNotFixed => WhyNotFixed is not null;
+
+    /// <summary>
+    /// Fixed is open and Custom is in use, not only chosen. The place under the slider stays as long, so
+    /// that nothing moves when <see cref="CustomNote"/> comes and goes with the slider.
+    /// </summary>
+    public bool HasPlaceForCustomNote => IsFixedOpen && IsCustomInUse;
+
+    /// <summary>
+    /// That the laptop can keep the fans faster than the slider says. With two speeds the lower one
+    /// counts, and before "Apply Fixed" as well.
+    /// </summary>
+    public string? CustomNote =>
+        HasPlaceForCustomNote && Math.Min(Fans.Fan1Target, Fans.Fan2Target) < FanWords.CustomFloorRpm
+            ? FanWords.InCustom
+            : null;
+
+    public bool HasCustomNote => CustomNote is not null;
+
+    /// <summary>
+    /// Every change makes the app forget its last look. While the laptop is only being changed or read,
+    /// that look still counts here, or the sentence would vanish and come back with each "Apply Fixed".
+    /// </summary>
+    private bool IsCustomInUse =>
+        (InUse.Performance(Connection) ??
+            (Connection.IsCommandInFlight || InUse.IsBeingRead(Connection, _shell.IsChanging)
+                ? Connection.Performance
+                : null))
+        is { Mode: { Zone1PerformanceMode: "Custom", Zone2PerformanceMode: "Custom" } };
 
     public bool HasApplyRow =>
         OpenPart != PanelPart.None || (ApplyNote is not null && !IsApplyNoteSaidAbove);
@@ -760,6 +788,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             nameof(ApplyNote), nameof(HasApplyRow),
             nameof(WhyNotDynamic), nameof(HasWhyNotDynamic), nameof(HasWhatToDoForDynamic),
             nameof(WhyNotFixed), nameof(HasWhyNotFixed),
+            nameof(HasPlaceForCustomNote), nameof(CustomNote), nameof(HasCustomNote),
             nameof(ModeBlockedReason), nameof(HasModeBlockedReason), nameof(ModeLockedHelp),
             nameof(OperationBrief), nameof(HasOperationReason),
             nameof(ShowsWhy), nameof(HasWholeMessage), nameof(LinkFans), nameof(RefreshNote),

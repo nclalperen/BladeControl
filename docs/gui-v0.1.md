@@ -356,7 +356,9 @@ The panel separates three cooling concepts:
 - **Fixed** sends explicit Fan 1 and Fan 2 targets from 2000 through 5000 RPM in 100-RPM
   increments. **Link fans**, in the full window only, keeps both on one speed or sets them apart;
   both values remain explicit in the typed request. The sliders start from the speeds in force, if
-  any.
+  any. While Custom is in use and the slider, or the lower one of two, is below 3,800 RPM, a sentence
+  under it says "In Custom the laptop can keep the fans faster than you set here." It follows the slider,
+  also before Apply Fixed.
 - **Dynamic** starts and stops Runtime Core's closed-loop controller.
 
 ### Curve
@@ -522,7 +524,8 @@ both. While a watched Fixed is on, the sentence about the white marks stands the
 lower then, and stays while both fans have one speed, also when heat has raised them. With 5,000 RPM on both
 fans it is lower still, because the sentence at the top is longer then. It goes with two speeds, because the
 second slider takes the room, and while a sentence under the modes says why they are locked, as on a laptop
-too warm for a change.
+too warm for a change. While Custom is in use and Fixed is open there is no graph in the small panel and none in
+the smallest full window: the line with the levels and the sentence under the slider take the room.
 
 Only one part is open at a time: the Custom levels, the Fixed speed, or Dynamic. The one asked for
 last opens, and the other becomes one line with a button that opens it. The newest result, the
@@ -538,6 +541,10 @@ state Runtime Core actually reports.
 Cooling offers Firmware, Fixed, and Dynamic. Fixed has one slider for both fans, over
 2000–5000 RPM in 100-RPM increments, or one for each fan while they have different speeds or are not linked;
 dragging it performs no hardware write and the explicit Apply sends exactly one typed request.
+Beside Apply Fixed stands, in every mode, "The fans need time: from 2,000 to 5,000 RPM can take more than a
+minute.", unless there is a reason why Fixed cannot be applied. In Custom the sentence under the slider says
+that [the laptop can keep the fans faster](#cooling) than a speed below 3,800 RPM; its place stays when the
+speed is higher, so nothing moves.
 Dynamic exposes readiness-gated Start; Stop is in the first line. The GUI runs no thermal algorithm of its own.
 
 Settings, Diagnostics and Full window at the bottom open the full window there; in the full window the
