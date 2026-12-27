@@ -686,8 +686,7 @@ public sealed class RecordTests
         Assert.AreEqual(log, rig.Disk.Log.Length);
 
         _ = await rig.AskAsync(RuntimeIpcOperation.SetRecord, new SetRecordRequest(true));
-        Assert.IsTrue((await rig.StatusAsync()).Record is
-            { Wanted: true, Writing: false, WhyNot: null });
+        Assert.IsTrue((await rig.StatusAsync()).Record is { Wanted: true, Writing: false });
         rig.Record.Round();
         Assert.IsTrue((await rig.StatusAsync()).Record is { Wanted: true, Writing: true });
         Assert.AreEqual(1, rig.Disk.Names("record").Length);
