@@ -1,0 +1,43 @@
+namespace BladeControl.Stress.Gpu;
+
+/// <summary>Decides how large the next piece of work for the card is.</summary>
+/// <remarks>
+/// A long piece makes the desktop stutter and delays the stop. How long one takes is only known
+/// afterwards, so it begins small and follows the measured times.
+/// </remarks>
+internal sealed class PieceSizer(int mostGroups)
+{
+    internal const int FirstGroups = 64;
+
+    internal static readonly TimeSpan Aim = TimeSpan.FromMilliseconds(10);
+    internal static readonly TimeSpan TooLong = TimeSpan.FromMilliseconds(20);
+    internal static readonly TimeSpan FarTooLong = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>The next piece, in groups of 64 threads.</summary>
+    internal int Groups { get; private set; } = Math.Min(FirstGroups, mostGroups);
+
+    /// <summary>Begins small again. A card that had a rest runs slower at first.</summary>
+    internal void StartSmall() => Groups = Math.Min(FirstGroups, mostGroups);
+
+    /// <summary>Takes in how long a piece took.</summary>
+    /// <exception cref="GraphicsLoadException">Even the smallest piece takes far too long.</exception>
+    internal void Finished(int groups, TimeSpan took)
+    {
+        if (took > FarTooLong && groups == 1)
+        {
+            throw new GraphicsLoadException(
+                "The graphics card is too busy or too slow for the test. The test has ended.");
+        }
+
+        if (took > TooLong)
+        {
+            // Two pieces can wait, so this one may be older than the last decision: never larger.
+            int smaller = took > FarTooLong ? Math.Min(FirstGroups, groups / 2) : groups / 2;
+            Groups = Math.Max(1, Math.Min(Groups, smaller));
+            return;
+        }
+
+        double fitting = took > TimeSpan.Zero ? groups * (Aim / took) : double.MaxValue;
+        Groups = (int)Math.Clamp(fitting, 1, Math.Min(mostGroups, groups * 2L));
+    }
+}

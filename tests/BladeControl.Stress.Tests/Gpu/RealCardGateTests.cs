@@ -1,0 +1,101 @@
+using System.Runtime.InteropServices;
+using BladeControl.Stress.Gpu;
+
+namespace BladeControl.Stress.Tests.Gpu;
+
+/// <summary>No test reaches a real card, and what Windows itself answers without opening one.</summary>
+[TestClass]
+public sealed class RealCardGateTests
+{
+    public TestContext TestContext { get; set; } = null!;
+
+    [TestMethod]
+    public void OnlyTheCommandLineMayOpenARealCard()
+    {
+        Assert.IsTrue(RealCardGate.IsOpenFor("BladeControl.Cli"));
+        Assert.IsFalse(RealCardGate.IsOpenFor("BladeControl.Service"));
+        Assert.IsFalse(RealCardGate.IsOpenFor("BladeControl.UI"));
+        Assert.IsFalse(RealCardGate.IsOpenFor("testhost"));
+        Assert.IsFalse(RealCardGate.IsOpenFor(null));
+        Assert.IsFalse(RealCardGate.IsOpen);
+    }
+
+    [TestMethod]
+    public void TheLoadOfTheProductRefusesInATest()
+    {
+        using var load = new GraphicsStressLoad(Cards.Watched);
+        Assert.AreEqual(RealCardGate.Refusal, load.WhyNotPossible());
+
+        load.Start(TimeSpan.FromMinutes(1));
+
+        Assert.IsTrue(load.WaitUntilGone(TimeSpan.FromSeconds(60)));
+        Assert.AreEqual(RealCardGate.Refusal, load.Report.Fault);
+    }
+
+    [TestMethod]
+    public void TheLastDoorIsShutAsWell()
+    {
+        // The pointer leads nowhere: whoever used it would crash.
+        GraphicsLoadException exception = Assert.ThrowsException<GraphicsLoadException>(() =>
+            Direct3DDevice.OpenRealCard(GraphicsLibraries.OfWindows, 1));
+        Assert.AreEqual(RealCardGate.Refusal, exception.Message);
+
+        _ = Assert.ThrowsException<ArgumentOutOfRangeException>(() =>
+            Direct3DDevice.OpenRealCard(GraphicsLibraries.OfWindows, 0));
+    }
+
+    [TestMethod]
+    public void WindowsListsItsSoftwareCardAsOne()
+    {
+        IReadOnlyList<GraphicsAdapter> adapters = new WindowsGraphicsCards().List();
+        foreach (GraphicsAdapter adapter in adapters)
+        {
+            TestContext.WriteLine(adapter.ToString());
+        }
+
+        Assert.IsTrue(adapters.All(adapter => adapter.Name.Length > 0));
+        Assert.IsTrue(adapters.Any(adapter => adapter.IsSoftware && adapter.VendorId == 0x1414));
+    }
+
+    [TestMethod]
+    public void TheStructuresHaveTheSizesOfWindows()
+    {
+        Assert.AreEqual(312, Marshal.SizeOf<DxgiAdapterDescription>());
+        Assert.AreEqual(32, Marshal.SizeOf<DxgiVideoMemory>());
+        Assert.AreEqual(24, Marshal.SizeOf<Direct3DBufferDescription>());
+        Assert.AreEqual(16, Marshal.SizeOf<Direct3DMapped>());
+        Assert.AreEqual(32, Marshal.SizeOf<HeatSettings>());
+    }
+
+    [TestMethod]
+    public void WindowsRescueForAHungCardIsNotSwitchedOff() =>
+        Assert.AreEqual(0u, Direct3DConstants.DeviceFlags & 0x100);
+
+    [TestMethod]
+    public void AMissingFileOfWindowsIsNamed()
+    {
+        Assert.IsNull(GraphicsLibraries.OfWindows.WhyMissing());
+
+        string empty = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        var libraries = new GraphicsLibraries(empty);
+        Assert.AreEqual(
+            "The graphics card cannot be loaded, because the Windows file dxgi.dll is missing or "
+            + "damaged.",
+            libraries.WhyMissing());
+        GraphicsLoadException exception = Assert.ThrowsException<GraphicsLoadException>(() =>
+            libraries.Function(GraphicsLibraries.Compiler, "D3DCompile"));
+        StringAssert.Contains(exception.Message, "d3dcompiler_47.dll");
+    }
+
+    [DataTestMethod]
+    [DataRow(GraphicsCardLoss.Removed, "taken away")]
+    [DataRow(GraphicsCardLoss.Hung, "had to reset")]
+    [DataRow(GraphicsCardLoss.Reset, "had to reset")]
+    [DataRow(GraphicsCardLoss.DriverError, "driver reported a fault")]
+    [DataRow(unchecked((int)0x887A0001), "0x887A0001")]
+    public void ALostCardIsPutIntoWords(int code, string expected) =>
+        StringAssert.Contains(GraphicsCardLoss.Describe(code), expected);
+
+    [TestMethod]
+    public void ACardThatIsThereIsNotLost() => Assert.IsNull(GraphicsCardLoss.Describe(0));
+}
