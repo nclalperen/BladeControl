@@ -750,6 +750,50 @@ public sealed class DesignSystemTests
     });
 
     /// <summary>
+    /// With less room the parts are too high for a moment. The scroll bar of that moment goes again, also
+    /// when a sentence beside it takes a line more.
+    /// </summary>
+    [TestMethod]
+    public void NoScrollBarStaysWhereEverythingFitsWithoutIt() => OnStaThread(() =>
+    {
+        var stack = new RoomStack { Room = 120 };
+        var graph = new Border { MinHeight = 40 };
+        RoomStack.SetUpTo(graph, 0);
+        _ = stack.Children.Add(new Border { MinHeight = 60 });
+        _ = stack.Children.Add(new Sentence());
+        _ = stack.Children.Add(graph);
+        var viewer = new ScrollViewer
+        {
+            Content = stack,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        LayOut(120);
+        Assert.AreEqual(Visibility.Collapsed, viewer.ComputedVerticalScrollBarVisibility);
+        Assert.AreEqual(120, stack.DesiredSize.Height);
+
+        LayOut(80);
+        Assert.AreEqual(Visibility.Visible, viewer.ComputedVerticalScrollBarVisibility);
+        stack.Room = 80;
+        viewer.UpdateLayout();
+        Assert.AreEqual(Visibility.Collapsed, viewer.ComputedVerticalScrollBarVisibility);
+        Assert.AreEqual(80, stack.DesiredSize.Height);
+
+        void LayOut(double height)
+        {
+            viewer.Measure(new Size(300, height));
+            viewer.Arrange(new Rect(0, 0, 300, height));
+            viewer.UpdateLayout();
+        }
+    });
+
+    /// <summary>One line at the whole width of 300, and two beside a scroll bar.</summary>
+    private sealed class Sentence : FrameworkElement
+    {
+        protected override Size MeasureOverride(Size availableSize) =>
+            new(0, availableSize.Width < 295 ? 40 : 20);
+    }
+
+    /// <summary>
     /// The caption style wraps, because captions carry the qualifying prose.
     /// </summary>
     /// <remarks>

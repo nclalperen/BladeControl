@@ -12,7 +12,9 @@ namespace BladeControl.UI.Controls;
 /// At step 0 everything is there. A part with <see cref="UpToProperty"/> goes after that step, and
 /// one with <see cref="FromProperty"/> comes at that step, to stand in for one that went. The first
 /// step at which everything fits is taken. It depends on the sizes alone, never on what was shown
-/// before, so it cannot flicker between two.
+/// before, so it cannot flicker between two. That is also why new room has the
+/// <see cref="ScrollViewer"/> around it measure again: until then the parts can have been too high for a
+/// moment, and beside the scroll bar of that moment a sentence may take a line more and keep the bar there.
 /// </remarks>
 public sealed class RoomStack : Panel
 {
@@ -25,7 +27,10 @@ public sealed class RoomStack : Panel
         nameof(Room),
         typeof(double),
         typeof(RoomStack),
-        new FrameworkPropertyMetadata(0d, FrameworkPropertyMetadataOptions.AffectsMeasure));
+        new FrameworkPropertyMetadata(
+            0d,
+            FrameworkPropertyMetadataOptions.AffectsMeasure,
+            (stack, _) => (((RoomStack)stack).Parent as ScrollViewer)?.InvalidateMeasure()));
 
     public static readonly DependencyProperty UpToProperty = DependencyProperty.RegisterAttached(
         "UpTo",
