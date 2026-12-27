@@ -241,7 +241,6 @@ public abstract class OutsideChangeCases
     /// <summary>Calls 1 and 2 read the modes, 3 to 6 write and read the speeds, 7 and 8 the modes.</summary>
     [DataTestMethod]
     [DataRow(1, "one half")]
-    [DataRow(2, "both")]
     [DataRow(3, "both")]
     [DataRow(7, "one half")]
     [DataRow(8, "both")]
@@ -274,6 +273,27 @@ public abstract class OutsideChangeCases
         await rig.RunFor(0.5);
 
         await rig.AssertEndedWithoutLock("Fan target operation");
+    }
+
+    /// <summary>
+    /// The change falls between the two halves of the read before the write. Asked once more, the
+    /// laptop shows it in both, so the write goes on and the next check takes the change in.
+    /// </summary>
+    [TestMethod]
+    public async Task AChangeBetweenTheHalvesOfTheReadBeforeAFanWriteEndsNothing()
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2, Balanced);
+        int writes = rig.Transport.WriteCount;
+        rig.Cpu = Kind.CpuForAFanWrite;
+        rig.AtCall(2, () => rig.ChangeOutside(Silent));
+
+        await rig.RunFor(0.5);
+
+        Assert.AreEqual(writes + 2, rig.Transport.WriteCount, "Each order was sent once.");
+        rig.Cpu = 50;
+        await rig.RunUntilLooks(2);
+        Assert.IsTrue(rig.IsIn(Silent));
+        rig.AssertNothingSaved();
     }
 
     /// <summary>

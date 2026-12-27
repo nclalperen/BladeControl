@@ -2292,10 +2292,14 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <see cref="WatchdogObservationFreshness"/>. The observation carries the timestamp of its
     /// own second 0x0D82 response, so its age is measured, not assumed. Anything that does not
     /// qualify falls through to a normal read.</para>
+    /// <para>The laptop sometimes gives an empty answer. It passes every check and reads as
+    /// Balanced and Auto. So an answer that would end the session is asked for once more, and only
+    /// the second one counts. A read that fails is not repeated.</para>
     /// </remarks>
     private bool RunWatchdog(RazerOwnershipObservation? freshObservation)
     {
         RuntimeRazerModeState mode;
+        RuntimeRazerModeState? doubted = null;
         try
         {
             if (freshObservation is { } observed &&
@@ -2307,6 +2311,11 @@ public sealed class BladeRuntime : IAsyncDisposable
             else
             {
                 mode = _hardware.ReadModeState();
+                if (!mode.IsOwnedManual)
+                {
+                    doubted = mode;
+                    mode = _hardware.ReadModeState();
+                }
             }
 
             _lastWatchdog = mode;
@@ -2314,7 +2323,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             AddEvent((sequence, timestamp) => new RazerWatchdogCheckEvent(
                 sequence,
                 timestamp,
-                mode.ToString(),
+                doubted is null ? mode.ToString() : $"{mode} (asked again after: {doubted})",
                 mode));
         }
         catch (Exception exception)

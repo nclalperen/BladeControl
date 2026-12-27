@@ -146,7 +146,7 @@ public sealed class FanControlTests
         Assert.IsFalse(result.AutoRecoveryAttempted);
         Assert.IsTrue(result.OwnershipAfterWrite!.IsKnownAuto);
         Assert.AreEqual(0, transport.WriteCount);
-        Assert.AreEqual(2, transport.Requests.Count);
+        Assert.AreEqual(4, transport.Requests.Count, "Asked once more, and then believed.");
     }
 
     /// <summary>One fan in Auto is not that: nobody can say who has the fans.</summary>
@@ -181,8 +181,10 @@ public sealed class FanControlTests
     {
         using var transport = CreateManualTransport(3000, 3000);
 
-        // The precondition no longer reads fan state, so the verification is the first and
-        // only fan read: one queued value each.
+        // The precondition no longer reads fan state, so the verification is the first fan read.
+        // It asks once more before it gives up: two queued values each.
+        transport.Fan1ReadSequence.Enqueue(3300);
+        transport.Fan2ReadSequence.Enqueue(3400);
         transport.Fan1ReadSequence.Enqueue(3300);
         transport.Fan2ReadSequence.Enqueue(3400);
         var client = new RazerClient(transport);

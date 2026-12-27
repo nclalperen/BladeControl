@@ -149,6 +149,9 @@ public sealed partial class RazerClient
     /// <para>Verification reads fan state before ownership deliberately: it puts the 0x0D82
     /// pair last, so the ownership observation this returns is the freshest thing in the
     /// operation.</para>
+    /// <para>A pair of reads that would stop or fail the operation is asked for once more, and only
+    /// the second answer counts: the laptop sometimes gives an empty one, which reads as Balanced
+    /// and Auto or as 0 RPM. A read that fails is not repeated, and a write never is.</para>
     /// </remarks>
     internal ThermalFanTargetResult ApplyThermalFanTarget(FanRpm target)
     {
@@ -189,6 +192,12 @@ public sealed partial class RazerClient
         // --- Precondition: ownership only ---------------------------------------------------
         RazerOwnershipObservation before = ReadOwnershipObservation();
         exchanges.AddRange(before.Exchanges);
+        if (!before.IsOwnedManual)
+        {
+            before = ReadOwnershipObservation();
+            exchanges.AddRange(before.Exchanges);
+        }
+
         if (before.IsKnownAuto)
         {
             // Not a failed write: something else has the fans, and they must be left to it.
@@ -245,8 +254,21 @@ public sealed partial class RazerClient
         {
             fanState = ReadFanStateObservation();
             exchanges.AddRange(fanState.Exchanges);
+            if (fanState.Zone1FirmwareReportedRpm != fan1.Value ||
+                fanState.Zone2FirmwareReportedRpm != fan2.Value)
+            {
+                fanState = ReadFanStateObservation();
+                exchanges.AddRange(fanState.Exchanges);
+            }
+
             after = ReadOwnershipObservation();
             exchanges.AddRange(after.Exchanges);
+            if (!after.IsOwnedManual ||
+                after.Zone1PerformanceMode != before.Zone1PerformanceMode)
+            {
+                after = ReadOwnershipObservation();
+                exchanges.AddRange(after.Exchanges);
+            }
         }
         catch (Exception exception) when (IsOperationalFailure(exception))
         {
