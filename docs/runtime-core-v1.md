@@ -130,14 +130,18 @@ No install, start, stop, or delete API exists in the BladeControl binaries.
 
 The installed service can write down what it does, so that it can still be read after an emergency, a
 crash or a restart of Windows. In a release the record is off until it is switched on. In a test build,
-whose version has a suffix such as `0.2.1-test`, it is on until it is switched off. The choice survives
+whose version has a suffix such as `0.2.1-test`, it is on until it is switched off. The pipe request
+`SetRecord` switches it. The choice is the value `Record` in `HKLM\SOFTWARE\BladeControl`, and survives
 restarts, updates and an uninstall. A console host never writes a record.
 
-**Written:** the temperatures, power, load and clocks that the service reads anyway, the commands to the
-laptop and its answers, what the service decided and why, changes of its state, every order with its
-result, and whether it came from the app, the command line or another program. Also the start and end of
-the service, and when Windows told it about sleep and the screen. So the record shows when the laptop
-was in use. While neither Dynamic nor Fixed is on and the app is closed, there is hardly more than that.
+**Written:** the temperatures, power and load of both chips and the clock of the processor, which the
+service reads anyway, the commands to the laptop and its answers, what the service decided and why,
+changes of its state, each order with its result (of very many in one second only the number), and
+whether it came from the app, the command line or another program. Also how often each of these three
+asked the service, the start and end of the service, and when Windows told it about sleep and the
+screen. The files also name the versions of BladeControl and Windows, when Windows and the service
+started, the time zone and the graphics card. So the record shows when the laptop was in use. While
+neither Dynamic nor Fixed is on and the app is closed, there is hardly more than that.
 
 **Not written:** the real speed of the fans, because nothing reads it, and which programs were running.
 The service leaves out the names of the computer and of the asking program, folder paths, the numbers by
@@ -150,8 +154,8 @@ the PC can read it.** If somebody else made a folder of that name first, nothing
 
 | File | What it holds | How much is kept |
 |---|---|---|
-| `record <date> <time>.txt` | everything, one line for each thing | 30 MB and 40 files, up to 5 MB each |
-| `event <date> <time> <word>.txt` | one trouble: up to 30 minutes before it and 5 after | 5 `emergency`, 3 `ended` and 2 `fault`, up to 2 MB each |
+| `record <date> <time>.txt` | what is listed above, one line for each thing | 30 MB and 40 files, up to 5 MB each |
+| `event <date> <time> <word>.txt` | trouble: up to 30 minutes before it and 5 after. More trouble in these 5 minutes is in the same file, but an emergency after other trouble gets its own | 5 `emergency`, 3 `ended` and 2 `fault`, up to 2 MB each |
 
 Together that is never more than 50 MB. The oldest files go first. With less than 500 MB free on the
 disk nothing is written.

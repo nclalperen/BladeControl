@@ -196,6 +196,8 @@ msiexec /x BladeControl-<version>-win-x64.msi /l*v uninstall.log
 - [ ] **`%LocalAppData%\BladeControl\` preserved** — this is intended, documented behaviour.
 - [ ] **`C:\ProgramData\BladeControl\` preserved** if the service wrote a record, and not there if it
       never did. This is intended too.
+- [ ] `HKLM\SOFTWARE\BladeControl`, value `Record`, is still there if the record was ever switched on or
+      off. This is intended.
 - [ ] **PawnIO still installed and running** if it was before. BladeControl must never remove it.
 - [ ] NVIDIA driver untouched.
 - [ ] `uninstall.log` has no `return value 3`.
@@ -214,8 +216,8 @@ Sign-in registration is per-user, and a per-machine MSI can only reach the insta
 `HKCU`. If a **second** user ran BladeControl, their Run entry survives uninstall and points at
 a missing executable. Windows ignores it; the user can remove it from Task Manager.
 
-- [ ] Confirm this is the only leftover besides the settings and the record of section 9, and that it is
-      harmless.
+- [ ] Confirm this is the only leftover besides the settings, the record and its switch of section 9,
+      and that it is harmless.
 
 ## How a release is made
 
