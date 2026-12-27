@@ -1352,6 +1352,41 @@ public sealed class RecordTests
         StringAssert.EndsWith(lines[^2], "y | #3");
     }
 
+    /// <summary>Its bytes would read as a mode or a speed that nobody reported for this question.</summary>
+    [TestMethod]
+    public async Task AnAnswerToAnotherRequestGivesNoValues()
+    {
+        await using var rig = new RecordRig();
+        Take(0x82, [0, 1, 0, 0], [0, 1, 4, 1], answerTo: 1);
+        Take(0x82, [0, 1, 0, 0], [0, 1, 4, 1], answerTo: 2);
+        Take(0x81, [0, 1, 0], [0, 1, 50], answerTo: 2);
+        Take(0x87, [0, 1, 0], [0, 1, 3], answerTo: 2);
+        rig.Record.Round();
+
+        string[] lines = rig.Disk.All().Split("\r\n");
+        StringAssert.EndsWith(
+            lines[^5],
+            "razer   0D82 ask zone 1: Custom + Manual | sent 00 01 00 00 | got 00 01 04 01 | #1");
+        StringAssert.EndsWith(
+            lines[^4],
+            "razer   0D82 ask zone 1 | sent 00 01 00 00 | " +
+            "answer to another request, got 00 01 04 01 | #2");
+        StringAssert.EndsWith(
+            lines[^3],
+            "razer   0D81 ask fan 1 | sent 00 01 00 | answer to another request, got 00 01 32 | #3");
+        StringAssert.EndsWith(
+            lines[^2],
+            "razer   0D87 ask CPU level | sent 00 01 00 | " +
+            "answer to another request, got 00 01 03 | #4");
+
+        void Take(byte command, byte[] sent, byte[] got, byte answerTo) =>
+            rig.Record.Take(new ProtocolExchangeEvent(
+                rig.NextNumber,
+                rig.Clock.UtcNow,
+                "exchange",
+                RecordRig.Trace(command, sent, got, answerTo)));
+    }
+
     [TestMethod]
     public void ASenderIsKnownByItsWholePath()
     {

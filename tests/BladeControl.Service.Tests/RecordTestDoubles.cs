@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using BladeControl.Razer;
+using BladeControl.Razer.Protocol;
 using BladeControl.Runtime;
 using BladeControl.Runtime.Tests;
 using BladeControl.Telemetry;
@@ -473,24 +474,30 @@ internal sealed class RecordRig : IAsyncDisposable
             TelemetryMetric<double>.Available(value, at, source);
     }
 
-    internal static RazerExchangeTrace Trace(byte command, byte[] sent, byte[]? got)
+    /// <param name="answerTo">The number of the request that the answer names. This one has 1.</param>
+    internal static RazerExchangeTrace Trace(
+        byte command,
+        byte[] sent,
+        byte[]? got,
+        byte answerTo = 1)
     {
         return new RazerExchangeTrace(
             1,
             0x0D,
             command,
-            Report(0, sent),
-            got is null ? [] : Report(2, got));
+            Report(0, 1, sent),
+            got is null ? [] : Report(2, answerTo, got));
 
-        byte[] Report(byte status, byte[] arguments)
+        byte[] Report(byte status, byte number, byte[] arguments)
         {
             var report = new byte[91];
             report[1] = status;
-            report[2] = 1;
+            report[2] = number;
             report[6] = (byte)arguments.Length;
             report[7] = 0x0D;
             report[8] = command;
             arguments.CopyTo(report, 9);
+            report[89] = RazerPacketCodec.CalculateChecksum(report.AsSpan(1));
             return report;
         }
     }

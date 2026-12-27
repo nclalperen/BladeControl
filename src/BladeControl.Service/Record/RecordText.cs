@@ -246,6 +246,13 @@ internal class RecordText
         const byte success = 2;
         byte status = exchange.HasResponse ? exchange.ResponseReport.Span[1] : success;
         string answer = exchange.HasResponse ? $"got {Hex(got)}" : "no answer";
+        if (exchange.AnswersAnotherRequest)
+        {
+            // Its bytes are no values for what was asked here.
+            answer = $"answer to another request, {answer}";
+            got = [];
+        }
+
         return Invariant($"{exchange.CombinedCommand:X4} {Words(exchange.CommandId, sent, got)}") +
             $" | sent {Hex(sent)} | {answer}" +
             (status == success ? string.Empty : Invariant($", status {status:X2}"));
