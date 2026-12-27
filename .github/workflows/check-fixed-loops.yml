@@ -1,0 +1,86 @@
+name: Check fixed loops
+
+# Counts how often the tests of the loop of a watched Fixed fail, before and after the repair of
+# their clock. For this branch only, which is never merged.
+on:
+  push:
+    branches: ['platform/check-fixed-loops']
+
+permissions:
+  contents: read
+
+jobs:
+  count:
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Old clock
+            commit: d26ee124638f8e701aaa9650ed1d3d81afc8dfc0
+          - name: Old clock with the new test
+            commit: 6dc3366079476bf9ec513133e1a9f29e6dc7c53e
+          - name: Repaired clock
+            commit: 246f99fcd8dc49bb774f165de95d7304c0f3a2ab
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.commit }}
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build
+        run: dotnet build tests/BladeControl.Runtime.Tests -c Release
+
+      - name: Run many times
+        shell: pwsh
+        run: |
+          $most = 150
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          $load = 1..[Environment]::ProcessorCount | ForEach-Object {
+              Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', 'while ($true) { }'
+          }
+          $failed = @{}
+          $messages = @{}
+          $runs = 0
+          $redRuns = 0
+          $tests = 0
+          while ($runs -lt $most -and $watch.Elapsed.TotalMinutes -lt 17) {
+              $runs++
+              $file = "$PWD/results/$runs.trx"
+              dotnet test tests/BladeControl.Runtime.Tests -c Release --no-build --filter 'FullyQualifiedName~FixedLoopTests' --logger "trx;LogFileName=$file" > output.txt
+              if (-not (Test-Path $file)) {
+                  Get-Content output.txt
+                  throw "Run $runs gave no results."
+              }
+              [xml]$trx = Get-Content $file -Raw
+              # A test with several rows also has a line of its own around them. Only the rows count.
+              $results = $trx.SelectNodes("//*[local-name()='UnitTestResult'][not(*[local-name()='InnerResults'])]")
+              $tests += $results.Count
+              $red = @($results | Where-Object outcome -ne 'Passed')
+              if ($red) { $redRuns++ }
+              foreach ($result in $red) {
+                  $failed[$result.testName] = 1 + $failed[$result.testName]
+                  $message = "$($result.testName): $($result.Output.ErrorInfo.Message)".Trim()
+                  $messages[$message] = 1 + $messages[$message]
+              }
+          }
+          $load | Stop-Process -Force
+          $lines = @(
+              "${{ matrix.name }}, ${{ matrix.commit }}"
+              "Runs: $runs, with a failure: $redRuns. Results in all: $tests. Busy processes beside them: $($load.Count)."
+              foreach ($name in $failed.Keys | Sort-Object) { "Failed $($failed[$name]) times: $name" }
+              foreach ($message in $messages.Keys | Sort-Object) { "Message $($messages[$message]) times: $message" }
+          )
+          $lines | ForEach-Object { Write-Host "COUNT $_" }
+          $lines | ForEach-Object { "- $_" } >> $env:GITHUB_STEP_SUMMARY
+          if ($runs -lt 60) { throw "Only $runs runs." }
+          if ('${{ matrix.name }}' -eq 'Repaired clock' -and $redRuns) { exit 1 }
+          exit 0
