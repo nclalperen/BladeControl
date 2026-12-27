@@ -13,7 +13,7 @@
                         <controls:ChoiceButton Content="120 s" IsChecked="{Binding Is120Seconds}" Style="{StaticResource SegmentToggleStyle}" GroupName="GraphRange" />
                     </StackPanel>
                 </Border>
-                <Button Content="Clear history" Command="{Binding ClearCommand}" Style="{StaticResource GhostButtonStyle}" />
+                <Button Content="Clear charts" Command="{Binding ClearCommand}" Style="{StaticResource GhostButtonStyle}" />
             </StackPanel>
             <StackPanel>
                 <TextBlock Text="{Binding WindowLabel}" Style="{StaticResource SectionTitleTextStyle}" />

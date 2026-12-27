@@ -18,7 +18,7 @@ public sealed class FirstLineTests
         "CPU Package temperature reached 100.0 C, at or above the 100 C immediate limit.";
 
     private const string Laptop =
-        "The laptop controls the fans. Firmware is on. BladeControl only shows the readings.";
+        "The laptop controls the fans. Firmware is on. BladeControl leaves the fans alone.";
 
     private const string Dynamic = "Dynamic controls the fans. Speed follows the temperature.";
 

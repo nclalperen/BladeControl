@@ -66,9 +66,9 @@ public sealed class AnnouncementTests
         ear.Client.RejectReadsWith = null;
 
         ear.Shell.Monitoring.ClearCommand.Execute(null);
-        ear.Expect("History cleared.");
+        ear.Expect("Charts cleared.");
         ear.Shell.Monitoring.ClearCommand.Execute(null);
-        ear.Expect("History cleared.");
+        ear.Expect("Charts cleared.");
 
         // Only this one read fails; the connection itself has not noticed anything.
         ear.Client.IsOnline = false;
