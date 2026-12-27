@@ -73,6 +73,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     private long _lostTo;
     private volatile bool _wanted;
     private volatile bool _tryNow;
+    private volatile bool _writerIsGone;
     private volatile RecordStatus _status;
 
     /// <summary>When the round that is running began, or 0. A disk that hangs shows here.</summary>
@@ -216,8 +217,9 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         _thread.Start();
     }
 
-    /// <summary>Who a process is. Another one is for tests.</summary>
-    internal Func<uint?, PipeSender> SenderOf { get; init; } = NativePipeMethods.SenderOf;
+    /// <summary>Opens the process that asked. Another one is for tests.</summary>
+    internal Func<uint?, IAskingProgram?> OpenProgram { get; init; } =
+        NativePipeMethods.Open;
 
     /// <summary>How many things were put into the queue.</summary>
     internal long Taken => Interlocked.Read(ref _taken);
@@ -328,11 +330,13 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
             new Answer(
                 now,
                 request.Operation,
-                SenderOf(client),
                 duration,
                 response.Succeeded,
                 response.Data is RuntimeEventBatchDto batch ? batch.Status : response.Data,
-                error?.Length > RecordText.LongestLine ? error[..RecordText.LongestLine] : error),
+                error?.Length > RecordText.LongestLine ? error[..RecordText.LongestLine] : error,
+
+                // Only opened here. Which program it is, the writer asks: Windows may take its time.
+                OpenProgram(client)),
             isOrder ? PlacesForTrouble : PlacesForOrdersAndTrouble,
             now);
     }
@@ -367,6 +371,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         if (_thread is null)
         {
             LastRound();
+            TheWriterIsGone();
         }
         else
         {
@@ -391,11 +396,36 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
             _ = Interlocked.Exchange(ref _lostTo, at.UtcTicks);
             _ = Interlocked.Increment(ref _notReportedLost);
             _ = Interlocked.Increment(ref _lost);
+            Close(item);
             return;
         }
 
         _queue.Enqueue(item);
         _ = Interlocked.Increment(ref _taken);
+        if (_writerIsGone)
+        {
+            DropTheQueue();
+        }
+    }
+
+    /// <summary>The program that asked is held open as long as its answer waits here.</summary>
+    private static void Close(object item) => (item as Answer)?.Program?.Dispose();
+
+    private void DropTheQueue()
+    {
+        while (_queue.TryDequeue(out object? item))
+        {
+            _ = Interlocked.Decrement(ref _inQueue);
+            Close(item);
+        }
+    }
+
+    /// <summary>What comes from now on is dropped by whoever brings it.</summary>
+    private void TheWriterIsGone()
+    {
+        _writerIsGone = true;
+        Interlocked.MemoryBarrier();
+        DropTheQueue();
     }
 
     private static bool IsTheSwitch(RuntimeIpcOperation operation) =>
@@ -425,6 +455,8 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         {
             // Rather no record than no service.
         }
+
+        TheWriterIsGone();
     }
 
     /// <summary>Writes down what has come since the last one.</summary>
@@ -543,6 +575,10 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
                     (item is RuntimeEvent it ? Invariant($"event #{it.Sequence}") : "something") +
                         $" could not be written: {exception.GetType().Name}");
             }
+            finally
+            {
+                Close(item);
+            }
         }
 
         SayWhatFoundNoPlace();
@@ -655,10 +691,11 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     {
         // Any answer: the pipe takes one request at a time, and the right one may have been lost.
         _trouble.Answered();
+        PipeSender sender = answer.Program?.Which() ?? PipeSender.AnotherProgram;
         if (!IsOrder(answer.Operation))
         {
-            _asked[(int)answer.Sender]++;
-            WriteWhatWasRead(answer);
+            _asked[(int)sender]++;
+            WriteWhatWasRead(answer, _asked[(int)sender]);
         }
         else
         {
@@ -681,13 +718,13 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
                 // A refusal repeats what was sent, so its words only get in for a valid order.
                 line =
                     Invariant($"{(taken ? "taken" : "not taken")}, after {answer.Duration.TotalMilliseconds:F0} ms, ") +
-                    $"from {Name(answer.Sender)}" +
+                    $"from {Name(sender)}" +
                     (taken || _order.Text is null ? string.Empty : $": {reason}");
             }
 
             if (answer.Data is RecordStatus choice)
             {
-                _off = choice.Wanted ? null : new Off(answer.At, answer.Sender, line);
+                _off = choice.Wanted ? null : new Off(answer.At, sender, line);
             }
 
             if (line is not null && answer.Data is not RecordStatus { Wanted: false })
@@ -712,12 +749,13 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         }
     }
 
-    private void WriteWhatWasRead(Answer answer)
+    /// <param name="count">How often this program has asked since the last line about it.</param>
+    private void WriteWhatWasRead(Answer answer, int count)
     {
         if (answer.Operation == RuntimeIpcOperation.LookAtPerformanceState)
         {
             // Not more lines than orders may have. How many there were is said once a minute.
-            if (_asked[(int)answer.Sender] <= LinesForOrdersPerSecond * 60)
+            if (count <= LinesForOrdersPerSecond * 60)
             {
                 Add(answer.At, "look", answer.Data is PerformanceStateDto look
                     ? Invariant($"{RecordText.Describe(look)}, after {answer.Duration.TotalMilliseconds:F0} ms")
@@ -966,11 +1004,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     /// <summary>Switched off, nothing is kept.</summary>
     private void Forget()
     {
-        while (_queue.TryDequeue(out _))
-        {
-            _ = Interlocked.Decrement(ref _inQueue);
-        }
-
+        DropTheQueue();
         _ = Interlocked.Exchange(ref _notReportedLost, 0);
         _ = Interlocked.Exchange(ref _lostFrom, 0);
         _remembered.Clear();
@@ -1366,11 +1400,11 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     private sealed record Answer(
         DateTimeOffset At,
         RuntimeIpcOperation Operation,
-        PipeSender Sender,
         TimeSpan Duration,
         bool Succeeded,
         object? Data,
-        string? Error);
+        string? Error,
+        IAskingProgram? Program);
 
     /// <summary>Exactly one of the three is set. None means that the service ends.</summary>
     private sealed record HostNote(

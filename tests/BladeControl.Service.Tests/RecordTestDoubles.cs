@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using BladeControl.Razer;
@@ -264,6 +265,23 @@ internal sealed class MadeUpLogger : ILogger
     }
 }
 
+/// <summary>A program that asked, and whether it was closed.</summary>
+internal sealed class MadeUpProgram(PipeSender which, Action? asked) : IAskingProgram
+{
+    private int _timesClosed;
+
+    internal int TimesClosed => Volatile.Read(ref _timesClosed);
+
+    public PipeSender Which()
+    {
+        ObjectDisposedException.ThrowIf(TimesClosed != 0, this);
+        asked?.Invoke();
+        return which;
+    }
+
+    public void Dispose() => _ = Interlocked.Increment(ref _timesClosed);
+}
+
 /// <summary>What an earlier start of the service has left behind.</summary>
 internal sealed class SavedLock(string reason) : IEmergencyLock
 {
@@ -311,7 +329,14 @@ internal sealed class RecordRig : IAsyncDisposable
             logger,
             places)
         {
-            SenderOf = client => client == 1 ? PipeSender.App : PipeSender.CommandLine
+            OpenProgram = client =>
+            {
+                var program = new MadeUpProgram(
+                    client == 1 ? PipeSender.App : PipeSender.CommandLine,
+                    Asked);
+                Programs.Enqueue(program);
+                return program;
+            }
         };
         if (withRecord)
         {
@@ -338,6 +363,12 @@ internal sealed class RecordRig : IAsyncDisposable
     internal RuntimeIpcDispatcher Dispatcher { get; }
 
     internal RuntimeRecord Record { get; }
+
+    /// <summary>Every program that was opened for the record.</summary>
+    internal ConcurrentQueue<MadeUpProgram> Programs { get; } = new();
+
+    /// <summary>Runs when the record asks which program it was.</summary>
+    internal Action? Asked { get; set; }
 
     /// <summary>Set when the host has the runtime, because it closes it itself.</summary>
     internal bool HostEndsTheRuntime { get; init; }

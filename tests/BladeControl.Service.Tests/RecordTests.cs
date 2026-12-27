@@ -6,6 +6,7 @@ using BladeControl.Razer;
 using BladeControl.Runtime;
 using BladeControl.Runtime.Tests;
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 
 namespace BladeControl.Service.Tests;
 
@@ -1328,7 +1329,7 @@ public sealed class RecordTests
     [TestMethod]
     public void ASenderIsKnownByItsWholePath()
     {
-        const string own = @"C:\Program Files\BladeControl\Runtime\";
+        const string own = @"C:\Program Files\BladeControl\Runtime";
         Assert.AreEqual(
             PipeSender.App,
             NativePipeMethods.SenderAt(@"C:\Program Files\BladeControl\BladeControl.UI.exe", own));
@@ -1341,10 +1342,119 @@ public sealed class RecordTests
             PipeSender.AnotherProgram,
             NativePipeMethods.SenderAt(@"C:\Users\x\BladeControl.UI.exe", own));
 
-        // A real process: this one is neither of the two.
+        const string native = @"\Device\HarddiskVolume3\Program Files\BladeControl\";
         Assert.AreEqual(
-            PipeSender.AnotherProgram,
-            NativePipeMethods.SenderOf((uint)Environment.ProcessId));
+            PipeSender.App,
+            NativePipeMethods.SenderAt(native + "BladeControl.UI.exe", native + "Runtime"));
+        Assert.AreEqual(PipeSender.AnotherProgram, NativePipeMethods.SenderAt(null, own));
+
+        // A real process: this one is neither of the two.
+        using IAskingProgram? me = NativePipeMethods.Open((uint)Environment.ProcessId);
+        Assert.AreEqual(PipeSender.AnotherProgram, me!.Which());
+        Assert.IsNull(NativePipeMethods.Open(null));
+    }
+
+    /// <summary>The command line ends as soon as it has its answer, and the writer asks later.</summary>
+    [TestMethod]
+    public void AProgramThatHasEndedStillHasItsPath()
+    {
+        using Process program = Process.Start(new ProcessStartInfo("cmd.exe")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            UseShellExecute = false
+        })!;
+        using SafeProcessHandle opened = program.SafeHandle;
+        string? before = NativePipeMethods.PathOf(opened);
+        program.Kill();
+        Assert.IsTrue(program.WaitForExit(Patience));
+
+        StringAssert.EndsWith(before!, @"\cmd.exe");
+        Assert.AreEqual(before, NativePipeMethods.PathOf(opened));
+    }
+
+    [TestMethod]
+    public async Task ThePipeDoesNotWaitForTheNameOfAProgram()
+    {
+        await using var rig = new RecordRig();
+        using var isAsked = new ManualResetEventSlim();
+        using var mayAnswer = new ManualResetEventSlim();
+        int askedOn = 0;
+        rig.Asked = () =>
+        {
+            askedOn = Environment.CurrentManagedThreadId;
+            isAsked.Set();
+            _ = mayAnswer.Wait(Patience);
+        };
+        rig.Record.Start();
+        try
+        {
+            rig.Tell(RuntimeIpcOperation.StopThermalControl, null, null);
+            Assert.IsTrue(isAsked.Wait(Patience));
+
+            // The writer waits for Windows now, and the pipe goes on.
+            var watch = Stopwatch.StartNew();
+            rig.Tell(RuntimeIpcOperation.StopThermalControl, null, null);
+            Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(5), $"{watch.Elapsed}");
+            Assert.AreNotEqual(Environment.CurrentManagedThreadId, askedOn);
+        }
+        finally
+        {
+            mayAnswer.Set();
+        }
+
+        Assert.IsTrue(SpinWait.SpinUntil(
+            () => rig.Programs.All(program => program.TimesClosed == 1),
+            Patience));
+    }
+
+    [DataTestMethod]
+    [DataRow("written")]
+    [DataRow("no place in the queue")]
+    [DataRow("forgotten after off")]
+    [DataRow("cannot be written")]
+    [DataRow("the writer is gone")]
+    [DataRow("waiting at the end")]
+    public async Task EveryProgramThatWasOpenedIsClosedOnce(string what)
+    {
+        await using var rig = new RecordRig(places: what == "no place in the queue" ? 0 : 192);
+        rig.Record.Round();
+        switch (what)
+        {
+            case "forgotten after off":
+                _ = rig.Record.Set(false);
+                rig.Clock.Advance(TimeSpan.FromSeconds(3));
+                rig.Record.Round();
+                rig.Clock.Advance(TimeSpan.FromSeconds(3));
+                rig.Record.Round();
+                break;
+            case "cannot be written":
+                rig.Asked = () => throw new InvalidOperationException("injected");
+                break;
+            case "the writer is gone":
+                rig.Record.Dispose();
+                break;
+        }
+
+        // Its answer is put into the queue also while the record is off.
+        rig.Tell(RuntimeIpcOperation.SetRecord, new SetRecordRequest(null), null);
+        int waiting = rig.Record.InTheQueue.Count();
+        if (what == "waiting at the end")
+        {
+            rig.Record.Dispose();
+        }
+        else if (waiting > 0)
+        {
+            Assert.AreEqual(0, rig.Programs.Single().TimesClosed);
+            rig.Record.Round();
+        }
+
+        Assert.AreEqual(what is "no place in the queue" or "the writer is gone" ? 0 : 2, waiting);
+        Assert.AreEqual(1, rig.Programs.Single().TimesClosed);
+        Assert.AreEqual(0, rig.Record.InTheQueue.Count());
+        Assert.AreEqual(
+            what == "cannot be written",
+            rig.Disk.All().Contains("something could not be written: InvalidOperationException"));
     }
 
     [TestMethod]

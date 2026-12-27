@@ -9,7 +9,18 @@ internal static class NativePipeMethods
     internal const int ErrorPipeLocal = 229;
 
     private const uint QueryLimitedInformation = 0x1000;
+    private const uint NativeName = 1;
     private const int LongestPath = 1024;
+
+    /// <summary>The folder of this service, or null when Windows does not say.</summary>
+    private static readonly Lazy<string?> OwnFolder = new(() =>
+    {
+        using SafeProcessHandle self = OpenProcess(
+            QueryLimitedInformation,
+            inheritHandle: false,
+            (uint)Environment.ProcessId);
+        return self.IsInvalid ? null : Path.GetDirectoryName(PathOf(self));
+    });
 
     [DllImport(
         "kernel32.dll",
@@ -27,32 +38,52 @@ internal static class NativePipeMethods
     internal static uint? ClientOf(SafePipeHandle pipe) =>
         GetNamedPipeClientProcessId(pipe, out uint process) ? process : null;
 
-    /// <summary>
-    /// Which program a process is, by its full path: the app and the command line only count when
-    /// they lie where this service was installed.
-    /// </summary>
-    internal static PipeSender SenderOf(uint? process)
+    /// <summary>Opens a process and asks nothing about it. Null when that is not possible.</summary>
+    internal static IAskingProgram? Open(uint? process)
     {
         if (process is not { } known)
+        {
+            return null;
+        }
+
+        SafeProcessHandle handle = OpenProcess(
+            QueryLimitedInformation,
+            inheritHandle: false,
+            known);
+        if (handle.IsInvalid)
+        {
+            handle.Dispose();
+            return null;
+        }
+
+        return new AskingProgram(handle);
+    }
+
+    /// <summary>
+    /// The full path of a process in Windows' own form, "\Device\...". Unlike the one with a drive
+    /// letter it is still known after the process has ended, as the command line soon has.
+    /// </summary>
+    internal static string? PathOf(SafeProcessHandle process)
+    {
+        var path = new StringBuilder(LongestPath);
+        uint length = LongestPath;
+        return QueryFullProcessImageNameW(process, NativeName, path, ref length)
+            ? path.ToString()
+            : null;
+    }
+
+    /// <summary>
+    /// Which program lies there: the app and the command line only count when they lie where this
+    /// service was installed.
+    /// </summary>
+    /// <param name="ownFolder">The folder of this service, which is one below the others.</param>
+    internal static PipeSender SenderAt(string? path, string? ownFolder)
+    {
+        if (path is null || Path.GetDirectoryName(ownFolder) is not { } installed)
         {
             return PipeSender.AnotherProgram;
         }
 
-        using SafeProcessHandle handle = OpenProcess(
-            QueryLimitedInformation,
-            inheritHandle: false,
-            known);
-        var path = new StringBuilder(LongestPath);
-        uint length = LongestPath;
-        return handle.IsInvalid || !QueryFullProcessImageNameW(handle, 0, path, ref length)
-            ? PipeSender.AnotherProgram
-            : SenderAt(path.ToString(), AppContext.BaseDirectory);
-    }
-
-    /// <param name="ownFolder">The folder of this service, which is one below the others.</param>
-    internal static PipeSender SenderAt(string path, string ownFolder)
-    {
-        string installed = Path.GetFullPath(Path.Combine(ownFolder, ".."));
         return Is("BladeControl.UI.exe") ? PipeSender.App
             : Is(@"Diagnostics\BladeControl.Cli.exe") ? PipeSender.CommandLine
             : PipeSender.AnotherProgram;
@@ -82,4 +113,11 @@ internal static class NativePipeMethods
         uint flags,
         StringBuilder path,
         ref uint length);
+
+    private sealed class AskingProgram(SafeProcessHandle process) : IAskingProgram
+    {
+        public PipeSender Which() => SenderAt(PathOf(process), OwnFolder.Value);
+
+        public void Dispose() => process.Dispose();
+    }
 }
