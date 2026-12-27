@@ -305,8 +305,9 @@ public sealed class StuckSensorTests
             RuntimeIpcOperation.StartThermalControl,
             new StartThermalControlRequest("default"));
         Assert.IsFalse(start.Succeeded, "Without a sensor nothing takes the fans.");
-        const string CpuReason = "CPU Package temperature is unavailable: The CPU sensor did not " +
-            "open within 15 seconds when the service started. Restart Windows.";
+        const string CpuReason = "CPU Package temperature is unavailable: LibreHardwareMonitor " +
+            "failed: The CPU sensor did not open within 15 seconds when the service started. " +
+            "Restart Windows.";
         string gpuReason = "GPU core temperature is unavailable: The GPU sensor did not open " +
             $"within {(cpu ? 5 : 15)} seconds when the service started. Restart Windows.";
         Assert.AreEqual(cpu, start.Error!.Contains(CpuReason, StringComparison.Ordinal), start.Error);
@@ -338,8 +339,8 @@ public sealed class StuckSensorTests
         Assert.IsFalse(start.Succeeded);
         StringAssert.Contains(
             start.Error,
-            "CPU Package temperature is unavailable: The check of the PawnIO driver did not finish " +
-            "within 15 seconds when the service started. Restart Windows.");
+            "CPU Package temperature is unavailable: LibreHardwareMonitor failed: The check of the " +
+            "PawnIO driver did not finish within 15 seconds when the service started. Restart Windows.");
         Assert.IsFalse(start.Error!.Contains("policy", StringComparison.Ordinal), start.Error);
 
         JsonElement report = JsonSerializer.SerializeToElement(await InTime(Task.Run(() =>
