@@ -18,4 +18,4 @@ order = asked by a person or program, razer = command to the laptop and its answ
 2026-08-17 03:00:42.750  TROUBLE emergency: CPU 100.0 C, at or above 100 C. The laptop has the fans. Locked. | #10
 2026-08-17 03:01:12.750  order   not valid
 2026-08-17 03:01:12.750  answer  taken, after 3 ms, from app
-2026-08-17 03:05:42.750  end     The 5 minutes after the trouble are over. This file is complete.
+2026-08-17 03:05:42.750  end     end of this file: The 5 minutes after the trouble are over.

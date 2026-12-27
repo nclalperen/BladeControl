@@ -4,6 +4,7 @@ using BladeControl.Razer;
 using BladeControl.Runtime;
 using BladeControl.Runtime.Tests;
 using BladeControl.Telemetry;
+using BladeControl.Thermal;
 using Microsoft.Extensions.Logging;
 
 namespace BladeControl.Service.Tests;
@@ -263,6 +264,16 @@ internal sealed class MadeUpLogger : ILogger
     }
 }
 
+/// <summary>What an earlier start of the service has left behind.</summary>
+internal sealed class SavedLock(string reason) : IEmergencyLock
+{
+    public string? Read() => reason;
+
+    public void Save(string reason)
+    {
+    }
+}
+
 /// <summary>A runtime with made-up hardware, its dispatcher, and a record on a made-up disk.</summary>
 internal sealed class RecordRig : IAsyncDisposable
 {
@@ -392,6 +403,26 @@ internal sealed class RecordRig : IAsyncDisposable
         "sample",
         Reading(Clock.UtcNow, cpu, gpu),
         TimeSpan.FromMilliseconds(212));
+
+    internal FanTargetChangedEvent Target(int rpm) =>
+        new(NextNumber, Clock.UtcNow, "made-up speed", rpm);
+
+    internal ThermalDecisionEvent Decision(double cpu, string reason, bool shouldWrite = true) => new(
+        NextNumber,
+        Clock.UtcNow,
+        reason,
+        new ThermalDecision(
+            1,
+            Clock.UtcNow,
+            new TelemetryHealth(TelemetryHealthKind.Healthy, $"{cpu}"),
+            FanRpm.Maximum,
+            FanRpm.Minimum,
+            FanRpm.Maximum,
+            FanRpm.Maximum,
+            ThermalDemandSource.Cpu,
+            shouldWrite,
+            EmergencyAuto: false,
+            reason));
 
     internal static ThermalTelemetrySample Reading(DateTimeOffset at, double cpu, double gpu)
     {

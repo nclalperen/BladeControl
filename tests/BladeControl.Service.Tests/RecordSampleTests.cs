@@ -1,7 +1,6 @@
 using BladeControl.Razer;
 using BladeControl.Runtime;
-using BladeControl.Telemetry;
-using BladeControl.Thermal;
+
 
 namespace BladeControl.Service.Tests;
 
@@ -25,6 +24,13 @@ public sealed class RecordSampleTests
 
         await using RecordRig cut = AnEmergency(TimeSpan.FromDays(-1));
         AssertIsTheSample("event 2026-08-16 030042 emergency.txt", cut, isWhole: false);
+
+        await using RecordRig early = AnEmergency(TimeSpan.FromDays(1), theServiceEnds: true);
+        AssertIsTheSample("event 2026-08-18 030042 emergency.txt", early, isWhole: true);
+
+        await using RecordRig next = TheNextStart();
+        AssertIsTheSample("record 2026-08-18 030220.txt", next, isWhole: true);
+        Assert.AreEqual(1, next.Disk.Names().Length);
     }
 
     private static void AssertIsTheSample(string name, RecordRig rig, bool isWhole)
@@ -101,7 +107,7 @@ public sealed class RecordSampleTests
         return rig;
     }
 
-    private static RecordRig AnEmergency(TimeSpan clockChange)
+    private static RecordRig AnEmergency(TimeSpan clockChange, bool theServiceEnds = false)
     {
         RecordRig rig = Begin(clockChange);
         Wait(rig, 5_000);
@@ -119,7 +125,7 @@ public sealed class RecordSampleTests
         rig.Record.Take(rig.Sample(88, 60));
         Wait(rig, 500);
         rig.Record.Take(rig.Sample(92, 62));
-        Decide(rig, 92, "CPU 92.0 C asks for full fans.");
+        rig.Record.Take(rig.Decision(92, "CPU 92.0 C asks for full fans."));
         Razer(rig, 0x01, [0, 1, 50], [0, 1, 50]);
         Razer(rig, 0x01, [0, 2, 50], null);
         Wait(rig, 1_000);
@@ -141,14 +147,50 @@ public sealed class RecordSampleTests
             RuntimeIpcOperation.StartThermalControl,
             new StartThermalControlRequest("something else"),
             null);
-        Wait(rig, 270_000);
+        if (!theServiceEnds)
+        {
+            Wait(rig, 270_000);
+            return rig;
+        }
+
+        Wait(rig, 57_250);
+        rig.Record.ServiceEnds();
+        rig.Record.Round();
+        rig.Clock.Advance(TimeSpan.FromMilliseconds(120));
+        rig.Record.Dispose();
         return rig;
     }
 
-    private static RecordRig Begin(TimeSpan clockChange)
+    /// <summary>It begins within the five minutes after the trouble, so it holds the rest of them.</summary>
+    private static RecordRig TheNextStart()
+    {
+        RecordRig rig = Begin(
+            TimeSpan.FromDays(1) + TimeSpan.FromSeconds(140),
+            new SavedLock("CPU 100.0 C, at or above 100 C."));
+        Wait(rig, 4_000);
+        rig.Tell(
+            RuntimeIpcOperation.LookAtPerformanceState,
+            null,
+            new PerformanceStateDto(
+                new RuntimeModeDto("Custom", "Auto", "Custom", "Auto"),
+                "Medium",
+                "Low",
+                2000,
+                2000),
+            milliseconds: 14);
+        Wait(rig, 40_000);
+        rig.Tell(RuntimeIpcOperation.StopThermalControl, null, null, milliseconds: 41);
+        Wait(rig, 240_000);
+        return rig;
+    }
+
+    private static RecordRig Begin(TimeSpan clockChange, IEmergencyLock? emergencyLock = null)
     {
         // The runtime only gives its state. What is in the files is made up here.
-        var rig = new RecordRig(withRecord: false, clockChange: clockChange);
+        var rig = new RecordRig(
+            withRecord: false,
+            emergencyLock: emergencyLock,
+            clockChange: clockChange);
         Assert.IsTrue(rig.Runtime.InitializeHost());
         rig.Record.Round();
         rig.Clock.Advance(TimeSpan.FromMilliseconds(750));
@@ -171,22 +213,4 @@ public sealed class RecordSampleTests
             rig.Clock.UtcNow,
             "exchange",
             RecordRig.Trace(command, sent, got)));
-
-    private static void Decide(RecordRig rig, double cpu, string reason) =>
-        rig.Record.Take(new ThermalDecisionEvent(
-            rig.NextNumber,
-            rig.Clock.UtcNow,
-            reason,
-            new ThermalDecision(
-                1,
-                rig.Clock.UtcNow,
-                new TelemetryHealth(TelemetryHealthKind.Healthy, $"{cpu}"),
-                FanRpm.Maximum,
-                FanRpm.Minimum,
-                FanRpm.Maximum,
-                FanRpm.Maximum,
-                ThermalDemandSource.Cpu,
-                ShouldWrite: true,
-                EmergencyAuto: false,
-                reason)));
 }

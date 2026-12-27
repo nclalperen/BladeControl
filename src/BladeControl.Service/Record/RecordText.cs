@@ -24,6 +24,12 @@ internal class RecordText
     /// <summary>In characters, with the time and the number.</summary>
     internal const int LongestLine = 1000;
 
+    /// <summary>
+    /// In the last line of every event file that was closed, before the reason. The app looks for it:
+    /// a file without it is still growing, or a crash cut it off.
+    /// </summary>
+    internal const string EndOfFile = "end of this file:";
+
     private static readonly JsonSerializerOptions Strict = new()
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow

@@ -114,7 +114,10 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     private long? _lastHotPress;
     private string _gpu = "not known";
 
-    /// <summary>Whether the order that is not answered yet has a line, and whether it was valid.</summary>
+    /// <summary>
+    /// Whether the order that is not answered yet has a line, and whether it was valid. Neither when
+    /// the order itself found no place in the queue.
+    /// </summary>
     private (bool HasALine, bool IsValid) _order;
     private long? _secondOfOrders;
     private int _ordersInThisSecond;
@@ -123,7 +126,9 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     private long _askedSince;
     private long _lastLine;
     private long? _switchedOffAt;
-    private bool _offIsWritten;
+
+    /// <summary>The answer to "off", once it has come.</summary>
+    private (bool HasALine, PipeSender Sender)? _off;
 
     /// <param name="about">The build, Windows, and since when both run.</param>
     /// <param name="store">Keeps the choice of the switch.</param>
@@ -146,13 +151,12 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         _logger = logger;
         _places = places;
         _status = new RecordStatus(wanted, Writing: false);
-        _trouble = new RecordTrouble(_time.GetUtcNow());
+        _trouble = new RecordTrouble(firstStatusIsKnown: !wanted);
     }
 
     /// <summary>The record of the real service, or null when it cannot be made.</summary>
-    internal static RuntimeRecord? ForThisService(ILogger? logger)
-    {
-        try
+    internal static RuntimeRecord? ForThisService(ILogger? logger) => StartOrWarn(
+        () =>
         {
             string build = typeof(RuntimeRecord).Assembly
                 .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
@@ -164,20 +168,44 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
                 $"service {build}  |  Windows {Environment.OSVersion.Version.ToString(3)}, " +
                 $"started {text.Minute(windowsStarted)}  |  service started {text.Minute(now)}";
             RecordSwitch choice = RecordSwitch.ForThisComputer();
-            var record = new RuntimeRecord(
+            return new RuntimeRecord(
                 RecordFolder.ForThisComputer(),
                 text,
                 choice.Read(build),
                 choice.Save,
                 about,
                 logger: logger);
+        },
+        logger);
+
+    /// <summary>
+    /// Null when it cannot be made or started. The service has fans to give back, so it goes on.
+    /// </summary>
+    internal static RuntimeRecord? StartOrWarn(Func<RuntimeRecord> make, ILogger? logger)
+    {
+        try
+        {
+            RuntimeRecord record = make();
             record.Start();
             return record;
         }
         catch (Exception exception)
         {
-            logger?.LogWarning(exception, "The service runs without a record.");
+            Warn(() => logger?.LogWarning(exception, "The service runs without a record."));
             return null;
+        }
+    }
+
+    /// <summary>The event log of Windows can be full or stopped, and then it throws.</summary>
+    private static void Warn(Action warning)
+    {
+        try
+        {
+            warning();
+        }
+        catch (Exception)
+        {
+            // Nobody hears it, and everything else goes on.
         }
     }
 
@@ -196,6 +224,9 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
 
     /// <summary>How many things found no place in the queue.</summary>
     internal long Lost => Interlocked.Read(ref _lost);
+
+    /// <summary>What nobody has taken out yet. For tests.</summary>
+    internal IEnumerable<object> InTheQueue => _queue;
 
     // --- What the others call. None of it waits, and none of it throws. --------------------------
 
@@ -242,7 +273,9 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         }
 
         _wanted = on;
-        return Status;
+
+        // A reason comes back once the new try has failed too.
+        return on ? Status with { WhyNot = null, WhyNotDetail = null } : Status;
     }
 
     /// <summary>
@@ -287,6 +320,9 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
             return;
         }
 
+        // A refusal can repeat a whole message. While the disk hangs, thousands of them can wait here.
+        bool isOrder = IsOrder(request.Operation);
+        string? error = isOrder ? response.Error : null;
         DateTimeOffset now = _time.GetUtcNow();
         Put(
             new Answer(
@@ -296,8 +332,8 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
                 duration,
                 response.Succeeded,
                 response.Data is RuntimeEventBatchDto batch ? batch.Status : response.Data,
-                response.Error),
-            IsOrder(request.Operation) ? PlacesForTrouble : PlacesForOrdersAndTrouble,
+                error?.Length > RecordText.LongestLine ? error[..RecordText.LongestLine] : error),
+            isOrder ? PlacesForTrouble : PlacesForOrdersAndTrouble,
             now);
     }
 
@@ -404,12 +440,30 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         if (_wanted)
         {
             _switchedOffAt = null;
+            _off = null;
         }
-        else if (_offIsWritten || HasPassed(_switchedOffAt ??= Now(), BetweenPresses))
+        else if (_off is not null || HasPassed(_switchedOffAt ??= Now(), BetweenPresses))
         {
+            SayWhoSwitchedItOff();
             StopRecording("The record was switched off.");
         }
     });
+
+    /// <summary>
+    /// Too many orders in one second, or a full queue, can have left "off" without a line. Without
+    /// one the record would end as after a crash.
+    /// </summary>
+    private void SayWhoSwitchedItOff()
+    {
+        SayHowManyMoreOrders();
+        if (_off?.HasALine != true)
+        {
+            Add(
+                _time.GetUtcNow(),
+                "order",
+                "record off" + (_off is { } off ? $", from {Name(off.Sender)}" : string.Empty));
+        }
+    }
 
     private void LastRound() => Guarded(() =>
     {
@@ -450,7 +504,6 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         if (!_recording)
         {
             _recording = true;
-            _trouble = new RecordTrouble(_time.GetUtcNow());
             _askedSince = Now();
             Add(_time.GetUtcNow(), "host", "recording");
         }
@@ -536,6 +589,10 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
             case PowerNoticeEvent:
                 _pressNow = true;
                 break;
+            case SessionStoppedEvent:
+                _lastTarget = null;
+                _pressNow = true;
+                break;
         }
 
         (string kind, string text) = _text.Describe(item);
@@ -552,6 +609,9 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     private void Write(Order order)
     {
         _trouble.Ordered(order.Operation);
+
+        // Whether the next speed is a raise is judged from here, not from a raise before it.
+        _lastTarget = null;
         if (_secondOfOrders is not { } second || HasPassed(second, TimeSpan.FromSeconds(1)))
         {
             SayHowManyMoreOrders();
@@ -573,6 +633,8 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
 
     private void Write(Answer answer)
     {
+        // Any answer: the pipe takes one request at a time, and the right one may have been lost.
+        _trouble.Answered();
         if (!IsOrder(answer.Operation))
         {
             _asked[(int)answer.Sender]++;
@@ -580,7 +642,6 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         }
         else
         {
-            _trouble.Answered();
             if (_order.HasALine)
             {
                 (bool taken, string? reason) = answer.Data switch
@@ -600,7 +661,13 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
                 _pressNow = true;
             }
 
-            _offIsWritten = answer.Data is RecordStatus { Wanted: false };
+            if (answer.Data is RecordStatus choice)
+            {
+                _off = choice.Wanted ? null : (_order.HasALine, answer.Sender);
+            }
+
+            // The next answer may be to an order that found no place in the queue.
+            _order = default;
         }
 
         RuntimeStatusDto? status = answer.Data switch
@@ -857,6 +924,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         EndTheEventFile(why);
         CloseFiles();
         _recording = false;
+        _trouble = new RecordTrouble(firstStatusIsKnown: true);
         _since = null;
         _whyNot = null;
         _whyNotDetail = null;
@@ -881,7 +949,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         _lastMode = null;
         _lastDecision = null;
         _switchedOffAt = null;
-        _offIsWritten = false;
+        _off = null;
         _order = default;
         _moreOrders = 0;
     }
@@ -1037,7 +1105,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         {
             Output.Append(
                 bytes,
-                _text.Line(_time.GetUtcNow(), "end", $"{endsBecause} This file is complete."));
+                _text.Line(_time.GetUtcNow(), "end", $"{RecordText.EndOfFile} {endsBecause}"));
         }
 
         HandOver(file, bytes);
@@ -1095,7 +1163,10 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         }
     }
 
-    /// <summary>Deletes the oldest files of one kind until these limits hold.</summary>
+    /// <summary>
+    /// Deletes the oldest files of one kind until these limits hold. The time in the name decides,
+    /// so after the clock was set back the new ones count as the oldest.
+    /// </summary>
     private void MakeRoom(string begin, string end, int mostFiles, long mostBytes)
     {
         List<(string Name, long Length)> files =
@@ -1174,17 +1245,10 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         }
 
         _warned = true;
-        try
-        {
-            _logger?.LogWarning(
-                "The record is not being written: {WhyNot} {Detail}. Fan control goes on as before.",
-                _whyNot,
-                _whyNotDetail);
-        }
-        catch (Exception)
-        {
-            // The status says it too.
-        }
+        Warn(() => _logger?.LogWarning(
+            "The record is not being written: {WhyNot} {Detail}. Fan control goes on as before.",
+            _whyNot,
+            _whyNotDetail));
     }
 
     private void Publish() => _status = new RecordStatus(

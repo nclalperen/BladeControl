@@ -122,6 +122,19 @@ public sealed class RecordTests
         StringAssert.Contains(rig.Disk.All(), "event #2 could not be written: InvalidOperationException");
     }
 
+    /// <summary>The service has to give back fans that a crash has left behind, whatever fails.</summary>
+    [TestMethod]
+    public void WithoutARecordTheServiceStartsAllTheSame()
+    {
+        var logger = new MadeUpLogger { Fails = true };
+
+        Assert.IsNull(RuntimeRecord.StartOrWarn(
+            () => throw new InvalidOperationException("injected"),
+            logger));
+
+        Assert.AreEqual(1, logger.Warnings);
+    }
+
     [DataTestMethod]
     [DataRow(Fixed, true)]
     [DataRow(Dynamic, true)]
@@ -164,6 +177,9 @@ public sealed class RecordTests
             {
                 Assert.IsTrue(rig.Record.Status.Writing);
                 Assert.AreEqual(appIsOpen, rig.Disk.All().Contains("  temp    "));
+
+                // The state at the start, and three answers in each of the 20 seconds.
+                AssertNothingWasMissed(rig, besides: appIsOpen ? 61 : 1);
             }
 
             return $"{rig.Telemetry.ControlReads} readings, {rig.Telemetry.QualificationReads} " +
@@ -221,6 +237,50 @@ public sealed class RecordTests
         StringAssert.Contains(rig.Disk.All(), "  order   15 more orders");
     }
 
+    /// <summary>A sender chooses how long a refusal is, and a disk that hangs lets them pile up.</summary>
+    [TestMethod]
+    public async Task ALongRefusalIsNotKeptInTheQueue()
+    {
+        await using var rig = new RecordRig();
+        rig.Disk.Hang();
+        rig.Record.Start();
+        Assert.IsTrue(rig.Disk.IsWaitedFor.Wait(Patience));
+        string text = new('z', 60_000);
+
+        RuntimeIpcResponse order = await rig.AskAsync(
+            RuntimeIpcOperation.ApplyPerformanceProfile,
+            new ApplyPerformanceProfileRequest("Custom", text, "Low"));
+        RuntimeIpcResponse question = await rig.AskAsync(
+            RuntimeIpcOperation.GetThermalCurve,
+            new Dictionary<string, int> { [text] = 1 });
+
+        Assert.IsTrue(order.Error!.Length > text.Length);
+        Assert.IsTrue(question.Error!.Length > text.Length);
+        string[] waiting = [.. rig.Record.InTheQueue.Select(item => item.ToString()!)];
+        Assert.AreEqual(3, waiting.Length, "The order and two answers.");
+        Assert.IsTrue(waiting.All(item => item.Length < 2 * RecordText.LongestLine));
+    }
+
+    /// <summary>The words of a refusal get in only for an order that was seen to be valid.</summary>
+    [TestMethod]
+    public async Task AnAnswerWhoseOrderWasLostGetsNoLine()
+    {
+        await using var rig = new RecordRig();
+        rig.Tell(RuntimeIpcOperation.StopThermalControl, null, null);
+        RuntimeIpcRequest lost = RecordRig.Request(
+            RuntimeIpcOperation.ApplyPerformanceProfile,
+            new ApplyPerformanceProfileRequest("Custom", "forged", "Low"));
+        ((IPipeListener)rig.Record).Answered(
+            lost,
+            await rig.Dispatcher.DispatchAsync(lost),
+            TimeSpan.Zero,
+            1);
+        rig.Record.Round();
+
+        Assert.AreEqual(1, Count(rig.Disk.All(), "  answer  "));
+        Assert.IsFalse(rig.Disk.All().Contains("forged"));
+    }
+
     // --- On the disk -----------------------------------------------------------------------------
 
     [TestMethod]
@@ -262,6 +322,149 @@ public sealed class RecordTests
     }
 
     [TestMethod]
+    public async Task ACalmLineIsOnTheDiskAfterTwoSeconds()
+    {
+        await using var rig = new RecordRig();
+        rig.Record.Round();
+        rig.Record.Take(rig.Sample(60));
+        rig.Clock.Advance(TimeSpan.FromMilliseconds(1_999));
+        rig.Record.Round();
+        Assert.IsFalse(rig.Disk.All(onlyPressed: true).Contains("CPU 60.0"));
+
+        rig.Clock.Advance(TimeSpan.FromMilliseconds(1));
+        rig.Record.Round();
+        StringAssert.Contains(rig.Disk.All(onlyPressed: true), "CPU 60.0");
+    }
+
+    [TestMethod]
+    public async Task HeatIsPressedOnceASecond()
+    {
+        await using var rig = new RecordRig();
+        rig.Record.Round();
+        Assert.IsTrue(IsPressedAtOnce(91));
+        rig.Clock.Advance(TimeSpan.FromMilliseconds(999));
+        Assert.IsFalse(IsPressedAtOnce(92));
+        rig.Clock.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.IsTrue(IsPressedAtOnce(93));
+
+        bool IsPressedAtOnce(int cpu)
+        {
+            rig.Record.Take(rig.Sample(cpu));
+            rig.Record.Round();
+            return rig.Disk.All(onlyPressed: true).Contains($"CPU {cpu}.0");
+        }
+    }
+
+    [DataTestMethod]
+    [DataRow("order")]
+    [DataRow("answer")]
+    [DataRow("power notice")]
+    [DataRow("raised fans")]
+    [DataRow("raised fans after an order")]
+    [DataRow("raised fans after an end")]
+    [DataRow("another try")]
+    public async Task WhatMattersIsPressedAtOnce(string what)
+    {
+        await using var rig = new RecordRig();
+        var listener = (IPipeListener)rig.Record;
+        RuntimeIpcRequest stop = RecordRig.Request(RuntimeIpcOperation.StopThermalControl, null);
+        if (what.StartsWith("raised fans after"))
+        {
+            rig.Record.Take(rig.Target(5000));
+        }
+
+        if (what is "answer" or "raised fans after an order")
+        {
+            listener.Asked(stop);
+        }
+
+        if (what is "another try" or "raised fans after an end")
+        {
+            rig.Record.Take(rig.Stopped());
+        }
+
+        rig.Record.Round();
+        rig.Clock.Advance(TimeSpan.FromMilliseconds(250));
+        rig.Record.Take(rig.Sample(60));
+        switch (what)
+        {
+            case "order":
+                listener.Asked(stop);
+                break;
+            case "answer":
+                listener.Answered(
+                    stop,
+                    new RuntimeIpcResponse(1, stop.RequestId, true, null, null),
+                    TimeSpan.Zero,
+                    1);
+                break;
+            case "power notice":
+                rig.Record.Take(rig.Notice("The laptop goes to sleep."));
+                break;
+            case "another try":
+                rig.Record.Take(rig.Stopped());
+                break;
+            default:
+                rig.Record.Take(rig.Target(5000));
+                break;
+        }
+
+        rig.Record.Round();
+
+        StringAssert.Contains(rig.Disk.All(onlyPressed: true), "CPU 60.0");
+    }
+
+    /// <summary>Otherwise 11 hours of control would not fit into the limit.</summary>
+    [TestMethod]
+    public async Task WhatIsTheSameAsBeforeGetsNoSecondLine()
+    {
+        await using var rig = new RecordRig();
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.Record.Take(rig.Sample(60));
+        for (int time = 0; time < 2; time++)
+        {
+            _ = await rig.AskAsync(RuntimeIpcOperation.GetTelemetrySample);
+            rig.Record.Take(rig.Decision(60, "calm", shouldWrite: false));
+            rig.Record.Take(new RazerWatchdogCheckEvent(
+                rig.NextNumber,
+                rig.Clock.UtcNow,
+                "check",
+                rig.Hardware.ModeState));
+        }
+
+        rig.Record.Round();
+        Assert.AreEqual(1, Count(rig.Disk.All(), "  temp    "));
+        Assert.AreEqual(1, Count(rig.Disk.All(), "  decide  "));
+        Assert.AreEqual(1, Count(rig.Disk.All(), "mode seen: "));
+
+        rig.Clock.Advance(TimeSpan.FromSeconds(2));
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetTelemetrySample);
+        rig.Record.Round();
+        Assert.AreEqual(2, Count(rig.Disk.All(), "  temp    "));
+    }
+
+    [TestMethod]
+    public async Task ALookThatFailedSaysSoAndThereAreSixHundredAMinuteAtMost()
+    {
+        await using var rig = new RecordRig();
+        rig.Record.Round();
+        for (int count = 0; count < 650; count++)
+        {
+            rig.Tell(RuntimeIpcOperation.LookAtPerformanceState, null, null);
+        }
+
+        rig.Record.Round();
+        Assert.AreEqual(600, Count(rig.Disk.All(), "  look    failed\r\n"));
+
+        rig.Clock.Advance(TimeSpan.FromMinutes(1));
+        rig.Record.Round();
+        rig.Tell(RuntimeIpcOperation.LookAtPerformanceState, null, null);
+        rig.Record.Round();
+        StringAssert.Contains(rig.Disk.All(), "  looks   app 650\r\n");
+        Assert.AreEqual(601, Count(rig.Disk.All(), "  look    failed\r\n"));
+    }
+
+    [TestMethod]
     public async Task AnEventFileSaysWhenItsFiveMinutesAreOver()
     {
         await using var rig = new RecordRig();
@@ -270,7 +473,7 @@ public sealed class RecordTests
         rig.Clock.Advance(TimeSpan.FromSeconds(299));
         rig.Record.Take(rig.Notice("still in it"));
         rig.Record.Round();
-        Assert.IsFalse(rig.Disk.All("event").Contains("complete"));
+        Assert.IsFalse(rig.Disk.All("event").Contains(RecordText.EndOfFile));
 
         rig.Clock.Advance(TimeSpan.FromSeconds(1));
         rig.Record.Round();
@@ -281,7 +484,7 @@ public sealed class RecordTests
         StringAssert.Contains(text, "still in it");
         StringAssert.EndsWith(
             text,
-            "  end     The 5 minutes after the trouble are over. This file is complete.\r\n");
+            "  end     end of this file: The 5 minutes after the trouble are over.\r\n");
         StringAssert.Contains(rig.Disk.All(), "too late");
     }
 
@@ -361,6 +564,33 @@ public sealed class RecordTests
         Assert.IsNull(rig.Record.Status.WhyNot);
     }
 
+    [TestMethod]
+    public async Task ADiskThatFallsSilentIsABreak()
+    {
+        await using var rig = new RecordRig();
+        rig.Record.Start();
+        Assert.IsTrue(SpinWait.SpinUntil(() => rig.Record.Status.Writing, Patience));
+        DateTimeOffset? since = rig.Record.Status.Since;
+
+        rig.Disk.Hang();
+        rig.Record.Take(rig.Notice("something to write"));
+        Assert.IsTrue(rig.Disk.IsWaitedFor.Wait(Patience));
+        Assert.IsTrue(rig.Record.Status.Writing);
+        rig.Clock.Advance(TimeSpan.FromSeconds(11));
+        RecordStatus silent = rig.Record.Status;
+        Assert.IsTrue(silent is { Wanted: true, Writing: false, Since: null });
+        Assert.AreEqual(RecordStatus.DiskSilent, silent.WhyNot);
+
+        RecordStatus answer = rig.Record.Set(true);
+        Assert.IsTrue(answer is { Wanted: true, Writing: false, WhyNot: null });
+        Assert.AreEqual(RecordStatus.DiskSilent, rig.Record.Status.WhyNot);
+
+        rig.Disk.Answer();
+        Assert.IsTrue(SpinWait.SpinUntil(() => rig.Record.Status.Writing, Patience));
+        Assert.IsTrue(rig.Record.Status.Since > since);
+        Assert.IsNull(rig.Record.Status.WhyNot);
+    }
+
     // --- Limits ----------------------------------------------------------------------------------
 
     [TestMethod]
@@ -415,7 +645,7 @@ public sealed class RecordTests
         Assert.IsTrue(text.Length is > 1_900_000 and <= 2_000_000, $"{text.Length}");
         StringAssert.EndsWith(
             text,
-            "The file is full, the rest is in the record files. This file is complete.\r\n");
+            "  end     end of this file: The file is full, the rest is in the record files.\r\n");
         StringAssert.StartsWith(text, "BladeControl record, format 1.");
     }
 
@@ -497,30 +727,36 @@ public sealed class RecordTests
         StringAssert.EndsWith(rig.Disk.Names("event").Single(), " emergency.txt");
     }
 
-    [TestMethod]
-    public async Task OnlyAnEndThatNobodyAskedForIsTrouble()
+    /// <summary>
+    /// A Stop makes the event of an end itself. While another order waits for its turn, the cycle that
+    /// is running can still end Fixed, and then the runtime forgets it: only the event tells of it.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(RuntimeIpcOperation.StopThermalControl, "", false)]
+    [DataRow(RuntimeIpcOperation.ApplyFanProfile, "Auto", true)]
+    [DataRow(RuntimeIpcOperation.StartThermalControl, "default", true)]
+    public async Task OnlyTheEndThatAStopMakesIsNoTrouble(
+        RuntimeIpcOperation order,
+        string payload,
+        bool isTrouble)
     {
         await using var rig = new RecordRig();
         var listener = (IPipeListener)rig.Record;
-        foreach ((RuntimeIpcOperation order, object? payload) in new (RuntimeIpcOperation, object?)[]
+        RuntimeIpcRequest request = RecordRig.Request(order, order switch
         {
-            (RuntimeIpcOperation.StopThermalControl, null),
-            (RuntimeIpcOperation.ApplyFanProfile, new ApplyFanProfileRequest("Auto", null, null)),
-            (RuntimeIpcOperation.StartThermalControl, new StartThermalControlRequest("default"))
-        })
-        {
-            RuntimeIpcRequest request = RecordRig.Request(order, payload);
-            listener.Asked(request);
-            rig.Record.Take(rig.Stopped());
-            listener.Answered(
-                request,
-                new RuntimeIpcResponse(1, request.RequestId, true, null, null),
-                TimeSpan.Zero,
-                1);
-        }
-
+            RuntimeIpcOperation.ApplyFanProfile => new ApplyFanProfileRequest(payload, null, null),
+            RuntimeIpcOperation.StartThermalControl => new StartThermalControlRequest(payload),
+            _ => null
+        });
+        listener.Asked(request);
+        rig.Record.Take(rig.Stopped());
+        listener.Answered(
+            request,
+            new RuntimeIpcResponse(1, request.RequestId, true, null, null),
+            TimeSpan.Zero,
+            1);
         rig.Record.Round();
-        Assert.AreEqual(0, rig.Disk.Names("event").Length);
+        Assert.AreEqual(isTrouble ? 1 : 0, rig.Disk.Names("event").Length);
 
         rig.Record.Take(rig.Stopped());
         rig.Record.Round();
@@ -528,21 +764,114 @@ public sealed class RecordTests
     }
 
     [TestMethod]
-    public async Task AnEndThatOnlyTheStatusShowsIsTroubleOnce()
+    public async Task FirmwareOverAFixedIsNoTrouble()
+    {
+        await using var rig = new RecordRig();
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        Begin(rig, Fixed);
+        RuntimeIpcResponse answer = await rig.AskAsync(
+            RuntimeIpcOperation.ApplyFanProfile,
+            new ApplyFanProfileRequest("Auto", null, null));
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+        rig.Record.Round();
+
+        Assert.IsTrue(answer.Data is ApplyProfileResultDto { Succeeded: true });
+        Assert.AreEqual(0, rig.Disk.Names("event").Length);
+        AssertNothingWasMissed(rig, besides: 3);
+    }
+
+    /// <summary>After a pause the service tries by itself until the laptop has its fans.</summary>
+    [TestMethod]
+    public async Task TheTriesAfterAnEndAreTheSameTrouble()
+    {
+        await using var rig = new RecordRig();
+        for (int count = 0; count < 3; count++)
+        {
+            rig.Record.Take(rig.Stopped());
+            rig.Record.Round();
+            rig.Clock.Advance(TimeSpan.FromSeconds(2));
+        }
+
+        Assert.AreEqual(1, Count(rig.Disk.All(), "TROUBLE"));
+        Assert.AreEqual(2, Count(rig.Disk.All("event"), "  event   made-up end"));
+
+        rig.Tell(
+            RuntimeIpcOperation.StartThermalControl,
+            new StartThermalControlRequest("default"),
+            null);
+        rig.Record.Take(rig.Stopped());
+        rig.Record.Round();
+        Assert.AreEqual(2, Count(rig.Disk.All(), "TROUBLE"), "This one had begun anew.");
+    }
+
+    [DataTestMethod]
+    [DataRow(Dynamic, "Pause")]
+    [DataRow(Fixed, "Emergency")]
+    public async Task AnEndThatOnlyTheStatusShowsIsTroubleOnce(string kind, string because)
     {
         await using var rig = new RecordRig();
         rig.Record.Round();
         rig.Clock.Advance(TimeSpan.FromSeconds(10));
-        RuntimeStatusDto status = (await rig.StatusAsync()) with
-        {
-            DynamicEnding = new DynamicEnding(rig.Clock.UtcNow, DynamicEnding.Pause)
-        };
+        RuntimeStatusDto status = Ended(await rig.StatusAsync());
         rig.Tell(RuntimeIpcOperation.GetRuntimeStatus, null, status);
         rig.Tell(RuntimeIpcOperation.GetRuntimeStatus, null, status);
         rig.Record.Round();
 
         StringAssert.EndsWith(rig.Disk.Names("event").Single(), " ended.txt");
-        Assert.AreEqual(1, Count(rig.Disk.All(), "TROUBLE ended: Dynamic ended by itself: Pause"));
+        string line = $"TROUBLE ended: {kind} ended by itself: {because}";
+        Assert.AreEqual(1, Count(rig.Disk.All(), line));
+
+        // The next one is news too when the clock of the computer was set back in between.
+        rig.Clock.ClockChange = TimeSpan.FromHours(-2);
+        rig.Tell(RuntimeIpcOperation.GetRuntimeStatus, null, Ended(status));
+        rig.Record.Round();
+        Assert.AreEqual(2, Count(rig.Disk.All(), line));
+
+        RuntimeStatusDto Ended(RuntimeStatusDto before) => kind == Dynamic
+            ? before with { DynamicEnding = new DynamicEnding(rig.Clock.UtcNow, because) }
+            : before with
+            {
+                FixedProtection = new FixedProtection(
+                    IsWatching: false,
+                    EndedAt: rig.Clock.UtcNow,
+                    EndedBecause: because)
+            };
+    }
+
+    [TestMethod]
+    public async Task AStopWhoseAnswerWasLostHidesNoLaterEnd()
+    {
+        await using var rig = new RecordRig();
+        ((IPipeListener)rig.Record).Asked(
+            RecordRig.Request(RuntimeIpcOperation.StopThermalControl, null));
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+        rig.Record.Take(rig.Stopped());
+        rig.Record.Round();
+
+        StringAssert.EndsWith(rig.Disk.Names("event").Single(), " ended.txt");
+    }
+
+    /// <summary>An end that the laptop did not confirm is told by its event and by the status.</summary>
+    [DataTestMethod]
+    [DataRow("made-up end", 0)]
+    [DataRow("another fault", 1)]
+    public async Task AFaultAfterAnEndIsNewsOnlyWithOtherWords(string failure, int files)
+    {
+        await using var rig = new RecordRig();
+        rig.Record.Take(rig.Stopped());
+        rig.Record.Round();
+        rig.Clock.Advance(TimeSpan.FromMinutes(6));
+        rig.Record.Round();
+        RuntimeStatusDto status = (await rig.StatusAsync()) with
+        {
+            State = "Faulted",
+            LastFailureReason = failure,
+            TotalEventCount = 9
+        };
+        rig.Tell(RuntimeIpcOperation.GetRuntimeStatus, null, status);
+        rig.Record.Round();
+
+        Assert.AreEqual(files, rig.Disk.Names("event").Count(name => name.EndsWith(" fault.txt")));
     }
 
     [DataTestMethod]
@@ -592,11 +921,17 @@ public sealed class RecordTests
 
         rig.Record.Take(rig.Emergency());
         rig.Record.Take(rig.Stopped());
+        rig.Record.Take(rig.Emergency());
         rig.Record.Round();
 
-        Assert.AreEqual(2, rig.Disk.Names("event").Length);
+        Assert.AreEqual(2, rig.Disk.Names("event").Length, "The second one goes into the same file.");
         string ended = rig.Disk.Text(rig.Disk.Names("event").Single(name => name.Contains("ended")));
-        StringAssert.EndsWith(ended, "This file is complete.\r\n");
+        StringAssert.EndsWith(
+            ended,
+            "  end     end of this file: An emergency came, and has a file of its own.\r\n");
+        string emergency = rig.Disk.Text(
+            rig.Disk.Names("event").Single(name => name.Contains("emergency")));
+        Assert.AreEqual(2, Count(emergency, "TROUBLE emergency"));
     }
 
     /// <summary>The whole host with a real pipe server, ended by a stop somebody asked for.</summary>
@@ -605,14 +940,20 @@ public sealed class RecordTests
     {
         await using var rig = new RecordRig(withRecord: false) { HostEndsTheRuntime = true };
         using var stop = new CancellationTokenSource();
+        string endpoint = $"BladeControl.Tests.{Guid.NewGuid():N}";
+        string? end = null;
+        rig.Runtime.EventPublished += item => end = item is SessionStoppedEvent ? item.Message : end;
         rig.Record.Gpu("Made-up GPU");
         Task<int> serving = RuntimeWindowsHost.ServeAsync(
             rig.Runtime,
             rig.Dispatcher,
             stop.Token,
-            pipeName: $"BladeControl.Tests.{Guid.NewGuid():N}",
+            pipeName: endpoint,
             record: rig.Record);
         Begin(rig, Fixed);
+        StringAssert.Contains(
+            await AskThePipeAsync(endpoint, "\"SetRecord\",\"Payload\":{\"On\":true}"),
+            "\"Succeeded\":true");
         stop.Cancel();
         Assert.AreEqual(RuntimeHostExitCode.Success, await serving.WaitAsync(Patience));
         rig.Record.Dispose();
@@ -622,6 +963,15 @@ public sealed class RecordTests
         StringAssert.Contains(text, "ready. State Stopped. Both zones Custom + Auto. GPU Made-up GPU");
         StringAssert.Contains(text, "  host    the service ends");
         StringAssert.EndsWith(text, "  host    service ended\r\n");
+
+        // The host itself has connected the record with the runtime and with the pipe.
+        StringAssert.Contains(text, "  razer   ");
+        StringAssert.Contains(text, "  order   record on\r\n");
+        StringAssert.Contains(text, "  answer  taken, after ");
+        Assert.IsNotNull(end);
+        StringAssert.Contains(
+            text[text.IndexOf("the service ends", StringComparison.Ordinal)..],
+            $"  event   {end}");
     }
 
     [TestMethod]
@@ -643,13 +993,13 @@ public sealed class RecordTests
         StringAssert.Contains(rig.Disk.All("event"), "ORPHANED MANUAL MODE RECOVERY FAILED");
         StringAssert.EndsWith(
             rig.Disk.All("event"),
-            "The service ended. This file is complete.\r\n");
+            "  end     end of this file: The service ended.\r\n");
     }
 
     [TestMethod]
     public async Task AStartThatFindsAnOldLockIsNoTrouble()
     {
-        await using var rig = new RecordRig(emergencyLock: new SavedLock());
+        await using var rig = new RecordRig(emergencyLock: new SavedLock("made-up old heat"));
         Assert.IsTrue(rig.Runtime.InitializeHost());
         rig.Record.Ready(rig.Runtime.GetStatus);
         _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
@@ -658,6 +1008,37 @@ public sealed class RecordTests
         Assert.AreEqual(0, rig.Disk.Names("event").Length);
         StringAssert.Contains(rig.Disk.All(), "ready. State EmergencyHandoff.");
         StringAssert.Contains(rig.Disk.All(), "made-up old heat");
+        AssertNothingWasMissed(rig, besides: 2);
+    }
+
+    /// <summary>The app shows the newest file as the last trouble, and two of these are kept.</summary>
+    [DataTestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task SwitchingItOnFindsNoNewTroubleInAnOldLock(bool wasOnBefore)
+    {
+        await using var rig = new RecordRig(
+            wanted: wasOnBefore,
+            emergencyLock: new SavedLock("made-up old heat"));
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.Record.Ready(rig.Runtime.GetStatus);
+        if (wasOnBefore)
+        {
+            rig.Record.Take(rig.Emergency());
+            rig.Record.Round();
+            _ = await rig.AskAsync(RuntimeIpcOperation.SetRecord, new SetRecordRequest(false));
+        }
+
+        rig.Record.Round();
+        _ = await rig.AskAsync(RuntimeIpcOperation.SetRecord, new SetRecordRequest(true));
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+        rig.Record.Round();
+
+        StringAssert.Contains(rig.Disk.All(), "  state   EmergencyHandoff.");
+        CollectionAssert.AreEqual(
+            wasOnBefore ? ["event 2026-08-17 030000 emergency.txt"] : Array.Empty<string>(),
+            rig.Disk.Names("event"));
     }
 
     // --- The switch ------------------------------------------------------------------------------
@@ -722,6 +1103,53 @@ public sealed class RecordTests
         StringAssert.EndsWith(
             rig.Disk.All(onlyPressed: true),
             "  answer  taken, after 3 ms, from app\r\n");
+    }
+
+    /// <summary>Otherwise a record that somebody has switched off looks like a crash.</summary>
+    [TestMethod]
+    public async Task OffAndItsSenderAreTheLastLineAlsoAfterTooManyOrders()
+    {
+        await using var rig = new RecordRig();
+        for (int count = 0; count < 10; count++)
+        {
+            _ = await rig.AskAsync(RuntimeIpcOperation.SetRecord, new SetRecordRequest(null));
+        }
+
+        _ = await rig.AskAsync(RuntimeIpcOperation.SetRecord, new SetRecordRequest(false));
+        rig.Record.Round();
+
+        StringAssert.Contains(rig.Disk.All(), "  order   1 more orders\r\n");
+        StringAssert.EndsWith(rig.Disk.All(onlyPressed: true), "  order   record off, from app\r\n");
+    }
+
+    [TestMethod]
+    public async Task OffIsTheLastLineAlsoWhenItFoundNoPlaceInTheQueue()
+    {
+        await using var rig = new RecordRig();
+        rig.Record.Round();
+        _ = rig.Record.Set(false);
+        rig.Record.Round();
+        rig.Clock.Advance(TimeSpan.FromSeconds(2));
+        rig.Record.Round();
+
+        StringAssert.EndsWith(rig.Disk.All(onlyPressed: true), "  order   record off\r\n");
+    }
+
+    [TestMethod]
+    public async Task TheAnswerToOnHasNoReasonBeforeTheNewTryHasFailed()
+    {
+        await using var rig = new RecordRig();
+        rig.Disk.Refusal = new IOException("full", unchecked((int)0x80070070));
+        rig.Record.Round();
+        Assert.AreEqual(RecordStatus.DiskFull, rig.Record.Status.WhyNot);
+
+        RuntimeIpcResponse answer =
+            await rig.AskAsync(RuntimeIpcOperation.SetRecord, new SetRecordRequest(true));
+        Assert.AreEqual(new RecordStatus(Wanted: true, Writing: false), answer.Data);
+        Assert.IsNull(rig.Record.Status.WhyNot);
+
+        rig.Record.Round();
+        Assert.AreEqual(RecordStatus.DiskFull, rig.Record.Status.WhyNot);
     }
 
     [TestMethod]
@@ -1020,21 +1448,7 @@ public sealed class RecordTests
         Task serving = Task.Run(() => server.RunAsync(stop.Token), CancellationToken.None);
         try
         {
-            using var pipe = new NamedPipeClientStream(
-                ".",
-                endpoint,
-                PipeDirection.InOut,
-                PipeOptions.Asynchronous);
-            await pipe.ConnectAsync((int)Patience.TotalMilliseconds);
-            using var reader = new StreamReader(pipe, new UTF8Encoding(false), false, 4096, leaveOpen: true);
-            using var writer = new StreamWriter(pipe, new UTF8Encoding(false), 4096, leaveOpen: true)
-            {
-                AutoFlush = true
-            };
-            await writer.WriteLineAsync(
-                "{\"Version\":1,\"RequestId\":\"55555555-5555-5555-5555-555555555555\"," +
-                $"\"Operation\":{order}}}");
-            return (await reader.ReadLineAsync().WaitAsync(Patience))!;
+            return await AskThePipeAsync(endpoint, order);
         }
         finally
         {
@@ -1048,6 +1462,25 @@ public sealed class RecordTests
                 // How the loop is asked to stop.
             }
         }
+    }
+
+    private static async Task<string> AskThePipeAsync(string endpoint, string order)
+    {
+        using var pipe = new NamedPipeClientStream(
+            ".",
+            endpoint,
+            PipeDirection.InOut,
+            PipeOptions.Asynchronous);
+        await pipe.ConnectAsync((int)Patience.TotalMilliseconds);
+        using var reader = new StreamReader(pipe, new UTF8Encoding(false), false, 4096, leaveOpen: true);
+        using var writer = new StreamWriter(pipe, new UTF8Encoding(false), 4096, leaveOpen: true)
+        {
+            AutoFlush = true
+        };
+        await writer.WriteLineAsync(
+            "{\"Version\":1,\"RequestId\":\"55555555-5555-5555-5555-555555555555\"," +
+            $"\"Operation\":{order}}}");
+        return (await reader.ReadLineAsync().WaitAsync(Patience))!;
     }
 
     private sealed class FailingListener : IPipeListener
@@ -1072,15 +1505,6 @@ public sealed class RecordTests
         {
             Calls++;
             throw new InvalidOperationException("injected");
-        }
-    }
-
-    private sealed class SavedLock : IEmergencyLock
-    {
-        public string? Read() => "made-up old heat";
-
-        public void Save(string reason)
-        {
         }
     }
 }
