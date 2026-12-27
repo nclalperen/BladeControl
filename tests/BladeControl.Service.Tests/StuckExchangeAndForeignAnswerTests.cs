@@ -1,4 +1,5 @@
 using BladeControl.Razer;
+using BladeControl.Razer.Protocol;
 using BladeControl.Runtime;
 
 namespace BladeControl.Service.Tests;
