@@ -149,7 +149,9 @@
                 <Border Height="1" Margin="0,8,0,8" Background="{StaticResource BorderBrush}"
                         controls:RoomStack.UpTo="2" />
                 <Border Height="1" Margin="0,3,0,3" Background="{StaticResource BorderBrush}"
-                        controls:RoomStack.From="3" />
+                        controls:RoomStack.From="3" controls:RoomStack.UpTo="3" />
+                <Border Height="1" Margin="0,1,0,0" Background="{StaticResource BorderBrush}"
+                        controls:RoomStack.From="4" />
                 <DockPanel Margin="0,0,0,6">
                     <TextBlock Text="Performance" Style="{StaticResource SectionTitleTextStyle}" />
                     <!-- The margins keep the row as low as it is without the button. -->
@@ -260,7 +262,9 @@
                 <Border Height="1" Margin="0,8,0,8" Background="{StaticResource BorderBrush}"
                         controls:RoomStack.UpTo="2" />
                 <Border Height="1" Margin="0,3,0,3" Background="{StaticResource BorderBrush}"
-                        controls:RoomStack.From="3" />
+                        controls:RoomStack.From="3" controls:RoomStack.UpTo="3" />
+                <Border Height="1" Margin="0,1,0,0" Background="{StaticResource BorderBrush}"
+                        controls:RoomStack.From="4" />
                 <Grid Margin="0,0,0,6">
                     <TextBlock Text="Cooling" Style="{StaticResource SectionTitleTextStyle}" />
                     <!-- Up here it takes no height: below the slider the graph would have to go. -->
