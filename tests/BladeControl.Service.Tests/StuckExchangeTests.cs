@@ -587,7 +587,7 @@ public sealed class StuckExchangeTests
         var ended = new TaskCompletionSource<Task>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         int readings = 0;
-        rig.Sensors.DuringRead = _ =>
+        rig.Sensors.DuringRead = reading =>
         {
             // The look at the limits after a start is due with the regular check of 5 seconds, so
             // the end falls into a cycle that has both.
@@ -601,11 +601,11 @@ public sealed class StuckExchangeTests
                 _ = hasBegun.Wait(LongestRealWait);
                 rig.Laptop.HangEvery = true;
                 rig.TheHostStops();
-                Task<RuntimeIpcResponse> reading = rig.Ask(RuntimeIpcOperation.GetTelemetrySnapshot);
+                Task<RuntimeIpcResponse> asked = rig.Ask(RuntimeIpcOperation.GetTelemetrySnapshot);
                 _ = ended.TrySetResult(Task.Run(async () =>
                 {
                     // The host finishes the request of the app first.
-                    _ = await reading;
+                    _ = await asked;
                     await rig.EndTheService();
                 }));
             }

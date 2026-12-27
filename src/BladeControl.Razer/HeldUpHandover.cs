@@ -62,7 +62,9 @@ public sealed partial class RazerClient
         RazerPerformanceMode mode = state?.OwnershipPerformanceMode ??
             new[] { state?.Zone1Mode, state?.Zone2Mode }
                 .FirstOrDefault(zone =>
-                    zone?.FanMode == RazerFanMode.Auto && zone.PerformanceMode.IsKnown)
+                    zone is not null &&
+                    zone.FanMode == RazerFanMode.Auto &&
+                    zone.PerformanceMode.IsKnown)
                 ?.PerformanceMode ??
             RazerPerformanceMode.Balanced;
         foreach (RazerZone zone in (RazerZone[])[RazerZone.Zone1, RazerZone.Zone2])
