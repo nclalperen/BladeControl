@@ -618,7 +618,9 @@ panel, not the tray:
 - Open BladeControl;
 - Firmware Auto;
 - Start/Stop Dynamic Cooling (one entry reflecting the current session; "Stop Fixed" in a fault or an
-  emergency after Fixed, "Stop fan control" after an emergency that the app did not see begin);
+  emergency after Fixed, "Stop fan control" after an emergency that the app did not see begin). While
+  the menu is open the entry never turns from Stop into Start or back; it is grey when what it says
+  is not possible, and follows the session again once the menu is closed;
 - Exit.
 
 The state-changing tray entries use the same gates and commands as the panel. With

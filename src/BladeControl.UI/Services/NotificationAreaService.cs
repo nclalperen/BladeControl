@@ -21,6 +21,10 @@ public sealed class NotificationAreaService : IDisposable
     private readonly System.Drawing.Icon _iconIdle;
     private readonly System.Drawing.Icon _iconWarning;
     private readonly System.Drawing.Icon _iconEmergency;
+
+    // What the entry of Dynamic does, stop or start, and what it did when it was pressed.
+    private bool _entryStops;
+    private bool _pressStops;
     private bool _disposed;
 
     public NotificationAreaService(RuntimeConnection connection)
@@ -34,11 +38,11 @@ public sealed class NotificationAreaService : IDisposable
         _dynamicItem = new System.Windows.Forms.ToolStripMenuItem("Start Dynamic Cooling");
         _dynamicItem.Click += (_, _) =>
         {
-            if (_connection.CanStopThermalControl)
+            if (_pressStops && _connection.CanStopThermalControl)
             {
                 StopCoolingRequested?.Invoke();
             }
-            else
+            else if (!_pressStops && _connection.CanStartThermalControl)
             {
                 StartCoolingRequested?.Invoke();
             }
@@ -53,6 +57,11 @@ public sealed class NotificationAreaService : IDisposable
             new System.Windows.Forms.ToolStripSeparator(),
             exitItem
         ]);
+
+        // Windows Forms tells a press in this order: ItemClicked, Closed, and only then Click. By the
+        // Click the entry follows the state again, so what it said is noted before the menu closes.
+        menu.ItemClicked += (_, _) => _pressStops = _entryStops;
+        menu.Closed += (_, _) => Update();
 
         _iconIdle = LoadPackedIcon("tray-idle.ico");
         _iconWarning = LoadPackedIcon("tray-warning.ico");
@@ -161,11 +170,28 @@ public sealed class NotificationAreaService : IDisposable
         }
 
         string runtimeState = _connection.RuntimeStateName ?? "No state";
-        _dynamicItem.Text = !_connection.CanStopThermalControl ? "Start Dynamic Cooling"
-            : _connection.StopEndsFixed || _connection.StopEndsSomethingNotSeen ? _connection.StopName
-            : "Stop Dynamic Cooling";
-        _dynamicItem.Enabled = _connection.CanStopThermalControl ||
-            _connection.CanStartThermalControl;
+
+        // An open menu never turns Stop into Start or back under the pointer. What the entry says can
+        // only turn grey then, and it keeps its words.
+        if (_icon.ContextMenuStrip is not { Visible: true })
+        {
+            _entryStops = _connection.CanStopThermalControl;
+        }
+
+        _dynamicItem.Enabled = _entryStops
+            ? _connection.CanStopThermalControl
+            : _connection.CanStartThermalControl;
+        if (!_entryStops)
+        {
+            _dynamicItem.Text = "Start Dynamic Cooling";
+        }
+        else if (_connection.CanStopThermalControl)
+        {
+            _dynamicItem.Text = _connection.StopEndsFixed || _connection.StopEndsSomethingNotSeen
+                ? _connection.StopName
+                : "Stop Dynamic Cooling";
+        }
+
         _autoItem.Enabled = _connection.CanApplyStaticProfile;
 
         // Once the last answer is too old to count, the words and the colour are those at the top of the
