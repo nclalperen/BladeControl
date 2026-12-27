@@ -33,6 +33,25 @@ public sealed class ForeignAnswerInAHeldUpHandoverTests
         Assert.IsTrue(laptop.FansAreInAuto);
     }
 
+    /// <summary>The words do not say that it was sent.</summary>
+    [TestMethod]
+    public void ASecondOrderThatWasNeverSentIsNotCalledSent()
+    {
+        using var laptop = new PlannedLaptop("foreign refused", "");
+
+        FanControlApplyResult result =
+            laptop.CreateClient().ApplyFanControlProfile(FanControlProfile.Auto);
+
+        Assert.AreEqual("1 2", laptop.Orders);
+        Assert.IsFalse(result.Verification.Message.Contains(
+            "sent once more",
+            StringComparison.Ordinal));
+        StringAssert.EndsWith(
+            result.Verification.Message,
+            "The second SET Zone 1 Silent + Auto failed: Not sent.");
+        StringAssert.EndsWith(result.AutoRecovery!.Message, NotRepeated);
+    }
+
     /// <summary>What was sent later is the second one, whatever becomes of it.</summary>
     [DataTestMethod]
     [DataRow("foreign")]

@@ -543,7 +543,7 @@ public sealed partial class RazerClient
     {
         FanControlState? finalState = attempt.FinalState ?? TryReadFanControlState();
         bool succeeded = finalState?.IsKnownAuto == true;
-        bool repeated = attempt.Operations.Count > attempt.Plan.Operations.Count;
+        bool repeated = WasRepeated(attempt.Plan.Operations);
         return new FanAutoRecoveryResult(
             succeeded,
             attempt.Operations,

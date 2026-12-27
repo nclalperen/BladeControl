@@ -5,16 +5,26 @@ namespace BladeControl.Razer;
 /// before a fan got its "Auto".
 /// </summary>
 /// <remarks>
-/// <see cref="FinishHandOver"/> sends what is missing. An order is never sent twice for that, so each
-/// "Auto" that was sent since the handover began is remembered, also one that got no answer.
+/// <see cref="FinishHandOver"/> sends what is missing. An order that may have arrived is never sent
+/// again for that, so each "Auto" that was sent since the handover began is remembered, also one that
+/// got no answer.
 /// </remarks>
 public sealed partial class RazerClient
 {
     private const string NoAutoWasRepeated = "No Auto SET was repeated.";
     private const string AutoWasRepeated = "An Auto SET was sent once more.";
 
-    /// <summary>The fans whose "Auto" was sent since the handover began, with or without an answer.</summary>
+    /// <summary>
+    /// The fans whose "Auto" was sent since the handover began, with or without an answer. One that a
+    /// look has proven not to have arrived does not count.
+    /// </summary>
     private readonly HashSet<RazerZone> _autoWasSentTo = [];
+
+    /// <summary>
+    /// The fans for which a look has proven that since the handover began. The next "Auto" is their
+    /// second one, and the last without a press.
+    /// </summary>
+    private readonly HashSet<RazerZone> _firstAutoWasLost = [];
 
     /// <summary>How many exchanges have not come back in time so far.</summary>
     private int _exchangesNotBack;
@@ -95,7 +105,7 @@ public sealed partial class RazerClient
             succeeded
                 ? "The handover was finished, and both fans were read in Auto."
                 : "FAN AUTO RESTORATION FAILED: the handover was finished, but both fans were not " +
-                  $"read in Auto. {(given.Results.Count > orders.Count ? AutoWasRepeated : NoAutoWasRepeated)}");
+                  $"read in Auto. {(WasRepeated(orders) ? AutoWasRepeated : NoAutoWasRepeated)}");
     }
 
     /// <summary>
@@ -107,6 +117,7 @@ public sealed partial class RazerClient
         if (_heldUpBy == 0 || _heldUpBy != _exchangesNotBack || !_transport.HasOneOut)
         {
             _autoWasSentTo.Clear();
+            _firstAutoWasLost.Clear();
         }
     }
 

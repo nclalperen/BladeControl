@@ -27,6 +27,12 @@ public sealed partial class RazerClient
         IReadOnlyList<FanControlOperation> orders,
         bool eachOnItsOwn = false)
     {
+        if (!eachOnItsOwn)
+        {
+            // It is a new handover.
+            _firstAutoWasLost.Clear();
+        }
+
         var results = new List<FanControlOperationResult>(capacity: 2 * orders.Count);
         var modesBefore = new int?[orders.Count];
         for (int index = 0; index < orders.Count; index++)
@@ -66,6 +72,13 @@ public sealed partial class RazerClient
                 continue;
             }
 
+            RazerZone zone = ZoneOf(first.Operation);
+            if (eachOnItsOwn && _firstAutoWasLost.Contains(zone))
+            {
+                // This one was the second already. There is no third.
+                continue;
+            }
+
             LookAtAFan look = LookWhetherAutoArrived(
                 first.Operation,
                 modesBefore[index],
@@ -80,14 +93,22 @@ public sealed partial class RazerClient
                 continue;
             }
 
-            results[index] = first with
-            {
-                FailureReason = first.FailureReason?.Replace(
-                    NoRetry,
-                    " It was sent once more.",
-                    StringComparison.Ordinal)
-            };
+            // The first one did not arrive. If the second one is refused before it is sent, the fan has
+            // been sent none that counts, and FinishHandOver sends it.
+            _ = _firstAutoWasLost.Add(zone);
+            _ = _autoWasSentTo.Remove(zone);
             FanControlOperationResult second = TrySendAuto(first.Operation);
+            if (_autoWasSentTo.Contains(zone))
+            {
+                results[index] = first with
+                {
+                    FailureReason = first.FailureReason?.Replace(
+                        NoRetry,
+                        " It was sent once more.",
+                        StringComparison.Ordinal)
+                };
+            }
+
             second = second with
             {
                 FailureReason = second.FailureReason?.Replace(
@@ -106,6 +127,10 @@ public sealed partial class RazerClient
 
         return new GivenBack(results, StoppedAtAFault: false, stoppedBy);
     }
+
+    /// <summary>Whether one of these orders was the second one for its fan, and was really sent.</summary>
+    private bool WasRepeated(IEnumerable<FanControlOperation> orders) => orders.Any(order =>
+        _firstAutoWasLost.Contains(ZoneOf(order)) && _autoWasSentTo.Contains(ZoneOf(order)));
 
     private FanControlOperationResult TrySendAuto(FanControlOperation order)
     {
