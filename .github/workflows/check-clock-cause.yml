@@ -1,0 +1,203 @@
+name: Check clock cause
+
+# What had happened when a test of the loop of a watched Fixed failed by chance: the old clock of
+# the tests against the repaired one. For this branch only, which is never merged.
+on:
+  push:
+    branches: ['platform/check-clock-cause']
+
+permissions:
+  contents: read
+
+env:
+  # In every part. There are as many parts for the one clock as for the other.
+  RUNS: 25
+
+jobs:
+  build:
+    name: Build, ${{ matrix.clock }} clock
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        clock: [Old, Repaired]
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build
+        run: dotnet build tests/BladeControl.Runtime.Tests -c Release -p:RepairedClock=${{ matrix.clock == 'Repaired' }}
+
+      # Two tests that bring about on purpose what the record has to find. They never count.
+      - name: Try the record
+        shell: pwsh
+        run: |
+          $env:CLOCK_CAUSE_FILE = "$PWD/control.txt"
+          dotnet test tests/BladeControl.Runtime.Tests/bin/Release/net8.0/BladeControl.Runtime.Tests.dll --filter 'FullyQualifiedName~ClockCauseControls'
+          $lines = @(Get-Content control.txt)
+          $lines | ForEach-Object { Write-Host "CONTROL $_" }
+          $fault = @($lines | Where-Object { $_ -like 'FAILED | clock=${{ matrix.clock }} | test=ControlFault | verdict=FAULT | later=FAULT*' })
+          $short = @($lines | Where-Object { $_ -like 'FAILED | clock=${{ matrix.clock }} | test=ControlShortWait | verdict=NOT-READ | later=RAISED | gap=False | short=True*' })
+          $expected = if ('${{ matrix.clock }}' -eq 'Old') { 1 } else { 0 }
+          if ($fault.Count -ne 1 -or $short.Count -ne $expected) { throw 'The record does not find what it should.' }
+          exit 0
+
+      - name: Keep the build
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-${{ matrix.clock }}
+          path: tests/BladeControl.Runtime.Tests/bin/Release/net8.0
+          if-no-files-found: error
+
+  run:
+    name: ${{ matrix.clock }} clock, part ${{ matrix.part }}
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        clock: [Old, Repaired]
+        part: [1]
+
+    steps:
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Get the build
+        uses: actions/download-artifact@v8
+        with:
+          name: build-${{ matrix.clock }}
+          path: tests
+
+      - name: Run many times
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory out | Out-Null
+          $env:CLOCK_CAUSE_FILE = "$PWD/out/lines.txt"
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          $load = 1..[Environment]::ProcessorCount | ForEach-Object {
+              Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', 'while ($true) { }'
+          }
+          $failed = @()
+          $runs = 0
+          $redRuns = 0
+          $results = 0
+          while ($runs -lt [int]$env:RUNS -and $watch.Elapsed.TotalMinutes -lt 54) {
+              $runs++
+              $file = "$PWD/results/$runs.trx"
+              dotnet test tests/BladeControl.Runtime.Tests.dll --filter 'FullyQualifiedName~FixedLoopTests' --logger "trx;LogFileName=$file" > output.txt
+              if (-not (Test-Path $file)) {
+                  Get-Content output.txt
+                  throw "Run $runs gave no results."
+              }
+              [xml]$trx = Get-Content $file -Raw
+              # A test with several rows also has a line of its own around them. Only the rows count.
+              $rows = $trx.SelectNodes("//*[local-name()='UnitTestResult'][not(*[local-name()='InnerResults'])]")
+              $results += $rows.Count
+              $red = @($rows | Where-Object outcome -ne 'Passed')
+              if ($red) { $redRuns++ }
+              foreach ($row in $red) {
+                  $failed += [pscustomobject]@{
+                      run = $runs
+                      test = $row.testName
+                      message = "$($row.Output.ErrorInfo.Message)".Trim()
+                      inLook = "$($row.Output.ErrorInfo.StackTrace)" -like '*AssertTheLoopProtects*'
+                  }
+              }
+          }
+          $load | Stop-Process -Force
+          $minutes = [Math]::Round($watch.Elapsed.TotalMinutes, 1)
+          [pscustomobject]@{
+              clock = '${{ matrix.clock }}'; part = ${{ matrix.part }}; runs = $runs; redRuns = $redRuns
+              results = $results; load = $load.Count; minutes = $minutes; failed = $failed
+          } | ConvertTo-Json -Depth 5 | Set-Content out/count.json
+          Write-Host "PART ${{ matrix.clock }} ${{ matrix.part }}: $runs runs, $redRuns with a failure, $results results, $minutes minutes, $($load.Count) busy processes."
+          Get-Content out/lines.txt | Where-Object { $_ -like 'FAILED*' } | ForEach-Object { Write-Host "LINE $_" }
+          exit 0
+
+      - name: Keep the counts
+        uses: actions/upload-artifact@v7
+        with:
+          name: counts-${{ matrix.clock }}-${{ matrix.part }}
+          path: out
+          if-no-files-found: error
+
+  table:
+    name: Table
+    needs: run
+    runs-on: windows-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Get the counts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: counts-*
+          path: counts
+
+      - name: Print
+        shell: pwsh
+        run: |
+          $asked = 'EveryPressWorksInTurnWithoutWaiting',
+              'APressDuringTheCycleThatEndsFixedAfterAPauseWorks',
+              'ALoopThatHasNotNoticedTheEndOfFixedIsNotInTheWay'
+          function Read-Line([string]$line) {
+              $all = @{ whole = $line }
+              foreach ($part in $line -split ' \| ') {
+                  $name, $value = $part -split '=', 2
+                  $all[$name] = $value
+              }
+              $all
+          }
+          $table = @()
+          $problems = @()
+          $totals = @{}
+          foreach ($clock in 'Old', 'Repaired') {
+              $folders = Get-ChildItem counts -Directory -Filter "counts-$clock-*"
+              $counts = @($folders | ForEach-Object { Get-Content "$_/count.json" -Raw | ConvertFrom-Json })
+              $lines = @($folders | ForEach-Object { Get-Content "$_/lines.txt" })
+              $red = @($lines | Where-Object { $_ -like 'FAILED*' } | ForEach-Object { Read-Line $_ })
+              $green = @($lines | Where-Object { $_ -like 'PASSED*' } | ForEach-Object { Read-Line $_ })
+              $failed = @($counts.failed | Where-Object { $_ })
+              $mine = @($red | Where-Object { $_.test -in $asked })
+              $other = @($red | Where-Object { $_.test -notin $asked })
+              $number = 0
+              foreach ($line in $mine) { $number++; Write-Host "FAILURE $clock $number $($line.whole)" }
+              $number = 0
+              foreach ($line in $other) { $number++; Write-Host "OTHER $clock $number $($line.whole)" }
+              $runs = ($counts | Measure-Object runs -Sum).Sum
+              $totals[$clock] = $runs
+              $table += "$clock clock | runs | $runs in $($counts.Count) parts, $(($counts | Measure-Object redRuns -Sum).Sum) with a failure, $(($counts | Measure-Object results -Sum).Sum) results"
+              foreach ($group in $failed | Group-Object { "$($_.test): $($_.message)" } | Sort-Object Name) {
+                  $table += "$clock clock | failed | $($group.Count) times $($group.Name -replace '\s+', ' ')"
+              }
+              $table += "$clock clock | failures of the three tests | $($mine.Count)"
+              foreach ($group in $mine | Group-Object { "verdict=$($_.verdict), short wait=$($_.short), count read too early=$($_.gap), one more cycle=$($_.later)" }) {
+                  $table += "$clock clock | of these | $($group.Count) times $($group.Name)"
+              }
+              foreach ($group in $other | Group-Object { "$($_.test): verdict=$($_.verdict), short wait=$($_.short), count read too early=$($_.gap), one more cycle=$($_.later)" }) {
+                  $table += "$clock clock | other tests | $($group.Count) times $($group.Name)"
+              }
+              foreach ($group in $green | Group-Object { "$($_.test): short wait=$($_.short), count read too early=$($_.gap), hot cycle read and ended=$($_.read)" } | Sort-Object Name) {
+                  $table += "$clock clock | looks that passed | $($group.Count) times $($group.Name)"
+              }
+              $inLook = @($failed | Where-Object { $_.inLook }).Count
+              $hot = @($red | Where-Object { $_.test -ne 'APressOverDynamicIsRefusedAndDynamicGoesOn' }).Count
+              if ($inLook -ne $hot) { $problems += "$clock clock: $inLook failures in the look, but $hot lines about them." }
+              if (@($counts | Where-Object { $_.runs -ne [int]$env:RUNS })) { $problems += "$clock clock: a part did not make all its runs." }
+          }
+          $table | ForEach-Object { Write-Host "TABLE $_" }
+          $table | ForEach-Object { "- $_" } >> $env:GITHUB_STEP_SUMMARY
+          if ($totals.Old -ne $totals.Repaired) { $problems += 'The clocks did not get the same number of runs.' }
+          $problems | ForEach-Object { Write-Host "PROBLEM $_" }
+          if ($problems) { exit 1 }
+          exit 0

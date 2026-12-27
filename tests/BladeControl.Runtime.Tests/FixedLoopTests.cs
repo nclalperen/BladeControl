@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using BladeControl.Razer;
 using BladeControl.Razer.Protocol;
@@ -24,6 +26,9 @@ public sealed class FixedLoopTests
 
     private const string DynamicIsOn =
         "Direct profile/diagnostic operation rejected while runtime state is Running.";
+
+    [ClassCleanup]
+    public static void WriteWhatPassed() => ClockCause.WritePassed();
 
     // --- One press after the other -------------------------------------------------------------
 
@@ -87,7 +92,16 @@ public sealed class FixedLoopTests
         await rig.Ready();
         int reads = rig.Telemetry.ControlReads;
         await rig.Cycle();
-        Assert.IsTrue(rig.Telemetry.ControlReads > reads);
+        rig.Look();
+        try
+        {
+            Assert.IsTrue(rig.Telemetry.ControlReads > reads);
+        }
+        catch (AssertFailedException failure)
+        {
+            await rig.Report(nameof(APressOverDynamicIsRefusedAndDynamicGoesOn), failure, hot: false);
+            throw;
+        }
     }
 
     [TestMethod]
@@ -505,14 +519,20 @@ public sealed class FixedLoopTests
     /// <summary>The laptop in Balanced behind the service, with the loop on a lead.</summary>
     internal sealed class Rig : IAsyncDisposable
     {
+        private readonly ClockCause _record = new();
         private readonly StepClock _clock;
         private int _loops;
         private int _mostLoops;
         private int _loopsStarted;
+        private object? _lastPress;
+        private int _look;
+        private int _fan1AtLook;
+        private int _fan2AtLook;
+        private int _stepsTakenBack;
 
         internal Rig()
         {
-            _clock = new StepClock(Time);
+            _clock = new StepClock(Time, _record);
             Telemetry = new FakeRuntimeTelemetry(Time)
             {
                 GpuName = ValidatedGpuThermalSignatures.Rtx4090Laptop.DeviceName,
@@ -522,6 +542,9 @@ public sealed class FixedLoopTests
                     Telemetry!.MissingCpu = Cpu is null;
                     Telemetry.FixedCpuTemperature = Cpu;
                     Telemetry.FixedGpuTemperature = Gpu;
+                    _ = _record.Add(
+                        Happening.Read,
+                        Telemetry.MissingCpu ? -1 : Telemetry.FixedCpuTemperature ?? -1);
                 }
             };
             Runtime = new BladeRuntime(
@@ -603,13 +626,25 @@ public sealed class FixedLoopTests
 
         internal Task<RuntimeIpcResponse> Ask(
             RuntimeIpcOperation operation,
-            object? payload = null) => Dispatcher.DispatchAsync(
+            object? payload = null)
+        {
+            if (operation is RuntimeIpcOperation.ApplyFanProfile or
+                RuntimeIpcOperation.StartThermalControl or
+                RuntimeIpcOperation.StopThermalControl or
+                RuntimeIpcOperation.ApplyPerformanceProfile)
+            {
+                _lastPress = payload ?? operation;
+                _ = _record.Add(Happening.Press);
+            }
+
+            return Dispatcher.DispatchAsync(
                 new RuntimeIpcRequest(
                     RuntimeIpcDispatcher.ProtocolVersion,
                     Guid.NewGuid(),
                     operation,
                     payload is null ? null : JsonSerializer.SerializeToElement(payload)),
                 ServiceStops.Token).AsTask();
+        }
 
         internal async Task<RuntimeStatusDto> Status() =>
             (RuntimeStatusDto)Answered(await Ask(RuntimeIpcOperation.GetRuntimeStatus));
@@ -630,9 +665,10 @@ public sealed class FixedLoopTests
             await Ready();
             Assert.AreEqual(1, Loops, "There is a loop to run.");
             int waits = _clock.Waits;
+            _ = _record.Add(Happening.Count, waits);
             _clock.Step(count);
             await Until(() => _clock.Waits >= waits + count || Loops == 0);
-            _clock.TakeBackSteps();
+            _stepsTakenBack = _clock.TakeBackSteps();
         }
 
         /// <summary>Presses while a cycle reads the sensors, and lets that cycle end afterwards.</summary>
@@ -725,13 +761,104 @@ public sealed class FixedLoopTests
         }
 
         /// <summary>Fixed is on, and the next hot reading brings both fans to full speed.</summary>
-        internal async Task AssertTheLoopProtects()
+        internal async Task AssertTheLoopProtects([CallerMemberName] string test = "")
         {
+            _ = _record.Add(Happening.Heat);
             Cpu = 91;
             await Cycle();
-            AssertFansAre(5000, 5000);
-            Assert.AreEqual(5000, (await Protection()).RaisedToRpm);
+            Look();
+            try
+            {
+                AssertFansAre(5000, 5000);
+                Assert.AreEqual(5000, (await Protection()).RaisedToRpm);
+            }
+            catch (AssertFailedException failure)
+            {
+                await Report(test, failure, hot: true);
+                throw;
+            }
+
+            int press = _record.Last(Happening.Press, _look);
+            (int read, int begun) = _record.LastCount(_look);
+            ClockCause.KeepPassed(
+                $"PASSED | clock={ClockCause.Clock} | test={test} | " +
+                $"short={_record.HasShortWait(press, _look)} | gap={begun > read} | " +
+                $"read={_record.HasRead(_record.Last(Happening.Heat, _look), _look, true, true)}");
         }
+
+        /// <summary>
+        /// The moment at which a test looks at the fans. The place in the record comes first: a cycle
+        /// that ended before it has written its speeds by the time they are read here.
+        /// </summary>
+        internal void Look()
+        {
+            _look = _record.Add(Happening.Look);
+            _fan1AtLook = Transport.Fan1Rpm;
+            _fan2AtLook = Transport.Fan2Rpm;
+        }
+
+        /// <summary>One line about a look that failed, and about one more cycle after it.</summary>
+        internal async Task Report(string test, AssertFailedException failure, bool hot)
+        {
+            int look = _look;
+            string settled = "unknown";
+            string later = "unknown";
+            string verdictLater = "UNKNOWN";
+            int press = _record.Last(Happening.Press, look);
+            int from = _record.Last(hot ? Happening.Heat : Happening.Count, look);
+            try
+            {
+                // What was under way at the look comes to its end first.
+                await Until(() => Loops == 0 || IsAtRest());
+                settled = $"{Transport.Fan1Rpm}/{Transport.Fan2Rpm}, " +
+                    $"cycle read and ended={_record.HasRead(from, _record.Used, hot, ended: true)}";
+
+                int steps = 0;
+                bool whole = false;
+                while (!whole && steps < 5 && Loops == 1)
+                {
+                    int before = _record.Used;
+                    int ended = _record.CountOf(Happening.StepEndedWait);
+                    _clock.Step(1);
+                    steps++;
+                    await Until(() => Loops == 0 ||
+                        (_record.CountOf(Happening.StepEndedWait) > ended && IsAtRest()));
+                    whole = _record.HasRead(before, _record.Used, hot, ended: true);
+                }
+
+                bool raised = Transport.Fan1Rpm == 5000 && Transport.Fan2Rpm == 5000;
+                later = $"{Transport.Fan1Rpm}/{Transport.Fan2Rpm} after {steps} step(s), " +
+                    $"cycle read and ended={whole}, loops={Loops}";
+                verdictLater = !whole ? "NO-CYCLE" : !hot ? "RAN" : raised ? "RAISED" : "FAULT";
+            }
+            catch (Exception error)
+            {
+                later = $"{later}, {error.GetType().Name}: {error.Message}";
+            }
+
+            bool wasRead = _record.HasRead(from, look, hot, ended: false);
+            bool wasEnded = _record.HasRead(from, look, hot, ended: true);
+            bool wasRaised = _fan1AtLook == 5000 && _fan2AtLook == 5000;
+            string verdict = !wasRead ? "NOT-READ"
+                : !wasEnded ? "READ-NOT-ENDED"
+                : !hot ? "READ-AND-ENDED"
+                : wasRaised ? "FANS-RAISED"
+                : "FAULT";
+            (int read, int begun) = _record.LastCount(look);
+            string line = string.Create(CultureInfo.InvariantCulture,
+                $"FAILED | clock={ClockCause.Clock} | test={test} | verdict={verdict} | " +
+                $"later={verdictLater} | gap={begun > read} | " +
+                $"short={_record.HasShortWait(press, look)} | " +
+                $"read={wasRead} | ended={wasEnded} | " +
+                $"fans at the look={_fan1AtLook}/{_fan2AtLook} | " +
+                $"waits since the press={_record.DescribeWaits(press, look)} | " +
+                $"count read={read} with {begun} begun | steps not used={_stepsTakenBack} | " +
+                $"at rest={settled} | one more cycle={later} | press={_lastPress} | " +
+                $"message={failure.Message} | all={_record.DescribeAll(press, look + 1)}");
+            ClockCause.Write(line.ReplaceLineEndings(" "));
+        }
+
+        private bool IsAtRest() => _record.OpenWaits() == 1 && _clock.IsWaiting;
 
         internal Task AssertNoLoopIsLeft() => Until(() => Loops == 0);
 
@@ -763,7 +890,7 @@ public sealed class FixedLoopTests
 
         private Task StartLoop(Func<Task> work)
         {
-            Interlocked.Increment(ref _loopsStarted);
+            int number = Interlocked.Increment(ref _loopsStarted);
             int now = Interlocked.Increment(ref _loops);
             if (now > MostLoops)
             {
@@ -774,6 +901,8 @@ public sealed class FixedLoopTests
             HoldTheNextLoop = null;
             return Task.Run(async () =>
             {
+                ClockCause.IsLoop(number);
+                _ = _record.Add(Happening.LoopBegan);
                 try
                 {
                     if (hold is not null)
@@ -785,6 +914,7 @@ public sealed class FixedLoopTests
                 }
                 finally
                 {
+                    _ = _record.Add(Happening.LoopEnded);
                     _ = Interlocked.Decrement(ref _loops);
                 }
             });
@@ -811,7 +941,7 @@ public sealed class FixedLoopTests
     /// <summary>
     /// The virtual clock, on which a loop waits for its next cycle until the test lets it go on.
     /// </summary>
-    internal sealed class StepClock(VirtualRuntimeClock time) : IRuntimeClock
+    internal sealed class StepClock(VirtualRuntimeClock time, ClockCause record) : IRuntimeClock
     {
         private readonly SemaphoreSlim _steps = new(0);
         private int _waiting;
@@ -829,25 +959,51 @@ public sealed class FixedLoopTests
         internal void Step(int count) => _steps.Release(count);
 
         /// <summary>For a loop that ended before it had used them up.</summary>
-        internal void TakeBackSteps()
+        internal int TakeBackSteps()
         {
+            int count = 0;
             while (_steps.Wait(0))
             {
+                count++;
             }
+
+            return count;
         }
 
         public async ValueTask DelayAsync(TimeSpan delay, CancellationToken cancellationToken)
         {
+            double length = delay.TotalMilliseconds;
+            _ = record.Add(Happening.Wait, length);
+#if REPAIRED_CLOCK
+            if (delay == FanSpeedReader.BetweenTries)
+            {
+                await time.DelayAsync(delay, cancellationToken);
+                _ = record.Add(Happening.WaitEndedAlone, length);
+                return;
+            }
+
+            // In this order: whoever sees that the loop waits also finds this wait counted.
+            Interlocked.Increment(ref _waits);
+            Interlocked.Increment(ref _waiting);
+#else
             Interlocked.Increment(ref _waiting);
             Interlocked.Increment(ref _waits);
+#endif
             try
             {
                 await _steps.WaitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                _ = record.Add(Happening.WaitCancelled, length);
+                throw;
             }
             finally
             {
                 Interlocked.Decrement(ref _waiting);
             }
+
+            _ = record.Add(Happening.StepEndedWait, length);
 
             // A wait is over once its time has passed, also when the laptop slept meanwhile.
             await time.DelayAsync(delay, CancellationToken.None);
