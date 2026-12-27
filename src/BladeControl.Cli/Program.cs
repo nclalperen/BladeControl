@@ -303,7 +303,7 @@ internal static partial class Program
         catch (WindowsRazerTransportException exception)
         {
             Console.Error.WriteLine($"Razer HID transport error: {exception.Message}");
-            Console.Error.WriteLine("No retry or rollback was attempted.");
+            Console.Error.WriteLine("No further command or rollback was attempted.");
             if (verbose)
             {
                 PrintTransportFailureReports(exception);
@@ -383,7 +383,7 @@ internal static partial class Program
         catch (WindowsRazerTransportException exception)
         {
             Console.Error.WriteLine($"Razer HID transport error: {exception.Message}");
-            Console.Error.WriteLine("No retry or rollback was attempted.");
+            Console.Error.WriteLine("No further command or rollback was attempted.");
             if (verbose)
             {
                 PrintTransportFailureReports(exception);

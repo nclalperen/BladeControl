@@ -246,8 +246,9 @@ public sealed class RazerExchangeTrace
     public bool HasResponse => _responseReport.Length != 0;
 
     /// <summary>
-    /// Whether the answer is sound but belongs to a request that somebody else sent: its checksum is
-    /// right, and it carries a transaction ID that is not ours. No request has the ID 0x00.
+    /// Whether the answer is sound but belongs to another request, normally of another program: its
+    /// checksum is right, and it carries a transaction ID that is not the one of this request. No
+    /// request has the ID 0x00.
     /// </summary>
     public bool AnswersAnotherRequest =>
         _responseReport.Length == RazerPacketCodec.HidFeatureReportLength &&

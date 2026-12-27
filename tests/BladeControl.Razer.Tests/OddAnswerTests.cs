@@ -203,6 +203,35 @@ public sealed class OddAnswerTests
         Assert.IsTrue(result.AutoRecoveryAttempted);
         Assert.AreEqual(1, SpeedOrders(laptop));
         Assert.AreEqual(0, delay.Waits.Count);
+        StringAssert.Contains(result.Message, "No retry was attempted.");
+    }
+
+    /// <summary>The question was asked before, so nothing may say that there was no retry.</summary>
+    [DataTestMethod]
+    [DataRow(false, DisplayName = "refused by the laptop")]
+    [DataRow(true, DisplayName = "a wrong checksum")]
+    public void AFaultAfterAForeignAnswerNamesEveryExchange(bool wrongChecksum)
+    {
+        using var transport = new ScriptedRazerTransport((call, request) => call == 1
+            ? StatefulPerformanceTransport.CreateForeignResponse(request)
+            : ScriptedRazerTransport.CreateResponse(
+                request,
+                status: (byte)RazerResponseStatus.Failure))
+        {
+            CorruptResponseChecksumOnCall = wrongChecksum ? 2 : null
+        };
+        (RazerClient client, RecordingFanObservationDelay delay) = ClientFor(transport);
+
+        RazerProtocolException exception = Assert.ThrowsException<RazerProtocolException>(
+            () => client.GetFanRpm(RazerZone.Zone1));
+
+        Assert.AreEqual(2, transport.CallCount);
+        Assert.AreEqual(1, delay.Waits.Count);
+        CollectionAssert.AreEqual(
+            new byte[] { 1, 2 },
+            exception.Exchanges.Select(exchange => exchange.TransactionId).ToArray());
+        StringAssert.Contains(exception.Message, wrongChecksum ? "checksum" : "response status");
+        Assert.IsFalse(exception.Message.Contains("retry", StringComparison.Ordinal));
     }
 
     private static int SpeedOrders(StatefulPerformanceTransport laptop) =>

@@ -524,7 +524,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <remarks>
     /// The laptop is asked twice, because an answer without values reads as Auto and would leave a
     /// fan in Manual, with nobody watching the heat. A fan in Manual in one of the two is enough.
-    /// Otherwise one of them has to show both fans in Auto.
+    /// Otherwise one of them has to show both fans in Auto, and none a mode that is not known: only
+    /// the laptop itself can have said that.
     /// </remarks>
     /// <returns>True if both fans were read in Auto. Otherwise the runtime is faulted.</returns>
     private bool GiveBackFansLeftInManual()
@@ -533,10 +534,12 @@ public sealed class BladeRuntime : IAsyncDisposable
         try
         {
             startupState = _hardware.ReadModeState();
-            if (!startupState.HasFanLeftInManual)
+            if (!startupState.HasFanLeftInManual && !startupState.HasUnknownMode)
             {
                 RuntimeRazerModeState second = _hardware.ReadModeState();
-                if (second.HasFanLeftInManual || !startupState.IsKnownAuto)
+                if (second.HasFanLeftInManual ||
+                    second.HasUnknownMode ||
+                    !startupState.IsKnownAuto)
                 {
                     startupState = second;
                 }

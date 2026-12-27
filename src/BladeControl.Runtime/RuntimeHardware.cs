@@ -35,6 +35,16 @@ public sealed record RuntimeRazerModeState(
         Zone1PerformanceMode.IsKnown &&
         Zone2PerformanceMode.IsKnown;
 
+    /// <summary>
+    /// Whether a performance or fan mode is one that BladeControl cannot name. An answer without
+    /// values never reads like that.
+    /// </summary>
+    public bool HasUnknownMode =>
+        !Zone1PerformanceMode.IsKnown ||
+        !Zone2PerformanceMode.IsKnown ||
+        IsUnknown(Zone1FanMode) ||
+        IsUnknown(Zone2FanMode);
+
     public bool IsBalancedManual => IsOwnedManual &&
         Zone1PerformanceMode == RazerPerformanceMode.Balanced;
 
@@ -45,6 +55,9 @@ public sealed record RuntimeRazerModeState(
     public override string ToString() =>
         $"Zone 1 {Zone1PerformanceMode} + {Zone1FanMode}; " +
         $"Zone 2 {Zone2PerformanceMode} + {Zone2FanMode}";
+
+    private static bool IsUnknown(RazerFanMode mode) =>
+        mode != RazerFanMode.Auto && mode != RazerFanMode.Manual;
 }
 
 public interface IRuntimeHardwareController : IFixedFanControlDevice

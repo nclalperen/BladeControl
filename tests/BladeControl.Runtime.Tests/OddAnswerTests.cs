@@ -15,9 +15,9 @@ namespace BladeControl.Runtime.Tests;
 /// <remarks>These drive the production Razer client over a simulated HID device.</remarks>
 public abstract class OddAnswerCases
 {
-    private const string Balanced = "Balanced";
-    private const string Silent = "Silent";
-    private const string CustomHigh = "Custom with High";
+    private protected const string Balanced = "Balanced";
+    private protected const string Silent = "Silent";
+    private protected const string CustomHigh = "Custom with High";
 
     private protected abstract SessionKind Kind { get; }
 
@@ -41,7 +41,10 @@ public abstract class OddAnswerCases
 
     [DataTestMethod]
     [DynamicData(nameof(Cases))]
-    public async Task OneOddAnswerAnywhereChangesNothing(string moment, string mode)
+    public Task OneOddAnswerAnywhereChangesNothing(string moment, string mode) =>
+        AssertOneOddAnswerChangesNothing(moment, mode);
+
+    private protected async Task AssertOneOddAnswerChangesNothing(string moment, string mode)
     {
         (string undisturbed, int[] questions) = await Undisturbed(moment, mode);
         var differences = new List<string>();
@@ -226,6 +229,11 @@ public abstract class OddAnswerCases
                 await rig.RunFor(0.5);
                 rig.Cpu = 50;
                 return "ran";
+            case "new speed":
+                bool taken = rig.Runtime.ApplyFanProfile(
+                    FanControlProfile.Fixed(new FanRpm(2600), new FanRpm(2700))).Succeeded;
+                await rig.RunFor(1);
+                return taken.ToString();
             case "handover":
                 if (Kind.IsFixed)
                 {
@@ -252,7 +260,7 @@ public abstract class OddAnswerCases
         RazerCommands.GetPerformanceAndFanModeCommandId or
         RazerCommands.GetPerformanceBoostLevelCommandId;
 
-    private sealed class Rig : IAsyncDisposable
+    private protected sealed class Rig : IAsyncDisposable
     {
         private readonly SessionKind _kind;
         private readonly SavedLock _lock = new();
@@ -430,6 +438,39 @@ public sealed class OddAnswerTests : OddAnswerCases
         Assert.AreEqual(12, delay.Waits.Count);
         Assert.AreEqual(0, left);
     }
+
+    /// <summary>
+    /// The service last knew Balanced and Auto, and something else has chosen Silent since. An
+    /// empty answer fits what was known, so it is believed. The two zones then differ: the change
+    /// is refused, and the next one works.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(3, DisplayName = "zone 1")]
+    [DataRow(4, DisplayName = "zone 2")]
+    public async Task AnEmptyAnswerIsBelievedWhereItFitsWhatWasKnown(int emptyCall)
+    {
+        await using Rig rig = new(Kind, Balanced);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.Transport.Zone1Mode = RazerPerformanceMode.Silent;
+        rig.Transport.Zone2Mode = RazerPerformanceMode.Silent;
+        PerformanceProfile custom = PerformanceProfile.Custom(
+            RazerCpuPerformanceLevel.Medium,
+            RazerGpuPerformanceLevel.High);
+        int calls = rig.Transport.Requests.Count;
+        rig.Transport.EmptyAnswerCallNumbers.Add(calls + emptyCall);
+
+        Assert.ThrowsException<PerformanceStateException>(
+            () => rig.Runtime.ApplyPerformanceProfile(custom));
+
+        Assert.AreEqual(calls + 6, rig.Transport.Requests.Count, "Not asked once more.");
+        Assert.AreEqual(0, rig.Transport.WriteCount);
+        Assert.AreEqual(0, rig.SavedLocks);
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual(RuntimeState.Stopped, status.State);
+        Assert.IsNull(status.EmergencyStatus);
+        Assert.IsNull(status.LastFailureReason);
+        Assert.IsTrue(rig.Runtime.ApplyPerformanceProfile(custom).Succeeded);
+    }
 }
 
 /// <summary>With a Fixed of 2000 RPM on both fans.</summary>
@@ -437,4 +478,11 @@ public sealed class OddAnswerTests : OddAnswerCases
 public sealed class FixedOddAnswerTests : OddAnswerCases
 {
     private protected override SessionKind Kind => SessionKind.Fixed;
+
+    [DataTestMethod]
+    [DataRow(Balanced)]
+    [DataRow(Silent)]
+    [DataRow(CustomHigh)]
+    public Task OneOddAnswerWhileANewSpeedIsChosenChangesNothing(string mode) =>
+        AssertOneOddAnswerChangesNothing("new speed", mode);
 }

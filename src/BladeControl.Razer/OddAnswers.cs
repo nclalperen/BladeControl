@@ -7,8 +7,8 @@ namespace BladeControl.Razer;
 /// its answer is.
 /// </summary>
 /// <remarks>
-/// <para>A <b>foreign</b> answer belongs to another request, because another program talked to the
-/// laptop at the same moment. It says nothing about our question, so that is asked again, a little
+/// <para>A <b>foreign</b> answer belongs to another request, normally of another program that talked
+/// to the laptop at the same moment. It says nothing about our question, so that is asked again, a little
 /// later and with a new number. Every other fault is refused at once.</para>
 /// <para>An <b>empty</b> answer is our question itself, marked as a success, without values. It
 /// passes every check and reads as Balanced and Auto, or as the level Low. Those can also be true,
@@ -89,18 +89,29 @@ public sealed partial class RazerClient
         while (true)
         {
             RazerPacket question = createQuestion(_transactionIds.NextTransactionId());
-            (RazerPacket answer, RazerExchangeTrace exchange) =
-                Exchange(question, expectedSelector, selectorName);
-            if (!exchange.AnswersAnotherRequest)
+            RazerPacket answer;
+            RazerExchangeTrace exchange;
+            try
             {
-                ValidateResponse(
-                    question,
-                    answer,
-                    expectedSelector,
-                    selectorName,
-                    minimumResponseDataSize,
-                    exchange);
-                return (answer, exchange);
+                (answer, exchange) = Exchange(question, expectedSelector, selectorName);
+                if (!exchange.AnswersAnotherRequest)
+                {
+                    ValidateResponse(
+                        question,
+                        answer,
+                        expectedSelector,
+                        selectorName,
+                        minimumResponseDataSize,
+                        exchange);
+                    return (answer, exchange);
+                }
+            }
+            catch (RazerProtocolException exception) when (foreign.Count > 0)
+            {
+                throw new RazerProtocolException(
+                    exception.Message,
+                    [.. foreign, .. exception.Exchanges],
+                    exception);
             }
 
             foreign.Add(exchange);
