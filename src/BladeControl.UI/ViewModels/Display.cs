@@ -351,6 +351,10 @@ public static class Display
     public static string DayAndTime(DateTimeOffset value, TimeZoneInfo? zone = null) =>
         LocalTime(value, zone).ToString("d MMM, HH:mm", CultureInfo.CurrentCulture);
 
+    /// <summary>The same for a time that is local already.</summary>
+    public static string DayAndTime(DateTime local) =>
+        local.ToString("d MMM, HH:mm", CultureInfo.CurrentCulture);
+
     /// <summary>
     /// When something was, in the middle of a sentence: "at 23:40", and on another day "on 23 Dec at
     /// 23:40".

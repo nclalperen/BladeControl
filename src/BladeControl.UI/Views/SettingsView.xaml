@@ -80,6 +80,31 @@
                 <TextBlock Text="The record is in C:\ProgramData\BladeControl, never takes more than 50 MB, and can be deleted with administrator rights once it is switched off."
                            Margin="{StaticResource ValueCaptionMargin}"
                            Style="{StaticResource CaptionTextStyle}" />
+                <Grid Margin="0,14,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button Content="Save the record"
+                            VerticalAlignment="Top"
+                            AutomationProperties.HelpText="{Binding SaveWords}"
+                            Command="{Binding SaveCommand}"
+                            Style="{StaticResource SecondaryButtonStyle}" />
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding SaveWords}"
+                               Margin="12,0,0,0"
+                               VerticalAlignment="Center"
+                               Style="{StaticResource CaptionTextStyle}" />
+                </Grid>
+                <TextBlock Text="{Binding SaveResult}"
+                           Margin="0,8,0,0"
+                           Foreground="{Binding SaveResultTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}"
+                           Style="{StaticResource CaptionTextStyle}"
+                           Visibility="{Binding HasSaveResult, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                <TextBlock Text="{Binding SavedPath}"
+                           Margin="{StaticResource ValueCaptionMargin}"
+                           Style="{StaticResource CaptionTextStyle}"
+                           Visibility="{Binding HasSavedPath, Converter={StaticResource BooleanToVisibilityConverter}}" />
             </StackPanel>
         </Border>
 

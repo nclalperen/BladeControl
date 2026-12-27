@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
@@ -7,7 +8,7 @@ namespace BladeControl.UI.Tests;
 
 /// <summary>
 /// The switch of the service's record: it shows the service's word and never the press, and it has
-/// nothing to do with the fans.
+/// nothing to do with the fans. And the button that saves the record, which needs no service.
 /// </summary>
 [TestClass]
 public sealed class RecordCardTests
@@ -300,6 +301,220 @@ public sealed class RecordCardTests
         Assert.AreEqual(true, bench.Record.Box);
     }
 
+    [TestMethod]
+    public void TheWordsBesideTheButtonComeFromTheFolder()
+    {
+        DateTime at = Later.ToLocalTime().DateTime.AddHours(-1);
+        string time = at.ToString("d MMM, HH:mm", System.Globalization.CultureInfo.CurrentCulture);
+        foreach ((RecordLook look, bool canSave, string words) in new (RecordLook, bool, string)[]
+        {
+            (new(false, null, null, null), false, "Nothing recorded yet."),
+            (new(true, null, null, null), true,
+                "No trouble in the record. The file gets up to the last 10 minutes."),
+            (new(true, "emergency", at, null), true, $"Last trouble: emergency, {time}."),
+            (new(true, "ended", at, null), true,
+                $"Last trouble: Fixed or Dynamic ended by itself, {time}."),
+            (new(true, "fault", at, null), true, $"Last trouble: a fault, {time}."),
+            (new(true, "somethingnew", at, null), true, $"Last trouble: {time}."),
+            (new(false, null, null, "Windows refuses it"), false,
+                "The record can't be read: Windows refuses it.")
+        })
+        {
+            // Without a service too.
+            using var bench = new Bench(new TestFolder { Look = look });
+            Assert.AreEqual("Looking for a record…", bench.Record.SaveWords);
+            Assert.IsFalse(bench.Record.SaveCommand.CanExecute(null), words);
+            bench.ShowSettings();
+            Assert.AreEqual(words, bench.Record.SaveWords);
+            Assert.AreEqual(canSave, bench.Record.SaveCommand.CanExecute(null), words);
+        }
+
+        using var none = new Bench();
+        Assert.AreEqual("Nothing recorded yet.", none.Record.SaveWords);
+        Assert.IsFalse(none.Record.SaveCommand.CanExecute(null));
+    }
+
+    /// <summary>The words change with the time alone, and nothing new is in the folder.</summary>
+    [TestMethod]
+    public async Task TheFiveMinutesAfterATroubleEndByThemselves()
+    {
+        const string notOver = " The 5 minutes after it are not over yet.";
+        DateTime at = Later.ToLocalTime().DateTime.AddMinutes(-4);
+        using var bench = new Bench(
+            new TestFolder { Look = new RecordLook(true, "emergency", at, null) },
+            hasLoops: true);
+        bench.ShowSettings();
+        StringAssert.EndsWith(bench.Record.SaveWords, notOver);
+        bench.Shell.Connection.Start();
+        bench.Advance(61);
+        await UiTestWait.UntilAsync(
+            () => !bench.Record.SaveWords.EndsWith(notOver, StringComparison.Ordinal));
+        StringAssert.StartsWith(bench.Record.SaveWords, "Last trouble: emergency, ");
+    }
+
+    [TestMethod]
+    public async Task SavingSaysHowItWentAndStays()
+    {
+        const string path = "C:\\Users\\Somebody\\record.txt";
+        const string read = "Read the file before you share it.";
+        DateTime trouble = Later.ToLocalTime().DateTime.Date.AddHours(1).AddMinutes(17).AddSeconds(29);
+        string again = trouble.Date.AddHours(1).AddMinutes(23)
+            .ToString("HH:mm", System.Globalization.CultureInfo.CurrentCulture);
+        string? copied = null;
+        bool isTaken = false;
+        var folder = new TestFolder { Look = new RecordLook(true, "emergency", trouble, null) };
+        using var bench = new Bench(folder, copyToClipboard: text => copied = isTaken
+            ? throw new COMException("It is taken.")
+            : text);
+        await bench.PollAsync();
+        bench.ShowSettings();
+        RecordViewModel record = bench.Record;
+        Assert.IsFalse(record.HasSaveResult);
+
+        await PressAsync(new SavedRecord(path, null, null));
+        Assert.AreEqual($"Saved. The path is on the clipboard. {read}", record.SaveResult);
+        Assert.AreEqual(path, copied);
+        AssertStands(path, StatusTone.Neutral);
+
+        // A success of the pages ends after eight seconds. This one has a path to be read.
+        string? said = record.SaveResult;
+        for (int second = 0; second < 9; second++)
+        {
+            bench.Advance(1);
+            await bench.PollAsync();
+        }
+
+        Assert.AreEqual(said, record.SaveResult);
+        AssertStands(path, StatusTone.Neutral);
+
+        await PressAsync(new SavedRecord(path, trouble.AddMinutes(5), null));
+        Assert.AreEqual(
+            "Saved, but the 5 minutes after the trouble are not over: save it again after " +
+                $"{again}. The path is on the clipboard. {read}",
+            record.SaveResult);
+        AssertStands(path, StatusTone.Neutral);
+
+        isTaken = true;
+        await PressAsync(new SavedRecord(path, null, null));
+        Assert.AreEqual(
+            $"Saved. The path is not on the clipboard, another program holds it. {read}",
+            record.SaveResult);
+        AssertStands(path, StatusTone.Neutral);
+
+        await PressAsync(new SavedRecord(null, null, "there is no room on the disk"));
+        Assert.AreEqual("Not saved: there is no room on the disk.", record.SaveResult);
+        AssertStands(null, StatusTone.Warning);
+
+        async Task PressAsync(SavedRecord saved)
+        {
+            TaskCompletionSource gate = Gate();
+            folder.SaveGate = gate;
+            folder.Saved = saved;
+            Assert.IsTrue(record.SaveCommand.CanExecute(null));
+            record.SaveCommand.Execute(null);
+            Assert.AreEqual("Saving…", record.SaveWords);
+            Assert.IsFalse(record.SaveCommand.CanExecute(null));
+            Assert.IsFalse(record.HasSaveResult, "The last result went with the press.");
+            Assert.IsFalse(record.HasSavedPath);
+            int looks = folder.Looks;
+            gate.SetResult();
+            await UiTestWait.UntilAsync(() => !record.SaveCommand.IsRunning);
+            Assert.AreEqual(looks + 1, folder.Looks, "It looks again after a save.");
+            Assert.AreEqual(record.SaveResult, bench.Shell.ResultAnnouncement, "It is spoken.");
+            StringAssert.StartsWith(record.SaveWords, "Last trouble: emergency, ");
+        }
+
+        void AssertStands(string? file, StatusTone tone)
+        {
+            Assert.IsTrue(record.HasSaveResult);
+            Assert.AreEqual(file, record.SavedPath);
+            Assert.AreEqual(file is not null, record.HasSavedPath);
+            Assert.AreEqual(tone, record.SaveResultTone);
+        }
+    }
+
+    [TestMethod]
+    public async Task NothingWaitsForTheDisk()
+    {
+        // It never answers.
+        TaskCompletionSource look = Gate();
+        var folder = new TestFolder { LookGate = look, SaveGate = Gate() };
+        using var bench = new Bench(folder);
+        await bench.PollAsync();
+        bench.ShowSettings();
+        Assert.AreEqual(1, folder.Looks);
+        Assert.AreEqual("Looking for a record…", bench.Record.SaveWords);
+        await AssertTheRestGoesOnAsync();
+
+        // Settings comes into view again, and still only one look is under way.
+        bench.Shell.SetAdvancedVisibility(false);
+        bench.Shell.SetAdvancedVisibility(true);
+        bench.Shell.Show(bench.Shell.FansThermal);
+        bench.Shell.Show(bench.Shell.Settings);
+        Assert.AreEqual(1, folder.Looks);
+
+        folder.Look = new RecordLook(true, null, null, null);
+        look.SetResult();
+        await UiTestWait.UntilAsync(() => bench.Record.SaveCommand.CanExecute(null));
+        bench.Record.SaveCommand.Execute(null);
+        Assert.AreEqual("Saving…", bench.Record.SaveWords);
+        await AssertTheRestGoesOnAsync();
+        Assert.AreEqual("Saving…", bench.Record.SaveWords);
+
+        async Task AssertTheRestGoesOnAsync()
+        {
+            bench.Shell.Settings.Refresh();
+            bool? before = bench.Record.Box;
+            bench.Record.Box = before != true;
+            Assert.AreEqual(before != true, bench.Record.Box);
+            await bench.Client.StartThermalControlAsync("default", CancellationToken.None);
+            await bench.PollAsync();
+            AsyncRelayCommand stop = bench.Shell.FansThermal.StopDynamicCommand;
+            Assert.IsTrue(stop.CanExecute(null));
+            int stops = bench.Client.StopThermalRequestCount;
+            stop.Execute(null);
+            await UiTestWait.UntilAsync(() => !stop.IsRunning);
+            Assert.AreEqual(stops + 1, bench.Client.StopThermalRequestCount);
+        }
+    }
+
+    [TestMethod]
+    public async Task NothingIsLookedAtWhileSettingsIsOutOfView()
+    {
+        var folder = new TestFolder { Look = new RecordLook(true, null, null, null) };
+        using var bench = new Bench(folder, hasLoops: true);
+        int passed = 0;
+        bench.Shell.Connection.TimePassed += () => Interlocked.Increment(ref passed);
+        bench.Shell.Connection.Start();
+
+        // The small panel, and then the full window with another place in view.
+        await AssertLooksAfterAsync(11, 0);
+        bench.OnUiThread(() => bench.Shell.SetAdvancedVisibility(true));
+        await AssertLooksAfterAsync(11, 0);
+
+        bench.OnUiThread(() => bench.Shell.Show(bench.Shell.Settings));
+        Assert.AreEqual(1, folder.Looks);
+        await AssertLooksAfterAsync(9, 1);
+        await AssertLooksAfterAsync(2, 2);
+
+        // Hidden, Settings is still the place in view.
+        bench.OnUiThread(() => bench.Shell.SetAdvancedVisibility(false));
+        await AssertLooksAfterAsync(11, 2);
+        bench.OnUiThread(() => bench.Shell.SetAdvancedVisibility(true));
+        Assert.AreEqual(3, folder.Looks);
+
+        bench.OnUiThread(() => bench.Shell.Show(bench.Shell.FansThermal));
+        await AssertLooksAfterAsync(11, 3);
+
+        async Task AssertLooksAfterAsync(double seconds, int looks)
+        {
+            bench.Advance(seconds);
+            int from = Volatile.Read(ref passed);
+            await UiTestWait.UntilAsync(() => Volatile.Read(ref passed) >= from + 3);
+            Assert.AreEqual(looks, folder.Looks);
+        }
+    }
+
     private static TaskCompletionSource Gate() =>
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -339,27 +554,87 @@ public sealed class RecordCardTests
         string Row,
         string? Detail);
 
+    /// <summary>A folder that can take its time, and counts.</summary>
+    private sealed class TestFolder : IRecordFolder
+    {
+        private int _looks;
+
+        internal RecordLook Look { get; set; } = new(false, null, null, null);
+
+        internal SavedRecord Saved { get; set; } = new(null, null, "nothing was set");
+
+        internal TaskCompletionSource? LookGate { get; init; }
+
+        internal TaskCompletionSource? SaveGate { get; set; }
+
+        internal int Looks => Volatile.Read(ref _looks);
+
+        public async Task<RecordLook> LookAsync(CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _looks);
+            if (LookGate is { } gate)
+            {
+                await gate.Task.WaitAsync(cancellationToken);
+            }
+
+            return Look;
+        }
+
+        public async Task<SavedRecord> SaveAsync(CancellationToken cancellationToken)
+        {
+            if (SaveGate is { } gate)
+            {
+                await gate.Task.WaitAsync(cancellationToken);
+            }
+
+            return Saved;
+        }
+    }
+
+    /// <summary>One thing at a time, as on a real UI thread, while the app's own loops run.</summary>
+    private sealed class OneAtATime(object door) : IUiDispatcher
+    {
+        public bool IsOnUiThread => Monitor.IsEntered(door);
+
+        public void Post(Action action)
+        {
+            lock (door)
+            {
+                action();
+            }
+        }
+    }
+
     /// <summary>The app on a clock of its own.</summary>
     private sealed class Bench : IDisposable
     {
-        private DateTimeOffset _now = Later;
+        private readonly object _door = new();
+        private long _ticks = Later.UtcTicks;
 
         /// <summary>It moves only for a sleep, so nothing else is a pause of the app.</summary>
         private TimeSpan _steady;
 
-        internal Bench()
+        /// <param name="folder">Where the record is, or null for none.</param>
+        /// <param name="hasLoops">Whether the app's own loops are to be started, and look often.</param>
+        /// <param name="copyToClipboard">Gets what is copied.</param>
+        internal Bench(
+            IRecordFolder? folder = null,
+            bool hasLoops = false,
+            Action<string>? copyToClipboard = null)
         {
-            Client = new FakeRuntimeUiClient(() => _now);
+            Client = new FakeRuntimeUiClient(Now);
             Shell = new ShellViewModel(
                 new RuntimeConnection(
                     Client,
-                    new ImmediateUiDispatcher(),
-                    now: () => _now,
+                    hasLoops ? new OneAtATime(_door) : new ImmediateUiDispatcher(),
+                    now: Now,
+                    ageCheckInterval: hasLoops ? TimeSpan.FromMilliseconds(10) : null,
                     steadyClock: () => _steady),
                 new UiSettings { MinimizeToTray = false },
                 isDesignPreview: false,
-                _ => { },
-                App);
+                copyToClipboard ?? (_ => { }),
+                App,
+                folder);
         }
 
         internal AppVersion App { get; } = new(RuntimeUiSampleData.Build);
@@ -372,12 +647,27 @@ public sealed class RecordCardTests
 
         public void Dispose() => Shell.Dispose();
 
-        internal void Advance(double seconds) => _now += TimeSpan.FromSeconds(seconds);
+        internal void Advance(double seconds) =>
+            Interlocked.Add(ref _ticks, TimeSpan.FromSeconds(seconds).Ticks);
+
+        internal void OnUiThread(Action action)
+        {
+            lock (_door)
+            {
+                action();
+            }
+        }
+
+        internal void ShowSettings()
+        {
+            Shell.SetAdvancedVisibility(true);
+            Shell.Show(Shell.Settings);
+        }
 
         internal Task PollAsync()
         {
             // Fresh readings, or the mode is locked for want of them.
-            Client.TelemetrySample = RuntimeUiSampleData.Telemetry(timestamp: _now);
+            Client.TelemetrySample = RuntimeUiSampleData.Telemetry(timestamp: Now());
             Client.Status = Client.Status with { LatestAuthoritativeTelemetry = Client.TelemetrySample };
             return Shell.Connection.PollOnceAsync(CancellationToken.None);
         }
@@ -418,5 +708,7 @@ public sealed class RecordCardTests
             await PollAsync();
             Assert.IsTrue(Shell.Connection.IsAfterWaking);
         }
+
+        private DateTimeOffset Now() => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
     }
 }

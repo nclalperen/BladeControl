@@ -150,6 +150,16 @@ public sealed partial class WpfViewSmokeTests
         {
             Record = new RecordStatus(true, false, WhyNot: RecordStatus.ForeignFolder)
         };
+        const string path = "C:\\Users\\Somebody\\AppData\\Local\\BladeControl\\records\\" +
+            "BladeControl record 2026-12-27 002410.txt";
+        const string saved =
+            "Saved. The path is on the clipboard. Read the file before you share it.";
+        const string noTrouble = "No trouble in the record. The file gets up to the last 10 minutes.";
+        var folder = new SampleRecordFolder
+        {
+            Look = new RecordLook(true, null, null, null),
+            Saved = new SavedRecord(path, null, null)
+        };
         InTheFullWindow(fake, (full, _) =>
         {
             const string state =
@@ -198,7 +208,36 @@ public sealed partial class WpfViewSmokeTests
             Assert.IsNull(box.IsChecked, "Nothing is on the disk yet.");
             AssertReads("Write a record to disk", "Turning on…", first, second);
 
-            void AssertReads(params string[] names) => CollectionAssert.AreEqual(
+            // The result comes below the button too.
+            Button save = AllDescendants(view).OfType<Button>()
+                .Single(item => Equals(item.Content, "Save the record"));
+            Assert.AreEqual(noTrouble, AutomationProperties.GetHelpText(save));
+            Assert.IsTrue(save.IsEnabled);
+            sheet.ScrollToVerticalOffset(sheet.VerticalOffset);
+            Settle(full);
+            before = TopIn(sheet, save);
+            save.Command.Execute(null);
+            Settle(full);
+            Assert.AreEqual(before, TopIn(sheet, save), 0.5, "The button moved.");
+            AssertReadsAll(
+                "Write a record to disk",
+                "Turning on…",
+                first,
+                second,
+                "Save the record",
+                noTrouble,
+                saved,
+                path);
+            Assert.AreEqual(4, fake.RecordRequests.Count, "Saving asks the service nothing.");
+
+            // A path without a space in reach is broken into lines too, so nothing is cut off.
+            TextBlock where = AllDescendants(view).OfType<TextBlock>().Single(text => text.Text == path);
+            Assert.AreEqual(TextWrapping.Wrap, where.TextWrapping);
+
+            void AssertReads(params string[] names) =>
+                AssertReadsAll([.. names, "Save the record", noTrouble]);
+
+            void AssertReadsAll(params string[] names) => CollectionAssert.AreEqual(
                 names,
                 ReadOut(UIElementAutomationPeer.CreatePeerForElement(view)!)
                     .SkipWhile(name => name != "RECORD").Skip(1)
@@ -211,7 +250,7 @@ public sealed partial class WpfViewSmokeTests
                 ((IToggleProvider)new CheckBoxAutomationPeer(box)).Toggle();
                 Settle(full);
             }
-        }, Smallest);
+        }, Smallest, folder: folder);
     }
 
     /// <summary>What a screen reader comes to, one after the other.</summary>

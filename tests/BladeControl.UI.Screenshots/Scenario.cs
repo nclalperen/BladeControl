@@ -1,5 +1,6 @@
 using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
+using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
 
 namespace BladeControl.UI.Screenshots;
@@ -118,6 +119,11 @@ internal sealed record Scenario(
     /// <summary>A service from before it said whether it would take a change of the mode.</summary>
     public bool IsOldService { get; init; }
 
+    /// <summary>
+    /// What the app finds in the folder of the record. Never a real one, and never a real path.
+    /// </summary>
+    public IRecordFolder Folder { get; init; } = new SampleRecordFolder();
+
     /// <summary>Whether the last two minutes must be in the small panel, or must not. Null for either.</summary>
     public bool? HasGraph { get; init; }
 
@@ -184,13 +190,17 @@ internal sealed record Scenario(
             ["Diagnostics", "Settings"])
         {
             AlsoKeyboard = true,
-            Focused = [("Settings", "Write a record to disk")]
+            Focused = [("Settings", "Write a record to disk"), ("Settings", "Save the record")],
+            Folder = Recorded("emergency", minutesAgo: 252)
         },
         new(
             "record-turning-on",
             fake => fake.RecordWhenOn = new RecordStatus(true, false),
             (_, shell) => shell.Settings.Record.Box = true,
-            ["Settings"]),
+            ["Settings"])
+        {
+            Folder = new SampleRecordFolder { Look = new RecordLook(true, null, null, null) }
+        },
 
         // The longest of its reasons.
         new(
@@ -203,6 +213,7 @@ internal sealed record Scenario(
             null,
             ["Diagnostics", "Settings"])
         {
+            AlsoScaled = true,
             ShowsAbout = true
         },
         new(
@@ -210,9 +221,41 @@ internal sealed record Scenario(
             fake => fake.RefusesRecordWith = "This service does not write a record.",
             (_, shell) => shell.Settings.Record.Box = true,
             ["Settings"]),
+
+        // What is in the folder can be saved all the same.
         new("record-old-service", fake => SetBuild(fake, "0.0.9+another"), null, ["Settings"])
         {
-            IsOldService = true
+            IsOldService = true,
+            Folder = Recorded("fault", minutesAgo: 252)
+        },
+
+        // The longest words of both.
+        new("record-saved", null, (_, shell) => SaveTheRecord(shell), ["Settings"])
+        {
+            AlsoScaled = true,
+            ShowsAbout = true,
+            Folder = Recorded("ended", minutesAgo: 2, new SavedRecord(
+                @"C:\Users\Somebody\AppData\Local\BladeControl\records\BladeControl record 2026-03-02 143000.txt",
+                LocalStart.AddMinutes(3),
+                null))
+        },
+        new("record-not-saved", null, (_, shell) => SaveTheRecord(shell), ["Settings"])
+        {
+            Folder = Recorded(
+                "emergency",
+                minutesAgo: 252,
+                new SavedRecord(null, null, "there is no room on the disk"))
+        },
+        new("record-not-readable", null, null, ["Settings"])
+        {
+            Folder = new SampleRecordFolder
+            {
+                Look = new RecordLook(
+                    false,
+                    null,
+                    null,
+                    @"the folder C:\ProgramData\BladeControl does not belong to the service")
+            }
         },
         new("custom", fake => SetPerformance(fake, "Custom"), null, ["Diagnostics"])
         {
@@ -1534,6 +1577,35 @@ internal sealed record Scenario(
                 GpuThermalLimitDiagnostic =
                     "max operating 75 C, hardware slowdown 77 C, hardware shutdown 80 C"
             };
+        }
+    }
+
+    private static DateTime LocalStart => ToolClock.Start.ToLocalTime().DateTime;
+
+    /// <summary>A record with one trouble in it.</summary>
+    private static SampleRecordFolder Recorded(
+        string word,
+        int minutesAgo,
+        SavedRecord? saved = null)
+    {
+        var folder = new SampleRecordFolder
+        {
+            Look = new RecordLook(true, word, LocalStart.AddMinutes(-minutesAgo), null)
+        };
+        folder.Saved = saved ?? folder.Saved;
+        return folder;
+    }
+
+    /// <summary>The button is open only after a look, and that needs the place on the screen.</summary>
+    private static void SaveTheRecord(ShellViewModel shell)
+    {
+        shell.SetAdvancedVisibility(true);
+        shell.Show(shell.Settings);
+        Press(shell.Settings.Record.SaveCommand);
+        shell.SetAdvancedVisibility(false);
+        if (!shell.Settings.Record.HasSaveResult)
+        {
+            throw new InvalidOperationException("Nothing was saved, so the pictures would not show it.");
         }
     }
 

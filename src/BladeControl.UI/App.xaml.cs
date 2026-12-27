@@ -54,7 +54,8 @@ public partial class App : Application
             connection,
             _loadedSettings,
             selection.IsDesignPreview,
-            text => Clipboard.SetText(text))
+            text => Clipboard.SetText(text),
+            recordFolder: selection.IsDesignPreview ? new SampleRecordFolder() : new RecordFolder())
         {
             StartupRegistrar = _startupRegistration
         };
