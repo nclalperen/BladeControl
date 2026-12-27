@@ -70,6 +70,11 @@ public sealed class StatusMappingTests
         Assert.AreEqual("Balanced", dto.LastRazerWatchdogState!.Zone1PerformanceMode);
     }
 
+    /// <summary>The service does not read the real speed yet, and says so with nothing.</summary>
+    [TestMethod]
+    public void TheRealFanSpeedIsNotReadYet() =>
+        Assert.IsNull(RuntimeIpcDtoMapper.ToSummaryDto(Status()).FanSpeed);
+
     private static RuntimeStatus Status(DateTimeOffset? observedAt = null) => new(
         RuntimeState.Running,
         Guid.NewGuid(),
