@@ -37,7 +37,7 @@ public sealed class MadeUpStressTest : IStressTestChild
     /// <summary>The version it says it has.</summary>
     public string Version { get; init; } = AppVersion.Own.Whole;
 
-    /// <summary>What it says is never possible here.</summary>
+    /// <summary>What it says is never possible here. It refuses that, as a real one does.</summary>
     public IReadOnlyList<StressNeverHere> NeverHere { get; init; } = [];
 
     /// <summary>When set, it does not start, for this reason.</summary>
@@ -106,7 +106,7 @@ public sealed class MadeUpStressTest : IStressTestChild
     private void Begin(StressGo go)
     {
         _go = go;
-        if (Refusal is { } refusal)
+        if ((Refusal ?? WhyNever(go.Load)) is { } refusal)
         {
             _hasEnded = true;
             Received?.Invoke(refusal);
@@ -116,6 +116,12 @@ public sealed class MadeUpStressTest : IStressTestChild
 
         Say(Now());
     }
+
+    /// <summary>Both together need each of them, as with a real one.</summary>
+    private StressRefused? WhyNever(string load) =>
+        NeverHere.FirstOrDefault(never => never.Load == load || load == StressLoad.Both) is { } found
+            ? new StressRefused(found.Reason, null, null, null)
+            : null;
 
     private void GoOn()
     {

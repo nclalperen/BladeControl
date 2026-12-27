@@ -207,7 +207,7 @@ public sealed partial class StressStripTests
 
         // Only that nobody can confirm the end of the load is shown all the same.
         child = bench.Script.Run();
-        bench.Script.Beat(8);
+        bench.Script.Beat(10);
         Assert.IsTrue(bench.Strip.IsShown);
         Assert.AreEqual(StressTestWords.CannotConfirm, bench.Strip.Title);
         Assert.AreEqual(StatusTone.Danger, bench.Strip.Tone);

@@ -230,7 +230,9 @@ public sealed partial class WpfViewSmokeTests
     private static void AssertTheGreyChoicesSayWhy()
     {
         const string rescue =
-            "Windows' rescue for a hung graphics card is switched off, so only the CPU can be tested.";
+            "BladeControl puts no load on the graphics card here, because it is not sure that Windows " +
+            "would free the card if it hangs. After a change of the Windows setting TdrLevel, restart " +
+            "Windows before you test.";
         const string runs = "The test is running. Stop it with Stop test in the panel.";
         var test = new StressTest(
             () => new MadeUpStressTest
@@ -243,6 +245,12 @@ public sealed partial class WpfViewSmokeTests
             shell.Stress!.IsBoth = true;
             shell.Show(shell.Stress);
             Settle(full);
+            Assert.IsTrue(Choice("GPU").IsEnabled, "Nobody has pressed yet.");
+            Assert.IsTrue(Choice("CPU and GPU") is { IsEnabled: true, IsChecked: true });
+
+            Click(full, "Start test");
+            Settle(full);
+            Assert.IsFalse(test.IsRunning);
             Assert.IsTrue(Choice("CPU") is { IsEnabled: true, IsChecked: true });
             Assert.AreEqual(string.Empty, HelpOf(Choice("CPU")));
             foreach (string name in new[] { "GPU", "CPU and GPU" })

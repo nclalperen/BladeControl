@@ -25,6 +25,12 @@ public sealed class StressTestPageTests
 
     private const string StillEnding = "The last test is still ending.";
 
+    /// <summary>The second sentence stands only here, and never in the strip.</summary>
+    private const string Rescue =
+        "BladeControl puts no load on the graphics card here, because it is not sure that Windows " +
+        "would free the card if it hangs. After a change of the Windows setting TdrLevel, restart " +
+        "Windows before you test.";
+
     /// <summary>
     /// The state changes after the page was built, so a page that is not told of it stays open here.
     /// </summary>
@@ -64,17 +70,19 @@ public sealed class StressTestPageTests
         AssertOpen(page);
 
         // Each one stays, and the next goes before it.
-        bench.Test.AskWhatIsPossible();
+        page.StartCommand.Execute(null);
         bench.Script.Child.Say(ScriptedStressChild.Hello() with
         {
             NeverHere =
             [
                 new StressNeverHere(StressLoad.Cpu, StressRefusal.NoSuitableProcessor),
-                new StressNeverHere(StressLoad.Gpu, StressRefusal.NoSuitableGraphicsCard)
+                new StressNeverHere(StressLoad.Gpu, StressRefusal.GraphicsRescueOff)
             ]
         });
+        bench.Script.Child.Say(new StressRefused(StressRefusal.NoSuitableProcessor, null, null, null));
+        bench.Script.Child.Vanish();
         AssertLocked(page, "BladeControl can't put load on this processor.");
-        Assert.AreEqual("BladeControl can't put load on this graphics card.", page.NeverHereNote);
+        Assert.AreEqual(Rescue, page.NeverHereNote);
         foreach ((string state, string reason) in new[]
         {
             ("Boost", Boost),
@@ -89,9 +97,14 @@ public sealed class StressTestPageTests
             AssertLocked(page, reason);
         }
 
-        _ = bench.Script.Run();
+        // A test needs a laptop that can run one.
+        using StressBench other = await StressBench.OpenAsync();
+        page = PageOf(other);
+        await BringAsync(other, "Offline");
+        AssertLocked(page, Offline);
+        _ = other.Script.Run();
         AssertLocked(page, "The test is running. Stop it with Stop test in the panel.");
-        bench.Script.Beat(8);
+        other.Script.Beat(10);
         AssertLocked(page, StressTestWords.CannotConfirm);
         Assert.IsNull(page.LastTitle, "Nobody knows yet how it ended.");
     }
@@ -282,37 +295,77 @@ public sealed class StressTestPageTests
     }
 
     [TestMethod]
-    public async Task WhatIsNeverPossibleIsAskedOnceAndLeftAlone()
+    public async Task WhatIsNeverPossibleIsKnownAfterThePress()
     {
         using StressBench bench = await StressBench.OpenAsync();
         StressTestViewModel page = PageOf(bench);
         page.IsBoth = true;
-        Assert.AreEqual(0, bench.Script.ChildrenMade, "Nobody has come here yet.");
-        bench.Shell.Show(page);
-        Assert.AreEqual(1, bench.Script.ChildrenMade);
-        ScriptedStressChild child = bench.Script.Child;
+        for (int visit = 0; visit < 2; visit++)
+        {
+            bench.Shell.Show(page);
+            bench.Shell.Show(bench.Shell.Settings);
+        }
+
+        Assert.AreEqual(0, bench.Script.ChildrenMade, "Nobody has pressed Start test yet.");
         AssertOpen(page);
+        Assert.IsTrue(page.CanChooseBoth);
+
+        page.StartCommand.Execute(null);
+        ScriptedStressChild child = bench.Script.Child;
         child.Say(ScriptedStressChild.Hello() with
         {
             NeverHere = [new StressNeverHere(StressLoad.Gpu, StressRefusal.GraphicsRescueOff)]
         });
-        Assert.AreEqual(0, child.Orders.Count, "It was only asked.");
+        child.Say(new StressRefused(StressRefusal.GraphicsRescueOff, null, null, null));
+        child.Vanish();
 
-        const string rescue =
-            "Windows' rescue for a hung graphics card is switched off, so only the CPU can be tested.";
         Assert.IsTrue(page.IsCpu);
         Assert.IsFalse(page.IsBoth);
         Assert.IsTrue(page.CanChooseCpu);
         Assert.IsFalse(page.CanChooseGpu);
         Assert.IsFalse(page.CanChooseBoth);
-        Assert.AreEqual(rescue, page.NeverHereNote);
-        Assert.AreEqual(rescue, page.GpuHelp);
-        Assert.AreEqual(rescue, page.BothHelp);
-        AssertOpen(page);
+        Assert.AreEqual(Rescue, page.GpuHelp);
+        Assert.AreEqual(Rescue, page.BothHelp);
+        Assert.AreEqual(Rescue, page.Reason);
+        Assert.IsNull(page.NeverHereNote, "The sentence stands once.");
+        Assert.IsNull(page.LockReason);
+        Assert.IsTrue(page.StartCommand.CanExecute(null));
 
-        bench.Shell.Show(bench.Shell.Settings);
-        bench.Shell.Show(page);
+        // The refusal goes with another choice. That the card is grey stays, and so does its reason.
+        page.Is10Minutes = true;
+        AssertOpen(page);
+        Assert.AreEqual(Rescue, page.NeverHereNote);
         Assert.AreEqual(1, bench.Script.ChildrenMade);
+    }
+
+    /// <summary>The card can only have been slow, or have given an error once.</summary>
+    [TestMethod]
+    public async Task ACardThatDidNotSuitCanBeTriedAgain()
+    {
+        const string noCard = "BladeControl can't put load on this graphics card.";
+        using StressBench bench = await StressBench.OpenAsync();
+        StressTestViewModel page = PageOf(bench);
+        page.IsGpu = true;
+        for (int press = 1; press <= 2; press++)
+        {
+            page.StartCommand.Execute(null);
+            Assert.AreEqual(press, bench.Script.ChildrenMade);
+            bench.Script.Child.Say(ScriptedStressChild.Hello() with
+            {
+                NeverHere = [new StressNeverHere(StressLoad.Gpu, StressRefusal.NoSuitableGraphicsCard)]
+            });
+            bench.Script.Child.Say(
+                new StressRefused(StressRefusal.NoSuitableGraphicsCard, null, null, null));
+            bench.Script.Child.Vanish();
+
+            Assert.AreEqual(noCard, page.Reason);
+            Assert.IsNull(page.LockReason);
+            Assert.IsNull(page.NeverHereNote);
+            Assert.IsTrue(page.IsGpu);
+            Assert.IsTrue(page.CanChooseGpu);
+            Assert.IsTrue(page.CanChooseBoth);
+            Assert.IsTrue(page.StartCommand.CanExecute(null));
+        }
     }
 
     [TestMethod]

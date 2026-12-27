@@ -66,11 +66,11 @@ public sealed class StressExitTests
         string app = File.ReadAllText(Path.Combine(
             StressTestGateTests.FindRepositoryRoot(), "src", "BladeControl.UI", "App.xaml.cs"));
 
-        AssertInOrder(app, "StressTestFactory.Create(selection.IsDesignPreview)",
+        AssertInOrder(app, "StressTestFactory.Create(selection.IsDesignPreview, Dispatcher);",
             "new StressTimer(stressTest, Dispatcher)", "stressTest: stressTest");
         AssertInOrder(app, "new WindowsOnScreen(onScreen =>",
             "connection.SetWindowOnScreen(onScreen);",
-            "stressTest?.SetWindowOnScreen(onScreen);", "_windowsOnScreen.Watch(_compactWindow);");
+            "stressTest.SetWindowOnScreen(onScreen);", "_windowsOnScreen.Watch(_compactWindow);");
         AssertInOrder(app, "void OnSessionEnding(", "EndNow(\"SignOut\")", "RequestExit();",
             "void OnExit(");
         AssertInOrder(app, "void OnExit(", "_shell?.Dispose();", "bool ComeToFront()");

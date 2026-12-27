@@ -15,6 +15,12 @@ public interface IStressTestChild : IDisposable
     /// <summary>Raised once: the process is gone for certain, and no message follows.</summary>
     event Action? Gone;
 
+    /// <summary>
+    /// Why the program was missing, broken or gone, as far as that is known. For Diagnostics. Never the
+    /// sentence that is shown.
+    /// </summary>
+    string? WhyGone => null;
+
     /// <returns>False when the program is missing.</returns>
     bool TryBegin();
 

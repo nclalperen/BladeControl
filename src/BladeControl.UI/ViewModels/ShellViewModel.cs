@@ -73,7 +73,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             _lifetime.Token,
             copyToClipboard,
             appVersion,
-            isChanging: () => IsChanging);
+            isChanging: () => IsChanging,
+            stressTest: stressTest is null ? null : () => StressTestWords.ForDiagnostics(stressTest));
 
         Settings = new SettingsViewModel(this, connection, appVersion, _lifetime.Token);
 

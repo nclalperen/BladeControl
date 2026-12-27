@@ -48,6 +48,17 @@ internal sealed partial record Scenario
             AlsoScaled = true
         },
 
+        // Nobody has heard of the program yet. It can take some seconds.
+        new("stress-starting", SetDynamic, null, ["Fans", "Stress"])
+        {
+            Stress = () => new StressTest(
+                () => new MadeUpStressTest { HoldsHello = true },
+                AppVersion.Own.Whole),
+            Panel = (_, panel) => RunTest(panel, StressLoad.Cpu, 5, beats: 4),
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+
         // The longest lines: both chips, a time of five characters, and the reason why it is held back.
         new("stress-held-back", SetFixed, (fake, _) => fake.RaiseFixed(), ["Fans", "Stress"])
         {
@@ -192,7 +203,7 @@ internal sealed partial record Scenario
             SetFixed,
             (fake, shell) =>
             {
-                RunTest(shell.StressTest, StressLoad.Cpu, 5, beats: 14);
+                RunTest(shell.StressTest, StressLoad.Cpu, 5, beats: 16);
                 SetFault(fake, stopWouldHandOver: true);
             },
             ["Fans", "Stress"])
@@ -216,7 +227,7 @@ internal sealed partial record Scenario
         new("stress-not-confirmed", SetDynamic, null, ["Fans", "Stress"])
         {
             Stress = () => Told(StressEndReason.LoadFault, loadGone: false),
-            Panel = (_, panel) => RunTest(panel, StressLoad.Cpu, 5, beats: 14),
+            Panel = (_, panel) => RunTest(panel, StressLoad.Cpu, 5, beats: 16),
             AlsoSmallest = true
         },
         new(
@@ -242,6 +253,18 @@ internal sealed partial record Scenario
             Panel = (_, panel) => TestOf(panel).Start(StressLoad.Cpu, 5),
             AlsoSmallest = true
         },
+        new("stress-program-missing", SetDynamic, null, ["Fans", "Stress"])
+        {
+            Stress = () => new StressTest(
+                () => new MadeUpStressTest
+                {
+                    Refusal = new StressRefused(StressRefusal.ProgramMissing, null, null, null)
+                },
+                AppVersion.Own.Whole),
+            Panel = (_, panel) => TestOf(panel).Start(StressLoad.Cpu, 5),
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
         new("stress-no-graphics", null, null, ["Stress"])
         {
             Stress = () => new StressTest(
@@ -250,6 +273,7 @@ internal sealed partial record Scenario
                     NeverHere = [new StressNeverHere(StressLoad.Gpu, StressRefusal.GraphicsRescueOff)]
                 },
                 AppVersion.Own.Whole),
+            Panel = (_, panel) => TestOf(panel).Start(StressLoad.Gpu, 5),
             AlsoSmallest = true
         },
         new(

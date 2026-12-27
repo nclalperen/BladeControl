@@ -20,14 +20,15 @@ the local machine, refuses a pipe that was not published by a privileged account
 [ipc-security.md](ipc-security.md)), validates protocol version and request ID, enforces
 the 64-KiB response limit, and serializes all exchanges because the V1 server exposes one
 pipe instance and handles one request per connection. The explicit `--design`
-launch mode may use synthetic data for development preview, with a made-up [stress test](#stress-test) too;
-production never falls back to it.
+launch mode may use synthetic data for development preview, with a made-up [stress test](#stress-test)
+instead of the real one; production never falls back to it.
 
 The GUI does not open HID, EC, PawnIO, LibreHardwareMonitor, or NVML; acquire the runtime
 ownership semaphore; instantiate `BladeRuntime`; send raw Razer packets; or reproduce
 interpolation, hysteresis, rate limiting, watchdog, emergency handoff, or performance
 restoration logic. Runtime Core remains the sole hardware owner and validates every
-state-changing request again.
+state-changing request again. The GUI starts one program, `Diagnostics\BladeControl.Cli.exe` beside it, and
+only when someone presses Start test.
 
 The client uses the typed V1 operations for status, provider-only fast telemetry, full
 diagnostic snapshots, doctor, performance, fan state, cursor-based events, built-in
@@ -39,10 +40,9 @@ default; the application with the sheet described below is the full window. Both
 share a single `ShellViewModel`, a single `RuntimeConnection`, and therefore a single
 polling loop — see [Compact control panel](#compact-control-panel).
 
-The full window is one long sheet that scrolls, with four places under each other: Curve, Charts,
-Diagnostics, and Settings. The design preview has a fifth one before Diagnostics, the
-[stress test](#stress-test). Their names are at the top; each brings its place into view. On the right
-side is the same control panel as in the small window. The names, the first line and the panel never
+The full window is one long sheet that scrolls, with five places under each other: Curve, Charts,
+[Stress test](#stress-test), Diagnostics, and Settings. Their names are at the
+top; each brings its place into view. On the right side is the same control panel as in the small window. The names, the first line and the panel never
 scroll away. Every control for the fans, the modes and the levels is there and nowhere else. The
 theme is a very dark teal with rounded cards in a lighter one. What is in use is filled in warm white
 with a tick, what is chosen and not applied yet has a dashed edge, and good, warning, danger and
@@ -449,7 +449,8 @@ full firmware diagnostic snapshot; ordinary monitoring never runs that heavyweig
 of the app, the service and Windows. It is meant for a report on a public page, so the path of the user's
 folder, the computer's name, and the user name in a path (after `\` or `/`) or in `computer\user` are
 replaced by a mark such as `[computer]`. Everything else stays as it is, and so do the three versions at
-the top. There is no hardware-write console. A number and its unit
+the top. If a [stress test](#stress-test) was started since the app was opened, the copy has one line about
+the last one, with the reason of its end or why it did not start. There is no hardware-write console. A number and its unit
 stay on one line there; the copy has ordinary spaces.
 
 The service's watchdog looks when the service starts and every five seconds while Dynamic runs or a Fixed
@@ -558,12 +559,16 @@ no samples. The panel's own graph does not depend on it. Hiding or exiting the G
 
 ## Stress test
 
-Only the design preview has it so far, and there it is made up: nothing puts a load on the laptop. The
-installed app shows nothing of it.
+The load is made by a program of its own, `Diagnostics\BladeControl.Cli.exe` in the folder of the app. It has
+to be of the same version; a missing one, one that does not start and another version give one sentence.
+Nothing starts it before someone presses Start test. After that it can take some seconds until the load begins,
+because the program first asks the service and the graphics card. In the design preview the test is made up,
+and nothing puts a load on the laptop.
 
 Its place on the sheet, between Charts and Diagnostics, has the choice of CPU, GPU or both, of 2, 5 or 10
 minutes, and Start test. While it cannot start, one sentence above the button says why. What this laptop can never
-run is grey and says why too. Below them stands how the last test ended.
+run is known after the first press; from then on it is grey until the app closes, and says why too. Below them
+stands how the last test ended.
 
 While a test runs, a strip in the panel of both windows says how much time is left, how strong the load is,
 and what holds it back, with Stop test beside it. The strip never scrolls away, and nothing locks Stop test. Afterwards it
@@ -575,6 +580,9 @@ In an emergency or a fault only the place on the sheet says it.
 - Stop and Firmware end it too, and do not wait for it. A new speed for a Fixed that is on leaves it running.
 - If a mode is locked because a chip is too warm, the reason names the test as what to stop.
 - If nobody can confirm that the load is gone, both windows say so in red, and no other test starts.
+
+When the app is closed, crashes or is ended in Task Manager, Windows ends the program and its load at once. When
+the app hangs, the program ends the load after three seconds and itself two seconds later at the latest.
 
 ## Notification area behavior
 

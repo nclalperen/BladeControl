@@ -67,11 +67,13 @@ public sealed class StressTestWordsTests
         [StressEndReason.ProcessLost] = (UnknownEnd, StatusTone.Danger)
     };
 
-    /// <summary>With 84 °C read where it has to be below 80 °C, in an emergency.</summary>
+    /// <summary>
+    /// With 84 °C read where it has to be below 80 °C, in an emergency, and while the app itself has a
+    /// service.
+    /// </summary>
     private static readonly Dictionary<string, string> s_refusals = new()
     {
-        [StressRefusal.ServiceMissing] =
-            "Not connected to the BladeControl service. The test needs it to watch the temperatures.",
+        [StressRefusal.ServiceMissing] = "The service does not answer right now.",
         [StressRefusal.ServiceTooOld] =
             "The service is another version. Restart Windows. If this stays, install BladeControl again.",
         [StressRefusal.Emergency] =
@@ -91,7 +93,8 @@ public sealed class StressTestWordsTests
         [StressRefusal.NoSuitableGraphicsCard] =
             "BladeControl can't put load on this graphics card.",
         [StressRefusal.GraphicsRescueOff] =
-            "Windows' rescue for a hung graphics card is switched off, so only the CPU can be tested.",
+            "BladeControl puts no load on the graphics card here, because it is not sure that Windows " +
+            "would free the card if it hangs.",
         [StressRefusal.CpuBoost] =
             "The test does not run with CPU Boost. Apply another CPU level first.",
         [StressRefusal.Sleep] =
@@ -99,9 +102,11 @@ public sealed class StressTestWordsTests
         [StressRefusal.Locked] =
             "The test did not start, because Windows was locked or the user was switched.",
         [StressRefusal.ProgramMissing] =
-            "The program for the test is missing or another version. Install BladeControl again.",
+            "The program for the test is missing, did not start, or is another version. " +
+            "Install BladeControl again.",
         [StressRefusal.OtherVersion] =
-            "The program for the test is missing or another version. Install BladeControl again."
+            "The program for the test is missing, did not start, or is another version. " +
+            "Install BladeControl again."
     };
 
     [TestMethod]
@@ -296,6 +301,11 @@ public sealed class StressTestWordsTests
                 "Not connected to the BladeControl service. " +
                     "The test needs it to watch the temperatures.",
                 Why(connecting));
+            Assert.AreEqual(
+                Why(connecting),
+                StressTestWords.WhyNot(
+                    new StressRefused(StressRefusal.ServiceMissing, null, null, null),
+                    connecting.Connection));
         }
 
         using StressBench bench = await StressBench.OpenAsync();
@@ -318,17 +328,25 @@ public sealed class StressTestWordsTests
         Assert.AreEqual(s_refusals[StressRefusal.CpuBoost], Why(bench, StressLoad.Both));
         Assert.IsNull(Why(bench, StressLoad.Gpu), "The CPU gets no load then.");
 
-        bench.Test.AskWhatIsPossible();
+        bench.Test.Start(StressLoad.Gpu, 5);
         bench.Script.Child.Say(ScriptedStressChild.Hello() with
         {
             NeverHere = [new StressNeverHere(StressLoad.Gpu, StressRefusal.GraphicsRescueOff)]
         });
-        Assert.AreEqual(s_refusals[StressRefusal.GraphicsRescueOff], Why(bench, StressLoad.Gpu));
+        bench.Script.Child.Say(new StressRefused(StressRefusal.GraphicsRescueOff, null, null, null));
+        bench.Script.Child.Vanish();
+        Assert.AreEqual(
+            s_refusals[StressRefusal.GraphicsRescueOff] +
+                " After a change of the Windows setting TdrLevel, restart Windows before you test.",
+            Why(bench, StressLoad.Gpu));
+        Assert.IsFalse(
+            bench.Strip.Announcement?.Contains("TdrLevel", StringComparison.Ordinal),
+            "That is said only where the choices are.");
         Assert.AreEqual(s_refusals[StressRefusal.CpuBoost], Why(bench, StressLoad.Both));
 
         _ = bench.Script.Run();
         Assert.AreEqual("The test is running. Stop it with Stop test in the panel.", Why(bench));
-        bench.Script.Beat(8);
+        bench.Script.Beat(10);
         Assert.AreEqual(StressTestWords.CannotConfirm, Why(bench));
 
         static string? Why(StressBench bench, string load = StressLoad.Cpu) =>

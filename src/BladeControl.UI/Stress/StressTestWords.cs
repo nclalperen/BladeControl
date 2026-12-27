@@ -46,6 +46,10 @@ public static class StressTestWords
 
     private const string CannotStart = "The test can't start right now.";
 
+    /// <summary>Behind the reason why the graphics card is grey, and nowhere else.</summary>
+    private const string AfterAChangeOfTheRescue =
+        "After a change of the Windows setting TdrLevel, restart Windows before you test.";
+
     public static string LoadName(string load) => load switch
     {
         StressLoad.Cpu => "CPU",
@@ -234,7 +238,8 @@ public static class StressTestWords
         ArgumentNullException.ThrowIfNull(connection);
         return refused.Reason switch
         {
-            StressRefusal.ServiceMissing => NotConnected,
+            // The app has its answers, so the service was only too slow for the program of the test.
+            StressRefusal.ServiceMissing => connection.IsOnline ? Silent : NotConnected,
             StressRefusal.ServiceTooOld => TooOld,
             StressRefusal.Emergency or StressRefusal.Fault or StressRefusal.Busy =>
                 WhyBusy(connection) ?? CannotStart,
@@ -249,15 +254,28 @@ public static class StressTestWords
             StressRefusal.NoSuitableGraphicsCard =>
                 "BladeControl can't put load on this graphics card.",
             StressRefusal.GraphicsRescueOff =>
-                "Windows' rescue for a hung graphics card is switched off, so only the CPU can be tested.",
+                "BladeControl puts no load on the graphics card here, because it is not sure that " +
+                    "Windows would free the card if it hangs.",
             StressRefusal.ProgramMissing or StressRefusal.OtherVersion =>
-                "The program for the test is missing or another version. Install BladeControl again.",
+                "The program for the test is missing, did not start, or is another version. " +
+                    "Install BladeControl again.",
             StressRefusal.Sleep =>
                 "The test did not start, because BladeControl was interrupted, for example by a sleep.",
             StressRefusal.Locked =>
                 "The test did not start, because Windows was locked or the user was switched.",
             _ => CannotStart
         };
+    }
+
+    /// <summary>The same for the place on the sheet, where the choices are that can be grey.</summary>
+    public static string WhyNotInPlace(StressTest test, StressRefused refused, RuntimeConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(test);
+        string sentence = WhyNot(refused, connection);
+        return refused.Reason == StressRefusal.GraphicsRescueOff &&
+            test.NeverHere.Any(never => never.Reason == StressRefusal.GraphicsRescueOff)
+            ? $"{sentence} {AfterAChangeOfTheRescue}"
+            : sentence;
     }
 
     /// <summary>
@@ -291,9 +309,9 @@ public static class StressTestWords
     public static string? WhyNeverHere(StressTest test, RuntimeConnection connection, string load)
     {
         ArgumentNullException.ThrowIfNull(test);
-        return test.NeverHere?.FirstOrDefault(never =>
+        return test.NeverHere.FirstOrDefault(never =>
             never.Load == load || load == StressLoad.Both) is { } found
-            ? WhyNot(new StressRefused(found.Reason, null, null, null), connection)
+            ? WhyNotInPlace(test, new StressRefused(found.Reason, null, null, null), connection)
             : null;
     }
 
@@ -324,6 +342,64 @@ public static class StressTestWords
         refused is { Celsius: { } celsius, BelowCelsius: { } below }
             ? $"Too warm to start: {chip} {Degrees(celsius)}, works below {Degrees(below)}."
             : "Too warm to start. Wait until the laptop is cooler.";
+
+    // --- For Copy diagnostics -----------------------------------------------------------------
+
+    /// <summary>
+    /// One line about the last test since the app was opened, or null without one. It has the fixed words
+    /// of the messages and not the sentences.
+    /// </summary>
+    public static string? ForDiagnostics(StressTest? test)
+    {
+        if (test is null)
+        {
+            return null;
+        }
+
+        string? story = test.CannotConfirm ? "Ended by force, not confirmed gone."
+            : test.End is { } end ? Story(end.Message)
+            : test.Refusal is { } refusal ? $"Did not start: {refusal.Reason}.{Behind(refusal.Detail)}"
+            : test.State is { } state ? Story(state, test.IsStopping ? StressPhase.Stopping : state.Phase)
+            : test.IsStopping ? "Stopping."
+            : test.IsRunning ? "Starting."
+            : null;
+        return story is null
+            ? null
+            : string.Create(CultureInfo.InvariantCulture, $"{LoadName(test.Load)}, {test.Minutes} min. {story}");
+    }
+
+    private static string Story(StressState state, string phase) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"Running: {phase} at {ShownStrength(state)} %, {state.SecondsLeft} s left.");
+
+    private static string Story(StressEnded ended)
+    {
+        string numbers = string.Join(", ", new[]
+        {
+            string.Create(CultureInfo.InvariantCulture, $"{ended.Reason} after {ended.SecondsRun} s"),
+            string.Create(CultureInfo.InvariantCulture, $"highest strength {ended.HighestStrength} %"),
+            Number("CPU at most", ended.CpuHighest),
+            Number("GPU at most", ended.GpuHighest),
+            Number("limit", ended.LimitCelsius),
+
+            // By now the process is gone, and the load with it.
+            ended.LoadGone ? "load gone: yes" : "load gone: only with its process"
+        }.OfType<string>());
+        return $"Ended: {numbers}.{Behind(ended.Detail)}";
+
+        static string? Number(string name, double? celsius) => celsius is { } number
+            ? string.Create(CultureInfo.InvariantCulture, $"{name} {number:0.#} °C")
+            : null;
+    }
+
+    /// <summary>On the same line, whatever it has inside.</summary>
+    private static string Behind(string? detail)
+    {
+        string words = string.Join(' ', (detail ?? string.Empty).Split(
+            ['\r', '\n'],
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        return words.Length == 0 ? string.Empty : $" {words}";
+    }
 
     /// <summary>Whole degrees. A line must not end between a number and its unit.</summary>
     private static string Degrees(double celsius) =>

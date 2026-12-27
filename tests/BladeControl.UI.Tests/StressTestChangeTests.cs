@@ -104,6 +104,8 @@ public sealed class StressTestChangeTests
         bench.Script.Beat();
         await StressBench.DoneAsync(command);
         Assert.AreEqual("Silent", bench.Client.PerformanceRequests.Single().Mode);
+        Assert.IsFalse(bench.Test.CannotConfirm);
+        bench.Script.Beat(2);
         Assert.IsTrue(bench.Test.CannotConfirm);
 
         // The next change has nothing left to wait for.

@@ -29,6 +29,8 @@ internal sealed class ScriptedStressChild : IStressTestChild
     /// <summary>False: Windows does not end it.</summary>
     internal bool DiesWhenKilled { get; init; }
 
+    public string? WhyGone { get; init; }
+
     /// <summary>When set, it says this from within <see cref="TryBegin"/>.</summary>
     internal StressHello? SaysAtOnce { get; init; }
 

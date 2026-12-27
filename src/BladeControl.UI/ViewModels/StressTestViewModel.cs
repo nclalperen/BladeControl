@@ -16,7 +16,6 @@ public sealed class StressTestViewModel : PageViewModel, IDisposable
 
     private string _load = StressLoad.Cpu;
     private int _minutes = 5;
-    private bool _hasAsked;
 
     private bool _isRunning;
     private string? _cpuNeverHere;
@@ -124,22 +123,8 @@ public sealed class StressTestViewModel : PageViewModel, IDisposable
 
     public StatusTone LastTone { get; private set; }
 
-    /// <summary>
-    /// The first time someone comes here a process is asked what this laptop can run. It makes no load.
-    /// </summary>
-    public override void Activate()
-    {
-        if (!_hasAsked)
-        {
-            _hasAsked = true;
-            if (_test.NeverHere is null)
-            {
-                _test.AskWhatIsPossible();
-            }
-        }
-
-        Refresh();
-    }
+    /// <summary>Starts nothing. What this laptop can never run is known after the first press.</summary>
+    public override void Activate() => Refresh();
 
     public override void Refresh()
     {
@@ -233,7 +218,7 @@ public sealed class StressTestViewModel : PageViewModel, IDisposable
             _seenRefusal = _test.Refusal;
             _refusalWords = _seenRefusal is null
                 ? null
-                : StressTestWords.WhyNot(_seenRefusal, Connection);
+                : StressTestWords.WhyNotInPlace(_test, _seenRefusal, Connection);
         }
     }
 

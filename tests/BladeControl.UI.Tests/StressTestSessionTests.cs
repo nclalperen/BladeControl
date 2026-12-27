@@ -30,6 +30,7 @@ public sealed class StressTestSessionTests
             Assert.AreEqual(0, script.Child.Orders.Count);
             Assert.AreEqual(1, script.Child.Kills);
             Assert.AreEqual(StressRefusal.OtherVersion, script.Test.Refusal?.Reason);
+            Assert.AreEqual($"The program for the test is {version}.", script.Test.Refusal?.Detail);
         }
     }
 
@@ -49,9 +50,14 @@ public sealed class StressTestSessionTests
     [TestMethod]
     public void AMissingProgramIsARefusal()
     {
-        var script = new StressScript(() => new ScriptedStressChild { Begins = false });
+        var script = new StressScript(() => new ScriptedStressChild
+        {
+            Begins = false,
+            WhyGone = "It is not there."
+        });
         script.Test.Start(StressLoad.Cpu, 5);
         Assert.AreEqual(StressRefusal.ProgramMissing, script.Test.Refusal?.Reason);
+        Assert.AreEqual("It is not there.", script.Test.Refusal?.Detail);
         Assert.IsFalse(script.Test.IsRunning);
         Assert.IsFalse(script.Test.NeedsBeat);
     }
@@ -143,6 +149,7 @@ public sealed class StressTestSessionTests
         Assert.AreEqual(1, child.Kills);
         child.Vanish();
         Assert.AreEqual(StressEndReason.ProcessLost, script.EndReason);
+        Assert.AreEqual("No line for 3 seconds.", script.Test.End?.Message.Detail);
     }
 
     [TestMethod]
@@ -152,7 +159,7 @@ public sealed class StressTestSessionTests
         ScriptedStressChild child = script.Run();
         script.Beat(6);
         Assert.AreEqual(1, child.Kills);
-        script.Beat();
+        script.Beat(3);
         Assert.IsFalse(script.Test.CannotConfirm);
         script.Beat();
         Assert.IsTrue(script.Test.CannotConfirm);
@@ -172,7 +179,9 @@ public sealed class StressTestSessionTests
         Assert.AreEqual(1, child.Kills, "At once.");
         Assert.IsNull(script.Test.End);
         Assert.IsTrue(script.Test.IsStopping);
-        script.Beat(2);
+        script.Beat(3);
+        Assert.IsFalse(script.Test.CannotConfirm);
+        script.Beat();
         Assert.IsTrue(script.Test.CannotConfirm);
 
         child.Vanish();
@@ -241,7 +250,7 @@ public sealed class StressTestSessionTests
 
         script.Beat();
         Assert.AreEqual(1, child.Kills);
-        script.Beat(2);
+        script.Beat(4);
         Assert.IsTrue(script.Test.CannotConfirm);
         child.Vanish();
         Assert.AreEqual(StressEndReason.LoadFault, script.EndReason);
@@ -266,9 +275,9 @@ public sealed class StressTestSessionTests
     }
 
     [DataTestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void AChildThatNeverAnswersIsARefusal(bool saysHello)
+    [DataRow(false, 30, StressRefusal.ProgramMissing, "No hello within 15 seconds.")]
+    [DataRow(true, 20, StressTest.NoAnswer, "No answer to go within 10 seconds.")]
+    public void AChildThatNeverAnswersIsARefusal(bool saysHello, int beats, string reason, string detail)
     {
         var script = new StressScript(() => new ScriptedStressChild { DiesWhenKilled = true });
         script.Test.Start(StressLoad.Cpu, 5);
@@ -277,11 +286,13 @@ public sealed class StressTestSessionTests
             script.Child.Say(ScriptedStressChild.Hello());
         }
 
-        script.Beat(19);
+        script.Beat(beats - 1);
         Assert.IsNull(script.Test.Refusal);
         script.Beat();
-        Assert.AreEqual(StressTest.NoAnswer, script.Test.Refusal?.Reason);
+        Assert.AreEqual(reason, script.Test.Refusal?.Reason);
+        Assert.AreEqual(detail, script.Test.Refusal?.Detail);
         Assert.IsNull(script.Test.End);
+        Assert.IsFalse(script.Test.IsRunning);
     }
 
     [TestMethod]
@@ -295,13 +306,125 @@ public sealed class StressTestSessionTests
         Assert.IsNull(script.Test.End);
     }
 
+    /// <summary>For example one that Windows starts, but that lacks a file.</summary>
+    [TestMethod]
+    public void AProcessThatIsGoneBeforeTheHelloIsAMissingProgram()
+    {
+        var script = new StressScript(() => new ScriptedStressChild
+        {
+            WhyGone = "The output ended. Exit code 0xC0000135."
+        });
+        script.Test.Start(StressLoad.Cpu, 5);
+        script.Child.Vanish();
+        Assert.AreEqual(StressRefusal.ProgramMissing, script.Test.Refusal?.Reason);
+        Assert.AreEqual("The output ended. Exit code 0xC0000135.", script.Test.Refusal?.Detail);
+        Assert.IsNull(script.Test.End);
+        Assert.IsFalse(script.Test.IsRunning);
+    }
+
+    /// <summary>
+    /// A program without its order can have made no load. A virus scan can hold it up, and that is no
+    /// reason to restart Windows.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("stop")]
+    [DataRow("silence")]
+    [DataRow("version")]
+    public async Task BeforeGoNothingAsksForARestart(string how)
+    {
+        using StressBench bench = await StressBench.OpenAsync();
+        bench.Test.Start(StressLoad.Cpu, 5);
+        switch (how)
+        {
+            case "stop":
+                bench.Test.Stop(StressStopWhy.User);
+                break;
+            case "silence":
+                bench.Script.Beat(30);
+                break;
+            default:
+                bench.Script.Child.Say(ScriptedStressChild.Hello("0.2.0-test+ba9876543210"));
+                break;
+        }
+
+        Assert.AreEqual(1, bench.Script.Child.Kills);
+        bench.Script.Beat(20);
+        Assert.IsFalse(bench.Test.CannotConfirm);
+        Assert.IsTrue(bench.Test.IsRunning, "Nothing else starts beside it.");
+        Assert.AreEqual(
+            "The last test is still ending.",
+            StressTestWords.WhyLocked(bench.Test, bench.Connection, StressLoad.Cpu));
+
+        bench.Script.Child.Vanish();
+        Assert.IsNull(StressTestWords.WhyLocked(bench.Test, bench.Connection, StressLoad.Cpu));
+    }
+
+    [TestMethod]
+    public void ALostProcessKeepsTheHighestStrength()
+    {
+        var script = new StressScript(() => new ScriptedStressChild { WhyGone = "The output ended." });
+        ScriptedStressChild child = script.Run();
+        child.Say(ScriptedStressChild.State(strength: 87));
+        child.Say(ScriptedStressChild.State(StressPhase.HeldBack, strength: 47));
+        child.Vanish();
+        Assert.AreEqual(StressEndReason.ProcessLost, script.EndReason);
+        Assert.AreEqual(87, script.Test.End?.Message.HighestStrength);
+        Assert.AreEqual("The output ended.", script.Test.End?.Message.Detail);
+    }
+
+    [TestMethod]
+    public void AStopWithoutAnAnswerIsWrittenDown()
+    {
+        var script = new StressScript(() => new ScriptedStressChild
+        {
+            DiesWhenKilled = true,
+            WhyGone = "The output ended."
+        });
+        _ = script.Run();
+        script.Test.Stop(StressStopWhy.User);
+        script.BeatWithAnswers(5);
+        script.Beat();
+        Assert.AreEqual(StressEndReason.ProcessLost, script.EndReason);
+        Assert.AreEqual("No answer to the stop.", script.Test.End?.Message.Detail);
+    }
+
+    /// <summary>
+    /// The setting can have been changed without the restart of Windows that it needs, and no child sees
+    /// that. So a later one that has nothing against the card opens nothing.
+    /// </summary>
+    [TestMethod]
+    public async Task AGreyCardStaysGreyUntilTheAppCloses()
+    {
+        using StressBench bench = await StressBench.OpenAsync();
+        var never = new StressNeverHere(StressLoad.Gpu, StressRefusal.GraphicsRescueOff);
+        bench.Test.Start(StressLoad.Gpu, 5);
+        bench.Script.Child.Say(ScriptedStressChild.Hello() with { NeverHere = [never] });
+        bench.Script.Child.Say(new StressRefused(never.Reason, null, null, null));
+        bench.Script.Child.Vanish();
+
+        ScriptedStressChild child = bench.Script.Run();
+        child.Say(ScriptedStressChild.Ended(StressEndReason.TimeOver));
+        child.Vanish();
+        Assert.AreEqual(2, bench.Script.ChildrenMade);
+
+        Assert.AreEqual(never, bench.Test.NeverHere.Single());
+        foreach (string load in new[] { StressLoad.Gpu, StressLoad.Both })
+        {
+            Assert.IsNotNull(StressTestWords.WhyNeverHere(bench.Test, bench.Connection, load));
+            bench.Test.Start(load, 5);
+            Assert.AreEqual(2, bench.Script.ChildrenMade, load);
+        }
+
+        Assert.IsNull(StressTestWords.WhyNeverHere(bench.Test, bench.Connection, StressLoad.Cpu));
+    }
+
     /// <summary>The guard waits for two new readings first, and the hello can take its time too.</summary>
     [TestMethod]
     public void TheFirstAnswerMayTakeTenSecondsAfterGo()
     {
         var script = new StressScript();
         script.Test.Start(StressLoad.Cpu, 5);
-        script.Beat(19);
+        script.Beat(29);
         script.Child.Say(ScriptedStressChild.Hello());
         script.Beat(19);
         script.Child.Say(ScriptedStressChild.State());
@@ -321,10 +444,9 @@ public sealed class StressTestSessionTests
         Assert.AreEqual(1, script.ChildrenMade, "While one runs.");
         Assert.AreEqual(StressLoad.Cpu, script.Test.Load);
 
-        script.Beat(8);
+        script.Beat(10);
         Assert.IsTrue(script.Test.CannotConfirm);
         script.Test.Start(StressLoad.Gpu, 2);
-        script.Test.AskWhatIsPossible();
         Assert.AreEqual(1, script.ChildrenMade);
         Assert.IsTrue(script.Test.CannotConfirm);
 
@@ -332,48 +454,6 @@ public sealed class StressTestSessionTests
         script.Test.Start(StressLoad.Gpu, 2);
         Assert.AreEqual(2, script.ChildrenMade);
         Assert.IsNull(script.Test.End);
-    }
-
-    [TestMethod]
-    public void AskingWhatIsPossibleNeverStartsALoad()
-    {
-        var never = new StressNeverHere(StressLoad.Gpu, StressRefusal.GraphicsRescueOff);
-        var script = new StressScript();
-        script.Test.AskWhatIsPossible();
-        ScriptedStressChild asked = script.Child;
-        Assert.IsFalse(script.Test.IsRunning);
-        script.Beat(3);
-        asked.Say(ScriptedStressChild.Hello() with { NeverHere = [never] });
-
-        Assert.AreEqual(0, asked.Orders.Count);
-        Assert.IsTrue(asked.IsDisposed);
-        Assert.IsFalse(script.Test.NeedsBeat);
-        Assert.AreEqual(never, script.Test.NeverHere?.Single());
-        Assert.IsNull(script.Test.End);
-        Assert.IsNull(script.Test.Refusal);
-
-        // A start does not wait for the answer.
-        script.Test.AskWhatIsPossible();
-        asked = script.Child;
-        script.Test.Start(StressLoad.Cpu, 5);
-        Assert.IsTrue(asked.IsDisposed);
-        Assert.AreNotSame(asked, script.Child);
-        asked.Say(ScriptedStressChild.Hello());
-        Assert.AreEqual(0, script.Child.Orders.Count);
-        Assert.IsTrue(script.Test.IsStarting);
-    }
-
-    [TestMethod]
-    public void AChildThatIsOnlyAskedAndSaysNothingDoesNotStay()
-    {
-        var script = new StressScript();
-        script.Test.AskWhatIsPossible();
-        script.Beat(19);
-        Assert.IsFalse(script.Child.IsDisposed);
-        script.Beat();
-        Assert.IsTrue(script.Child.IsDisposed);
-        Assert.IsNull(script.Test.Refusal);
-        Assert.IsFalse(script.Test.NeedsBeat);
     }
 
     /// <summary>The story of the design preview, second by second as far as it says something new.</summary>

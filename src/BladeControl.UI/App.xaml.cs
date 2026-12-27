@@ -52,8 +52,8 @@ public partial class App : Application
             sinceWindowsStarted: () => TimeSpan.FromMilliseconds(Environment.TickCount64));
         // Design preview must never touch the real Run key.
         _startupRegistration = selection.IsDesignPreview ? null : new StartupRegistration();
-        StressTest? stressTest = StressTestFactory.Create(selection.IsDesignPreview);
-        _stressTimer = stressTest is null ? null : new StressTimer(stressTest, Dispatcher);
+        StressTest stressTest = StressTestFactory.Create(selection.IsDesignPreview, Dispatcher);
+        _stressTimer = new StressTimer(stressTest, Dispatcher);
         _shell = new ShellViewModel(
             connection,
             _loadedSettings,
@@ -75,7 +75,7 @@ public partial class App : Application
         _windowsOnScreen = new WindowsOnScreen(onScreen =>
         {
             connection.SetWindowOnScreen(onScreen);
-            stressTest?.SetWindowOnScreen(onScreen);
+            stressTest.SetWindowOnScreen(onScreen);
         });
         _windowsOnScreen.Watch(_compactWindow);
 

@@ -32,7 +32,8 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
     public const int Protocol = 1;
 
     /// <summary>
-    /// The reason of a refusal that no child gave: it said nothing, or was gone before the load began.
+    /// The reason of a refusal that no child gave: after its order it said nothing, or was gone before the
+    /// load began.
     /// </summary>
     public const string NoAnswer = "NoAnswer";
 
@@ -41,11 +42,13 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
 
     private const int FullStrength = 100;
 
+    /// <summary>Before its first word the program is searched for viruses and asks the graphics card.</summary>
+    private const int BeatsForHello = 30;
     private const int BeatsForFirstAnswer = 20;
     private const int BeatsWithoutLine = 6;
     private const int BeatsForEnd = 6;
     private const int BeatsForEndAtChange = 4;
-    private const int BeatsForKill = 2;
+    private const int BeatsForKill = 4;
     private const int BeatsAfterEnd = 6;
     private const int BeatsOutOfSight = 10;
     private const int BeatsOfAChange = 6;
@@ -55,8 +58,6 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
 
     private IStressTestChild? _child;
 
-    /// <summary>The child was started only to be asked what is possible, and gets no order.</summary>
-    private bool _isAsked;
     private bool _isGoSent;
     private string? _stoppedFor;
 
@@ -67,9 +68,13 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
     /// <summary>What there is to say was said, and does not depend on the process being gone.</summary>
     private bool _isKillQuiet;
 
+    /// <summary>What the app ended it for, if it had to. For Diagnostics.</summary>
+    private string? _killedFor;
+
     /// <summary>An end whose sentence is true only once the process is gone.</summary>
     private StressEnded? _unproven;
     private string? _fanControl;
+    private int _highestStrength;
     private bool _isWindowOnScreen = true;
     private TaskCompletionSource? _change;
     private bool _isDisposed;
@@ -102,7 +107,7 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
     /// <summary>
     /// From the start until the process is gone for certain, so also for a moment after the end.
     /// </summary>
-    public bool IsRunning => _child is not null && !_isAsked;
+    public bool IsRunning => _child is not null;
 
     /// <summary>What the last test was started for. One of <see cref="StressLoad"/>.</summary>
     public string Load { get; private set; } = StressLoad.Cpu;
@@ -119,8 +124,12 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
     /// <summary>Why the last test did not start, until the next one does.</summary>
     public StressRefused? Refusal { get; private set; }
 
-    /// <summary>What this laptop can never run, as the last child said. Null before any did.</summary>
-    public IReadOnlyList<StressNeverHere>? NeverHere { get; private set; }
+    /// <summary>
+    /// What this laptop can never run, as far as a child has said it. It only grows until the app closes:
+    /// after a change of the setting for the graphics card Windows has to be restarted, and no child can
+    /// see whether that was done.
+    /// </summary>
+    public IReadOnlyList<StressNeverHere> NeverHere { get; private set; } = [];
 
     /// <summary>Started, and nothing was heard of the load yet.</summary>
     public bool IsStarting => IsRunning && State is null && !IsOver && !IsStopping;
@@ -143,18 +152,21 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
 
     private bool IsOver => End is not null || Refusal is not null || _unproven is not null;
 
-    /// <summary>Does nothing while one runs, or while the last one may still make a load.</summary>
+    /// <summary>
+    /// Does nothing while one runs, while the last one may still make a load, and for what this laptop can
+    /// never run.
+    /// </summary>
     /// <param name="load">One of <see cref="StressLoad"/>.</param>
     /// <param name="minutes">For how long.</param>
     public void Start(string load, int minutes)
     {
         ArgumentNullException.ThrowIfNull(load);
-        if (_isDisposed || IsRunning)
+        if (_isDisposed || IsRunning ||
+            NeverHere.Any(never => never.Load == load || load == StressLoad.Both))
         {
             return;
         }
 
-        LetGo();
         Load = load;
         Minutes = minutes;
         State = null;
@@ -165,7 +177,9 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
         _isEndedNow = false;
         _isKilled = false;
         _isKillQuiet = false;
+        _killedFor = null;
         _unproven = null;
+        _highestStrength = 0;
         _beatsHidden = 0;
         _fanControl = FanControlNow?.Invoke();
 
@@ -175,30 +189,11 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
         // It may answer before this returns. So nothing is set after it but what a missing program means.
         if (!child.TryBegin() && ReferenceEquals(_child, child))
         {
+            string? whyGone = child.WhyGone;
             LetGo();
-            Refusal = new StressRefused(StressRefusal.ProgramMissing, null, null, null);
+            Refusal = new StressRefused(StressRefusal.ProgramMissing, null, null, whyGone);
             Tell();
         }
-    }
-
-    /// <summary>
-    /// Starts a child only to read <see cref="NeverHere"/>. It makes no load, and nothing is said of it.
-    /// </summary>
-    public void AskWhatIsPossible()
-    {
-        if (_isDisposed || _child is not null)
-        {
-            return;
-        }
-
-        IStressTestChild child = Take();
-        _isAsked = true;
-        if (!child.TryBegin() && ReferenceEquals(_child, child))
-        {
-            LetGo();
-        }
-
-        Tell();
     }
 
     /// <summary>Tells the child to end. Only the first reason counts.</summary>
@@ -234,7 +229,6 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
         ArgumentNullException.ThrowIfNull(why);
         if (!IsRunning)
         {
-            LetGo();
             return;
         }
 
@@ -297,14 +291,7 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
             _beatsOfChange++;
         }
 
-        if (_isAsked)
-        {
-            if (++_beatsSilent >= BeatsForFirstAnswer)
-            {
-                LetGo();
-            }
-        }
-        else if (_isKilled)
+        if (_isKilled)
         {
             if (++_beatsSinceKill >= BeatsForKill && _child is not null && !_isKillQuiet)
             {
@@ -369,31 +356,29 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
 
         bool isStopUnanswered = _stoppedFor is not null && _beatsSinceStop >=
             (_stoppedFor == StressStopWhy.ModeChange ? BeatsForEndAtChange : BeatsForEnd);
-        bool isSilent = _beatsSilent >= (State is null ? BeatsForFirstAnswer : BeatsWithoutLine);
-        if (isStopUnanswered || isSilent)
+        bool isSilent = _beatsSilent >=
+            (!_isGoSent ? BeatsForHello : State is null ? BeatsForFirstAnswer : BeatsWithoutLine);
+        if (!isStopUnanswered && !isSilent)
         {
-            Kill(isQuiet: false);
+            return;
         }
+
+        _killedFor = isStopUnanswered ? "No answer to the stop."
+            : !_isGoSent ? "No hello within 15 seconds."
+            : State is null ? "No answer to go within 10 seconds."
+            : "No line for 3 seconds.";
+        if (!_isGoSent)
+        {
+            // It had no order, so there is no load whose end would have to be waited for.
+            Refusal = new StressRefused(StressRefusal.ProgramMissing, null, null, _killedFor);
+            LetChangeGo();
+        }
+
+        Kill(isQuiet: false);
     }
 
     private void OnReceived(StressMessage message)
     {
-        if (_isAsked)
-        {
-            if (message is StressHello answer)
-            {
-                if (IsOfThisApp(answer))
-                {
-                    NeverHere = answer.NeverHere;
-                }
-
-                LetGo();
-                Tell();
-            }
-
-            return;
-        }
-
         if (_child is null || IsOver)
         {
             return;
@@ -412,6 +397,7 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
                 break;
             case StressState state when _isGoSent:
                 State = state;
+                _highestStrength = Math.Max(_highestStrength, state.Strength);
                 break;
             case StressEnded ended:
                 TakeEnd(ended);
@@ -425,14 +411,36 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
     {
         if (!IsOfThisApp(hello))
         {
-            Refusal = new StressRefused(StressRefusal.OtherVersion, null, null, null);
+            Refusal = new StressRefused(
+                StressRefusal.OtherVersion,
+                null,
+                null,
+                $"The program for the test is {hello.Version}.");
             Kill(isQuiet: false);
             return;
         }
 
-        NeverHere = hello.NeverHere;
+        Keep(hello.NeverHere);
         _isGoSent = true;
         _child?.Send(new StressGo(Load, Minutes * 60, FullStrength, DryRun: false));
+    }
+
+    /// <summary>
+    /// Takes in only what cannot get better while the app is open. That no graphics card suits can also
+    /// come from one that was slow or gave an error once, and the next press asks it again.
+    /// </summary>
+    private void Keep(IReadOnlyList<StressNeverHere> neverHere)
+    {
+        StressNeverHere[] news =
+        [
+            .. neverHere.Where(never =>
+                never.Reason is StressRefusal.GraphicsRescueOff or StressRefusal.NoSuitableProcessor &&
+                !NeverHere.Contains(never))
+        ];
+        if (news.Length > 0)
+        {
+            NeverHere = [.. NeverHere, .. news];
+        }
     }
 
     private void TakeEnd(StressEnded ended)
@@ -453,41 +461,41 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
 
     private void OnGone()
     {
-        if (_child is null)
+        if (_child is not { } child)
         {
             return;
         }
 
-        bool wasAsked = _isAsked;
         bool wasDoubtful = CannotConfirm;
+        string? detail = _killedFor ?? child.WhyGone;
         LetGo();
-        if (!wasAsked)
+        if (End is not null)
         {
-            if (End is not null)
-            {
-                // What stood there meanwhile was that nobody can confirm it.
-                _beatsEndIsShown = wasDoubtful ? 0 : _beatsEndIsShown;
-            }
-            else if (_unproven is { } ended)
-            {
-                ShowEnd(ended);
-            }
-            else if (_isEndedNow)
-            {
-                ShowEnd(EndByApp(ReasonOf(_stoppedFor)));
-            }
-            else if (Refusal is null && State is null)
-            {
-                Refusal = new StressRefused(NoAnswer, null, null, null);
-            }
-            else if (Refusal is null)
-            {
-                ShowEnd(EndByApp(StressEndReason.ProcessLost));
-            }
-
-            LetChangeGo();
+            // What stood there meanwhile was that nobody can confirm it.
+            _beatsEndIsShown = wasDoubtful ? 0 : _beatsEndIsShown;
+        }
+        else if (_unproven is { } ended)
+        {
+            ShowEnd(ended);
+        }
+        else if (_isEndedNow)
+        {
+            ShowEnd(EndByApp(ReasonOf(_stoppedFor)));
+        }
+        else if (Refusal is null && State is null)
+        {
+            Refusal = new StressRefused(
+                _isGoSent ? NoAnswer : StressRefusal.ProgramMissing,
+                null,
+                null,
+                detail);
+        }
+        else if (Refusal is null)
+        {
+            ShowEnd(EndByApp(StressEndReason.ProcessLost, detail));
         }
 
+        LetChangeGo();
         Tell();
     }
 
@@ -518,20 +526,23 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
     };
 
     /// <summary>An end that no child told. What it had read is not known.</summary>
-    private StressEnded EndByApp(string reason) => new(
+    private StressEnded EndByApp(string reason, string? detail = null) => new(
         reason,
         State is { } last ? Math.Max(0, (Minutes * 60) - last.SecondsLeft) : 0,
-        State?.Strength ?? 0,
+        _highestStrength,
         null,
         null,
         null,
         LoadGone: true,
-        null);
+        detail);
 
+    /// <param name="isQuiet">Whatever becomes of the process, nobody has to restart Windows for it.</param>
     private void Kill(bool isQuiet)
     {
         _isKilled = true;
-        _isKillQuiet = isQuiet;
+
+        // Before its order the program can have made no load.
+        _isKillQuiet = isQuiet || !_isGoSent;
         _beatsSinceKill = 0;
         _child?.Kill();
     }
@@ -556,7 +567,6 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
         child.Received -= OnReceived;
         child.Gone -= OnGone;
         _child = null;
-        _isAsked = false;
         CannotConfirm = false;
         child.Dispose();
     }

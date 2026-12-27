@@ -250,6 +250,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
     private readonly AppVersion _appVersion;
     private readonly PublicText _publicText;
     private readonly Func<bool> _isChanging;
+    private readonly Func<string?>? _stressTest;
     private readonly ObservableCollection<RuntimeEventViewModel> _events = [];
     private readonly ObservableCollection<string> _kinds = ["All"];
     private string _selectedKind = "All";
@@ -265,13 +266,17 @@ public sealed class DiagnosticsViewModel : PageViewModel
     /// <param name="isChanging">
     /// Whether a change of the app is not over yet, reading the laptop included. Null for never.
     /// </param>
+    /// <param name="stressTest">
+    /// One line about the last stress test, or null while there was none. Null for an app without one.
+    /// </param>
     public DiagnosticsViewModel(
         RuntimeConnection connection,
         CancellationToken lifetime,
         Action<string>? copyToClipboard = null,
         AppVersion? appVersion = null,
         PublicText? publicText = null,
-        Func<bool>? isChanging = null)
+        Func<bool>? isChanging = null,
+        Func<string?>? stressTest = null)
         : base(
             connection,
             lifetime,
@@ -282,6 +287,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
         _appVersion = appVersion ?? AppVersion.Own;
         _publicText = publicText ?? PublicText.OfThisComputer;
         _isChanging = isChanging ?? (() => false);
+        _stressTest = stressTest;
         Readings = new DiagnosticGroup("Readings");
         CoolingAndPerformance = new DiagnosticGroup("Cooling and performance");
         Runtime = new DiagnosticGroup("Runtime");
@@ -542,6 +548,13 @@ public sealed class DiagnosticsViewModel : PageViewModel
                     builder.AppendLine(CultureInfo.CurrentCulture, $"    {item.Detail}");
                 }
             }
+        }
+
+        if (_stressTest?.Invoke() is { } lastTest)
+        {
+            builder.AppendLine();
+            builder.AppendLine("[Stress test]");
+            builder.AppendLine(CultureInfo.InvariantCulture, $"  {lastTest}");
         }
 
         builder.AppendLine();
