@@ -332,7 +332,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
                 request.Operation,
                 duration,
                 response.Succeeded,
-                response.Data is RuntimeEventBatchDto batch ? batch.Status : response.Data,
+                WhatIsWritten(response.Data),
                 error?.Length > RecordText.LongestLine ? error[..RecordText.LongestLine] : error,
 
                 // Only opened here. Which program it is, the writer asks: Windows may take its time.
@@ -340,6 +340,19 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
             isOrder ? PlacesForTrouble : PlacesForOrdersAndTrouble,
             now);
     }
+
+    /// <summary>
+    /// What <see cref="Write(Answer)"/> uses of an answer. All else, such as the doctor's report or a
+    /// batch of events, would only fill the memory while the disk hangs.
+    /// </summary>
+    private static object? WhatIsWritten(object? data) => data switch
+    {
+        RuntimeEventBatchDto batch => batch.Status,
+        TelemetrySnapshotDto snapshot => snapshot.Telemetry,
+        ApplyProfileResultDto or StopThermalControlResultDto or RecordStatus or RuntimeStatusDto or
+            PerformanceStateDto or ThermalTelemetrySampleDto => data,
+        _ => null
+    };
 
     internal void Gpu(string? name) =>
         Tell(new HostNote(_time.GetUtcNow(), Gpu: name ?? "not known"));
@@ -765,13 +778,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
             return;
         }
 
-        ThermalTelemetrySampleDto? sample = answer.Data switch
-        {
-            ThermalTelemetrySampleDto itself => itself,
-            TelemetrySnapshotDto snapshot => snapshot.Telemetry,
-            _ => null
-        };
-        if (sample is not null && IsNewReading(sample.Timestamp))
+        if (answer.Data is ThermalTelemetrySampleDto sample && IsNewReading(sample.Timestamp))
         {
             RecordText.Reading reading = RecordText.Reading.From(sample);
             Add(sample.Timestamp, "temp", reading.ToString());

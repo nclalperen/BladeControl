@@ -262,6 +262,53 @@ public sealed class RecordTests
         Assert.IsTrue(waiting.All(item => item.Length < 2 * RecordText.LongestLine));
     }
 
+    /// <summary>The app asks all the time, also while a disk that hangs lets the answers pile up.</summary>
+    [TestMethod]
+    public async Task OnlyWhatIsWrittenIsKeptInTheQueue()
+    {
+        await using var rig = new RecordRig();
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.Record.Round();
+
+        rig.Tell(RuntimeIpcOperation.GetRuntimeDoctor, null, "the doctor's report");
+        rig.Tell(RuntimeIpcOperation.ListBuiltInCurves, null, new[] { "default" });
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetThermalCurve, new GetThermalCurveRequest("default"));
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetFanState);
+        AssertAreKept(null, null, null, null);
+        rig.Record.Round();
+
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetTelemetrySnapshot);
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+        _ = await rig.AskAsync(
+            RuntimeIpcOperation.GetRuntimeEvents,
+            new GetRuntimeEventsRequest(0, 16));
+        AssertAreKept(
+            nameof(ThermalTelemetrySampleDto),
+            nameof(RuntimeStatusDto),
+            nameof(RuntimeStatusDto));
+        rig.Record.Round();
+        Assert.AreEqual(1, Count(rig.Disk.All(), "  temp    "));
+        Assert.AreEqual(1, Count(rig.Disk.All(), "  state   "));
+
+        void AssertAreKept(params string?[] kinds)
+        {
+            // What waits and what it holds are records, so their texts begin with their names.
+            string[] waiting =
+            [
+                .. rig.Record.InTheQueue
+                    .Select(item => item.ToString()!)
+                    .Where(text => text.StartsWith("Answer {", StringComparison.Ordinal))
+            ];
+            Assert.AreEqual(kinds.Length, waiting.Length);
+            for (int index = 0; index < kinds.Length; index++)
+            {
+                StringAssert.Contains(
+                    waiting[index],
+                    kinds[index] is { } kind ? $", Data = {kind} {{" : ", Data = , ");
+            }
+        }
+    }
+
     /// <summary>The words of a refusal get in only for an order that was seen to be valid.</summary>
     [TestMethod]
     public async Task AnAnswerWhoseOrderWasLostGetsNoLine()
