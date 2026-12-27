@@ -150,7 +150,7 @@ public sealed class ForeignOrderTests
     }
 
     private static bool IsAutoFor(string order, int fan) =>
-        order.StartsWith($"02:000{fan}", StringComparison.Ordinal) &&
+        order.StartsWith($"02:010{fan}", StringComparison.Ordinal) &&
         order.EndsWith("00", StringComparison.Ordinal);
 
     private sealed class Rig : IAsyncDisposable
