@@ -64,6 +64,22 @@ public sealed class StressServiceTests
         Assert.AreEqual(TimeSpan.FromSeconds(0.7), answer.Reading.Took);
     }
 
+    /// <summary>
+    /// The open app has started a slow reading. The status waits behind it, and then the sample
+    /// comes out of the store at once.
+    /// </summary>
+    [TestMethod]
+    public async Task InFirmwareAStatusThatHadToWaitCountsAsASlowReading()
+    {
+        _pipe.Answers[RuntimeIpcOperation.GetRuntimeStatus] = Answers.Firmware;
+        _pipe.WhenAsked = operation => _clock.Advance(TimeSpan.FromSeconds(
+            operation == RuntimeIpcOperation.GetRuntimeStatus ? 1.6 : 0.001));
+
+        ServiceAnswer answer = await _service.AskAsync(CancellationToken.None);
+
+        Assert.AreEqual(TimeSpan.FromSeconds(1.6), answer.Reading!.Took);
+    }
+
     [TestMethod]
     public async Task TemperaturesThatTheServiceRefusesAreMissing()
     {
@@ -84,26 +100,31 @@ public sealed class StressServiceTests
             ServiceAnswer answer = await _service.AskAsync(CancellationToken.None);
 
             Assert.IsNull(answer.Reading);
-            Assert.IsNull(answer.Performance);
             CollectionAssert.AreEqual(new[] { RuntimeIpcOperation.GetRuntimeStatus }, _pipe.Asked);
         }
     }
 
+    /// <summary>The look can take long, so the temperatures never wait for it.</summary>
     [TestMethod]
-    public async Task TheModeIsReadEveryFiveSeconds()
+    public async Task TheModeIsAQuestionOfItsOwn()
     {
-        Assert.AreEqual(Answers.BalancedMode, await Performance());
-        _clock.Advance(StressService.PerformanceInterval - TimeSpan.FromTicks(1));
-        Assert.IsNull(await Performance());
-        _clock.Advance(TimeSpan.FromTicks(1));
-        Assert.AreEqual(Answers.BalancedMode, await Performance());
+        foreach (RuntimeStatusDto status in
+            new[] { Answers.Dynamic, Answers.Fixed, Answers.Firmware })
+        {
+            _pipe.Answers[RuntimeIpcOperation.GetRuntimeStatus] = status;
+            _ = await _service.AskAsync(CancellationToken.None);
+        }
 
-        // Without an answer it is asked for again at once.
-        _clock.Advance(StressService.PerformanceInterval);
+        CollectionAssert.DoesNotContain(_pipe.Asked, RuntimeIpcOperation.LookAtPerformanceState);
+
+        _pipe.Asked.Clear();
+        Assert.AreEqual(Answers.BalancedMode, await Performance());
+        CollectionAssert.AreEqual(
+            new[] { RuntimeIpcOperation.LookAtPerformanceState },
+            _pipe.Asked);
+
         _ = _pipe.Answers.Remove(RuntimeIpcOperation.LookAtPerformanceState);
         Assert.IsNull(await Performance());
-        SetMode("Silent", "Silent", "Low", "Low");
-        Assert.AreEqual(new PerformanceInForce("Silent", "", ""), await Performance());
     }
 
     [TestMethod]
@@ -160,8 +181,8 @@ public sealed class StressServiceTests
             new[] { Answers.Dynamic, Answers.Fixed, Answers.Firmware })
         {
             _pipe.Answers[RuntimeIpcOperation.GetRuntimeStatus] = status;
-            _clock.Advance(StressService.PerformanceInterval);
             _ = await _service.AskAsync(CancellationToken.None);
+            _ = await Performance();
             _ = await _service.AskGpuLimitsAsync(CancellationToken.None);
         }
 
@@ -182,8 +203,8 @@ public sealed class StressServiceTests
             });
     }
 
-    private async Task<PerformanceInForce?> Performance() =>
-        (await _service.AskAsync(CancellationToken.None)).Performance;
+    private Task<PerformanceInForce?> Performance() =>
+        _service.LookAtPerformanceAsync(CancellationToken.None);
 
     private void SetMode(string zone1, string zone2, string cpu, string gpu) =>
         _pipe.Answers[RuntimeIpcOperation.LookAtPerformanceState] = new PerformanceStateDto(

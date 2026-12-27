@@ -7,15 +7,8 @@ namespace BladeControl.Stress;
 /// <remarks>It only reads. Nothing here can change a fan, a mode or a lock.</remarks>
 public sealed class StressService : IStressService
 {
-    /// <summary>
-    /// How often the mode and the levels are read. The status names them nowhere, and each time
-    /// costs some exchanges with the laptop's controller. The app looks as often.
-    /// </summary>
-    internal static readonly TimeSpan PerformanceInterval = TimeSpan.FromSeconds(5);
-
     private readonly IRuntimeIpcClient _client;
     private readonly TimeProvider _clock;
-    private long? _performanceReadAt;
 
     public StressService(IRuntimeIpcClient client, TimeProvider clock)
     {
@@ -28,6 +21,10 @@ public sealed class StressService : IStressService
         Task.Run(() => ReadAnswerAsync(cancellationToken), cancellationToken);
 
     /// <inheritdoc/>
+    public Task<PerformanceInForce?> LookAtPerformanceAsync(CancellationToken cancellationToken) =>
+        Task.Run(() => ReadPerformanceAsync(cancellationToken), cancellationToken);
+
+    /// <inheritdoc/>
     public Task<HandoverLimits?> AskGpuLimitsAsync(CancellationToken cancellationToken) =>
         Task.Run(
             async () => (await TryReadAsync<Readiness>(
@@ -37,22 +34,23 @@ public sealed class StressService : IStressService
 
     private async Task<ServiceAnswer> ReadAnswerAsync(CancellationToken cancellationToken)
     {
+        long asked = _clock.GetTimestamp();
         RuntimeStatusDto status = await TryReadAsync<RuntimeStatusDto>(
             RuntimeIpcOperation.GetRuntimeStatus,
             cancellationToken).ConfigureAwait(false) ??
             throw new FormatException("The service did not say its state.");
-        CoolingKind cooling = ServiceWatch.CoolingOf(status);
+        TimeSpan statusTook = _clock.GetElapsedTime(asked);
         return new ServiceAnswer(
             status,
-            await ReadTemperaturesAsync(status, cooling, cancellationToken).ConfigureAwait(false),
-            await ReadPerformanceAsync(cooling, cancellationToken).ConfigureAwait(false));
+            await ReadTemperaturesAsync(status, statusTook, cancellationToken).ConfigureAwait(false));
     }
 
     private async Task<ServiceReading?> ReadTemperaturesAsync(
         RuntimeStatusDto status,
-        CoolingKind cooling,
+        TimeSpan statusTook,
         CancellationToken cancellationToken)
     {
+        CoolingKind cooling = ServiceWatch.CoolingOf(status);
         if (cooling is CoolingKind.Dynamic or CoolingKind.Fixed)
         {
             return status.LatestAuthoritativeTelemetry is { } latest
@@ -70,22 +68,19 @@ public sealed class StressService : IStressService
         ThermalTelemetrySampleDto? sample = await TryReadAsync<ThermalTelemetrySampleDto>(
             RuntimeIpcOperation.GetTelemetrySample,
             cancellationToken).ConfigureAwait(false);
-        return sample is null ? null : new ServiceReading(sample, _clock.GetElapsedTime(asked));
-    }
-
-    private async Task<PerformanceInForce?> ReadPerformanceAsync(
-        CoolingKind cooling,
-        CancellationToken cancellationToken)
-    {
-        bool isTime = _performanceReadAt is not { } readAt ||
-            _clock.GetElapsedTime(readAt) >= PerformanceInterval;
-        bool canBeRead =
-            cooling is CoolingKind.Dynamic or CoolingKind.Fixed or CoolingKind.Firmware;
-        if (!isTime || !canBeRead)
+        if (sample is null)
         {
             return null;
         }
 
+        // When the open app has started a slow reading, the status waits behind it, and the sample
+        // then comes out of the store at once. So the longer question counts.
+        TimeSpan sampleTook = _clock.GetElapsedTime(asked);
+        return new ServiceReading(sample, sampleTook > statusTook ? sampleTook : statusTook);
+    }
+
+    private async Task<PerformanceInForce?> ReadPerformanceAsync(CancellationToken cancellationToken)
+    {
         PerformanceStateDto? state = await TryReadAsync<PerformanceStateDto>(
             RuntimeIpcOperation.LookAtPerformanceState,
             cancellationToken).ConfigureAwait(false);
@@ -94,7 +89,6 @@ public sealed class StressService : IStressService
             return null;
         }
 
-        _performanceReadAt = _clock.GetTimestamp();
         string first = state.Mode.Zone1PerformanceMode;
         string second = state.Mode.Zone2PerformanceMode;
         string mode = first == second ? first : $"{first}/{second}";

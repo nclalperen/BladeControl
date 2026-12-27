@@ -162,14 +162,15 @@ public sealed class StressGuard
                     return Refused(refusal);
                 }
 
-                bool needsLimits = NeedsGpuLimits;
-                if (questions.Look(now, needsLimits) is { } answer)
+                bool hadTheMode = _watch.Performance is not null;
+                _ = TakeWhatHasCome(questions, now);
+                if (hadTheMode && _watch.Performance is null)
                 {
-                    _ = _watch.Take(answer, now);
-                    needsLimits = NeedsGpuLimits;
+                    // Something was changed through BladeControl meanwhile.
+                    questions.ForgetGpuLimits();
                 }
 
-                bool waitsForLimits = needsLimits && !questions.LimitsAreAnswered;
+                bool waitsForLimits = NeedsGpuLimits && !questions.LimitsAreAnswered;
                 double? own = GpuOwnReading;
                 if (check.Refuse(now, own, questions.GpuLimits, waitsForLimits) is { } no)
                 {
@@ -181,8 +182,25 @@ public sealed class StressGuard
                     return null;
                 }
 
+                questions.AskNext(
+                    now,
+                    waitsForLimits,
+                    needsTheMode: _watch.Last is not null && _watch.Performance is null,
+                    newReadingTook: null);
                 _around.Wait(BetweenLooks);
             }
+        }
+
+        /// <summary>Takes in the answers and says whether they brought a new reading.</summary>
+        private bool TakeWhatHasCome(ServiceQuestions questions, TimeSpan now)
+        {
+            (ServiceAnswer? answer, PerformanceInForce? performance) = questions.Collect(now);
+            if (performance is not null)
+            {
+                _watch.TakePerformance(performance);
+            }
+
+            return answer is not null && _watch.Take(answer, now);
         }
 
         /// <summary>
@@ -215,6 +233,14 @@ public sealed class StressGuard
                 // Everything is judged by the time at which the look began.
                 TimeSpan now = Now;
                 (StressEndReason Reason, string? Detail)? end = Look(questions, now, allowedAt);
+
+                // Once more, right before the new permission: the look itself may have hung, or the
+                // laptop slept in it, and then its judgement is an old one.
+                if (StressRules.JudgeStandstill(Now - allowedAt) is { } standstill)
+                {
+                    end = (standstill, null);
+                }
+
                 if (end is not null)
                 {
                     return end.Value;
@@ -260,7 +286,8 @@ public sealed class StressGuard
             }
 
             double? own = GpuOwnReading;
-            if (questions.Look(now, needsGpuLimits: false) is { } answer && _watch.Take(answer, now))
+            bool isNew = TakeWhatHasCome(questions, now);
+            if (isNew)
             {
                 _rules!.Regulate(now, own);
             }
@@ -272,7 +299,22 @@ public sealed class StressGuard
                     service == StressEndReason.NoContact ? questions.LastError : null);
             }
 
-            return now >= _request.Duration ? (StressEndReason.TimeOver, null) : null;
+            if (StressRules.JudgeLooks(questions.FailedLooks) is { } unknownMode)
+            {
+                return (unknownMode, questions.LastError);
+            }
+
+            if (now >= _request.Duration)
+            {
+                return (StressEndReason.TimeOver, null);
+            }
+
+            questions.AskNext(
+                now,
+                needsGpuLimits: false,
+                needsTheMode: false,
+                newReadingTook: isNew ? _watch.ReadingTook : null);
+            return null;
         }
 
         private StressEndReason? JudgeOwner(TimeSpan now)
