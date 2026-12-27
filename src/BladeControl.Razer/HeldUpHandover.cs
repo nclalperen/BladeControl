@@ -105,7 +105,7 @@ public sealed partial class RazerClient
             succeeded
                 ? "The handover was finished, and both fans were read in Auto."
                 : "FAN AUTO RESTORATION FAILED: the handover was finished, but both fans were not " +
-                  $"read in Auto. {(WasRepeated(orders) ? AutoWasRepeated : NoAutoWasRepeated)}");
+                  $"read in Auto. {(AnAutoWasRepeated ? AutoWasRepeated : NoAutoWasRepeated)}");
     }
 
     /// <summary>

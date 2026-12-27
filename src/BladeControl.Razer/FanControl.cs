@@ -546,14 +546,13 @@ public sealed partial class RazerClient
     {
         FanControlState? finalState = attempt.FinalState ?? TryReadFanControlState();
         bool succeeded = finalState?.IsKnownAuto == true;
-        bool repeated = WasRepeated(attempt.Plan.Operations);
         return new FanAutoRecoveryResult(
             succeeded,
             attempt.Operations,
             finalState,
             succeeded
                 ? "Fan firmware control restored to Balanced + Auto."
-                : repeated
+                : AnAutoWasRepeated
                     ? "FAN AUTO RESTORATION FAILED: the Auto transition did not " +
                       "validate, and an Auto SET was sent once more."
                     : "FAN AUTO RESTORATION FAILED: the single Auto transition did " +

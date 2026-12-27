@@ -138,9 +138,8 @@ public sealed partial class RazerClient
         return new GivenBack(results, StoppedAtAFault: false, stoppedBy);
     }
 
-    /// <summary>Whether one of these orders was the second one for its fan, and was really sent.</summary>
-    private bool WasRepeated(IEnumerable<FanControlOperation> orders) => orders.Any(order =>
-        _firstAutoWasLost.Contains(ZoneOf(order)) && _autoWasSentTo.Contains(ZoneOf(order)));
+    /// <summary>Whether a fan was really sent a second one since the handover began.</summary>
+    private bool AnAutoWasRepeated => _firstAutoWasLost.Overlaps(_autoWasSentTo);
 
     private FanControlOperationResult TrySendAuto(FanControlOperation order)
     {
