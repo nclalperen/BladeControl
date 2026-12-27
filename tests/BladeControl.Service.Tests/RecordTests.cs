@@ -1627,6 +1627,108 @@ public sealed class RecordTests
             $"razer   {words} | sent 00 01 00 00 | answer for another {what}, got 00 02 03 01 | #1");
     }
 
+    /// <summary>BladeControl refuses these answers, so none of them is a speed in the record.</summary>
+    [DataTestMethod]
+    [DataRow((byte)0x88, (byte)2, true, "0D88 ask measured speed of fan 1", "damaged answer (0D88)")]
+    [DataRow((byte)0x88, (byte)0, false, "0D88 ask measured speed of fan 1", "answer without a number (0D88)")]
+    [DataRow((byte)0x88, (byte)1, true, "0D88 ask measured speed of fan 1", "damaged answer (0D88)")]
+    [DataRow((byte)0x81, (byte)1, true, "0D81 ask fan 1", "damaged answer (0D81)")]
+    public async Task AnAnswerThatBladeControlRefusesGivesNoValues(
+        byte command,
+        byte answerTo,
+        bool wrongChecksum,
+        string words,
+        string wrong)
+    {
+        string line = await LineOfAsync(RecordRig.Trace(
+            command,
+            [0, 1, 0],
+            [0, 1, 34],
+            answerTo,
+            spoil: report => wrongChecksum ? With(report, 89, (byte)(report[89] ^ 0xFF)) : report));
+
+        StringAssert.EndsWith(line, $"razer   {words} | sent 00 01 00 | {wrong}, got 00 01 22 | #1");
+    }
+
+    [TestMethod]
+    public async Task ADamagedAnswerOfAnotherClassKeepsItsBytesOut()
+    {
+        string line = await LineOfAsync(RecordRig.Trace(
+            0x88,
+            [0, 1, 0],
+            [0x42, 0x59, 0x31],
+            answerClass: 0,
+            answerCommand: 0x82,
+            spoil: report => With(report, 89, (byte)(report[89] ^ 0xFF))));
+
+        StringAssert.EndsWith(
+            line,
+            "razer   0D88 ask measured speed of fan 1 | sent 00 01 00 | damaged answer (0082) | #1");
+    }
+
+    [TestMethod]
+    public async Task APartOfALongerAnswerGivesNoValues()
+    {
+        string line = await LineOfAsync(RecordRig.Trace(
+            0x88,
+            [0, 1, 0],
+            [0, 1, 34],
+            spoil: report =>
+            {
+                report[3] = 1;
+                return With(report, 89, RazerPacketCodec.CalculateChecksum(report.AsSpan(1)));
+            }));
+
+        StringAssert.EndsWith(
+            line,
+            "razer   0D88 ask measured speed of fan 1 | sent 00 01 00 | " +
+            "part of a longer answer (0D88), got 00 01 22 | #1");
+    }
+
+    [DataTestMethod]
+    [DataRow(0, "no answer")]
+    [DataRow(1, "damaged answer")]
+    [DataRow(2, "damaged answer")]
+    [DataRow(8, "damaged answer")]
+    [DataRow(9, "damaged answer (0D88), got nothing")]
+    [DataRow(11, "damaged answer (0D88), got 00 01")]
+    [DataRow(90, "damaged answer (0D88), got 00 01 22")]
+    [DataRow(92, "damaged answer (0D88), got 00 01 22")]
+    public async Task AnAnswerOfAWrongLengthGetsItsLine(int length, string words)
+    {
+        string line = await LineOfAsync(RecordRig.Trace(
+            0x88,
+            [0, 1, 0],
+            [0, 1, 34],
+            spoil: report =>
+            {
+                Array.Resize(ref report, length);
+                return report;
+            }));
+
+        StringAssert.EndsWith(
+            line,
+            $"razer   0D88 ask measured speed of fan 1 | sent 00 01 00 | {words} | #1");
+    }
+
+    private static async Task<string> LineOfAsync(RazerExchangeTrace trace)
+    {
+        await using var rig = new RecordRig();
+        rig.Record.Take(new ProtocolExchangeEvent(
+            rig.NextNumber,
+            rig.Clock.UtcNow,
+            "exchange",
+            trace));
+        rig.Record.Round();
+        return rig.Disk.All().Split("\r\n")[^2];
+    }
+
+    private static byte[] With(byte[] report, int at, byte value)
+    {
+        report[at] = value;
+        return report;
+    }
+
     // --- The real speed of the fans --------------------------------------------------------------
 
     [DataTestMethod]
@@ -1689,9 +1791,38 @@ public sealed class RecordTests
         Assert.AreEqual(total, rig.Runtime.GetStatus().TotalEventCount);
     }
 
+    /// <summary>The command line asks this way, and the app after a command.</summary>
+    [TestMethod]
+    public async Task AFullReadingGivesSixNumberedLinesAndOneWithoutANumberForEachFan()
+    {
+        await using RecordRig rig = WithLaptop(Laptop());
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.Record.Round();
+        int before = RazerLines().Length;
+        long total = rig.Runtime.GetStatus().TotalEventCount;
+
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetPerformanceState);
+        rig.Record.Round();
+
+        string[] lines = RazerLines()[before..];
+        Assert.AreEqual(8, lines.Length, rig.Disk.All());
+        for (int index = 0; index < 6; index++)
+        {
+            StringAssert.EndsWith(lines[index], $" | #{total + index + 1}");
+            Assert.IsFalse(lines[index].Contains("0D88"), lines[index]);
+        }
+
+        AssertIsASpeed(lines[6], fan: 1, "3800 rpm", "26");
+        AssertIsASpeed(lines[7], fan: 2, "3700 rpm", "25");
+        Assert.AreEqual(total + 6, rig.Runtime.GetStatus().TotalEventCount);
+
+        string[] RazerLines() =>
+            [.. rig.Disk.All().Split("\r\n").Where(line => line.Contains("  razer   "))];
+    }
+
     /// <summary>
-    /// An error that got back into the reading would count as a failed one, and three of them pause
-    /// the reader for 30 seconds.
+    /// The next listener gets its turn, and the error does not reach the caller, so nothing depends
+    /// on what that catches.
     /// </summary>
     [DataTestMethod]
     [DataRow(Dynamic)]
@@ -1727,24 +1858,36 @@ public sealed class RecordTests
     [DataTestMethod]
     [DataRow("an error", " | no answer")]
     [DataRow("another request", " | answer to another request (0D88), got 00 01 26")]
+    [DataRow("a wrong checksum", " | damaged answer (0D88), got 00 01 26")]
+    [DataRow("another request and a wrong checksum", " | damaged answer (0D88), got 00 01 26")]
+    [DataRow("no number", " | answer without a number (0D88), got 00 01 26")]
     [DataRow("another command", " | answer to another command (0D81), got 00 01 26")]
     [DataRow("another fan", " | answer for another fan, got 00 02 26")]
     [DataRow("no success", " | got 00 01 26, status 03")]
     public async Task AFailedOrForeignAnswerReadsAsSuchAndNeverAsASpeed(string fault, string words)
     {
         StatefulPerformanceTransport laptop = Laptop();
-        laptop.AnswerFanSpeed = request => fault == "an error"
-            ? throw new IOException("injected")
-            : RazerPacketCodec.EncodeHidFeatureReport(ScriptedRazerTransport.CreateResponse(
+        laptop.AnswerFanSpeed = request =>
+        {
+            if (fault == "an error")
+            {
+                throw new IOException("injected");
+            }
+
+            byte[] report = RazerPacketCodec.EncodeHidFeatureReport(ScriptedRazerTransport.CreateResponse(
                 request,
                 status: (byte)(fault == "no success"
                     ? RazerResponseStatus.Failure
                     : RazerResponseStatus.Success),
-                transactionId: fault == "another request"
+                transactionId: fault.StartsWith("another request", StringComparison.Ordinal)
                     ? (byte)(request.TransactionId ^ 0x40)
-                    : null,
+                    : fault == "no number" ? (byte)0 : null,
                 commandId: fault == "another command" ? RazerCommands.GetFanRpmCommandId : null,
                 arguments: [0, (byte)(fault == "another fan" ? 2 : 1), 38]));
+            return fault.EndsWith("wrong checksum", StringComparison.Ordinal)
+                ? With(report, 89, (byte)(report[89] ^ 0xFF))
+                : report;
+        };
         await using RecordRig rig = WithLaptop(laptop);
         Begin(rig, Dynamic);
 

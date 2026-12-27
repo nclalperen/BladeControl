@@ -4049,7 +4049,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             }
             catch
             {
-                // It would count as a failed reading, and three of those pause the reader.
+                // So the next listener gets its turn, and nothing depends on what the caller catches.
             }
         }
     }
