@@ -27,6 +27,8 @@ public sealed class PieceSizerTests
     public void TheNextPieceFollowsTheTime(double milliseconds, int expected)
     {
         var sizer = new PieceSizer(Most);
+        sizer.Finished(500, TimeSpan.Zero);
+        Assert.AreEqual(1000, sizer.Groups);
 
         sizer.Finished(1000, TimeSpan.FromMilliseconds(milliseconds));
 
