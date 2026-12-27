@@ -25,7 +25,7 @@ internal static class PanelStopCheck
     private const string OtherTitle = "Another program";
 
     private static readonly Random Chance = new(20261227);
-    private static readonly Dispatcher UiThread = Dispatcher.CurrentDispatcher;
+    private static Dispatcher UiThread => Application.Current.Dispatcher;
 
     private static readonly Case[] Cases =
     [

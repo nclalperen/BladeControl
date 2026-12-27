@@ -43,6 +43,7 @@ jobs:
                   $picture.Save("$pwd/artifacts/panel-stop/screen-100.png")
               }
               $run.WaitForExit()
+              if ($run.ExitCode -ne 0) { exit 1 }
           }
 
       - name: Clicks at 100 %
