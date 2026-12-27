@@ -302,7 +302,7 @@ internal sealed record Scenario(
             null,
             ["Fans"]),
 
-        // In Custom the laptop can keep the fans faster than a low Fixed.
+        // In Custom a low Fixed may stay faster than it was set.
         new(
             "fixed-low-in-custom",
             fake =>

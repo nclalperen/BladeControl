@@ -560,8 +560,8 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     public bool HasPlaceForCustomNote => IsFixedOpen && IsCustomInUse;
 
     /// <summary>
-    /// That the laptop can keep the fans faster than the slider says. With two speeds the lower one
-    /// counts, and before "Apply Fixed" as well.
+    /// That the fans may stay faster than the slider says, and that Firmware can be quieter. With two
+    /// speeds the lower one counts, and before "Apply Fixed" as well.
     /// </summary>
     public string? CustomNote =>
         HasPlaceForCustomNote && Math.Min(Fans.Fan1Target, Fans.Fan2Target) < FanWords.CustomFloorRpm

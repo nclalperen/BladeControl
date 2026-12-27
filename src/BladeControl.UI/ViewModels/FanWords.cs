@@ -6,13 +6,16 @@ namespace BladeControl.UI.ViewModels;
 internal static class FanWords
 {
     /// <summary>
-    /// Measured on one laptop on 27 December 2026: in Custom its fans stayed at 3,800 RPM although 2,000
-    /// was set. It only decides when <see cref="InCustom"/> stands there, and is not on the screen.
+    /// Measured on one laptop on 27 December 2026, in Custom with CPU Medium and GPU Low: its fans ended
+    /// near 3,800 RPM although 2,000 to 3,500 was set. <see cref="InCustom"/> stands there below it and
+    /// names it. Other levels and laptops are not measured, so that says "may" and "can".
     /// </summary>
     internal const int CustomFloorRpm = 3800;
 
     /// <summary>Under the slider for Fixed.</summary>
-    internal const string InCustom = "In Custom the laptop can keep the fans faster than you set here.";
+    internal static string InCustom =>
+        $"In Custom, Fixed may stay near {CustomFloorRpm.ToString("N0", CultureInfo.CurrentCulture)} RPM. " +
+        "Firmware can be quieter.";
 
     /// <summary>Beside "Apply Fixed", in every mode.</summary>
     internal static string NeedTime =>

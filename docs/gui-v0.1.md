@@ -357,7 +357,7 @@ The panel separates three cooling concepts:
   increments. **Link fans**, in the full window only, keeps both on one speed or sets them apart;
   both values remain explicit in the typed request. The sliders start from the speeds in force, if
   any. While Custom is in use and the slider, or the lower one of two, is below 3,800 RPM, a sentence
-  under it says "In Custom the laptop can keep the fans faster than you set here." It follows the slider,
+  under it says "In Custom, Fixed may stay near 3,800 RPM. Firmware can be quieter." It follows the slider,
   also before Apply Fixed.
 - **Dynamic** starts and stops Runtime Core's closed-loop controller.
 
@@ -547,8 +547,8 @@ Cooling offers Firmware, Fixed, and Dynamic. Fixed has one slider for both fans,
 2000–5000 RPM in 100-RPM increments, or one for each fan while they have different speeds or are not linked;
 dragging it performs no hardware write and the explicit Apply sends exactly one typed request.
 Beside Apply Fixed stands, in every mode, "The fans need time: from 2,000 to 5,000 RPM can take more than a
-minute.", unless there is a reason why Fixed cannot be applied. In Custom the sentence under the slider says
-that [the laptop can keep the fans faster](#cooling) than a speed below 3,800 RPM; its place stays when the
+minute.", unless there is a reason why Fixed cannot be applied. In Custom, below 3,800 RPM, the
+sentence under the slider says that [Fixed may stay near that speed](#cooling) and that Firmware can be quieter; its place stays when the
 speed is higher, so nothing moves.
 Dynamic exposes readiness-gated Start; Stop is in the first line. The GUI runs no thermal algorithm of its own.
 

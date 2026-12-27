@@ -299,6 +299,10 @@ public sealed class ModeBeingReadTests
                 }
             };
             bench.Shell.Diagnostics.Refresh();
+
+            // The same rows again are not added again.
+            ModeInDiagnostics = bench.Shell.Diagnostics.CoolingAndPerformance.Items
+                .Single(row => row.Label == "Performance").Value;
             Forget();
 
             static void Follow(INotifyPropertyChanged source, string property, Action show)

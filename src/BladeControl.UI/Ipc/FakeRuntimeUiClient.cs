@@ -850,14 +850,13 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
 
     /// <summary>
     /// The fans as they turn once they had time: 100 below what was asked for, and in Custom not below
-    /// 3,800. The service reads nothing in an emergency, a fault, a start or a stop, so the number is an
-    /// old one then.
+    /// <see cref="FanWords.CustomFloorRpm"/>. The service reads nothing in an emergency, a fault, a start
+    /// or a stop, so the number is an old one then.
     /// </summary>
     private FanSpeed RealSpeed(RuntimeStatusDto status, FixedProtection protection)
     {
         const double Lately = 2;
         const double LongAgo = 60;
-        const int SlowestInCustom = 3800;
         bool isInCustom = PerformanceState.Mode is
         {
             Zone1PerformanceMode: "Custom",
@@ -880,7 +879,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
             : new FanSpeed(2000, 1800, age);
 
         int Reached(int rpm) => status.State == "Stopped" && isInCustom
-            ? Math.Max(rpm - 100, SlowestInCustom)
+            ? Math.Max(rpm - 100, FanWords.CustomFloorRpm)
             : rpm - 100;
     }
 
