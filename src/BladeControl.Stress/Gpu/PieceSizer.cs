@@ -16,12 +16,19 @@ internal sealed class PieceSizer(int mostGroups)
     /// <summary>The next piece, in groups of 64 threads.</summary>
     internal int Groups { get; private set; } = Math.Min(FirstGroups, mostGroups);
 
+    /// <summary>How often the pieces became smaller.</summary>
+    internal int Shrinks { get; private set; }
+
     /// <summary>Begins small again. A card that had a rest runs slower at first.</summary>
-    internal void StartSmall() => Groups = Math.Min(FirstGroups, mostGroups);
+    internal void StartSmall() => Set(Math.Min(FirstGroups, mostGroups));
 
     /// <summary>Takes in how long a piece took.</summary>
+    /// <param name="isOld">
+    /// Whether it was handed over before the pieces last became smaller. It says nothing about the
+    /// new size then, so it may make them smaller still, but never larger.
+    /// </param>
     /// <exception cref="GraphicsLoadException">Even the smallest piece takes far too long.</exception>
-    internal void Finished(int groups, TimeSpan took)
+    internal void Finished(int groups, TimeSpan took, bool isOld = false)
     {
         if (took > FarTooLong && groups == 1)
         {
@@ -33,11 +40,22 @@ internal sealed class PieceSizer(int mostGroups)
         {
             // Two pieces can wait, so this one may be older than the last decision: never larger.
             int smaller = took > FarTooLong ? Math.Min(FirstGroups, groups / 2) : groups / 2;
-            Groups = Math.Max(1, Math.Min(Groups, smaller));
+            Set(Math.Max(1, Math.Min(Groups, smaller)));
             return;
         }
 
         double fitting = took > TimeSpan.Zero ? groups * (Aim / took) : double.MaxValue;
-        Groups = (int)Math.Clamp(fitting, 1, Math.Min(mostGroups, groups * 2L));
+        int next = (int)Math.Clamp(fitting, 1, Math.Min(mostGroups, groups * 2L));
+        Set(isOld ? Math.Min(Groups, next) : next);
+    }
+
+    private void Set(int groups)
+    {
+        if (groups < Groups)
+        {
+            Shrinks++;
+        }
+
+        Groups = groups;
     }
 }

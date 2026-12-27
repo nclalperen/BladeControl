@@ -20,6 +20,7 @@ internal sealed class Direct3DDevice : IGraphicsDevice
 
     private int _oldest;
     private int _pending;
+    private bool _isWorkLeft;
 
     private nint _device;
     private nint _context;
@@ -36,9 +37,10 @@ internal sealed class Direct3DDevice : IGraphicsDevice
     private Direct3DDevice(GraphicsLibraries libraries, nint adapter, int driverType, HeatWorkSize size)
     {
         // The last door before a real card, whichever way led here.
-        if (driverType != Direct3DConstants.DriverOfSoftwareCard && !RealCardGate.IsOpen)
+        if (driverType != Direct3DConstants.DriverOfSoftwareCard
+            && RealCardGate.WhyShut() is { } reason)
         {
-            throw new GraphicsLoadException(RealCardGate.Refusal);
+            throw new GraphicsLoadException(reason);
         }
 
         if (size.SourceValues < HeatProgram.ThreadsPerGroup
@@ -172,6 +174,12 @@ internal sealed class Direct3DDevice : IGraphicsDevice
 
     public void Dispose()
     {
+        // Giving anything back would send off the piece that could not be handed over properly.
+        if (_isWorkLeft)
+        {
+            return;
+        }
+
         if (_context != 0)
         {
             Direct3DNative.ClearState(_context);
@@ -319,9 +327,17 @@ internal sealed class Direct3DDevice : IGraphicsDevice
 
         // Sends the work off as well.
         AutoResetEvent finished = _finished[(_oldest + _pending) % _finished.Length];
-        Check(
-            Direct3DNative.EnqueueSetEvent(_queue, finished.SafeWaitHandle.DangerousGetHandle()),
-            "hand work to the graphics card");
+        int result = Direct3DNative.EnqueueSetEvent(
+            _queue, finished.SafeWaitHandle.DangerousGetHandle());
+        if (result < 0)
+        {
+            // The piece may be on its way, and nothing will say when it is finished.
+            _isWorkLeft = true;
+            throw new GraphicsWorkLeftException(
+                WhyLost()
+                ?? $"Windows could not hand work to the graphics card (0x{result:X8}).");
+        }
+
         _pending++;
     }
 

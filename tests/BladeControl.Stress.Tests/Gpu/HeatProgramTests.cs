@@ -202,7 +202,8 @@ public sealed class HeatProgramTests
 
         public void Work(int groups) => inner.Work(groups);
 
-        public bool WaitForOldest(TimeSpan atMost) => inner.WaitForOldest(Generous);
+        public bool WaitForOldest(TimeSpan atMost) =>
+            inner.WaitForOldest(atMost > TimeSpan.Zero ? Generous : TimeSpan.Zero);
 
         public string? WhyLost() => inner.WhyLost();
 

@@ -2,24 +2,33 @@ using BladeControl.Stress.Gpu;
 
 namespace BladeControl.Stress.Tests.Gpu;
 
-/// <summary>What <c>TdrLevel</c> says, with an invented registry.</summary>
+/// <summary>What <c>TdrLevel</c> and <c>TdrDebugMode</c> say, with an invented registry.</summary>
 [TestClass]
 public sealed class WindowsGraphicsRescueTests
 {
     [DataTestMethod]
-    [DataRow(null, GraphicsRescueState.On, DisplayName = "not set: Windows' own choice")]
-    [DataRow(0, GraphicsRescueState.Off)]
-    [DataRow(1, GraphicsRescueState.On)]
-    [DataRow(3, GraphicsRescueState.On)]
-    [DataRow(4, GraphicsRescueState.Unknown)]
-    [DataRow("0", GraphicsRescueState.Unknown)]
-    public void TheValueIsUnderstood(object? value, GraphicsRescueState expected) =>
+    [DataRow(null, null, GraphicsRescueState.On, DisplayName = "not set: Windows' own choice")]
+    [DataRow(3, null, GraphicsRescueState.On)]
+    [DataRow(3, 2, GraphicsRescueState.On)]
+    [DataRow(null, 3, GraphicsRescueState.On)]
+    [DataRow(0, null, GraphicsRescueState.Off, DisplayName = "level 0: detects nothing")]
+    [DataRow(1, null, GraphicsRescueState.Off, DisplayName = "level 1: blue screen")]
+    [DataRow(2, null, GraphicsRescueState.Off, DisplayName = "level 2: never built")]
+    [DataRow(3, 1, GraphicsRescueState.Off, DisplayName = "mode 1: ignores every hang")]
+    [DataRow("3", 1, GraphicsRescueState.Off)]
+    [DataRow(3, 0, GraphicsRescueState.Unknown, DisplayName = "mode 0: waits for a debugger")]
+    [DataRow(4, null, GraphicsRescueState.Unknown)]
+    [DataRow("3", null, GraphicsRescueState.Unknown)]
+    [DataRow(3, "2", GraphicsRescueState.Unknown)]
+    public void TheValuesAreUnderstood(object? level, object? mode, GraphicsRescueState expected) =>
         Assert.AreEqual(
             expected,
-            WindowsGraphicsRescue.Read((path, name) =>
-                (path, name) == (@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "TdrLevel")
-                    ? value
-                    : throw new AssertFailedException($"It read {path} {name}.")));
+            WindowsGraphicsRescue.Read((path, name) => (path, name) switch
+            {
+                (@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "TdrLevel") => level,
+                (@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "TdrDebugMode") => mode,
+                _ => throw new AssertFailedException($"It read {path} {name}.")
+            }));
 
     [TestMethod]
     public void WhatCannotBeReadIsNotKnown() =>
@@ -32,7 +41,7 @@ public sealed class WindowsGraphicsRescueTests
     {
         Assert.IsNull(WindowsGraphicsRescue.Describe(GraphicsRescueState.On));
         Assert.AreEqual(
-            "Windows does not reset a hanging graphics card on this computer (TdrLevel is 0).",
+            "Windows does not reset a hanging graphics card on this computer (TdrLevel, TdrDebugMode).",
             WindowsGraphicsRescue.Describe(GraphicsRescueState.Off));
         Assert.IsNotNull(WindowsGraphicsRescue.Describe(GraphicsRescueState.Unknown));
     }

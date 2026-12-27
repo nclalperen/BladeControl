@@ -2,12 +2,17 @@ namespace BladeControl.Stress.Gpu;
 
 /// <summary>Load on the NVIDIA graphics card, with a small program of our own.</summary>
 /// <remarks>
-/// It knows nothing about heat: whoever allows it watches the temperature. A card that is lost or
-/// does not answer ends it with a <see cref="StressLoadReport.Fault"/>, and it never tries again.
+/// <para>It knows nothing about heat: whoever allows it watches the temperature. A card that is
+/// lost or does not answer ends it with a <see cref="StressLoadReport.Fault"/>, and it never tries
+/// again.</para>
+/// <para>A call into the driver that hangs has no time limit, and the load cannot report it. So the
+/// guard has to act on two signs itself: <see cref="StressLoadReport.SinceLastWork"/> grows although
+/// load is allowed, and <see cref="WaitUntilGone"/> stays false after a stop. Then only the end of
+/// the program helps.</para>
 /// </remarks>
 public sealed class GraphicsStressLoad : IStressLoad
 {
-    // Work that a silent card may still have cannot be taken back, and giving its memory free could
+    // Work that the card may still have cannot be taken back, and giving its memory free could
     // wait for ever. So it stays until the program ends.
     private static IGraphicsDevice? _leftOnCard;
 
@@ -17,9 +22,12 @@ public sealed class GraphicsStressLoad : IStressLoad
     private readonly LoadPermission _permission;
     private readonly object _news = new();
 
-    private volatile Thread? _thread;
+    // Never disposed: it holds nothing of Windows as long as nobody asks for its handle.
+    private readonly ManualResetEventSlim _ended = new();
+
+    private volatile bool _isStarted;
     private volatile string? _fault;
-    private volatile bool _cardIsSilent;
+    private volatile bool _isWorkLeft;
     private long _workDone;
     private long _lastWorkAt;
 
@@ -78,8 +86,18 @@ public sealed class GraphicsStressLoad : IStressLoad
 
         // Normal priority: it only hands over work and sleeps.
         var thread = new Thread(Run) { IsBackground = true, Name = "Graphics card load" };
-        thread.Start();
-        _thread = thread;
+
+        // Before the thread runs, so that nobody hears in between that the load is gone.
+        _isStarted = true;
+        try
+        {
+            thread.Start();
+        }
+        catch
+        {
+            _ended.Set();
+            throw;
+        }
     }
 
     /// <inheritdoc/>
@@ -98,11 +116,11 @@ public sealed class GraphicsStressLoad : IStressLoad
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Stays false after a card did not answer: its work may still be there, and only the end of the
-    /// program can take it away.
+    /// Stays false when work may still be on the card, for example because it does not answer. Only
+    /// the end of the program can take that away.
     /// </remarks>
     public bool WaitUntilGone(TimeSpan atMost) =>
-        _thread is not { } thread || (thread.Join(atMost) && !_cardIsSilent);
+        !_isStarted || (_ended.Wait(atMost) && !_isWorkLeft);
 
     /// <summary>Asks the load to end, without waiting for it.</summary>
     public void Dispose() => RequestStop();
@@ -117,6 +135,18 @@ public sealed class GraphicsStressLoad : IStressLoad
 
     private void Run()
     {
+        try
+        {
+            Work();
+        }
+        finally
+        {
+            _ended.Set();
+        }
+    }
+
+    private void Work()
+    {
         IGraphicsDevice? device = null;
         try
         {
@@ -130,10 +160,10 @@ public sealed class GraphicsStressLoad : IStressLoad
             device = _cards.Open(adapter);
             new GraphicsLoadLoop(device, _permission, _clock, Rest, PieceFinished).Run();
         }
-        catch (GraphicsCardSilentException exception)
+        catch (GraphicsWorkLeftException exception)
         {
             _leftOnCard = device;
-            _cardIsSilent = true;
+            _isWorkLeft = true;
             Fail(exception);
         }
         catch (Exception exception)
@@ -142,7 +172,7 @@ public sealed class GraphicsStressLoad : IStressLoad
             Fail(exception);
         }
 
-        if (!_cardIsSilent)
+        if (!_isWorkLeft)
         {
             GiveBack(device);
         }
@@ -162,9 +192,7 @@ public sealed class GraphicsStressLoad : IStressLoad
 
     private void Fail(Exception exception)
     {
-        _fault ??= exception is GraphicsLoadException
-            ? exception.Message
-            : $"The graphics card load failed: {exception.Message}";
+        _fault ??= GraphicsLoadException.Describe(exception);
         _permission.RequestStop();
     }
 

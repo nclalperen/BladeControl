@@ -59,6 +59,23 @@ public sealed class PieceSizerTests
     }
 
     [TestMethod]
+    public void APieceFromBeforeAShrinkMayOnlyShrink()
+    {
+        var sizer = new PieceSizer(Most);
+        sizer.Finished(1000, TimeSpan.Zero);
+        int before = sizer.Shrinks;
+        sizer.Finished(1000, TimeSpan.FromMilliseconds(40));
+        Assert.AreEqual(500, sizer.Groups);
+        Assert.AreNotEqual(before, sizer.Shrinks);
+
+        sizer.Finished(1000, TimeSpan.Zero, isOld: true);
+        Assert.AreEqual(500, sizer.Groups);
+
+        sizer.Finished(1000, TimeSpan.FromMilliseconds(120), isOld: true);
+        Assert.AreEqual(64, sizer.Groups);
+    }
+
+    [TestMethod]
     public void WhenEvenTheSmallestPieceTakesFarTooLongItEnds()
     {
         var sizer = new PieceSizer(Most);

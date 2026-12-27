@@ -6,7 +6,7 @@ internal sealed class WindowsGraphicsCards : IGraphicsCards
     private readonly GraphicsLibraries _libraries = GraphicsLibraries.OfWindows;
 
     public string? WhyNotPossible() =>
-        RealCardGate.IsOpen ? _libraries.WhyMissing() : RealCardGate.Refusal;
+        RealCardGate.WhyShut() ?? _libraries.WhyMissing();
 
     public IReadOnlyList<GraphicsAdapter> List()
     {

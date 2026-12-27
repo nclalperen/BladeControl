@@ -72,9 +72,16 @@ internal sealed class PretendGraphicsDevice(ManualClock clock) : IGraphicsDevice
 
     internal string? Loss { get; set; }
 
+    /// <summary>What handing over a piece of work throws, after so many pieces.</summary>
+    internal (int After, Exception Fault)? WorkFault { get; set; }
+
+    /// <summary>Called when the load really waits, not when it only looks.</summary>
     internal Action? Waiting { get; set; }
 
     internal List<(TimeSpan At, int Groups)> Works { get; } = [];
+
+    /// <summary>The pieces that came after more than 100 ms without work.</summary>
+    internal List<int> AfterRest { get; } = [];
 
     internal List<int> Fills { get; } = [];
 
@@ -101,13 +108,27 @@ internal sealed class PretendGraphicsDevice(ManualClock clock) : IGraphicsDevice
 
     public void Work(int groups)
     {
+        if (WorkFault is { } fault && Works.Count == fault.After)
+        {
+            throw fault.Fault;
+        }
+
+        if (Now - _lastEnd > TimeSpan.FromMilliseconds(100))
+        {
+            AfterRest.Add(groups);
+        }
+
         Works.Add((Now, groups));
         Add(PerPiece + (PerGroup * groups));
     }
 
     public bool WaitForOldest(TimeSpan atMost)
     {
-        Waiting?.Invoke();
+        if (atMost > TimeSpan.Zero)
+        {
+            Waiting?.Invoke();
+        }
+
         TimeSpan left = _ends.Peek() - Now;
         if (Loss is not null)
         {

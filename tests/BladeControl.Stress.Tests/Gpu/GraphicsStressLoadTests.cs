@@ -97,6 +97,43 @@ public sealed class GraphicsStressLoadTests
     }
 
     [TestMethod]
+    public void APieceThatNobodyCanWaitForIsNeverCalledGone()
+    {
+        var device = new PretendGraphicsDevice(_clock)
+        {
+            WorkFault = (3, new GraphicsWorkLeftException("It did not work."))
+        };
+        using GraphicsStressLoad load = Create(new PretendGraphicsCards(() => device));
+
+        load.Start(OneHour);
+        AllowUntil(load, () => load.Report.Fault is not null);
+
+        Assert.AreEqual("It did not work.", load.Report.Fault);
+        Assert.IsFalse(load.WaitUntilGone(TimeSpan.FromMilliseconds(200)));
+        Assert.IsFalse(device.IsDisposed);
+    }
+
+    [TestMethod]
+    public void WithoutWindowsRescueNoCardIsOpened()
+    {
+        string? reason = RealCardGate.WhyShutFor(
+            RealCardGate.OnlyProgram, GraphicsRescueState.Off);
+        var cards = new PretendGraphicsCards(() => throw new NotSupportedException())
+        {
+            Refusal = reason
+        };
+        using GraphicsStressLoad load = Create(cards);
+        Assert.IsNotNull(reason);
+        Assert.AreEqual(reason, load.WhyNotPossible());
+
+        load.Start(OneHour);
+
+        Assert.IsTrue(load.WaitUntilGone(Generous));
+        Assert.AreEqual(reason, load.Report.Fault);
+        Assert.AreEqual(0, cards.TimesOpened);
+    }
+
+    [TestMethod]
     public void NothingLeavesItsThreadWhateverGoesWrong()
     {
         using GraphicsStressLoad load = Create(

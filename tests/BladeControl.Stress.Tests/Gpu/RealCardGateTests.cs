@@ -12,12 +12,27 @@ public sealed class RealCardGateTests
     [TestMethod]
     public void OnlyTheCommandLineMayOpenARealCard()
     {
-        Assert.IsTrue(RealCardGate.IsOpenFor("BladeControl.Cli"));
-        Assert.IsFalse(RealCardGate.IsOpenFor("BladeControl.Service"));
-        Assert.IsFalse(RealCardGate.IsOpenFor("BladeControl.UI"));
-        Assert.IsFalse(RealCardGate.IsOpenFor("testhost"));
-        Assert.IsFalse(RealCardGate.IsOpenFor(null));
-        Assert.IsFalse(RealCardGate.IsOpen);
+        Assert.IsNull(RealCardGate.WhyShutFor("BladeControl.Cli", GraphicsRescueState.On));
+        foreach (string? other in new[] { "BladeControl.Service", "BladeControl.UI", "testhost", null })
+        {
+            Assert.AreEqual(
+                RealCardGate.Refusal, RealCardGate.WhyShutFor(other, GraphicsRescueState.On));
+        }
+
+        Assert.AreEqual(RealCardGate.Refusal, RealCardGate.WhyShut());
+    }
+
+    [TestMethod]
+    public void WithoutWindowsRescueNotEvenTheCommandLineMay()
+    {
+        Assert.AreEqual(
+            "Windows does not reset a hanging graphics card on this computer (TdrLevel, "
+            + "TdrDebugMode). So the graphics card gets no load.",
+            RealCardGate.WhyShutFor("BladeControl.Cli", GraphicsRescueState.Off));
+        Assert.AreEqual(
+            "It is not known whether Windows resets a hanging graphics card on this computer. "
+            + "So the graphics card gets no load.",
+            RealCardGate.WhyShutFor("BladeControl.Cli", GraphicsRescueState.Unknown));
     }
 
     [TestMethod]

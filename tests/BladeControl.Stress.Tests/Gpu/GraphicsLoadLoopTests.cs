@@ -101,6 +101,45 @@ public sealed class GraphicsLoadLoopTests
         Assert.IsTrue(at >= pauseEnds && at - pauseEnds <= TimeSpan.FromSeconds(0.1), $"at {at}");
     }
 
+    [DataTestMethod]
+    [DataRow(1)]
+    [DataRow(5)]
+    public void AfterEveryLongRestItBeginsWithASmallPiece(int strength)
+    {
+        var device = new PretendGraphicsDevice(_clock);
+
+        Run(device, () => strength);
+
+        Assert.IsTrue(device.AfterRest.Count > 5, $"{device.AfterRest.Count} rests");
+        Assert.IsTrue(device.AfterRest.All(groups => groups == 64));
+        Assert.IsTrue(device.Works.Any(work => work.Groups > 1000));
+    }
+
+    [DataTestMethod]
+    [DataRow(30, 12_600)]
+    [DataRow(150, 64)]
+    public void WhenTheThreadWakesLateThePiecesDoNotGrow(int late, int most)
+    {
+        var device = new PretendGraphicsDevice(_clock);
+        int before = 0;
+        device.Waiting = () =>
+        {
+            if (device.Now > TimeSpan.FromSeconds(3) && before == 0)
+            {
+                // Both pieces are done long before anybody looks.
+                before = device.Works.Count;
+                _clock.Advance(TimeSpan.FromMilliseconds(late));
+            }
+        };
+
+        Run(device, () => 100);
+
+        Assert.IsTrue(device.Works[before - 1].Groups > 24_900);
+        Assert.IsTrue(device.Works[before].Groups <= most, $"{device.Works[before]}");
+        Assert.IsTrue(device.Works[before + 1].Groups <= most, $"{device.Works[before + 1]}");
+        Assert.IsTrue(device.Works[^1].Groups > 24_900);
+    }
+
     [TestMethod]
     public void AfterAStopNoNewPieceIsHandedOver()
     {
@@ -181,6 +220,7 @@ public sealed class GraphicsLoadLoopTests
 
         StringAssert.Contains(exception.Message, "too busy or too slow");
         Assert.AreEqual(1, device.Works[^1].Groups);
+        Assert.AreEqual(0, device.Pending, "The last piece was not waited for.");
         Assert.IsTrue(device.Now < TimeSpan.FromSeconds(3), $"ended at {device.Now}");
     }
 
@@ -189,13 +229,45 @@ public sealed class GraphicsLoadLoopTests
     {
         var device = new PretendGraphicsDevice(_clock) { IsSilent = true };
 
-        GraphicsCardSilentException exception =
-            Assert.ThrowsException<GraphicsCardSilentException>(() => Run(device, () => 100));
+        GraphicsWorkLeftException exception =
+            Assert.ThrowsException<GraphicsWorkLeftException>(() => Run(device, () => 100));
 
         Assert.AreEqual(
             "The graphics card does not answer. The test has ended.", exception.Message);
         Assert.AreEqual(TimeSpan.FromSeconds(2), device.Now);
         Assert.AreEqual(2, device.Works.Count);
+    }
+
+    [TestMethod]
+    public void WhenHandingOverFailsThePieceBeforeIsWaitedFor()
+    {
+        var device = new PretendGraphicsDevice(_clock)
+        {
+            WorkFault = (21, new GraphicsLoadException("It did not work."))
+        };
+
+        GraphicsLoadException exception =
+            Assert.ThrowsException<GraphicsLoadException>(() => Run(device, () => 100));
+
+        Assert.AreEqual("It did not work.", exception.Message);
+        Assert.AreEqual(0, device.Pending);
+        Assert.AreEqual(21, device.Works.Count);
+    }
+
+    [TestMethod]
+    public void WhenThePieceBeforeDoesNotEndEitherItSaysThatWorkIsLeft()
+    {
+        var device = new PretendGraphicsDevice(_clock)
+        {
+            IsSilent = true,
+            WorkFault = (1, new GraphicsLoadException("It did not work."))
+        };
+
+        GraphicsWorkLeftException exception =
+            Assert.ThrowsException<GraphicsWorkLeftException>(() => Run(device, () => 100));
+
+        Assert.AreEqual("It did not work.", exception.Message);
+        Assert.AreEqual(TimeSpan.FromSeconds(2), device.Now);
     }
 
     [TestMethod]

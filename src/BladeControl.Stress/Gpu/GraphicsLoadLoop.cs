@@ -27,6 +27,11 @@ internal sealed class GraphicsLoadLoop(
     /// </summary>
     internal static readonly TimeSpan LongestRest = TimeSpan.FromMilliseconds(50);
 
+    /// <summary>
+    /// After this time without work the card may have slowed down, so the pieces begin small again.
+    /// </summary>
+    internal static readonly TimeSpan StaysFast = TimeSpan.FromMilliseconds(100);
+
     private readonly Queue<Piece> _pending = new();
     private readonly PieceSizer _sizer = new(device.MostGroups);
     private readonly WorkPace _pace = new();
@@ -34,8 +39,30 @@ internal sealed class GraphicsLoadLoop(
     private int _filled;
 
     /// <summary>Returns when the load is over and the card has nothing of it left.</summary>
-    /// <exception cref="GraphicsLoadException">The card is lost, silent or far too slow.</exception>
+    /// <exception cref="GraphicsWorkLeftException">
+    /// It cannot go on, and the card may still have work of it.
+    /// </exception>
+    /// <exception cref="GraphicsLoadException">
+    /// It cannot go on, and the card has nothing of it left.
+    /// </exception>
     internal void Run()
+    {
+        try
+        {
+            Feed();
+        }
+        catch (Exception exception) when (exception is not GraphicsWorkLeftException)
+        {
+            if (!IsRestFinished())
+            {
+                throw new GraphicsWorkLeftException(GraphicsLoadException.Describe(exception));
+            }
+
+            throw;
+        }
+    }
+
+    private void Feed()
     {
         while (!permission.IsOver)
         {
@@ -72,9 +99,45 @@ internal sealed class GraphicsLoadLoop(
         }
     }
 
+    /// <summary>
+    /// After a fault: waits for what the card still has, all in all as long as for one piece.
+    /// </summary>
+    private bool IsRestFinished()
+    {
+        try
+        {
+            long began = clock.GetTimestamp();
+            while (_pending.Count > 0)
+            {
+                TimeSpan left = AnswersWithin - clock.GetElapsedTime(began);
+                if (!device.WaitForOldest(left > TimeSpan.Zero ? left : TimeSpan.Zero))
+                {
+                    return false;
+                }
+
+                _ = _pending.Dequeue();
+            }
+
+            return true;
+        }
+        catch (Exception)
+        {
+            // Whoever cannot even ask does not know that nothing is left.
+            return false;
+        }
+    }
+
     private void HandOver()
     {
-        var piece = new Piece(clock.GetTimestamp(), _filled < device.FillPieces ? 0 : _sizer.Groups);
+        if (_pending.Count == 0 && clock.GetElapsedTime(_lastFinished) > StaysFast)
+        {
+            _sizer.StartSmall();
+        }
+
+        var piece = new Piece(
+            clock.GetTimestamp(),
+            _filled < device.FillPieces ? 0 : _sizer.Groups,
+            _sizer.Shrinks);
         if (piece.Groups == 0)
         {
             device.Fill(_filled++);
@@ -89,7 +152,9 @@ internal sealed class GraphicsLoadLoop(
 
     private void FinishOldest()
     {
-        bool answered = device.WaitForOldest(AnswersWithin);
+        bool wasDone = device.WaitForOldest(TimeSpan.Zero);
+        bool answered = wasDone || device.WaitForOldest(AnswersWithin);
+        Piece piece = answered ? _pending.Dequeue() : default;
 
         // A lost card also ends the wait, so an answer alone does not mean that the work was done.
         if (device.WhyLost() is { } reason)
@@ -99,10 +164,9 @@ internal sealed class GraphicsLoadLoop(
 
         if (!answered)
         {
-            throw new GraphicsCardSilentException();
+            throw new GraphicsWorkLeftException(GraphicsWorkLeftException.NoAnswer);
         }
 
-        Piece piece = _pending.Dequeue();
         long now = clock.GetTimestamp();
 
         // The second piece in the queue begins when the first one ends.
@@ -112,10 +176,16 @@ internal sealed class GraphicsLoadLoop(
         pieceFinished();
         if (piece.Groups > 0)
         {
-            _sizer.Finished(piece.Groups, took);
+            // When it was done before anybody looked, this thread came late, and the time since the
+            // piece before says nothing. It cannot have taken longer than since it was handed over.
+            _sizer.Finished(
+                piece.Groups,
+                wasDone ? clock.GetElapsedTime(piece.HandedOver, now) : took,
+                isOld: piece.Shrinks != _sizer.Shrinks);
         }
     }
 
     /// <param name="Groups">How large it is, or 0 when it fills memory.</param>
-    private readonly record struct Piece(long HandedOver, int Groups);
+    /// <param name="Shrinks">How often the pieces had become smaller when it was handed over.</param>
+    private readonly record struct Piece(long HandedOver, int Groups, int Shrinks);
 }

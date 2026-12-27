@@ -32,6 +32,9 @@ internal interface IGraphicsDevice : IDisposable
     void Fill(int piece);
 
     /// <summary>Hands over one piece of work.</summary>
+    /// <exception cref="GraphicsWorkLeftException">
+    /// It may be on the card, but nobody can find out when it is finished.
+    /// </exception>
     void Work(int groups);
 
     /// <summary>
