@@ -304,7 +304,194 @@ public sealed class ForeignOrderTests
         }
     }
 
+    // --- An empty answer to the full read ------------------------------------------------------
+
+    /// <summary>
+    /// Fan 1 is still in Manual, but the look at it brought nothing or was never made, and before it
+    /// Balanced and Auto was known. One empty answer to the full read must not confirm that.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(Ordinary, "busy")]
+    [DataRow(Emergency, "busy")]
+    [DataRow(Ordinary, "foreign three times")]
+    [DataRow(Emergency, "foreign three times")]
+    [DataRow(Ordinary, "no look")]
+    [DataRow(Emergency, "no look")]
+    public void OneEmptyAnswerDoesNotConfirmAFanThatNobodySaw(string way, string look)
+    {
+        using StatefulPerformanceTransport laptop = HeldLaptop(RazerPerformanceMode.Balanced);
+        if (way == Ordinary)
+        {
+            // The read before the orders gets an empty answer too, so Auto stays the last known.
+            laptop.EmptyAnswerCallNumbers.Add(3);
+        }
+
+        DisturbAutoOrders(laptop, fan1: true, fan2: false, arrives: false);
+        Action<RazerPacket> first = laptop.AfterRequest!;
+        int looks = look switch
+        {
+            "busy" => 1,
+            "foreign three times" => 3,
+            _ => 0
+        };
+        int questions = 0;
+        laptop.AfterRequest = packet =>
+        {
+            first(packet);
+            if (laptop.WriteCount < 2 || !IsModeQuestion(packet) || packet.Arguments[1] != 1)
+            {
+                return;
+            }
+
+            questions++;
+            if (questions == looks + 1)
+            {
+                laptop.EmptyAnswerCallNumbers.Add(laptop.Requests.Count);
+            }
+            else if (questions <= looks)
+            {
+                (look == "busy" ? laptop.FailCallNumbers : laptop.ForeignAnswerCallNumbers)
+                    .Add(laptop.Requests.Count);
+            }
+        };
+        using var disturbed = new DisturbedTransport(laptop, (packet, report) =>
+            look == "no look" && IsAutoOrder(packet) && packet.Arguments[1] == 2
+                ? Spoil(packet, report, "busy")
+                : report);
+        (RazerClient client, _) = ClientFor(disturbed);
+
+        Result result = GiveBack(client, way, RazerPerformanceMode.Balanced);
+
+        Assert.IsFalse(result.Succeeded, result.Message);
+        Assert.IsFalse(result.FinalIsAuto, "The full read asked fan 1 once more.");
+        Assert.AreEqual(looks + 2, questions);
+        Assert.AreEqual("1:Balanced 2:Balanced", AutoOrders(laptop));
+        Assert.AreEqual(RazerFanMode.Manual, laptop.Zone1FanMode);
+        Assert.AreEqual(RazerFanMode.Auto, laptop.Zone2FanMode);
+    }
+
     // --- When the look does not help -----------------------------------------------------------
+
+    /// <summary>
+    /// Another fault at fan 2 ends it at once, also if the answer for fan 1 was foreign. Both are
+    /// named, and nothing says that the order for fan 1 failed.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(Ordinary, "busy", true)]
+    [DataRow(Emergency, "busy", true)]
+    [DataRow(Ordinary, "busy", false)]
+    [DataRow(Emergency, "busy", false)]
+    [DataRow(Ordinary, "an error of Windows", true)]
+    [DataRow(Emergency, "an error of Windows", true)]
+    [DataRow(Ordinary, "an error of Windows", false)]
+    [DataRow(Emergency, "an error of Windows", false)]
+    public void AnotherFaultAtFanTwoLeavesNoLookAtFanOne(string way, string fault, bool arrives)
+    {
+        using StatefulPerformanceTransport laptop = HeldLaptop(RazerPerformanceMode.Silent);
+        DisturbAutoOrders(laptop, fan1: true, fan2: false, arrives);
+        using var disturbed = new DisturbedTransport(laptop, (packet, report) =>
+            IsAutoOrder(packet) && packet.Arguments[1] == 2
+                ? Spoil(packet, report, fault)
+                : report);
+        (RazerClient client, RecordingFanObservationDelay delay) = ClientFor(disturbed);
+
+        Result result = GiveBack(client, way, RazerPerformanceMode.Silent);
+
+        Assert.IsFalse(result.Succeeded);
+        Assert.AreEqual("1:Silent 2:Silent", AutoOrders(laptop));
+        Assert.AreEqual(way == Ordinary ? 14 : 8, laptop.Requests.Count, "No look.");
+        Assert.AreEqual(0, delay.Waits.Count);
+        StringAssert.Contains(result.Message, "SET Zone 2 Silent + Auto");
+        StringAssert.Contains(
+            result.Message,
+            fault == "busy" ? "received Busy (0x01)" : "The device is not ready.");
+        StringAssert.Contains(
+            result.Message,
+            "The answer to SET Zone 1 Silent + Auto belonged to another request.");
+    }
+
+    /// <summary>What ended it is named beside the order that did not arrive.</summary>
+    [DataTestMethod]
+    [DataRow(Ordinary, "busy", "The look at fan 1 failed: ", "received Busy (0x01)")]
+    [DataRow(Emergency, "busy", "The look at fan 1 failed: ", "received Busy (0x01)")]
+    [DataRow(Ordinary, "an error of Windows", "The look at fan 1 failed: ", "The device is not ready.")]
+    [DataRow(Emergency, "an error of Windows", "The look at fan 1 failed: ", "The device is not ready.")]
+    [DataRow(Ordinary, "second order", "The second SET Zone 1 Silent + Auto failed: ", "The device is not ready.")]
+    [DataRow(Emergency, "second order", "The second SET Zone 1 Silent + Auto failed: ", "The device is not ready.")]
+    public void TheFaultThatEndedItIsNamedToo(string way, string what, string words, string fault)
+    {
+        using StatefulPerformanceTransport laptop = HeldLaptop(RazerPerformanceMode.Silent);
+        DisturbAutoOrders(laptop, fan1: true, fan2: false, arrives: false);
+        if (what == "second order")
+        {
+            // It is lost, and Windows reports an error.
+            laptop.IgnoreWriteNumbers.Add(3);
+        }
+
+        bool done = false;
+        using var disturbed = new DisturbedTransport(laptop, (packet, report) =>
+        {
+            bool isIt = what == "second order"
+                ? IsAutoOrder(packet) && laptop.WriteCount == 3
+                : IsModeQuestion(packet) && laptop.WriteCount == 2;
+            if (done || !isIt)
+            {
+                return report;
+            }
+
+            done = true;
+            return Spoil(packet, report, what == "busy" ? "busy" : "an error of Windows");
+        });
+        (RazerClient client, _) = ClientFor(disturbed);
+
+        Result result = GiveBack(client, way, RazerPerformanceMode.Silent);
+
+        Assert.IsFalse(result.Succeeded);
+        StringAssert.Contains(result.Message, "SET Zone 1 Silent + Auto");
+        int at = result.Message.IndexOf(words, StringComparison.Ordinal);
+        Assert.IsTrue(at > 0, result.Message);
+        StringAssert.Contains(result.Message[at..], fault);
+    }
+
+    /// <summary>
+    /// The order for fan 1 arrived, and fan 2 is in Manual although its order was answered. The
+    /// words are the ones for what was read.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(Ordinary, "performance or fan mode differs between zones.")]
+    [DataRow(Emergency, "readback did not confirm Balanced + Auto.")]
+    public void AnOrderThatArrivedIsNotTheReason(string way, string words)
+    {
+        using StatefulPerformanceTransport laptop = HeldLaptop(RazerPerformanceMode.Silent);
+        DisturbAutoOrders(laptop, fan1: true, fan2: false, arrives: true);
+        laptop.IgnoreWriteNumbers.Add(2);
+        (RazerClient client, _) = ClientFor(laptop);
+
+        Result result = GiveBack(client, way, RazerPerformanceMode.Silent);
+
+        Assert.IsFalse(result.Succeeded);
+        Assert.AreEqual(RazerFanMode.Auto, laptop.Zone1FanMode);
+        Assert.AreEqual(RazerFanMode.Manual, laptop.Zone2FanMode);
+        StringAssert.EndsWith(result.Message, words);
+        Assert.IsFalse(result.Message.Contains("SET Zone 1", StringComparison.Ordinal));
+        Assert.IsTrue(result.Operations.All(item => item.Succeeded));
+    }
+
+    /// <summary>It is the mode from before the order, and still nobody can name it.</summary>
+    [TestMethod]
+    public void AnUnknownModeThatWasKnownBeforeSendsNothing()
+    {
+        using StatefulPerformanceTransport laptop = HeldLaptop(new RazerPerformanceMode(0x09));
+        (RazerClient client, _) = ClientFor(laptop);
+        Assert.IsFalse(client.GetPerformanceAndFanMode(RazerZone.Zone1).PerformanceMode.IsKnown);
+        DisturbAutoOrders(laptop, fan1: true, fan2: false, arrives: false);
+
+        FanAutoRecoveryResult result = client.AttemptEmergencyAuto();
+
+        Assert.IsFalse(result.Succeeded);
+        Assert.AreEqual("1:Balanced 2:Balanced", AutoOrders(laptop));
+        Assert.AreEqual(RazerFanMode.Manual, laptop.Zone1FanMode);
+    }
 
     /// <summary>
     /// Nothing is sent on a guess. The order did not arrive, so the full read finds the fan in
@@ -514,7 +701,8 @@ public sealed class ForeignOrderTests
         bool Succeeded,
         string Message,
         string RecoveryMessage,
-        IReadOnlyList<FanControlOperationResult> Operations);
+        IReadOnlyList<FanControlOperationResult> Operations,
+        bool FinalIsAuto);
 
     private static Result GiveBack(RazerClient client, string way, RazerPerformanceMode mode)
     {
@@ -525,7 +713,8 @@ public sealed class ForeignOrderTests
                 recovery.Succeeded,
                 recovery.Message,
                 recovery.Message,
-                recovery.Operations);
+                recovery.Operations,
+                recovery.FinalState?.IsKnownAuto == true);
         }
 
         FanControlApplyResult result = client.ApplyFanControlProfile(FanControlProfile.Auto);
@@ -533,7 +722,8 @@ public sealed class ForeignOrderTests
             result.Succeeded,
             result.Verification.Message,
             result.AutoRecovery?.Message ?? string.Empty,
-            result.Operations);
+            result.Operations,
+            (result.AutoRecovery?.FinalState ?? result.FinalState)?.IsKnownAuto == true);
     }
 
     /// <summary>The first order with Auto for a fan gets a foreign answer.</summary>
