@@ -542,7 +542,8 @@ public sealed partial class RazerClient
         string expected,
         string actual)
     {
-        // Only an order is certain to be sent once. A question may have been asked before.
+        // A question may have been asked before. An order was not repeated when this is written, and
+        // GiveFansBack changes the words of the only one that may be.
         bool isOrder = request.CommandId is
             RazerCommands.SetFanRpmCommandId or
             RazerCommands.WriteBackPerformanceAndFanModeCommandId or
@@ -550,7 +551,7 @@ public sealed partial class RazerClient
         return new RazerProtocolException(
             $"Response validation failed for command 0x{request.CombinedCommand:X4}: " +
             $"{field} expected {expected}, received {actual}." +
-            (isOrder ? " No retry was attempted." : string.Empty),
+            (isOrder ? NoRetry : string.Empty),
             [exchange]);
     }
 }

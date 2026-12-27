@@ -3,8 +3,8 @@ using BladeControl.Razer.Protocol;
 namespace BladeControl.Razer;
 
 /// <summary>
-/// What the client does with an odd answer to a question. An order is never sent twice, whatever
-/// its answer is.
+/// What the client does with an odd answer to a question. An order is never sent twice, with one
+/// exception: the order that gives a fan back, see <see cref="GiveFansBack"/>.
 /// </summary>
 /// <remarks>
 /// <para>A <b>foreign</b> answer belongs to another request, normally of another program that talked
