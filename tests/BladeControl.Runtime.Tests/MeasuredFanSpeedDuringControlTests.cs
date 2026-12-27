@@ -424,7 +424,7 @@ public abstract class MeasuredFanSpeedDuringControlCases
         int inside = 0;
         int overlaps = 0;
         int readings = 0;
-        rig.Transport.AfterRequest = _ =>
+        rig.Transport.AfterRequest = request =>
         {
             if (Interlocked.Increment(ref inside) != 1)
             {
