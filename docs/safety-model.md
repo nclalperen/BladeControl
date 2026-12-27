@@ -380,9 +380,7 @@ lock stays until Windows restarts. After a pause of the laptop neither locks, an
 same read shows another mode: see *A pause of the laptop does not lock* and *A change from outside does
 not lock* below.
 
-One odd answer is not enough: if it would end the session, BladeControl asks once more, and only the
-second answer counts. If the second question fails, the fans are handed over, and that normally
-locks.
+What happens after an odd answer stands in *One odd answer is not enough* below.
 
 The mode check is there because the GPU thermal limits are derived from the mode's thermal
 target — 87/89/92 in Balanced, 75/77/80 in Silent, one or the other in Custom. A mode change from
@@ -418,8 +416,7 @@ A fan write of the control loop that succeeds normally issues eight HID exchange
 0x0D82 ×2   ownership still held, zones still agree
 ```
 
-If one of these reads does not fit, that pair is read once more, and only the second answer counts. The
-write itself is never repeated.
+What happens after an odd answer to one of these reads stands in *One odd answer is not enough* below.
 
 If one of these checks fails, BladeControl tries in the same cycle to give the fans back to firmware
 Auto. One case is different: if the first two reads find both fans in Auto, in one known performance
@@ -449,13 +446,14 @@ answer is (`AForeignAnswerToAnOrderIsRefusedAtOnce`).
   and reads as Balanced and Auto, as the level Low or as 0 RPM. In the regular check and in a fan write,
   a pair of answers that would end the session is asked for once more. Everywhere else, an empty answer
   about a mode or a level is asked about once more if BladeControl last knew something else there. The
-  second answer counts. If the second question fails, the read has failed. After a fan write the first
-  answer counts then.
+  second answer counts. If the second question fails, the read has failed; in the regular check the
+  fans are then handed over, and that normally locks. After a fan write the first answer counts then.
 
 So one odd answer to a question normally ends nothing, refuses nothing and locks nothing
 (`OneOddAnswerAnywhereChangesNothing`). Two things stay:
 
-- A foreign answer to an order still ends the session, and that normally locks.
+- A foreign answer to an order counts as a failed order. In a fan write that ends the session, and that
+  normally locks.
 - An empty answer is believed where Balanced and Auto, or Low, was what BladeControl last knew. If the
   laptop has moved on since, a change of the mode can be refused because of it; nothing is written then
   (`AnEmptyAnswerIsBelievedWhereItFitsWhatWasKnown`).
