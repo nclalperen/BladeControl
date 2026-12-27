@@ -9,6 +9,7 @@ internal static class RazerCommands
     internal const byte GetFanRpmCommandId = 0x81;
     internal const byte GetPerformanceAndFanModeCommandId = 0x82;
     internal const byte GetPerformanceBoostLevelCommandId = 0x87;
+    internal const byte GetMeasuredFanSpeedCommandId = 0x88;
 
     internal static RazerPacket CreateGetFanRpm(byte transactionId, RazerZone zone)
     {
@@ -51,6 +52,16 @@ internal static class RazerCommands
         return CreateRequest(
             transactionId,
             GetPerformanceBoostLevelCommandId,
+            arguments);
+    }
+
+    internal static RazerPacket CreateGetMeasuredFanSpeed(byte transactionId, RazerZone zone)
+    {
+        byte zoneValue = ValidateZone(zone);
+        byte[] arguments = [0x00, zoneValue, 0x00];
+        return CreateRequest(
+            transactionId,
+            GetMeasuredFanSpeedCommandId,
             arguments);
     }
 
@@ -159,6 +170,9 @@ internal static class RazerCommands
             GetPerformanceBoostLevelCommandId =>
                 packet.DataSize == 3 &&
                 HasAllowedClusterArguments(packet),
+            GetMeasuredFanSpeedCommandId =>
+                packet.DataSize == 3 &&
+                HasAllowedZoneArguments(packet, expectedDataSize: 3),
             _ => false
         };
 
@@ -196,6 +210,8 @@ internal static class RazerCommands
                 packet.DataSize == 4 && HasAllowedZoneArguments(packet, 4),
             GetPerformanceBoostLevelCommandId =>
                 packet.DataSize == 3 && HasAllowedClusterArguments(packet),
+            GetMeasuredFanSpeedCommandId =>
+                packet.DataSize == 3 && HasAllowedZoneArguments(packet, 3),
             _ => false
         };
 
