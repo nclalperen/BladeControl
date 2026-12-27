@@ -102,20 +102,23 @@ public sealed class RazerClientTests
     }
 
     [TestMethod]
-    public void TransactionMismatchIsRejectedWithoutRetry()
+    public void TransactionMismatchIsRejectedAfterTheThirdAnswer()
     {
         using var transport = new ScriptedRazerTransport(
             (_, request) => ScriptedRazerTransport.CreateResponse(
                 request,
                 transactionId: 0x7F));
-        var client = CreateClient(transport);
+        var client = new RazerClient(
+            transport,
+            new SequenceTransactionIdSource(0x2A, 0x2B, 0x2C),
+            new RecordingFanObservationDelay());
 
         RazerProtocolException exception = Assert.ThrowsException<RazerProtocolException>(
             () => client.GetFanRpm(RazerZone.Zone1));
 
         StringAssert.Contains(exception.Message, "transaction ID");
-        Assert.AreEqual(1, transport.CallCount);
-        Assert.AreEqual(1, exception.Exchanges.Count);
+        Assert.AreEqual(3, transport.CallCount);
+        Assert.AreEqual(3, exception.Exchanges.Count);
     }
 
     [TestMethod]
@@ -227,7 +230,7 @@ public sealed class RazerClientTests
     {
         using var transport = new ScriptedRazerTransport(
             (call, request) => call == 2
-                ? ScriptedRazerTransport.CreateResponse(request, transactionId: 0x7F)
+                ? ScriptedRazerTransport.CreateResponse(request, transactionId: 0x00)
                 : ScriptedRazerTransport.CreateSuccessfulResponse(request));
         var client = new RazerClient(
             transport,

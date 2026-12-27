@@ -458,6 +458,7 @@ public sealed partial class RazerClient
                 FormatHex(actualArguments));
         }
 
+        RememberOrder(request);
         return exchange;
     }
 

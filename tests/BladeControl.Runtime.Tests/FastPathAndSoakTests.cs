@@ -31,13 +31,14 @@ public sealed class FastPathAndSoakTests
         runtime.StartThermalControl();
         int controlBefore = rig.Telemetry.ControlReads;
         int diagnosticBefore = rig.Telemetry.DiagnosticReads;
+        int modeBefore = rig.Hardware.ModeReads;
 
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 100);
 
         // One sample per cycle, and one for the single check that confirms the GPU limits.
         Assert.AreEqual(100 + 1, rig.Telemetry.ControlReads - controlBefore);
         Assert.AreEqual(diagnosticBefore, rig.Telemetry.DiagnosticReads);
-        Assert.AreEqual(10, rig.Hardware.ModeReads);
+        Assert.AreEqual(9, rig.Hardware.ModeReads - modeBefore);
     }
 
     [TestMethod]

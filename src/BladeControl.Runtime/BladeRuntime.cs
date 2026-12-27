@@ -521,6 +521,12 @@ public sealed class BladeRuntime : IAsyncDisposable
     }
 
     /// <summary>Reads the laptop at the start of the service, and gives it its fans back.</summary>
+    /// <remarks>
+    /// The laptop is asked twice, because an answer without values reads as Auto and would leave a
+    /// fan in Manual, with nobody watching the heat. A fan in Manual in one of the two is enough.
+    /// Otherwise one of them has to show both fans in Auto, and none a mode that is not known: only
+    /// the laptop itself can have said that.
+    /// </remarks>
     /// <returns>True if both fans were read in Auto. Otherwise the runtime is faulted.</returns>
     private bool GiveBackFansLeftInManual()
     {
@@ -528,6 +534,17 @@ public sealed class BladeRuntime : IAsyncDisposable
         try
         {
             startupState = _hardware.ReadModeState();
+            if (!startupState.HasFanLeftInManual && !startupState.HasUnknownMode)
+            {
+                RuntimeRazerModeState second = _hardware.ReadModeState();
+                if (second.HasFanLeftInManual ||
+                    second.HasUnknownMode ||
+                    !startupState.IsKnownAuto)
+                {
+                    startupState = second;
+                }
+            }
+
             _lastWatchdog = startupState;
             _lastWatchdogAt = _clock.UtcNow;
         }
@@ -2150,9 +2167,15 @@ public sealed class BladeRuntime : IAsyncDisposable
                 // like a broken runtime. Faulted is reserved for a handoff that could not be
                 // established.
                 bool auto = _controller.FinalState?.IsAuto == true;
+
+                // When the laptop did not answer as it should, the decision only says why a write
+                // was due, and not what went wrong with it.
+                string reason = _found is { Trouble.Kind: ThermalTroubleKind.LaptopAnswer } failed
+                    ? $"{decision.Reason} {failed.Trouble.Reason}"
+                    : decision.Reason;
                 _emergencyLatched = true;
-                _emergencyStatus = decision.Reason;
-                _emergencyReason = decision.Reason;
+                _emergencyStatus = reason;
+                _emergencyReason = reason;
                 lock (_sync)
                 {
                     _state = auto ? RuntimeState.EmergencyHandoff : RuntimeState.Faulted;
@@ -2162,14 +2185,14 @@ public sealed class BladeRuntime : IAsyncDisposable
 
                 if (!auto)
                 {
-                    _lastFailure = decision.Reason;
+                    _lastFailure = reason;
                 }
 
                 ForgetFixedAfterItsController();
                 AddEvent((sequence, timestamp) => new EmergencyHandoffEvent(
                     sequence,
                     timestamp,
-                    decision.Reason,
+                    reason,
                     auto));
                 SaveEmergencyLock();
                 return false;
@@ -2292,10 +2315,16 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <see cref="WatchdogObservationFreshness"/>. The observation carries the timestamp of its
     /// own second 0x0D82 response, so its age is measured, not assumed. Anything that does not
     /// qualify falls through to a normal read.</para>
+    /// <para>The laptop sometimes gives an empty answer. It passes every check and reads as
+    /// Balanced and Auto. So an answer that would end the session is asked for once more, and only
+    /// the second one counts. A read that fails is not repeated here; the client itself asks again
+    /// when an answer belongs to another request. If the second one fails, the fans are handed over,
+    /// and what the first one says about a change from outside still counts.</para>
     /// </remarks>
     private bool RunWatchdog(RazerOwnershipObservation? freshObservation)
     {
         RuntimeRazerModeState mode;
+        RuntimeRazerModeState? doubted = null;
         try
         {
             if (freshObservation is { } observed &&
@@ -2307,6 +2336,11 @@ public sealed class BladeRuntime : IAsyncDisposable
             else
             {
                 mode = _hardware.ReadModeState();
+                if (!mode.IsOwnedManual)
+                {
+                    doubted = mode;
+                    mode = _hardware.ReadModeState();
+                }
             }
 
             _lastWatchdog = mode;
@@ -2314,14 +2348,19 @@ public sealed class BladeRuntime : IAsyncDisposable
             AddEvent((sequence, timestamp) => new RazerWatchdogCheckEvent(
                 sequence,
                 timestamp,
-                mode.ToString(),
+                doubted is null ? mode.ToString() : $"{mode} (asked again after: {doubted})",
                 mode));
         }
         catch (Exception exception)
         {
             return EmergencyHandoff(
                 ThermalTroubleKind.LaptopAnswer,
-                $"Razer watchdog read failed: {exception.Message}");
+                $"Razer watchdog read failed: {exception.Message}" +
+                    (doubted is null
+                        ? string.Empty
+                        : $" It was the second question. The answer before it was: {doubted}."),
+                comesFromOutsideChange: doubted is not null &&
+                    ShowsAnOutsideChange(ModesOf(doubted)));
         }
 
         // Ownership is the fan mode. The watchdog used to accept only Balanced + Manual, so a
@@ -3760,7 +3799,10 @@ public sealed class BladeRuntime : IAsyncDisposable
         AddEvent((sequence, timestamp) => new ProtocolExchangeEvent(
             sequence,
             timestamp,
-            $"Razer command 0x{exchange.CombinedCommand:X4}, Tx 0x{exchange.TransactionId:X2}.",
+            $"Razer command 0x{exchange.CombinedCommand:X4}, Tx 0x{exchange.TransactionId:X2}." +
+                (exchange.AnswersAnotherRequest
+                    ? $" The answer belongs to another request, Tx 0x{exchange.ResponsePacket.Span[1]:X2}."
+                    : string.Empty),
             exchange));
     }
 
