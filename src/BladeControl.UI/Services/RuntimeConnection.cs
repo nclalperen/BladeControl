@@ -1560,13 +1560,16 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// <summary>
     /// A <c>RecoveryResult</c> is how the runtime reports a performance change made during a
     /// session, by a shortcut or other software as much as by the app. It keeps such lines for
-    /// days, and one from before the last reading, or one found already, says nothing new.
+    /// days, and one from before the last reading, or one found already, says nothing new. Nor does
+    /// the one that only confirms the limits. Any other counts, also one the app does not know.
     /// </summary>
     private bool FindChange(ServiceLines lines, IReadOnlyList<RuntimeEventDto> events)
     {
         long knownUpTo = lines.KnownUpTo;
         bool found = events.Any(
-            item => item.Kind is "RecoveryResult" && item.Sequence > knownUpTo);
+            item => item.Kind is "RecoveryResult" &&
+                item.Sequence > knownUpTo &&
+                !item.Message.StartsWith(ServiceSentence.LimitsConfirmed, StringComparison.Ordinal));
         if (found)
         {
             ReadAgainAfterChange();

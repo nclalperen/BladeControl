@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using BladeControl.Runtime;
+using BladeControl.Telemetry;
 using BladeControl.UI.ViewModels;
 
 namespace BladeControl.UI.Ipc;
@@ -33,6 +34,11 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
 
     /// <summary>How the service's sentence about a pause begins (LockExcuse.Describe).</summary>
     private const string Interrupted = "BladeControl was interrupted for 2 min.";
+
+    /// <summary>The reading that ends a Fixed for heat (ThermalDecisionEngine).</summary>
+    private const string HeatThatStays =
+        "Emergency firmware handoff required: CPU Package temperature held at or above 95 C for 10 " +
+            "consecutive samples (latest 96.0 C).";
 
     private readonly object _sync = new();
     private readonly Func<DateTimeOffset> _now;
@@ -732,21 +738,31 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     {
         lock (_sync)
         {
-            string cause = because switch
-            {
-                FixedProtection.Heat =>
-                    "Fixed ended, because it got too hot three times within 10 minutes.",
-                FixedProtection.Emergency => "The CPU or the GPU got too hot. Fixed ended.",
-                FixedProtection.Pause => $"{Interrupted} Fixed ended.",
-                _ => "The mode or a level was changed outside BladeControl. Fixed ended."
-            };
             _isEndOfFixedOpen = !laptopHasTheFans;
-            _ = End(
-                laptopHasTheFans
-                    ? $"{cause} The laptop has the fans. Nothing is locked."
-                    : $"{cause} It is not confirmed that the laptop has the fans. Stop tries again. " +
-                        "Nothing is locked.",
-                laptopHasTheFans);
+            if (because == FixedProtection.Emergency)
+            {
+                _ = EndWithoutLock(
+                    "The CPU or the GPU got too hot. Fixed ended",
+                    laptopHasTheFans,
+                    HeatThatStays);
+            }
+            else
+            {
+                string cause = because switch
+                {
+                    FixedProtection.Heat =>
+                        "Fixed ended, because it got too hot three times within 10 minutes.",
+                    FixedProtection.Pause => $"{Interrupted} Fixed ended.",
+                    _ => "The mode or a level was changed outside BladeControl. Fixed ended."
+                };
+                _ = End(
+                    laptopHasTheFans
+                        ? $"{cause} The laptop has the fans. Nothing is locked."
+                        : $"{cause} It is not confirmed that the laptop has the fans. Stop tries again. " +
+                            "Nothing is locked.",
+                    laptopHasTheFans);
+            }
+
             Status = Status with
             {
                 FixedProtection = new FixedProtection(
@@ -823,7 +839,9 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         return status with
         {
             FixedProtection = protection,
-            GpuLimits = protection.IsWatching ? status.GpuLimits ?? Doctor.GpuLimits : status.GpuLimits,
+            GpuLimits = protection.IsWatching
+                ? status.GpuLimits ?? ForFixed(Doctor.GpuLimits)
+                : status.GpuLimits,
             PerformanceChange = protection.IsWatching && !GivesNoVerdict
                 ? status.PerformanceChange ?? RuntimeUiSampleData.ChangeAllowed
                 : status.PerformanceChange
@@ -835,6 +853,15 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
             Math.Max(fans.Fan1Rpm, fans.Fan2Rpm) == target
                 ? new FixedProtection(true, fans.Fan1Rpm, fans.Fan2Rpm)
                 : new FixedProtection(true, target, target);
+
+        // The report names those of Dynamic. A watched Fixed has full fans earlier, by the service's own
+        // number (HandoverLimits.ForFixed).
+        static HandoverLimits? ForFixed(HandoverLimits? ofDynamic) => ofDynamic is null
+            ? null
+            : ofDynamic with
+            {
+                FullFans = ofDynamic.FullFans - GpuThermalLimits.FixedEarlierPolicyMarginCelsius
+            };
     }
 
     /// <summary>

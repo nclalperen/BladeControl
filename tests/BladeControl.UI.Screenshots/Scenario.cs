@@ -239,6 +239,13 @@ internal sealed record Scenario(
             AlsoSmallest = true,
             AlsoScaled = true
         },
+
+        // The same heat, but the laptop has not confirmed that it has the fans: a fault that Stop can end.
+        new(
+            "fixed-ended-emergency-unconfirmed",
+            SetFixed,
+            (fake, _) => fake.EndFixedBecause(FixedProtection.Emergency, laptopHasTheFans: false),
+            ["Fans", "Diagnostics"]),
         new("fixed-ended-pause", SetFixed, EndFixed(FixedProtection.Pause), ["Fans"]),
         new("fixed-ended-outside", SetFixed, EndFixed("OutsideChange"), ["Fans"]) { AlsoScaled = true },
         new("fixed-ended-unknown", SetFixed, EndFixed("SomethingNew"), ["Fans"]),

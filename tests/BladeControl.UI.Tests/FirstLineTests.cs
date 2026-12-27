@@ -15,7 +15,7 @@ namespace BladeControl.UI.Tests;
 public sealed class FirstLineTests
 {
     private const string Heat =
-        "CPU Package temperature reached 100.0 C, at or above the 100 C immediate limit.";
+        "CPU Package temperature held at or above 95 C for 10 consecutive samples (latest 100.0 C).";
 
     private const string Laptop =
         "The laptop controls the fans. Firmware is on. BladeControl only shows the readings.";
@@ -37,12 +37,12 @@ public sealed class FirstLineTests
         "Not known who controls the fans. Press Firmware to give them back to the laptop.";
 
     private const string TooHot =
-        "Too hot. The laptop now controls the fans. CPU reached 100 °C. Fan control is locked " +
-        "until you restart Windows. Choose Restart, not Shut down.";
+        "Too hot. The laptop now controls the fans. CPU stayed at 95 °C or more. Fan control is " +
+        "locked until you restart Windows. Choose Restart, not Shut down.";
 
     private const string UnconfirmedEmergency =
-        "BladeControl can't confirm who controls the fans. CPU reached 100 °C. Restart Windows. " +
-        "Choose Restart, not Shut down.";
+        "BladeControl can't confirm who controls the fans. CPU stayed at 95 °C or more. Restart " +
+        "Windows. Choose Restart, not Shut down.";
 
     private const string FaultStopCanEnd =
         "BladeControl can't confirm who controls the fans. Diagnostics has the reason. Stop " +
@@ -61,8 +61,8 @@ public sealed class FirstLineTests
         "Diagnostics has the technical reason.";
 
     private const string LastEmergency =
-        "Last reported emergency: Too hot. CPU reached 100 °C. Restart Windows. Choose Restart, " +
-        "not Shut down.";
+        "Last reported emergency: Too hot. CPU stayed at 95 °C or more. Restart Windows. Choose " +
+        "Restart, not Shut down.";
 
     private const string MayFixedBeOn =
         "A Fixed speed may still be on. Not watching temperature. " + IgnoresHeat;
