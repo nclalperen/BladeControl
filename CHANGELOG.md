@@ -21,9 +21,10 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 ### Fixed
 
-- **An answer that belongs to another program's request no longer ends Dynamic or Fixed at once**: the
-  service asks up to two more times. An order is still sent only once. Tested with a simulated laptop
-  only.
+- **An answer that belongs to another program's request no longer ends Dynamic or Fixed at once when the
+  service asked the laptop a question**: it asks up to two more times. An order is still sent only once.
+  If such an answer comes to an order for the fans, Dynamic or Fixed still ends, and that normally locks
+  fan control. Tested with a simulated laptop only.
 
 ## [0.2.0] — 2026-12-27
 
