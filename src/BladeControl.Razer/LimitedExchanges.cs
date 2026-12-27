@@ -59,7 +59,7 @@ internal sealed class LimitedExchanges(
     {
         lock (_oneAtATime)
         {
-            if (_transport is not null)
+            if (LongestExchange > TimeSpan.Zero)
             {
                 return Send(() => _transport.Exchange(request));
             }
