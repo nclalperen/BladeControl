@@ -229,10 +229,11 @@ public sealed partial class WpfViewSmokeTests
 
     private static void AssertTheGreyChoicesSayWhy()
     {
-        const string rescue =
+        const string card =
             "BladeControl puts no load on the graphics card here, because it is not sure that Windows " +
-            "would free the card if it hangs. After a change of the Windows setting TdrLevel, restart " +
-            "Windows before you test.";
+            "would free the card if it hangs.";
+        const string rescue =
+            card + " After a change of the Windows setting TdrLevel, restart Windows before you test.";
         const string runs = "The test is running. Stop it with Stop test in the panel.";
         var test = new StressTest(
             () => new MadeUpStressTest
@@ -272,7 +273,7 @@ public sealed partial class WpfViewSmokeTests
                 Assert.AreEqual(runs, HelpOf(Choice(name)), name);
             }
 
-            Assert.AreEqual(rescue, HelpOf(Choice("GPU")));
+            Assert.AreEqual(card, HelpOf(Choice("GPU")), "No restart of Windows beside a load.");
             Assert.AreEqual(runs, HelpOf(ButtonIn(full, "Start test")));
             Assert.IsTrue(Shows(full, runs, scrolls: true));
 
