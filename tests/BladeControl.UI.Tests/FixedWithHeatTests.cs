@@ -1203,7 +1203,7 @@ public sealed partial class FixedWithHeatTests
                 bench.AssertLine(
                     StatusTone.Neutral,
                     Laptop,
-                    "Firmware is on. BladeControl only shows the readings.");
+                    "Firmware is on. BladeControl leaves the fans alone.");
                 break;
             case "on":
                 bench.AssertLine(

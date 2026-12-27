@@ -41,7 +41,10 @@ internal static class FocusCheck
         Try("the laptop was too warm, full window", "Silent", () => TooWarmForAWhile(small: false)),
 
         // The same for Fixed: the graphics card's limits can be missing for one look.
-        Try("Fixed could not start for a while", "Apply Fixed", FixedMissesSomethingForAWhile)
+        Try("Fixed could not start for a while", "Apply Fixed", FixedMissesSomethingForAWhile),
+
+        // The button is gone once the record is on; the box above it is not.
+        Try("\"Try again\" worked", "Write a record to disk", TryTheRecordAgain)
     }.OfType<string>();
 
     private static string? Try(string used, string expected, bool refuse, CoolingMode mode) => Try(
@@ -259,6 +262,58 @@ internal static class FocusCheck
             return connection.IsOnline == serviceIsBack
                 ? focused
                 : throw new InvalidOperationException("The attempt ended the other way.");
+        }
+        finally
+        {
+            window.CloseExplicitly();
+        }
+    }
+
+    private static string TryTheRecordAgain()
+    {
+        var fake = new FakeRuntimeUiClient();
+        fake.Status = fake.Status with
+        {
+            Record = new RecordStatus(true, false, WhyNot: RecordStatus.DiskFull)
+        };
+        var connection = new RuntimeConnection(
+            fake,
+            new WpfUiDispatcher(Dispatcher.CurrentDispatcher));
+        Pump.Wait(connection.PollOnceAsync(CancellationToken.None));
+        var settings = new UiSettings { MinimizeToTray = false };
+        using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { });
+        shell.SelectedPage = shell.Settings;
+        var window = new MainWindow(shell, settings) { WindowStartupLocation = WindowStartupLocation.Manual };
+        window.Show();
+        try
+        {
+            Pump.UntilIdle();
+            Program.Focus(window, "Try again");
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            fake.RecordGate = gate;
+            fake.RecordWhenOn = new RecordStatus(true, false);
+            UIElement used = PressEnter();
+            RecordViewModel record = shell.Settings.Record;
+            if (!record.TryAgainCommand.IsRunning || used.IsEnabled || !used.IsVisible)
+            {
+                throw new InvalidOperationException("The order did not start, so this proves nothing.");
+            }
+
+            // It answers, and only later something is on the disk. Until then the button stays.
+            gate.SetResult();
+            while (record.TryAgainCommand.IsRunning)
+            {
+                Pump.UntilIdle();
+            }
+
+            if (used.IsEnabled || !used.IsVisible)
+            {
+                throw new InvalidOperationException("The button moved before the record was on.");
+            }
+
+            fake.Status = fake.Status with { Record = new RecordStatus(true, true, fake.Now, fake.Now) };
+            Pump.Wait(connection.PollOnceAsync(CancellationToken.None));
+            return FocusedOnce(() => !used.IsVisible);
         }
         finally
         {

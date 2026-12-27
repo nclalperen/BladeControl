@@ -140,6 +140,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     private const string Connecting = "Connecting to the BladeControl service.";
 
+    private const string NoAnswer = "The service did not answer.";
+
     internal const string WaitWhileGivingBack =
         "BladeControl is giving the fans back to the laptop. Wait a moment.";
 
@@ -229,6 +231,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private long _performanceCommandsEnded;
     private long _statusAskedAfterCommands;
     private int _commandInFlight;
+    private bool? _recordOrder;
     private volatile bool _doctorRefreshRequired = true;
     private volatile bool _profilesRefreshRequired = true;
     private volatile bool _statusConnected;
@@ -663,6 +666,15 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     public bool CanIssueCommand => IsOnline && !IsCommandInFlight;
 
+    /// <summary>
+    /// What the service's record is being switched to while that order is on its way, otherwise null.
+    /// </summary>
+    public bool? RecordOrder
+    {
+        get => _recordOrder;
+        private set => Set(ref _recordOrder, value);
+    }
+
     public string? RuntimeStateName => _status?.State;
 
     /// <summary>
@@ -1061,6 +1073,66 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
             Interlocked.Exchange(ref _commandInFlight, 0);
             Publish(NotifyCommandStateChanged);
+        }
+    }
+
+    /// <summary>
+    /// Switches the service's record on or off. The answer only says that the service knows it: whether
+    /// anything is written is in <see cref="RuntimeStatusDto.Record"/>.
+    /// </summary>
+    /// <remarks>
+    /// Not one of the commands of <see cref="ExecuteAsync"/>: the record has nothing to do with the
+    /// fans, so it locks nothing, and nothing that is known of the laptop is forgotten for it.
+    /// </remarks>
+    /// <param name="on">On or off. On while it is on already means to try again now.</param>
+    /// <param name="cancellationToken">The app closes.</param>
+    /// <param name="giveUpAfter">
+    /// How long to wait for the answer. Null for <see cref="OldestKnownAnswer"/>.
+    /// </param>
+    public async Task<RuntimeCommandOutcome> SetRecordAsync(
+        bool on,
+        CancellationToken cancellationToken = default,
+        TimeSpan? giveUpAfter = null)
+    {
+        if (!IsOnline)
+        {
+            return RuntimeCommandOutcome.Fail(NoAnswer);
+        }
+
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(giveUpAfter ?? OldestKnownAnswer);
+        RecordStatus? answer = null;
+        Publish(() => RecordOrder = on);
+        try
+        {
+            answer = await _client.SetRecordAsync(on, limit.Token).ConfigureAwait(false);
+            return RuntimeCommandOutcome.Ok(string.Empty);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return RuntimeCommandOutcome.Fail(NoAnswer);
+        }
+        catch (RuntimeUiException exception)
+        {
+            if (!exception.IsDisconnect)
+            {
+                return RuntimeCommandOutcome.Fail(exception.Message);
+            }
+
+            NoticeDisconnect(exception.Message);
+            return RuntimeCommandOutcome.Fail(NoAnswer);
+        }
+        finally
+        {
+            Publish(() =>
+            {
+                if (answer is not null && Status is { } status)
+                {
+                    Status = status with { Record = answer };
+                }
+
+                RecordOrder = null;
+            });
         }
     }
 

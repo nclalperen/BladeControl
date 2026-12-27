@@ -187,7 +187,8 @@ internal static class Program
             _ => { },
 
             // Not its own, or every picture would be another one with each commit.
-            new AppVersion(RuntimeUiSampleData.Build));
+            new AppVersion(RuntimeUiSampleData.Build),
+            scenario.Folder);
         using var compactModel = new CompactControlViewModel(shell);
         using var commands = new HeldCommands(fake, shell.FansThermal);
         shell.FansThermal.ShowsPoints = scenario.ShowsPoints;
@@ -241,6 +242,7 @@ internal static class Program
             // The app does this as soon as an answer is too old. Nothing here watches the clock.
             shell.Performance.Refresh();
             shell.FansThermal.Refresh();
+            shell.Settings.Refresh();
             compactModel.Refresh();
             Pump.UntilIdle();
         }

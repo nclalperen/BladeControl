@@ -163,6 +163,12 @@ public sealed class NamedPipeRuntimeUiClient : IRuntimeUiClient, IDisposable
             payload: null,
             cancellationToken);
 
+    public Task<RecordStatus> SetRecordAsync(bool on, CancellationToken cancellationToken) =>
+        SendAsync<RecordStatus>(
+            RuntimeIpcOperation.SetRecord,
+            new SetRecordRequest(on),
+            cancellationToken);
+
     public void Dispose()
     {
         if (_disposed)

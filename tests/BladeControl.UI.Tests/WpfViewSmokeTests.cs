@@ -103,13 +103,14 @@ public sealed partial class WpfViewSmokeTests
         FakeRuntimeUiClient fake,
         Action<BladeControl.UI.MainWindow, ShellViewModel> look,
         (double Width, double Height)? size = null,
-        AppVersion? version = null)
+        AppVersion? version = null,
+        IRecordFolder? folder = null)
     {
         var connection = new RuntimeConnection(fake, new ImmediateUiDispatcher());
         connection.SetWindowOnScreen(true);
         connection.PollOnceAsync(CancellationToken.None).GetAwaiter().GetResult();
         var settings = new UiSettings { MinimizeToTray = false };
-        using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { }, version);
+        using var shell = new ShellViewModel(connection, settings, isDesignPreview: false, _ => { }, version, folder);
         var full = new BladeControl.UI.MainWindow(shell, settings)
         {
             WindowStartupLocation = WindowStartupLocation.Manual,
@@ -560,10 +561,12 @@ public sealed partial class WpfViewSmokeTests
                 Try("Read again", AssertDiagnosticsIsReadAgainWhenItComesIntoView);
                 Try("Units", AssertANumberKeepsItsUnit);
                 Try("Event days", AssertEveryEventShowsItsDay);
+                Try("Record words", AssertTheChartsAndTheEventsSayWhatTheAppKeeps);
                 Try("Wheel", AssertTheWheelGoesOnBelowTheEvents);
                 Try("Drop-downs", AssertTheWheelNeverChangesAClosedDropDown);
                 Try("About", AssertSettingsSaysWhichVersionItIs);
                 Try("Closing", AssertSettingsSaysWhatClosingDoes);
+                Try("Record card", AssertTheRecordCardDoesWhatItSays);
                 Try("Dot", AssertTheDotFollowsTheState);
                 Try("Too warm", AssertNothingIsSentWhileItIsTooWarm);
                 Try("Front", AssertAnOpenPanelStaysInItsPlace);

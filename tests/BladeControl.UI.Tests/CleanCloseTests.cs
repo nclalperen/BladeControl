@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Windows.Threading;
+using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
@@ -30,12 +31,19 @@ public sealed class CleanCloseTests
     [DataRow("Fixed", nameof(IRuntimeUiClient.GetPerformanceStateAsync), false)]
     [DataRow("Fixed", nameof(IRuntimeUiClient.ApplyFanProfileAsync), true)]
     [DataRow("Fixed", nameof(IRuntimeUiClient.ApplyFanProfileAsync), false)]
+    [DataRow("Try again", nameof(IRuntimeUiClient.SetRecordAsync), true)]
+    [DataRow("Try again", nameof(IRuntimeUiClient.SetRecordAsync), false)]
     public void ClosingDuringAReadEndsQuietly(string command, string held, bool atOnce)
     {
         List<Exception> unhandled = OnUiThread(async () =>
         {
             IRuntimeUiClient client = DispatchProxy.Create<IRuntimeUiClient, HoldingClient>();
             var holding = (HoldingClient)client;
+            holding.Service.Status = holding.Service.Status with
+            {
+                // Only then "Try again" is there.
+                Record = new RecordStatus(true, false, WhyNot: RecordStatus.DiskFull)
+            };
             var shell = new ShellViewModel(
                 new RuntimeConnection(client, new WpfUiDispatcher(Dispatcher.CurrentDispatcher)),
                 new UiSettings { MinimizeToTray = false },
@@ -44,6 +52,7 @@ public sealed class CleanCloseTests
             {
                 "Refresh diagnostics" => shell.Diagnostics.RefreshDiagnosticsCommand,
                 "Refresh performance" => shell.Performance.RefreshCommand,
+                "Try again" => shell.Settings.Record.TryAgainCommand,
                 _ => shell.FansThermal.ApplyFixedCommand
             };
             shell.Start();
@@ -184,8 +193,9 @@ public sealed class CleanCloseTests
             nameof(NeverAnswerAsync),
             BindingFlags.NonPublic | BindingFlags.Static)!;
 
-        private readonly FakeRuntimeUiClient _service = new();
         private volatile bool _isHolding;
+
+        internal FakeRuntimeUiClient Service { get; } = new();
 
         /// <summary>The name of the request that gets no answer from now on.</summary>
         public string? Held { get; set; }
@@ -198,7 +208,7 @@ public sealed class CleanCloseTests
             if (targetMethod.Name != Held)
             {
                 return targetMethod.Invoke(
-                    _service,
+                    Service,
                     BindingFlags.DoNotWrapExceptions,
                     binder: null,
                     args,
