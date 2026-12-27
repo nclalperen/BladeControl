@@ -101,6 +101,9 @@ public sealed record RuntimeStatus(
     /// Dynamic, Fixed or Firmware. Null when the user ended it.
     /// </summary>
     public DynamicEnding? DynamicEnding { get; init; }
+
+    /// <summary>How fast the fans really turn. Only shown: nothing is decided by it.</summary>
+    public FanSpeed? FanSpeed { get; init; }
 }
 
 public sealed class RuntimeOwnershipException : Exception

@@ -310,7 +310,8 @@ internal static class RuntimeIpcDtoMapper
         PerformanceChange = status.PerformanceChange,
         StopWouldHandOver = status.StopWouldHandOver,
         FixedProtection = status.FixedProtection,
-        DynamicEnding = status.DynamicEnding
+        DynamicEnding = status.DynamicEnding,
+        FanSpeed = status.FanSpeed
     };
 
     internal static PerformanceStateDto ToDto(PerformanceState state) => new(
