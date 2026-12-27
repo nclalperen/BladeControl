@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Security;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
@@ -26,6 +27,8 @@ public sealed class RecordFolderTests
     private const string CutOff = $"1: {Trouble}, cut off: its last line is missing, so the service, " +
         "Windows or the disk stopped there";
     private const string LeftOut = "..... lines left out here .....";
+    private const string OnlyExplains = "record 2026-12-27 120000.txt";
+    private const string IsInTheCopy = "record 2026-12-27 121000.txt";
 
     private static readonly string[] Header =
     [
@@ -1039,6 +1042,128 @@ public sealed class RecordFolderTests
     }
 
     [TestMethod]
+    public async Task AFileThatOnlyExplainsAGapDoesNotStopTheSave()
+    {
+        PutAGapOverThreeFiles();
+        foreach (Exception exception in new Exception[]
+        {
+            new IOException("The disk is broken."),
+            new UnauthorizedAccessException(),
+            new SecurityException()
+        })
+        {
+            var folder = new TestFolder(Source, Copies)
+            {
+                BeforeRead = path =>
+                {
+                    if (Path.GetFileName(path) == OnlyExplains)
+                    {
+                        throw exception;
+                    }
+                }
+            };
+            SavedRecord saved = await folder.SaveAsync(CancellationToken.None);
+            Assert.IsNull(saved.WhyNot);
+            Assert.AreEqual(1, folder.Reads.Count(name => name == OnlyExplains));
+            string[] copy = await File.ReadAllLinesAsync(saved.Path!);
+            CollectionAssert.AreEqual(
+                new[] { "lines under 2: from 2026-12-27 12:20:00 to 12:21:00" },
+                TopUnderTwo(copy));
+            Assert.IsFalse(copy.Any(line => line.Contains(OnlyExplains, StringComparison.Ordinal)));
+        }
+
+        // The same files, and all of them can be read.
+        _ = await AssertTopAsync(
+            "lines under 2: from 2026-12-27 12:20:00 to 12:21:00",
+            "nothing recorded from 2026-12-27 12:10:00 to 12:20:00: the record was off");
+    }
+
+    [TestMethod]
+    public async Task AFileThatTheCopyNeedsStopsTheSave()
+    {
+        PutAGapOverThreeFiles();
+        foreach ((Exception exception, string whyNot) in new (Exception, string)[]
+        {
+            (new IOException("The disk is broken."), "a file of it can't be read (IOException)"),
+            (new UnauthorizedAccessException(), "Windows refuses it"),
+            (new SecurityException(), "Windows refuses it")
+        })
+        {
+            var folder = new TestFolder(Source, Copies)
+            {
+                BeforeRead = path =>
+                {
+                    if (Path.GetFileName(path) == IsInTheCopy)
+                    {
+                        throw exception;
+                    }
+                }
+            };
+            Assert.AreEqual(
+                new SavedRecord(null, null, whyNot),
+                await folder.SaveAsync(CancellationToken.None));
+        }
+
+        Assert.IsFalse(Directory.Exists(Copies));
+    }
+
+    [TestMethod]
+    public async Task ASaveThatEndsAtAFileThatOnlyExplainsAGapSavesNothing()
+    {
+        PutAGapOverThreeFiles();
+
+        // The app closes while that file is read.
+        using var closing = new CancellationTokenSource();
+        var folder = new TestFolder(Source, Copies)
+        {
+            BeforeRead = path =>
+            {
+                if (Path.GetFileName(path) == OnlyExplains)
+                {
+                    closing.Cancel();
+                }
+            }
+        };
+        try
+        {
+            _ = await folder.SaveAsync(closing.Token);
+            Assert.Fail("It should have been cancelled.");
+        }
+        catch (OperationCanceledException cancelled)
+        {
+            Assert.IsTrue(cancelled.CancellationToken.IsCancellationRequested);
+        }
+
+        await AssertNothingWasSavedAsync(folder);
+
+        // The disk hangs there for longer than the limit, and then the file can't be read.
+        using var disk = new ManualResetEventSlim();
+        var slow = new TestFolder(Source, Copies, giveUpAfter: TimeSpan.FromSeconds(2))
+        {
+            BeforeRead = path =>
+            {
+                if (Path.GetFileName(path) == OnlyExplains)
+                {
+                    disk.Wait();
+                    throw new IOException("The disk is broken.");
+                }
+            }
+        };
+        try
+        {
+            Assert.AreEqual(
+                new SavedRecord(null, null, Silent),
+                await slow.SaveAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)));
+        }
+        finally
+        {
+            disk.Set();
+        }
+
+        await AssertNothingWasSavedAsync(slow);
+    }
+
+    [TestMethod]
     public async Task OnlyGapsThatTouchTheTimeAreNamed()
     {
         // The first is too old, the second is too short, and at the third the clock was set back.
@@ -1073,7 +1198,7 @@ public sealed class RecordFolderTests
         _ = await AssertTopAsync(
         [
             "lines under 2: from 2026-12-27 12:00:00 to 12:07:30",
-            "2 older gaps are not named",
+            "older gaps not named: 2",
             .. Enumerable.Range(2, 5).Select(minute =>
                 $"nothing recorded from 2026-12-27 12:0{minute}:30 to 12:0{minute + 1}:00: the record was off")
         ]);
@@ -1166,6 +1291,35 @@ public sealed class RecordFolderTests
         StringAssert.StartsWith(copy[3], "2: ");
         CollectionAssert.AreEqual(expected, TopUnderTwo(copy), string.Join("\n", copy));
         return copy;
+    }
+
+    /// <summary>The gap is between the last two files. Why it is there stands only in the first.</summary>
+    private void PutAGapOverThreeFiles()
+    {
+        Put(OnlyExplains, [.. Header, "2026-12-27 12:09:59.000  order   record off"]);
+        Put(IsInTheCopy, [.. Header, "2026-12-27 12:10:00.000  answer  taken, after 3 ms, from app"]);
+        Put(
+            "record 2026-12-27 122000.txt",
+            [
+                .. Header,
+                "2026-12-27 12:20:00.000  host    recording",
+                "2026-12-27 12:21:00.000  temp    b"
+            ]);
+    }
+
+    /// <summary>Waits for the end of a save that was given up while it read the first file.</summary>
+    private async Task AssertNothingWasSavedAsync(TestFolder folder)
+    {
+        // A look that works says that the save has ended.
+        DateTime deadline = DateTime.UtcNow.AddSeconds(30);
+        while ((await folder.LookAsync(CancellationToken.None)).WhyNot is not null)
+        {
+            Assert.IsTrue(DateTime.UtcNow < deadline, "It never ended.");
+            await Task.Delay(20);
+        }
+
+        CollectionAssert.Contains(folder.Reads, OnlyExplains);
+        Assert.IsFalse(Directory.Exists(Copies));
     }
 
     private static string ServiceSamples() =>

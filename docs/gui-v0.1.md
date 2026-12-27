@@ -788,7 +788,7 @@ is named with its whole length, also when it began before the ten minutes, and w
 
 Of more than five only the newest five are named, and how many older ones there are. Not named are a gap
 shorter than a second or turned round by a changed clock, and one whose last line before it is not known
-because a file is gone.
+because a file is gone or can't be read.
 
 It is UTF-8 with Windows line ends. The service has cleaned every line before it wrote it, and the app
 changes none.

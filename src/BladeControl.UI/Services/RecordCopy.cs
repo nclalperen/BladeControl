@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Security;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -217,7 +218,7 @@ internal static class RecordCopy
         List<(DateTime From, DateTime To, string Why)> gaps = Gaps();
         if (gaps.Count > MostGaps)
         {
-            Add($"{(gaps.Count - MostGaps).ToString(CultureInfo.InvariantCulture)} older gaps are not named");
+            Add($"older gaps not named: {(gaps.Count - MostGaps).ToString(CultureInfo.InvariantCulture)}");
         }
 
         foreach ((DateTime from, DateTime until, string why) in gaps.TakeLast(MostGaps))
@@ -473,7 +474,18 @@ internal static class RecordCopy
             if (!contents.TryGetValue(file, out RecordContent? content) &&
                 !lookedInto.TryGetValue(file, out content))
             {
-                content = read(file);
+                try
+                {
+                    content = read(file);
+                }
+                catch (Exception exception) when (exception is IOException or
+                    UnauthorizedAccessException or
+                    SecurityException)
+                {
+                    // It would only explain a gap, so the copy does without it as if it were gone.
+                    content = null;
+                }
+
                 lookedInto.Add(file, content);
             }
 
