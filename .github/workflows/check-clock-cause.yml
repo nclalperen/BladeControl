@@ -10,8 +10,11 @@ permissions:
   contents: read
 
 env:
-  # In every part. There are as many parts for the one clock as for the other.
-  RUNS: 400
+  # In every part. There are as many parts for the one clock as for the other. The commit before
+  # this one had 7 parts of 400 runs each.
+  RUNS: 25
+  # How often the three tests run again in one process, in every part.
+  REPEATS: 15000
 
 jobs:
   build:
@@ -64,7 +67,7 @@ jobs:
       fail-fast: false
       matrix:
         clock: [Old, Repaired]
-        part: [1, 2, 3, 4, 5, 6, 7]
+        part: [1]
 
     steps:
       - name: Set up .NET 8
@@ -200,4 +203,101 @@ jobs:
           if ($totals.Old -ne $totals.Repaired) { $problems += 'The clocks did not get the same number of runs.' }
           $problems | ForEach-Object { Write-Host "PROBLEM $_" }
           if ($problems) { exit 1 }
+          exit 0
+
+  repeat:
+    name: ${{ matrix.clock }} clock again in one process, part ${{ matrix.part }}
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        clock: [Old, Repaired]
+        part: [1, 2, 3, 4]
+
+    steps:
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Get the build
+        uses: actions/download-artifact@v8
+        with:
+          name: build-${{ matrix.clock }}
+          path: tests
+
+      - name: Repeat
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory out | Out-Null
+          $env:CLOCK_CAUSE_FILE = "$PWD/out/lines.txt"
+          $env:CLOCK_CAUSE_REPEATS = $env:REPEATS
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          $load = 1..[Environment]::ProcessorCount | ForEach-Object {
+              Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', 'while ($true) { }'
+          }
+          dotnet test tests/BladeControl.Runtime.Tests.dll --filter 'FullyQualifiedName~ClockCauseRepeats'
+          $code = $LASTEXITCODE
+          $load | Stop-Process -Force
+          Write-Host "AGAIN ${{ matrix.clock }} ${{ matrix.part }}: $([Math]::Round($watch.Elapsed.TotalMinutes, 1)) minutes, $($load.Count) busy processes."
+          Get-Content out/lines.txt | Where-Object { $_ -like 'REPEATED*' } | ForEach-Object { Write-Host "AGAIN $_" }
+          exit $code
+
+      - name: Keep the lines
+        uses: actions/upload-artifact@v7
+        with:
+          name: repeats-${{ matrix.clock }}-${{ matrix.part }}
+          path: out
+          if-no-files-found: error
+
+  repeat-table:
+    name: Table of the repeats
+    needs: repeat
+    runs-on: windows-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Get the lines
+        uses: actions/download-artifact@v8
+        with:
+          pattern: repeats-*
+          path: repeats
+
+      - name: Print
+        shell: pwsh
+        run: |
+          $lines = @(Get-ChildItem repeats -Recurse -Filter lines.txt | ForEach-Object { Get-Content $_ })
+          $all = @($lines | ForEach-Object {
+              $fields = @{ kind = ($_ -split ' \| ')[0]; whole = $_ }
+              foreach ($part in $_ -split ' \| ') {
+                  $name, $value = $part -split '=', 2
+                  $fields[$name] = $value
+              }
+              $fields
+          })
+          $number = 0
+          foreach ($line in $all | Where-Object { $_.kind -eq 'FAILED' }) { $number++; Write-Host "FAILURE $number $($line.whole)" }
+          $table = @()
+          $sums = @{}
+          foreach ($group in $all | Where-Object { $_.kind -eq 'REPEATED' } | Group-Object { "$($_.clock) clock | $($_.test)" } | Sort-Object Name) {
+              $runs = 0; $failures = 0
+              foreach ($line in $group.Group) { $runs += [int]$line.runs; $failures += [int]$line.failures }
+              $sums[$group.Name] = $runs
+              $table += "$($group.Name) | $runs runs, $failures failures"
+          }
+          foreach ($group in $all | Where-Object { $_.kind -eq 'MESSAGE' } | Group-Object { $_.whole }) {
+              $table += "$($group.Count) times $($group.Name)"
+          }
+          foreach ($group in $all | Where-Object { $_.kind -in 'FAILED', 'PASSED' } | Group-Object {
+              $end = if ($_.kind -eq 'FAILED') { "verdict=$($_.verdict), one more cycle=$($_.later)" } else { "hot cycle read and ended=$($_.read)" }
+              "$($_.clock) clock | $($_.kind) | $($_.test): short wait=$($_.short), count read too early=$($_.gap), $end"
+          } | Sort-Object Name) {
+              $table += "$($group.Name) | $($group.Count) times"
+          }
+          $table | ForEach-Object { Write-Host "TABLE $_" }
+          $table | ForEach-Object { "- $_" } >> $env:GITHUB_STEP_SUMMARY
+          $uneven = @($sums.Keys | Where-Object { $_ -like 'Old*' -and $sums[$_] -ne $sums[$_ -replace '^Old', 'Repaired'] })
+          if ($uneven -or $sums.Count -ne 6) { Write-Host 'PROBLEM The clocks did not get the same number of runs.'; exit 1 }
           exit 0
