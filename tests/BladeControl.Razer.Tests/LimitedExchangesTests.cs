@@ -163,13 +163,13 @@ public sealed class LimitedExchangesTests
 
     /// <summary>
     /// From then on all exchanges together have 11 seconds, and a check or a command has to leave 5 of
-    /// them for giving the fans back.
+    /// them for giving the fans back. It begins no exchange that could not have its 2 seconds.
     /// </summary>
     [DataTestMethod]
     [Timeout(LongestTest)]
     [DataRow(true, 1, 6)]
     [DataRow(true, 10, 4)]
-    [DataRow(false, 1, 3)]
+    [DataRow(false, 1, 2)]
     [DataRow(false, 10, 2)]
     public async Task AtTheEndOfTheServiceAllExchangesShareOneLimit(
         bool isForAHandover,

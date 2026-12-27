@@ -35,6 +35,8 @@ public sealed class StuckExchangeTests
     private const string NewFixed = "a press of Fixed";
     private const string Start = "a press of Dynamic";
     private const string Mode = "a press of a mode";
+    private const string GpuHeat = "a graphics card that is too hot";
+    private const string Doctor = "a look of the app at whether Dynamic could start";
 
     // The exchange that hangs.
     private const string Any = "the first one";
@@ -533,6 +535,7 @@ public sealed class StuckExchangeTests
     [DataRow(Firmware)]
     [DataRow(Mode)]
     [DataRow(Start)]
+    [DataRow(Doctor)]
     public async Task OnceTheServiceEndsNoCommandGetsItsTurn(string trigger)
     {
         await using var rig = new Rig();
@@ -557,6 +560,73 @@ public sealed class StuckExchangeTests
         await InTime(Task.Run(rig.EndTheService));
         rig.Laptop.AssertFansAreInAuto();
         rig.Laptop.AssertAutoWasSent(1, 1);
+    }
+
+    /// <summary>
+    /// A cycle has used up its time when the service ends, and the next exchange is refused. That says
+    /// nothing about the laptop, so the next start must not find a lock.
+    /// </summary>
+    [DataTestMethod]
+    [Timeout(LongestTest)]
+    [DataRow(Dynamic, Check)]
+    [DataRow(Fixed, Check)]
+    [DataRow(Dynamic, Heat)]
+    [DataRow(Fixed, Heat)]
+    public async Task TheEndOfTheServiceLocksNothingOnlyBecauseItsTimeIsOver(string on, string work)
+    {
+        await using var rig = new Rig();
+        await rig.Begin(on);
+
+        await rig.EndsInTheMiddleOfASlow(work);
+
+        rig.Laptop.AssertFansAreInAuto();
+        rig.Laptop.AssertAutoWasSent(1, 1);
+        Assert.IsNull(rig.Lock.Saved);
+        Assert.IsTrue(
+            rig.Events.Any(message =>
+                message.StartsWith(
+                    "The service is ending, and there was no time left for the laptop. " + on,
+                    StringComparison.Ordinal) &&
+                message.Contains("the laptop has the fans. Nothing is locked.", StringComparison.Ordinal)),
+            string.Join(Environment.NewLine, rig.Events));
+    }
+
+    /// <summary>The same, but the graphics card was too hot in that cycle.</summary>
+    [DataTestMethod]
+    [Timeout(LongestTest)]
+    [DataRow(Dynamic)]
+    [DataRow(Fixed)]
+    public async Task TheEndOfTheServiceStillLocksWhenItWasTooHot(string on)
+    {
+        await using var rig = new Rig();
+        await rig.Begin(on);
+
+        await rig.EndsInTheMiddleOfASlow(GpuHeat);
+
+        rig.Laptop.AssertFansAreInAuto();
+        Assert.IsNotNull(rig.Lock.Saved);
+    }
+
+    /// <summary>
+    /// An exchange hangs until it is cut, and so do all after it, until the time is over and the rest is
+    /// refused. The first one counts.
+    /// </summary>
+    [DataTestMethod]
+    [Timeout(LongestTest)]
+    [DataRow(Dynamic)]
+    [DataRow(Fixed)]
+    public async Task TheEndOfTheServiceStillLocksWhenAnExchangeHungFirst(string on)
+    {
+        await using var rig = new Rig();
+        rig.Laptop.IsCutByTry = 9;
+        await rig.Begin(on);
+        Task ended = rig.EndsWhenItHangs();
+        rig.Laptop.HangEvery = true;
+
+        await InTime(ended);
+
+        Assert.IsNotNull(rig.Lock.Saved);
+        StringAssert.Contains(rig.Lock.Saved, NotBack);
     }
 
     /// <summary>
@@ -820,7 +890,8 @@ public sealed class StuckExchangeTests
                 Sensors,
                 new RazerRuntimeHardwareController(new RazerClient(_exchanges)),
                 new InProcessRuntimeOwnershipGate(),
-                Clock);
+                Clock,
+                emergencyLock: Lock);
             Runtime.EventPublished += item =>
             {
                 lock (_events)
@@ -828,7 +899,9 @@ public sealed class StuckExchangeTests
                     _events.Add(item.Message);
                 }
             };
-            _dispatcher = new RuntimeIpcDispatcher(Runtime);
+            _dispatcher = new RuntimeIpcDispatcher(
+                Runtime,
+                () => Runtime.QualifyThermalOwnership());
 
             // While something hangs, the loop only looks from time to time whether it is back. Its
             // pretend waiting takes no time at all, so it gets a little here.
@@ -852,6 +925,8 @@ public sealed class StuckExchangeTests
         internal FakeRuntimeTelemetry Sensors { get; }
 
         internal BladeRuntime Runtime { get; }
+
+        internal SavedLock Lock { get; } = new();
 
         internal IReadOnlyList<string> Events
         {
@@ -889,6 +964,12 @@ public sealed class StuckExchangeTests
                 case Heat:
                     Sensors.FixedCpuTemperature = Runtime.State == RuntimeState.Running ? 85 : 91;
                     return null;
+                case GpuHeat:
+                    Sensors.FixedGpuTemperature =
+                        FakeRuntimeTelemetry.ReferenceGpuLimits.SustainedEmergencyCelsius;
+                    return null;
+                case Doctor:
+                    return Ask(RuntimeIpcOperation.GetRuntimeDoctor);
                 case Stop:
                     return Ask(RuntimeIpcOperation.StopThermalControl);
                 case Firmware:
@@ -946,6 +1027,48 @@ public sealed class StuckExchangeTests
             await await ended.Task;
         }
 
+        /// <summary>
+        /// Every exchange of a cycle takes 1.9 seconds, and the end is asked for in the first one. Two
+        /// more fit into the time of that cycle. The laptop is quick again after the next one.
+        /// </summary>
+        /// <param name="work">
+        /// The regular check, after a press that got no answer so that it has to read everything. Or
+        /// what makes it write to the fans.
+        /// </param>
+        internal async Task EndsInTheMiddleOfASlow(string work)
+        {
+            var ended = new TaskCompletionSource<Task>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            int first = work == Check ? 2 : 1;
+            int hung = 0;
+            Laptop.Hangs = () =>
+            {
+                hung++;
+                Laptop.HangEvery = hung < first + 3;
+                if (hung == first)
+                {
+                    Laptop.ComesBackAfter = TimeSpan.FromSeconds(1.9);
+                    TheHostStops();
+                    _ = ended.TrySetResult(Task.Run(EndTheService));
+                }
+            };
+            if (work == Check)
+            {
+                await Until(() => Runtime.GetStatus().PerformanceChange?.Verdict ==
+                    PerformanceChangeVerdict.AllowedVerdict);
+                Laptop.ComesBackAfter = TimeSpan.FromSeconds(2.3);
+                Laptop.HangAt = Look;
+                Assert.IsFalse((await Do(Mode)!).Succeeded);
+            }
+            else
+            {
+                Laptop.HangAt = SpeedOrder;
+                _ = Do(work);
+            }
+
+            await InTime(await InTime(ended.Task));
+        }
+
         /// <summary>In the order of <see cref="RuntimeWindowsHost"/>.</summary>
         internal async Task EndTheService()
         {
@@ -963,6 +1086,15 @@ public sealed class StuckExchangeTests
                 await InTime(Task.Run(EndTheService));
             }
         }
+    }
+
+    private sealed class SavedLock : IEmergencyLock
+    {
+        internal string? Saved { get; private set; }
+
+        public string? Read() => null;
+
+        public void Save(string reason) => Saved = reason;
     }
 
     /// <summary>
