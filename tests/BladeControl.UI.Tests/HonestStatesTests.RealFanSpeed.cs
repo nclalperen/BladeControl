@@ -192,8 +192,11 @@ public sealed partial class HonestStatesTests
         }
     }
 
-    [TestMethod]
-    public async Task AtFifteenSecondsTheNumberGoesWhileThePollHangs()
+    /// <param name="setBack">So many seconds the clock of the day is set back meanwhile.</param>
+    [DataTestMethod]
+    [DataRow(0)]
+    [DataRow(8)]
+    public async Task AtFifteenSecondsTheNumberGoesWhileThePollHangs(int setBack)
     {
         using var bench = new LiveBench(hasLoops: true);
         await bench.PollAsync();
@@ -217,7 +220,9 @@ public sealed partial class HonestStatesTests
 
         bench.Connection.Start();
         await bench.HoldStatusAsync();
-        await bench.LetPassAsync(13);
+        await bench.LetPassAsync(10);
+        bench.SetClockBack(TimeSpan.FromSeconds(setBack));
+        await bench.LetPassAsync(3);
         AssertShown("3400 / 3400");
 
         await bench.LetPassAsync(1);
@@ -235,6 +240,51 @@ public sealed partial class HonestStatesTests
                 }
             }
         }
+    }
+
+    [TestMethod]
+    public async Task AClockSetBackBeforeTheAnswerMakesNoNumberYounger()
+    {
+        using var bench = new LiveBench();
+        bench.Client.RealFans = new FanSpeed(3400, 3400, 14);
+        await bench.PollAsync();
+        Assert.IsNotNull(bench.Connection.RealFans);
+
+        await bench.PollSlowlyAsync(() =>
+        {
+            bench.Advance(TimeSpan.FromSeconds(2));
+            bench.SetClockBack(TimeSpan.FromSeconds(1.5));
+        });
+        Assert.IsFalse(bench.Connection.IsAfterWaking, "That would take the number away by itself.");
+        Assert.IsNull(bench.Connection.FanSpeedAge);
+        AssertRealTile(bench.Windows, "—", "target 3500", StatusTone.Good);
+    }
+
+    [TestMethod]
+    public async Task TheAgesOnDiagnosticsCountOnWhileThePollHangs()
+    {
+        using var bench = new LiveBench(hasLoops: true);
+        await bench.PollAsync();
+        bench.Shell.SetAdvancedVisibility(true);
+        bench.Shell.SelectedPage = bench.Shell.Diagnostics;
+        StringAssert.EndsWith(Shown("Real fan speed").Detail!, "Read 2 s ago.");
+        StringAssert.EndsWith(Shown("Freshness").Value, " 0 s old");
+
+        // Held from the first question of the loop on, so that only the look at the ages is left.
+        Task held = bench.HoldStatusAsync();
+        bench.Connection.Start();
+        await held;
+        await bench.LetPassAsync(2);
+        StringAssert.EndsWith(Shown("Real fan speed").Detail!, "Read 4 s ago.");
+        StringAssert.EndsWith(Shown("Freshness").Value, " 2 s old");
+
+        await bench.LetPassAsync(5);
+        StringAssert.EndsWith(Shown("Real fan speed").Detail!, "Read 9 s ago.");
+
+        // As it stands there. Row() would read it again first.
+        DiagnosticItem Shown(string label) => bench.Shell.Diagnostics.Groups
+            .SelectMany(group => group.Items)
+            .Single(item => item.Label == label);
     }
 
     [TestMethod]
@@ -535,7 +585,6 @@ public sealed partial class HonestStatesTests
     /// </summary>
     private sealed class LiveBench : IDisposable
     {
-        private readonly ShellViewModel _shell;
         private long _ticks = new DateTimeOffset(2026, 12, 27, 12, 0, 0, TimeSpan.Zero).UtcTicks;
         private long _steadyTicks = TimeSpan.FromDays(3).Ticks;
         private long _timePassed;
@@ -567,21 +616,23 @@ public sealed partial class HonestStatesTests
                 steadyClock: () => TimeSpan.FromTicks(Interlocked.Read(ref _steadyTicks)));
             Connection.TimePassed += () => Interlocked.Increment(ref _timePassed);
             Connection.SetWindowOnScreen(true);
-            _shell = new ShellViewModel(
+            Shell = new ShellViewModel(
                 Connection,
                 new UiSettings { MinimizeToTray = false },
                 isDesignPreview: false,
                 _ => { });
             Windows =
             [
-                new CompactControlViewModel(_shell),
-                new CompactControlViewModel(_shell, isInFullWindow: true)
+                new CompactControlViewModel(Shell),
+                new CompactControlViewModel(Shell, isInFullWindow: true)
             ];
         }
 
         internal FakeRuntimeUiClient Client { get; }
 
         internal RuntimeConnection Connection { get; }
+
+        internal ShellViewModel Shell { get; }
 
         internal CompactControlViewModel[] Windows { get; }
 
@@ -640,7 +691,7 @@ public sealed partial class HonestStatesTests
                 window.Dispose();
             }
 
-            _shell.Dispose();
+            Shell.Dispose();
         }
     }
 }

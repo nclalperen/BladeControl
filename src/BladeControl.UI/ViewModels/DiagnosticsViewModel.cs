@@ -47,14 +47,24 @@ public sealed class DiagnosticGroup : ObservableObject
 
     public override string ToString() => Title;
 
+    /// <remarks>The same rows again are no change: whoever reads them keeps the place.</remarks>
     internal void Replace(IEnumerable<DiagnosticItem> items)
     {
-        Items.Clear();
-        foreach (DiagnosticItem item in items)
-        {
-            Items.Add(IsLastReported && item.Tone == StatusTone.Good
+        DiagnosticItem[] rows =
+        [
+            .. items.Select(item => IsLastReported && item.Tone == StatusTone.Good
                 ? item with { Tone = StatusTone.Muted }
-                : item);
+                : item)
+        ];
+        if (Items.SequenceEqual(rows))
+        {
+            return;
+        }
+
+        Items.Clear();
+        foreach (DiagnosticItem row in rows)
+        {
+            Items.Add(row);
         }
     }
 }
@@ -398,6 +408,13 @@ public sealed class DiagnosticsViewModel : PageViewModel
 
     public override void Activate() => Refresh();
 
+    /// <summary>The two groups that say how old something is, so that it counts on without an answer.</summary>
+    internal void RefreshAges()
+    {
+        Readings.Replace(CurrentReadings.Sensors(Connection));
+        RefreshCoolingAndPerformance();
+    }
+
     /// <summary>What drives the fans and which mode is on, as soon as that is read or no longer known.</summary>
     internal void RefreshCoolingAndPerformance() =>
         CoolingAndPerformance.Replace(
@@ -705,8 +722,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
             group.IsLastReported = !Connection.ServiceAnswers;
         }
 
-        Readings.Replace(CurrentReadings.Sensors(Connection));
-        RefreshCoolingAndPerformance();
+        RefreshAges();
         Runtime.Replace(
         [
             new DiagnosticItem(

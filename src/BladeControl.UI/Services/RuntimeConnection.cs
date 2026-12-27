@@ -197,6 +197,10 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </summary>
     private long _fanSpeedAskedAtTicks;
     private long _commandSentAtTicks;
+
+    /// <summary>The same two moments by <see cref="SteadyNow"/>.</summary>
+    private long _fanSpeedAskedAtSteadyTicks;
+    private long _commandSentAtSteadyTicks;
     private ThermalTelemetrySampleDto? _telemetry;
     private TelemetryOrigin _telemetryOrigin;
     private PerformanceStateDto? _performance;
@@ -385,7 +389,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </summary>
     /// <remarks>
     /// The service says how old it was when it answered. The answer can have been on its way for long,
-    /// so the time since the question is added.
+    /// so the time since the question is added. The longer one of the two clocks counts: when the clock of
+    /// the day was set back meanwhile, it can say less than really passed.
     /// </remarks>
     public TimeSpan? FanSpeedAge
     {
@@ -404,6 +409,13 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             TimeSpan sinceAsked = Elapsed(
                 new DateTimeOffset(Interlocked.Read(ref _fanSpeedAskedAtTicks), TimeSpan.Zero),
                 _now());
+            TimeSpan steadily = SteadyNow -
+                TimeSpan.FromTicks(Interlocked.Read(ref _fanSpeedAskedAtSteadyTicks));
+            if (steadily > sinceAsked)
+            {
+                sinceAsked = steadily;
+            }
+
             if (sinceAsked > OldestFanSpeed)
             {
                 return null;
@@ -1090,6 +1102,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
         Interlocked.Increment(ref _commandsSent);
         Interlocked.Exchange(ref _commandSentAtTicks, _now().UtcTicks);
+        Interlocked.Exchange(ref _commandSentAtSteadyTicks, SteadyNow.Ticks);
         _looks.ForgetState();
         _isPerformanceChanging = changesPerformance;
         Publish(NotifyCommandStateChanged);
@@ -1131,12 +1144,16 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     {
         ArgumentNullException.ThrowIfNull(status);
         long commands = Interlocked.Read(ref _performanceCommandsEnded);
-        DateTimeOffset askedAt = IsCommandInFlight
+        bool isAnswer = IsCommandInFlight;
+        DateTimeOffset askedAt = isAnswer
             ? new DateTimeOffset(Interlocked.Read(ref _commandSentAtTicks), TimeSpan.Zero)
             : _now();
+        TimeSpan askedAtSteady = isAnswer
+            ? TimeSpan.FromTicks(Interlocked.Read(ref _commandSentAtSteadyTicks))
+            : SteadyNow;
         Publish(() =>
         {
-            ShowStatus(status, commands, askedAt);
+            ShowStatus(status, commands, askedAt, askedAtSteady);
         });
     }
 
@@ -1149,10 +1166,12 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// <param name="askedAt">
     /// When it was asked. The answer counts from then on, or from the end that it names.
     /// </param>
+    /// <param name="askedAtSteady">The same moment by <see cref="SteadyNow"/>.</param>
     private void ShowStatus(
         RuntimeStatusDto status,
         long performanceCommands,
-        DateTimeOffset askedAt)
+        DateTimeOffset askedAt,
+        TimeSpan askedAtSteady)
     {
         bool justLocked = status.State is "Faulted" or "EmergencyHandoff" &&
             RuntimeStateName != status.State;
@@ -1182,6 +1201,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 : askedAt;
         Interlocked.Exchange(ref _statusAskedAtTicks, countsFrom.UtcTicks);
         Interlocked.Exchange(ref _fanSpeedAskedAtTicks, askedAt.UtcTicks);
+        Interlocked.Exchange(ref _fanSpeedAskedAtSteadyTicks, askedAtSteady.Ticks);
         Interlocked.Exchange(ref _statusAskedAfterCommands, performanceCommands);
         Status = status;
         LastReadError = null;
@@ -1829,6 +1849,12 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         ReadAgainAfterChange();
     }
 
+    /// <summary>
+    /// The time by the clock that nobody can set. It stands still when there is none, and then only the
+    /// clock of the day counts.
+    /// </summary>
+    private TimeSpan SteadyNow => _standstill?.Now ?? TimeSpan.Zero;
+
     private TimeSpan Beat() => _beats && _standstill is { } standstill
         ? standstill.Beat()
         : TimeSpan.Zero;
@@ -1962,6 +1988,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         {
             long performanceCommands = Interlocked.Read(ref _performanceCommandsEnded);
             TimeSpan askedAtBeat = Beat();
+            TimeSpan askedAtSteady = SteadyNow;
             DateTimeOffset askedAt = _now();
             RuntimeStatusDto status = await _client.GetStatusAsync(cancellationToken)
                 .ConfigureAwait(false);
@@ -2056,7 +2083,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 }
 
                 TransportError = null;
-                ShowStatus(status, performanceCommands, askedAt);
+                ShowStatus(status, performanceCommands, askedAt, askedAtSteady);
                 _standstill?.Answer(askedAtBeat);
             });
 
