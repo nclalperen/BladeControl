@@ -1592,7 +1592,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                 _operationGate.Release();
             }
         }
-        catch (Exception)
+        catch (NotSupportedException)
         {
             // The gate is gone when the service ends in this moment.
         }
@@ -1614,8 +1614,8 @@ public sealed class BladeRuntime : IAsyncDisposable
 
         // While Fixed is on the state says Stopped as well. Then the reading is the loop's.
         return nextCycle is { } start
-            ? SessionHoldsFans && start - now >= FanSpeedReader.LongestExchange
-            : State == RuntimeState.Stopped && !HasALoop && !StopWouldHandOver();
+            ? start - now >= FanSpeedReader.LongestExchange
+            : !StopWouldHandOver();
     }
 
     private FanSpeed DescribeFanSpeed()
