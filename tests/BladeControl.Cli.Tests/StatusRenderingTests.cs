@@ -251,6 +251,52 @@ public sealed class StatusRenderingTests
         AssertHas(report, "Heat protection        not reported by this runtime");
     }
 
+    [DataTestMethod]
+    [DataRow(null, "")]
+    [DataRow("ReadFailed", "; the last try failed")]
+    [DataRow("OddValue", "; the last value was refused")]
+    [DataRow("AWordFromANewerService", "; the last try failed")]
+    public void TheMeasuredFanSpeedIsShownWithItsAge(string? whyNot, string added)
+    {
+        string report = Render(Status("Running") with
+        {
+            FanSpeed = new FanSpeed(3800, 3700, 2.1, whyNot)
+        });
+
+        AssertHas(
+            report,
+            $"Measured fan speed     fan 1 3800 RPM, fan 2 3700 RPM (2 s ago){added}" +
+            Environment.NewLine);
+    }
+
+    [DataTestMethod]
+    [DataRow("NotReadYet")]
+    [DataRow("ReadFailed")]
+    public void WithoutAMeasuredFanSpeedNoNumberIsShown(string whyNot)
+    {
+        string report = Render(Status("Stopped") with { FanSpeed = new FanSpeed(WhyNot: whyNot) });
+
+        AssertHas(report, $"Measured fan speed     not available{Environment.NewLine}");
+    }
+
+    [TestMethod]
+    public void AnOlderServiceDoesNotReportTheMeasuredFanSpeed() =>
+        AssertHas(
+            Render(Status("Stopped")),
+            $"Measured fan speed     not reported by this service{Environment.NewLine}");
+
+    [TestMethod]
+    public void TheMeasuredFanSpeedIsShownOnlyWhenAskedForEverything()
+    {
+        var writer = new StringWriter(new StringBuilder());
+        BladeControl.Cli.Program.PrintRuntimeStatus(
+            Status("Running") with { FanSpeed = new FanSpeed(3800, 3700, 2.1) },
+            verbose: false,
+            writer);
+
+        Assert.IsFalse(writer.ToString().Contains("Measured", StringComparison.Ordinal));
+    }
+
     private static void AssertHas(string report, string text) =>
         StringAssert.Contains(report, text, report);
 
