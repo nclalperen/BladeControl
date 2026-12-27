@@ -170,6 +170,17 @@ internal sealed class StatefulPerformanceTransport : IRazerTransport
     /// </summary>
     internal HashSet<int> EmptyAnswerCallNumbers { get; } = [];
 
+    /// <summary>
+    /// Calls whose answer belongs to a request of another program. An order still arrives.
+    /// </summary>
+    internal HashSet<int> ForeignAnswerCallNumbers { get; } = [];
+
+    /// <summary>
+    /// The answer to an earlier question that nobody waited for any more. The next call, other than
+    /// one for the real fan speed, gets it in place of its own.
+    /// </summary>
+    internal byte[]? LateAnswer { get; set; }
+
     internal HashSet<int> CorruptWriteResponseNumbers { get; } = [];
 
     internal HashSet<int> IgnoreWriteNumbers { get; } = [];
@@ -300,6 +311,17 @@ internal sealed class StatefulPerformanceTransport : IRazerTransport
                 ? (byte)RazerZone.Zone2
                 : (byte)RazerZone.Zone1;
         }
+        if (ForeignAnswerCallNumbers.Contains(Requests.Count))
+        {
+            return new RazerTransportResponse(
+                RazerPacketCodec.EncodeHidFeatureReport(CreateForeignResponse(packet)));
+        }
+        if (LateAnswer is { } late)
+        {
+            LateAnswer = null;
+            return new RazerTransportResponse(late);
+        }
+
         RazerPacket response = ScriptedRazerTransport.CreateResponse(
             packet,
             status: fail
@@ -337,6 +359,17 @@ internal sealed class StatefulPerformanceTransport : IRazerTransport
         return RazerPacketCodec.EncodeHidFeatureReport(
             ScriptedRazerTransport.CreateResponse(request, arguments: arguments));
     }
+
+    /// <summary>Another program asked for the speed of a third fan, and is still waiting.</summary>
+    internal static RazerPacket CreateForeignResponse(RazerPacket request) =>
+        ScriptedRazerTransport.CreateResponse(
+            request,
+            status: (byte)RazerResponseStatus.Busy,
+            transactionId: request.TransactionId == 0x80
+                ? (byte)0x7F
+                : (byte)(request.TransactionId ^ 0x80),
+            commandId: RazerCommands.GetFanRpmCommandId,
+            arguments: [0x00, 0x03, 0x11]);
 
     private void ApplyWrite(RazerPacket packet)
     {

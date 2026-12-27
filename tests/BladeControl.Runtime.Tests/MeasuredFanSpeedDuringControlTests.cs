@@ -177,8 +177,58 @@ public abstract class MeasuredFanSpeedDuringControlCases
     }
 
     /// <summary>
-    /// The counterpart: the regular check has not become more patient. A question of it that fails
-    /// ends the session, be it the first one or the second one after an empty answer.
+    /// The answer to the fan question comes after all, when nobody waits for it any more, and meets
+    /// the next question of the regular check. That is asked again, and nothing ends.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("an exception")]
+    [DataRow("another number")]
+    public async Task ALateFanAnswerInTheRegularCheckChangesNothing(string fault)
+    {
+        await using Rig rig = new(Kind);
+
+        // As above: no fan was asked yet, and the check is due in the cycle after the reading.
+        rig.Telemetry.WorkDuration = TimeSpan.FromMilliseconds(460);
+        await rig.RunCycles(9);
+        rig.Telemetry.WorkDuration = TimeSpan.Zero;
+        rig.Clock.Advance(TimeSpan.FromMilliseconds(40));
+        int calls = rig.Transport.Requests.Count;
+        int waits = rig.Delay.Waits.Count;
+        int lines = rig.Events.OfType<ProtocolExchangeEvent>().Count();
+        rig.Transport.AnswerFanSpeed = request =>
+        {
+            rig.Transport.LateAnswer = rig.Transport.GoodFanSpeedAnswer(request);
+            return rig.BadAnswer(request, fault);
+        };
+
+        await rig.RunCycles(2);
+
+        Assert.AreEqual(1, rig.Transport.FanSpeedRequests.Count);
+        Assert.IsNull(rig.Transport.LateAnswer, "The check got it.");
+        Assert.AreEqual(calls + 3, rig.Transport.Requests.Count, "Fan 1 was asked about twice.");
+        CollectionAssert.AreEqual(
+            new[] { TimeSpan.FromMilliseconds(10) },
+            rig.Delay.Waits.Skip(waits).ToArray());
+        CollectionAssert.AreEqual(
+            new[] { true, false, false },
+            rig.Events.OfType<ProtocolExchangeEvent>()
+                .Skip(lines)
+                .Select(item => item.Exchange.AnswersAnotherRequest)
+                .ToArray());
+        Assert.AreEqual("ReadFailed", rig.Runtime.GetStatus().FanSpeed?.WhyNot);
+        rig.AssertRunsUndisturbed();
+
+        rig.Transport.AnswerFanSpeed = null;
+        await rig.RunCycles(12);
+        Assert.AreEqual(2, rig.Events.OfType<RazerWatchdogCheckEvent>().Count());
+        Assert.IsNull(rig.Runtime.GetStatus().FanSpeed?.WhyNot, "The fans are read again.");
+        rig.AssertRunsUndisturbed();
+    }
+
+    /// <summary>
+    /// The counterpart: beside the reading the regular check is no more patient than without it. A
+    /// question of it that the laptop refuses ends the session, be it the first one or the second
+    /// one after an empty answer.
     /// </summary>
     [DataTestMethod]
     [DataRow(false, DisplayName = "the first question")]
@@ -504,7 +554,10 @@ public abstract class MeasuredFanSpeedDuringControlCases
             Runtime = new BladeRuntime(
                 Telemetry,
                 Telemetry,
-                new RazerRuntimeHardwareController(new RazerClient(Transport)),
+                new RazerRuntimeHardwareController(new RazerClient(
+                    Transport,
+                    new SequentialTransactionIdSource(),
+                    Delay)),
                 new SharedTestOwnershipGate(),
                 Clock,
                 emergencyLock: Lock);
@@ -518,6 +571,9 @@ public abstract class MeasuredFanSpeedDuringControlCases
             RazerPerformanceMode.Balanced,
             RazerCpuPerformanceLevel.Low,
             RazerGpuPerformanceLevel.Low);
+
+        /// <summary>The waits of the client. They take no time here.</summary>
+        internal RecordingFanObservationDelay Delay { get; } = new();
 
         internal FakeRuntimeTelemetry Telemetry { get; }
 

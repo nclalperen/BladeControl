@@ -78,8 +78,8 @@ while the driver still reports the lower limits.
 ### Restoration state must be stable before ownership
 
 The state a session promises to put back is read until the machine reports the same one **twice
-consecutively**, symmetric across both zones, with at most three reads. No sleeps, no retry
-loop.
+consecutively**, symmetric across both zones, with at most three reads of the whole state, one right
+after the other.
 
 A capture is six sequential HID GETs with no atomic firmware snapshot behind it, so it can
 observe a state the machine was only passing through. Two differing captures establish that the
@@ -401,7 +401,7 @@ not count, and the observation is discarded every cycle.
 
 ### A new fan target is verified
 
-A fan write of the control loop that succeeds issues exactly eight HID exchanges:
+A fan write of the control loop that succeeds normally issues eight HID exchanges:
 
 ```
 0x0D82 ×2   ownership still Manual, zones agree, mode known
@@ -419,6 +419,38 @@ A new speed that the user chooses while Fixed is on is not such a write. BladeCo
 state of the laptop before and after it, which takes more exchanges. If it finds both fans in Auto, it
 takes them again, because that is what was asked for, and goes on watching
 (`ANewSpeedTakesFansBackThatOtherSoftwareHasTaken`). While heat holds the fans up it only reads.
+
+### One odd answer is not enough
+
+The laptop answers one question at a time, for every program. Two kinds of answer say nothing about the
+fans, so BladeControl asks again before it acts on them. An order is never sent twice, whatever its
+answer is (`AForeignAnswerToAnOrderIsRefusedAtOnce`).
+
+- **A foreign answer** belongs to another request, normally of another program: its checksum is right,
+  but it carries another transaction ID. The question is asked again after 10 ms and then after 40 ms,
+  each time with a new number. The third foreign answer counts as a failed read. There are limits for the extra questions
+  of one operation: 4 in a fan write, 4 in one reading of the whole state, and 12 in a handover together
+  with the performance state that is put back. Every other fault, such as *busy* with our own number, a
+  wrong checksum or an error of Windows, is a failed read at once
+  (`AForeignAnswerIsAskedAboutAgain`, `EveryOtherFaultIsRefusedAfterOneRequest`,
+  `AFanWriteAsksAgainFourTimesInAll`, `AHandoverAsksAgainTwelveTimesInAll`).
+- **An empty answer** is our own question, marked as a success, without values. It passes every check
+  and reads as Balanced and Auto, as the level Low or as 0 RPM. In the regular check and in a fan write,
+  a pair of answers that would end the session is asked for once more. Everywhere else, an empty answer
+  about a mode or a level is asked about once more if BladeControl last knew something else there. The
+  second answer counts. If the second question fails, the read has failed. After a fan write the first
+  answer counts then.
+
+So one odd answer to a question normally ends nothing, refuses nothing and locks nothing
+(`OneOddAnswerAnywhereChangesNothing`). Two things stay:
+
+- A foreign answer to an order still ends the session, and that normally locks.
+- An empty answer is believed where Balanced and Auto, or Low, was what BladeControl last knew. If the
+  laptop has moved on since, a change of the mode can be refused because of it; nothing is written then
+  (`AnEmptyAnswerIsBelievedWhereItFitsWhatWasKnown`).
+
+The event list has a line for every question, and it says when an answer was foreign. Questions of the
+app's regular look have no lines.
 
 ---
 
@@ -537,11 +569,12 @@ offers no Stop in `Stopped`.)
    `FirmwareDoesNotEndAFixedWhenAFanIsFoundInManualAgain`,
    `ALaterAnswerThatTakesTheConfirmationBackLetsStopTryAgain`)
 9. **The start of the service clears up.** A service that finds a fan in Manual at its start tries once
-   to give both back. The performance mode is normally kept, or becomes Balanced if the two zones report
+   to give both back. It looks twice before it believes that there is none. If one of these looks fails,
+   it does not start. The performance mode is normally kept, or becomes Balanced if the two zones report
    different ones. If it finds an unknown performance mode there, it writes nothing and does not start.
    (`AStartGivesBackASingleFanAndKeepsTheMode`, `AStartGivesFansBackInBalancedWhenTheModesDiffer`,
    `AStartThatCannotGiveASingleFanBackEndsFaulted`,
-   `AStartInAnyOtherStateIsRefusedWithoutAWrite`)
+   `AStartInAnyOtherStateIsRefusedWithoutAWrite`, `AnUnknownModeInOneOfTwoLooksRefusesTheStart`)
 
 ### The usual course
 

@@ -1,3 +1,5 @@
+using BladeControl.Razer.Protocol;
+
 namespace BladeControl.Razer;
 
 public enum RazerZone : byte
@@ -242,6 +244,18 @@ public sealed class RazerExchangeTrace
         : _responseReport.AsMemory(1);
 
     public bool HasResponse => _responseReport.Length != 0;
+
+    /// <summary>
+    /// Whether the answer is sound but belongs to another request, normally of another program: its
+    /// checksum is right, and it carries a transaction ID that is not the one of this request. No
+    /// request has the ID 0x00.
+    /// </summary>
+    public bool AnswersAnotherRequest =>
+        _responseReport.Length == RazerPacketCodec.HidFeatureReportLength &&
+        _responseReport[0] == RazerPacketCodec.HidReportId &&
+        _responseReport[2] != 0x00 &&
+        _responseReport[2] != TransactionId &&
+        _responseReport[89] == RazerPacketCodec.CalculateChecksum(_responseReport.AsSpan(1));
 }
 
 public sealed record RazerFanReading(
