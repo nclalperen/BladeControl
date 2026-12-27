@@ -157,6 +157,10 @@ public sealed partial class WpfViewSmokeTests
             ScrollViewer sheet = SheetOf(full);
             sheet.ScrollToEnd();
             Settle(full);
+
+            // At this place, and not at the end wherever that will be: WPF would follow it.
+            sheet.ScrollToVerticalOffset(sheet.VerticalOffset);
+            Settle(full);
             SettingsView view = View<SettingsView>(full);
             CheckBox box = AllDescendants(view).OfType<CheckBox>()
                 .Single(item => Equals(item.Content, "Write a record to disk"));
