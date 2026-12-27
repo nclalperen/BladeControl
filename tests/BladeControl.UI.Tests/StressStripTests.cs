@@ -179,6 +179,77 @@ public sealed partial class StressStripTests
         Assert.AreEqual(StressEndReason.ModeChanged, bench.Script.EndReason);
     }
 
+    /// <summary>As with any new command. Beside a test that runs there is no room for it.</summary>
+    [DataTestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task StartTestTakesAnOlderMessageAway(bool isOfTheFans)
+    {
+        const string reason = "The service does not take it.";
+        using StressBench bench = await StressBench.OpenAsync();
+        StressTestViewModel page = bench.Shell.Stress ??
+            throw new InvalidOperationException("There is no test.");
+        bench.Client.RejectCommandsWith = reason;
+        for (int time = 1; time <= 2; time++)
+        {
+            await RefuseAsync();
+            Assert.IsTrue(bench.Panel.OperationIsError);
+            StringAssert.Contains(bench.Panel.OperationMessage ?? string.Empty, reason);
+            StringAssert.Contains(bench.Shell.ResultAnnouncement ?? string.Empty, reason);
+            string message = bench.Panel.OperationMessage ?? string.Empty;
+
+            Assert.IsTrue(page.StartCommand.CanExecute(null));
+            page.StartCommand.Execute(null);
+            Assert.AreEqual("Starting the test.", bench.Strip.Detail);
+            Assert.IsNull(bench.Panel.OperationMessage);
+            Assert.IsFalse(bench.Panel.HasOperationMessage);
+            Assert.IsFalse(bench.Panel.HasWholeMessage);
+            Assert.IsNull(bench.Shell.ResultAnnouncement, "The same words are news the next time.");
+
+            // A second start while one runs is none, and takes nothing away.
+            await RefuseAsync();
+            Assert.AreEqual(message, bench.Panel.OperationMessage);
+            Assert.IsTrue(bench.Test.IsRunning);
+            bench.Test.Start(StressLoad.Cpu, 5);
+            Assert.AreEqual(message, bench.Panel.OperationMessage);
+            bench.Script.Child.Vanish();
+        }
+
+        Assert.AreEqual(2, bench.Script.ChildrenMade);
+
+        Task RefuseAsync()
+        {
+            AsyncRelayCommand command = isOfTheFans
+                ? bench.Shell.FansThermal.ApplyFirmwareAutoCommand
+                : bench.Panel.ApplyCustomCommand;
+            (isOfTheFans ? command : bench.Panel.SelectSilentCommand).Execute(null);
+            return StressBench.DoneAsync(command);
+        }
+    }
+
+    /// <summary>The laptop is still being read, and what the refusal has to say is not old.</summary>
+    [TestMethod]
+    public async Task StartTestLeavesTheMessageOfACommandThatIsNotOver()
+    {
+        using StressBench bench = await StressBench.OpenAsync();
+        bench.Client.RejectCommandsWith = "The service does not take it.";
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bench.Client.ReadGate = gate;
+        AsyncRelayCommand command = bench.Panel.ApplyCustomCommand;
+        bench.Panel.SelectSilentCommand.Execute(null);
+        await UiTestWait.UntilAsync(() => bench.Panel.HasOperationMessage);
+        Assert.IsTrue(command.IsRunning);
+
+        bench.Test.Start(StressLoad.Cpu, 5);
+        Assert.IsTrue(bench.Test.IsRunning);
+        Assert.IsTrue(bench.Panel.HasOperationMessage);
+
+        bench.Client.ReadGate = null;
+        gate.SetResult();
+        await StressBench.DoneAsync(command);
+        Assert.IsTrue(bench.Panel.HasOperationMessage);
+    }
+
     [DataTestMethod]
     [DataRow("EmergencyHandoff")]
     [DataRow("Faulted")]

@@ -104,6 +104,9 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
     /// </summary>
     public Func<string?>? FanControlNow { get; set; }
 
+    /// <summary>Called once for each test that really starts, before anyone hears of it.</summary>
+    public Action? Starting { get; set; }
+
     /// <summary>
     /// From the start until the process is gone for certain, so also for a moment after the end.
     /// </summary>
@@ -184,6 +187,7 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
         _fanControl = FanControlNow?.Invoke();
 
         IStressTestChild child = Take();
+        Starting?.Invoke();
         Tell();
 
         // It may answer before this returns. So nothing is set after it but what a missing program means.

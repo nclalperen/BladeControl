@@ -124,6 +124,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
                 CoolingMode.Fixed => "Fixed",
                 _ => null
             };
+            stressTest.Starting = TakeOlderMessagesAway;
             StressStrip = new StressStripViewModel(stressTest, connection, IsPanelTaken);
             connection.RunningTest = stressTest;
         }
@@ -432,6 +433,21 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         (Performance.StatusMessageRevision >= FansThermal.StatusMessageRevision
             ? Performance.HasStatusMessage
             : FansThermal.HasStatusMessage);
+
+    /// <summary>
+    /// As every new command does. The panel has no room for an older message beside a test that runs. What
+    /// a command that is not over yet has to say stays: it is no older message.
+    /// </summary>
+    private void TakeOlderMessagesAway()
+    {
+        foreach (PageViewModel page in new PageViewModel[] { Performance, FansThermal })
+        {
+            if (page.HasStatusMessage && !page.IsCommandRunning)
+            {
+                page.ClearStatus(keepsOrder: true);
+            }
+        }
+    }
 
     public void Start() => Connection.Start();
 

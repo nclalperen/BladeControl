@@ -594,7 +594,8 @@ run is known after the first press; from then on it is grey until the app closes
 stands how the last test ended.
 
 While a test runs, a strip in the panel of both windows says how much time is left, how strong the load is,
-and what holds it back, with Stop test beside it. The strip never scrolls away, and nothing locks Stop test. Afterwards it
+and what holds it back, with Stop test beside it. Start test takes an older message out of the panel, as any
+new command does. The strip never scrolls away, and nothing locks Stop test. Afterwards it
 says how the test ended: for eight seconds if the time was over or someone stopped it, otherwise until the next command.
 In an emergency or a fault only the place on the sheet says it.
 

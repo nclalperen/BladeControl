@@ -196,6 +196,26 @@ internal sealed partial record Scenario
             AlsoScaled = true
         },
 
+        // Fixed was refused, chosen again with two speeds, and then a test was started. It took the message
+        // away.
+        new("stress-after-refused-fixed", fake => SetPerformance(fake, "Custom"), null, ["Fans", "Stress"])
+        {
+            Stress = Told,
+            Panel = (fake, panel) =>
+            {
+                RefuseFixed(fake, panel);
+                panel.SelectFixedCommand.Execute(null);
+                panel.LinkFans = false;
+                panel.Fan1Target = 2000;
+                panel.Fan2Target = 4200;
+                HoldBack(fake, panel);
+            },
+            HasMessage = false,
+            Applies = "Apply Fixed",
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+
         // The longest line at the top and the red sentence. It is the one state in which the middle of the
         // panel gives way.
         new(
