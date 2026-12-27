@@ -89,7 +89,7 @@ internal sealed class StressCommand(
         long? orderedAt = null;
         long beatAt = clock.GetTimestamp();
         bool isStopped = false;
-        bool saysRestart = request.IncludesGpu;
+        bool saysRestart = request.Load != StressLoadKind.Cpu;
         int lines = 0;
         int? lastStrength = null;
         while (!run.Result.IsCompleted)
