@@ -13,8 +13,8 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   a file of its own, with what came before and after it. The switch is **Write a record to disk** in
   Settings, under RECORD. In a release it is off until you tick it, in a test build it is on. The record
   is in `C:\ProgramData\BladeControl` and never takes more than 50 MB. Every user of the PC can read it.
-  It holds neither the real fan speed nor which programs were running. An uninstall leaves it, and
-  deleting it needs administrator rights.
+  It holds the real fan speed for as long as the service asks the laptop for it, but not which programs
+  were running. An uninstall leaves it, and deleting it needs administrator rights.
   **Save the record**, below the switch, puts the last trouble and the last ten minutes into one file in
   `%LocalAppData%\BladeControl\records`, where the newest five stay. Read a file before you share it.
   [The record](docs/runtime-core-v1.md#the-record) has the details.

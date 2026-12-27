@@ -147,8 +147,13 @@ started, and the time zone. A start of the service with the record on also names
 the record shows when the laptop was in use. While neither Dynamic nor Fixed is on and the app is closed,
 there is hardly more than that.
 
-**Not written:** the real speed of the fans, which the service reads only to show it, and which programs
-were running.
+The real speed of the fans is written whenever the service asks the laptop for it. While Dynamic or Fixed
+is on, that is one fan about every two seconds, if there is time for it. While neither is on, it is both
+fans when the app looks. After slow or failed answers the service pauses these questions. Once fan control
+is locked it asks no more, so the record shows the speed up to the lock and not after it.
+
+**Not written:** which programs were running. The other commands of the app's regular looks have no lines
+of their own, only what each look found.
 The service leaves out the names of the computer and of the asking program, folder paths, the numbers by
 which one device can be told from another, and any text that a program sent. It cannot recognise every
 name inside an error message, so read a file before you share it. The record reads nothing from the

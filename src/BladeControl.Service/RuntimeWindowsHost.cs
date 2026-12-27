@@ -94,6 +94,7 @@ public static class RuntimeWindowsHost
         if (record is not null)
         {
             runtime.EventPublished += record.Take;
+            runtime.FanSpeedExchangeCompleted += record.TakeFanSpeed;
         }
 
         try
@@ -154,6 +155,13 @@ public static class RuntimeWindowsHost
             }
             finally
             {
+                // Not before: the end of Fixed or Dynamic has to be in the record.
+                if (record is not null)
+                {
+                    runtime.EventPublished -= record.Take;
+                    runtime.FanSpeedExchangeCompleted -= record.TakeFanSpeed;
+                }
+
                 // Last, because Windows may take its time: the laptop already has its fans.
                 callbacks?.Dispose();
             }

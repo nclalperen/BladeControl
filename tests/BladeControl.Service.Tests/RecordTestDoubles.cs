@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using BladeControl.Razer;
 using BladeControl.Razer.Protocol;
+using BladeControl.Razer.Tests;
 using BladeControl.Runtime;
 using BladeControl.Runtime.Tests;
 using BladeControl.Telemetry;
@@ -299,6 +300,10 @@ internal sealed class RecordRig : IAsyncDisposable
 {
     private long _number;
 
+    /// <param name="laptop">
+    /// A simulated laptop behind the real client. Without it <see cref="Hardware"/> stands for both,
+    /// and its exchanges hold no bytes.
+    /// </param>
     internal RecordRig(
         bool withRecord = true,
         bool wanted = true,
@@ -307,7 +312,8 @@ internal sealed class RecordRig : IAsyncDisposable
         ILogger? logger = null,
         Action<bool>? store = null,
         IEmergencyLock? emergencyLock = null,
-        TimeSpan clockChange = default)
+        TimeSpan clockChange = default,
+        StatefulPerformanceTransport? laptop = null)
     {
         Clock.ClockChange = clockChange;
         Time = new MadeUpTime(Clock);
@@ -316,7 +322,12 @@ internal sealed class RecordRig : IAsyncDisposable
         Runtime = new BladeRuntime(
             Telemetry,
             Telemetry,
-            Hardware,
+            laptop is null
+                ? Hardware
+                : new RazerRuntimeHardwareController(new RazerClient(
+                    laptop,
+                    new SequentialTransactionIdSource(),
+                    new RecordingFanObservationDelay())),
             new InProcessRuntimeOwnershipGate(),
             Clock,
             emergencyLock: emergencyLock);
@@ -343,6 +354,8 @@ internal sealed class RecordRig : IAsyncDisposable
         if (withRecord)
         {
             Runtime.EventPublished += Record.Take;
+            Runtime.FanSpeedExchangeCompleted += Record.TakeFanSpeed;
+            Runtime.FanSpeedExchangeCompleted += (_, _) => FanSpeedQuestions++;
         }
 
         Dispatcher = new RuntimeIpcDispatcher(Runtime, record: Record);
@@ -374,6 +387,9 @@ internal sealed class RecordRig : IAsyncDisposable
 
     /// <summary>Set when the host has the runtime, because it closes it itself.</summary>
     internal bool HostEndsTheRuntime { get; init; }
+
+    /// <summary>How many questions for the real fan speed the record was told of.</summary>
+    internal int FanSpeedQuestions { get; private set; }
 
     internal long NextNumber => ++_number;
 

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text;
+using BladeControl.Razer;
 using BladeControl.Runtime;
 using Microsoft.Extensions.Logging;
 using static System.FormattableString;
@@ -295,6 +296,18 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
                     ? 0
                     : PlacesForOrdersAndTrouble,
                 item.Timestamp);
+        }
+    }
+
+    /// <summary>
+    /// Takes one question for the real fan speed, which is no event of the runtime. It runs inside
+    /// the exchange, on the control thread too, so it promises the same as <see cref="Take"/>.
+    /// </summary>
+    internal void TakeFanSpeed(DateTimeOffset at, RazerExchangeTrace exchange)
+    {
+        if (_wanted)
+        {
+            Put(new FanSpeedQuestion(at, exchange), PlacesForOrdersAndTrouble, at);
         }
     }
 
@@ -605,6 +618,10 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         {
             case RuntimeEvent happened:
                 Write(happened);
+                break;
+            case FanSpeedQuestion question:
+                // Only a line. It says nothing about trouble or the state.
+                Add(question.At, "razer", RecordText.Describe(question.Exchange));
                 break;
             case Order order:
                 Write(order);
@@ -1398,6 +1415,8 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     }
 
     // --- What goes through the queue, besides the runtime's events -------------------------------
+
+    private sealed record FanSpeedQuestion(DateTimeOffset At, RazerExchangeTrace Exchange);
 
     private sealed record Order(DateTimeOffset At, RuntimeIpcOperation Operation, string? Text);
 

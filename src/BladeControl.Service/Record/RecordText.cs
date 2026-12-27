@@ -251,7 +251,7 @@ internal class RecordText
 
     // --- Commands to the laptop ----------------------------------------------------------------
 
-    private static string Describe(RazerExchangeTrace exchange)
+    internal static string Describe(RazerExchangeTrace exchange)
     {
         ReadOnlySpan<byte> sent = Arguments(exchange.RequestReport.Span);
         ReadOnlySpan<byte> got = Arguments(exchange.ResponseReport.Span);
@@ -278,6 +278,12 @@ internal class RecordText
                 // Its bytes are no values for what was asked here.
                 got = [];
             }
+            else if (AskedAbout(exchange.CommandId) is { } what &&
+                sent.Length > 1 && got.Length > 1 && got[1] != sent[1])
+            {
+                answer = $"answer for another {what}, {answer}";
+                got = [];
+            }
         }
 
         return Invariant($"{exchange.CombinedCommand:X4} {Words(exchange.CommandId, sent, got)}") +
@@ -298,6 +304,15 @@ internal class RecordText
     private static string Hex(ReadOnlySpan<byte> bytes) => bytes.IsEmpty
         ? "nothing"
         : BitConverter.ToString(bytes.ToArray()).Replace('-', ' ');
+
+    /// <summary>What the second byte of a question names, or null when it is no question.</summary>
+    private static string? AskedAbout(byte command) => command switch
+    {
+        0x81 or 0x88 => "fan",
+        0x82 => "zone",
+        0x87 => "chip",
+        _ => null
+    };
 
     private static string Words(byte command, ReadOnlySpan<byte> sent, ReadOnlySpan<byte> got)
     {

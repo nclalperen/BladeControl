@@ -452,7 +452,8 @@ public sealed class BladeRuntime : IAsyncDisposable
 
     /// <summary>
     /// True while a regular look of the app or the reading of the real fan speed asks the laptop.
-    /// Their exchanges are not logged.
+    /// Their exchanges are not logged. Those for the real speed go to
+    /// <see cref="FanSpeedExchangeCompleted"/> instead.
     /// Only written under <c>_operationGate</c>, which every later exchange needs as well.
     /// </summary>
     private bool _lookInProgress;
@@ -513,6 +514,16 @@ public sealed class BladeRuntime : IAsyncDisposable
     }
 
     public event Action<RuntimeEvent>? EventPublished;
+
+    /// <summary>
+    /// One question for the real fan speed, whatever came back, and when. It is no event: it has no
+    /// number and is not in the event list, where these questions would push out other lines.
+    /// </summary>
+    /// <remarks>
+    /// Raised inside the exchange, on the control thread while Dynamic or Fixed is on. What a
+    /// listener does counts into the time that <see cref="FanSpeedReader"/> allows for it.
+    /// </remarks>
+    public event Action<DateTimeOffset, RazerExchangeTrace>? FanSpeedExchangeCompleted;
 
     public bool InitializeHost()
     {
@@ -3943,6 +3954,12 @@ public sealed class BladeRuntime : IAsyncDisposable
     {
         if (_lookInProgress)
         {
+            const ushort askMeasuredFanSpeed = 0x0D88;
+            if (exchange.CombinedCommand == askMeasuredFanSpeed)
+            {
+                HandOnFanSpeedExchange(exchange);
+            }
+
             return;
         }
 
@@ -3954,6 +3971,28 @@ public sealed class BladeRuntime : IAsyncDisposable
                     ? $" The answer belongs to another request, Tx 0x{exchange.ResponsePacket.Span[1]:X2}."
                     : string.Empty),
             exchange));
+    }
+
+    private void HandOnFanSpeedExchange(RazerExchangeTrace exchange)
+    {
+        Action<DateTimeOffset, RazerExchangeTrace>? handlers = FanSpeedExchangeCompleted;
+        if (handlers is null)
+        {
+            return;
+        }
+
+        foreach (Action<DateTimeOffset, RazerExchangeTrace> handler in handlers.GetInvocationList()
+                     .Cast<Action<DateTimeOffset, RazerExchangeTrace>>())
+        {
+            try
+            {
+                handler(_clock.UtcNow, exchange);
+            }
+            catch
+            {
+                // It would count as a failed reading, and three of those pause the reader.
+            }
+        }
     }
 
     private void OnSchedulerOverrun(SchedulerCycle cycle, TimeSpan overrun) =>

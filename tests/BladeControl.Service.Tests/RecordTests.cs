@@ -4,8 +4,11 @@ using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 using BladeControl.Razer;
+using BladeControl.Razer.Protocol;
+using BladeControl.Razer.Tests;
 using BladeControl.Runtime;
 using BladeControl.Runtime.Tests;
+using BladeControl.Telemetry;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
@@ -77,6 +80,12 @@ public sealed class RecordTests
 
         Assert.AreEqual(10_000, rig.Record.Taken + rig.Record.Lost);
         Assert.IsTrue(rig.Record.Lost > 5_000, "The queue must have been full.");
+
+        RazerExchangeTrace speed = RecordRig.Trace(0x88, [0, 1, 0], [0, 1, 38]);
+        Assert.AreEqual(
+            "nothing",
+            WhatIsWrongWith(item => rig.Record.TakeFanSpeed(item.Timestamp, speed), rig));
+        Assert.AreEqual(20_000, rig.Record.Taken + rig.Record.Lost);
     }
 
     /// <summary>The check above is worth something only if it can fail.</summary>
@@ -219,6 +228,27 @@ public sealed class RecordTests
             rig.Disk.All(),
             "2026-08-17 03:00:04.000  lost    lost 272 things between 03:00:00 and 03:00:04");
         Assert.AreEqual(1, rig.Disk.Names("event").Length);
+    }
+
+    [TestMethod]
+    public async Task TheRealSpeedLeavesThePlacesForOrdersAndTroubleFree()
+    {
+        await using var rig = new RecordRig(places: 192);
+        rig.Record.Round();
+        for (int count = 0; count < 300; count++)
+        {
+            rig.Record.TakeFanSpeed(
+                rig.Clock.UtcNow,
+                RecordRig.Trace(0x88, [0, 1, 0], [0, 1, 38]));
+        }
+
+        Assert.AreEqual(64, rig.Record.Taken);
+        ((IPipeListener)rig.Record).Asked(
+            RecordRig.Request(RuntimeIpcOperation.StopThermalControl, null));
+        rig.Record.Take(rig.Emergency());
+
+        Assert.AreEqual(66, rig.Record.Taken);
+        Assert.AreEqual(236, rig.Record.Lost);
     }
 
     [TestMethod]
@@ -1063,6 +1093,7 @@ public sealed class RecordTests
             stop.Token,
             pipeName: endpoint,
             record: rig.Record);
+        _ = rig.Runtime.LookAtPerformanceState();
         Begin(rig, Fixed);
         StringAssert.Contains(
             await AskThePipeAsync(endpoint, "\"SetRecord\",\"Payload\":{\"On\":true}"),
@@ -1078,7 +1109,8 @@ public sealed class RecordTests
         StringAssert.EndsWith(text, "  host    service ended\r\n");
 
         // The host itself has connected the record with the runtime and with the pipe.
-        StringAssert.Contains(text, "  razer   ");
+        StringAssert.Contains(text, "  razer   0D82 ");
+        StringAssert.Contains(text, "  razer   0D88 ");
         StringAssert.Contains(text, "  order   record on\r\n");
         StringAssert.Contains(text, "  answer  taken, after ");
         Assert.IsNotNull(end);
@@ -1571,30 +1603,223 @@ public sealed class RecordTests
             $"razer   {words} | sent 00 01 00 | answer to another command ({answered}), got 00 01 03 | #1");
     }
 
-    /// <summary>
-    /// The runtime raises no event for these questions, as for the regular look, so the record has
-    /// no line for them. docs/runtime-core-v1.md says so.
-    /// </summary>
-    [TestMethod]
-    public async Task TheServicesOwnReadingOfTheRealSpeedHasNoLine()
+    /// <summary>A speed of fan 2 would read as the one of fan 1, or the GPU's level as the CPU's.</summary>
+    [DataTestMethod]
+    [DataRow((byte)0x88, "0D88 ask measured speed of fan 1", "fan")]
+    [DataRow((byte)0x81, "0D81 ask fan 1", "fan")]
+    [DataRow((byte)0x82, "0D82 ask zone 1", "zone")]
+    [DataRow((byte)0x87, "0D87 ask CPU level", "chip")]
+    public async Task AnAnswerForAnotherFanZoneOrChipGivesNoValues(
+        byte command,
+        string words,
+        string what)
     {
         await using var rig = new RecordRig();
-        int asked = 0;
-        rig.Hardware.AnswerMeasuredFanSpeed = _ =>
-        {
-            asked++;
-            return 3800;
-        };
+        rig.Record.Take(new ProtocolExchangeEvent(
+            rig.NextNumber,
+            rig.Clock.UtcNow,
+            "exchange",
+            RecordRig.Trace(command, [0, 1, 0, 0], [0, 2, 3, 1])));
+        rig.Record.Round();
+
+        StringAssert.EndsWith(
+            rig.Disk.All().Split("\r\n")[^2],
+            $"razer   {words} | sent 00 01 00 00 | answer for another {what}, got 00 02 03 01 | #1");
+    }
+
+    // --- The real speed of the fans --------------------------------------------------------------
+
+    [DataTestMethod]
+    [DataRow(Dynamic)]
+    [DataRow(Fixed)]
+    public async Task DuringControlEachReadingOfTheRealSpeedIsOneLineAndNoEvent(string kind)
+    {
+        StatefulPerformanceTransport laptop = Laptop();
+        await using RecordRig rig = WithLaptop(laptop);
+        Begin(rig, kind);
+        long total = rig.Runtime.GetStatus().TotalEventCount;
+        var published = new List<RuntimeEvent>();
+        rig.Runtime.EventPublished += published.Add;
+
+        // The first cycle asks fan 1, and the fifth one, two seconds later, fan 2.
+        await rig.Runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
+        rig.Record.Round();
+
+        string[] lines = SpeedLines(rig);
+        Assert.AreEqual(2, lines.Length, rig.Disk.All());
+        AssertIsASpeed(lines[0], fan: 1, "3800 rpm", "26");
+        AssertIsASpeed(lines[1], fan: 2, "3700 rpm", "25");
+        Assert.AreEqual(new FanSpeed(3800, 3700, 2), rig.Runtime.GetStatus().FanSpeed);
+
+        Assert.AreEqual(total + published.Count, rig.Runtime.GetStatus().TotalEventCount);
+        Assert.IsFalse(published.OfType<ProtocolExchangeEvent>().Any(IsForTheRealSpeed));
+        Assert.IsFalse(rig.Runtime.GetStatus().RecentEvents
+            .OfType<ProtocolExchangeEvent>().Any(IsForTheRealSpeed));
+        RuntimeIpcResponse answer = await rig.Dispatcher.DispatchAsync(RecordRig.Request(
+            RuntimeIpcOperation.GetRuntimeEvents,
+            new GetRuntimeEventsRequest(total)));
+        var batch = (RuntimeEventBatchDto)answer.Data!;
+        Assert.IsTrue(batch.Events.Count > 0);
+        Assert.IsFalse(JsonSerializer.Serialize(batch.Events).Contains("0D88"));
+        AssertNothingWasMissed(rig);
+    }
+
+    [TestMethod]
+    public async Task ALookOfTheAppGivesOneLineForEachFanAndNoneForItsOtherCommands()
+    {
+        StatefulPerformanceTransport laptop = Laptop();
+        await using RecordRig rig = WithLaptop(laptop);
         Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.Record.Round();
+        int razer = Count(rig.Disk.All(), "  razer   ");
+        long total = rig.Runtime.GetStatus().TotalEventCount;
+        int asked = laptop.Requests.Count;
 
         _ = await rig.AskAsync(RuntimeIpcOperation.LookAtPerformanceState);
         rig.Record.Round();
 
-        Assert.AreEqual(2, asked, "Both fans were asked.");
-        Assert.AreEqual(3800, (await rig.StatusAsync()).FanSpeed?.Fan1Rpm);
+        Assert.AreEqual(asked + 6, laptop.Requests.Count);
         string written = rig.Disk.All();
-        StringAssert.Contains(written, "  look  ");
-        Assert.IsFalse(written.Contains("0D88"), written);
+        Assert.AreEqual(razer + 2, Count(written, "  razer   "), written);
+        Assert.AreEqual(1, Count(written, "  look    "), written);
+        string[] lines = SpeedLines(rig);
+        Assert.AreEqual(2, lines.Length, written);
+        AssertIsASpeed(lines[0], fan: 1, "3800 rpm", "26");
+        AssertIsASpeed(lines[1], fan: 2, "3700 rpm", "25");
+        Assert.AreEqual(total, rig.Runtime.GetStatus().TotalEventCount);
+    }
+
+    /// <summary>
+    /// An error that got back into the reading would count as a failed one, and three of them pause
+    /// the reader for 30 seconds.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(Dynamic)]
+    [DataRow(Fixed)]
+    public async Task AListenerThatThrowsDisturbsNeitherTheReadingNorTheRecord(string kind)
+    {
+        StatefulPerformanceTransport laptop = Laptop();
+        await using RecordRig rig = WithLaptop(laptop, withRecord: false);
+        int thrown = 0;
+        rig.Runtime.FanSpeedExchangeCompleted += (_, _) =>
+        {
+            thrown++;
+            throw new InvalidOperationException("injected");
+        };
+        rig.Runtime.FanSpeedExchangeCompleted += rig.Record.TakeFanSpeed;
+        Begin(rig, kind);
+
+        // Fifteen seconds. A pause would leave three questions.
+        await rig.Runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 30);
+        rig.Record.Round();
+
+        Assert.AreEqual(8, laptop.FanSpeedRequests.Count);
+        Assert.AreEqual(8, thrown);
+        Assert.AreEqual(8, SpeedLines(rig).Length, "The next listener has its turn.");
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual(3800, status.FanSpeed?.Fan1Rpm);
+        Assert.AreEqual(3700, status.FanSpeed?.Fan2Rpm);
+        Assert.IsNull(status.FanSpeed?.WhyNot);
+        AssertIsOn(rig, kind);
+    }
+
+    /// <summary>How often the service asks again is not said here.</summary>
+    [DataTestMethod]
+    [DataRow("an error", " | no answer")]
+    [DataRow("another request", " | answer to another request (0D88), got 00 01 26")]
+    [DataRow("another command", " | answer to another command (0D81), got 00 01 26")]
+    [DataRow("another fan", " | answer for another fan, got 00 02 26")]
+    [DataRow("no success", " | got 00 01 26, status 03")]
+    public async Task AFailedOrForeignAnswerReadsAsSuchAndNeverAsASpeed(string fault, string words)
+    {
+        StatefulPerformanceTransport laptop = Laptop();
+        laptop.AnswerFanSpeed = request => fault == "an error"
+            ? throw new IOException("injected")
+            : RazerPacketCodec.EncodeHidFeatureReport(ScriptedRazerTransport.CreateResponse(
+                request,
+                status: (byte)(fault == "no success"
+                    ? RazerResponseStatus.Failure
+                    : RazerResponseStatus.Success),
+                transactionId: fault == "another request"
+                    ? (byte)(request.TransactionId ^ 0x40)
+                    : null,
+                commandId: fault == "another command" ? RazerCommands.GetFanRpmCommandId : null,
+                arguments: [0, (byte)(fault == "another fan" ? 2 : 1), 38]));
+        await using RecordRig rig = WithLaptop(laptop);
+        Begin(rig, Dynamic);
+
+        await rig.Runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 1);
+        rig.Record.Round();
+
+        string[] lines = SpeedLines(rig);
+        Assert.IsTrue(lines.Length > 0);
+        Assert.AreEqual(laptop.FanSpeedRequests.Count, lines.Length);
+        foreach (string line in lines)
+        {
+            StringAssert.EndsWith(
+                line,
+                "  razer   0D88 ask measured speed of fan 1 | sent 00 01 00" + words);
+        }
+
+        Assert.IsNull(rig.Runtime.GetStatus().FanSpeed?.Fan1Rpm);
+        Assert.AreEqual(0, rig.Disk.Names("event").Length, "It is no trouble.");
+        AssertIsOn(rig, Dynamic);
+    }
+
+    [TestMethod]
+    public async Task WithTheRecordOffTheRealSpeedIsNotPutIntoTheQueue()
+    {
+        await using RecordRig rig = WithLaptop(Laptop(), wanted: false);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+
+        _ = await rig.AskAsync(RuntimeIpcOperation.LookAtPerformanceState);
+
+        Assert.AreEqual(3800, rig.Runtime.GetStatus().FanSpeed?.Fan1Rpm);
+        Assert.AreEqual(2, rig.FanSpeedQuestions, "The record was told.");
+        Assert.AreEqual(0, rig.Record.InTheQueue.Count());
+        Assert.AreEqual(0, rig.Record.Taken + rig.Record.Lost);
+    }
+
+    /// <summary>Its fans turn at 3800 and 3700 RPM, whatever they are told.</summary>
+    private static StatefulPerformanceTransport Laptop() => new(
+        RazerPerformanceMode.Balanced,
+        RazerCpuPerformanceLevel.Low,
+        RazerGpuPerformanceLevel.Low);
+
+    private static RecordRig WithLaptop(
+        StatefulPerformanceTransport laptop,
+        bool withRecord = true,
+        bool wanted = true)
+    {
+        var rig = new RecordRig(withRecord, wanted, laptop: laptop);
+        rig.Telemetry.GpuName = ValidatedGpuThermalSignatures.Rtx4090Laptop.DeviceName;
+        rig.Telemetry.GpuThermalLimits = FakeRuntimeTelemetry.BalancedGpuLimits;
+        rig.Telemetry.FixedCpuTemperature = 50;
+        rig.Telemetry.FixedGpuTemperature = 45;
+        return rig;
+    }
+
+    private static bool IsForTheRealSpeed(ProtocolExchangeEvent item) =>
+        item.Exchange.CombinedCommand == 0x0D88;
+
+    private static string[] SpeedLines(RecordRig rig) =>
+        [.. rig.Disk.All().Split("\r\n").Where(line => line.Contains("  razer   0D88 "))];
+
+    /// <summary>The whole line after its time, so it has no number of an event.</summary>
+    private static void AssertIsASpeed(string line, int fan, string speed, string hex) =>
+        StringAssert.EndsWith(
+            line,
+            $"  razer   0D88 ask measured speed of fan {fan}: {speed} | " +
+            $"sent 00 0{fan} 00 | got 00 0{fan} {hex}");
+
+    private static void AssertIsOn(RecordRig rig, string kind)
+    {
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.IsNull(status.LastFailureReason);
+        Assert.IsNull(status.EmergencyStatus);
+        Assert.IsTrue(kind == Fixed
+            ? status.FixedProtection.IsWatching
+            : status.State == RuntimeState.Running);
     }
 
     [TestMethod]
@@ -1896,9 +2121,9 @@ public sealed class RecordTests
         return rig.Text.WasMadeOn(Environment.CurrentManagedThreadId) ? "it made text" : "nothing";
     }
 
-    /// <summary>Every event was taken or counted as lost. Otherwise a test could pass without one.</summary>
+    /// <summary>Every event and every question for the speed was taken or counted as lost. Otherwise a test could pass without one.</summary>
     private static void AssertNothingWasMissed(RecordRig rig, int besides = 0) => Assert.AreEqual(
-        rig.Runtime.GetStatus().TotalEventCount + besides,
+        rig.Runtime.GetStatus().TotalEventCount + rig.FanSpeedQuestions + besides,
         rig.Record.Taken + rig.Record.Lost);
 
     private static void AssertEveryFileBeginsWithTheHeader(RecordRig rig, string begin)
