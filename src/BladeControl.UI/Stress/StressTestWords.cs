@@ -267,12 +267,17 @@ public static class StressTestWords
         };
     }
 
-    /// <summary>The same for the place on the sheet, where the choices are that can be grey.</summary>
+    /// <summary>
+    /// The same for the place on the sheet, where the choices are that can be grey. Beside a load nothing
+    /// there asks for a restart of Windows; a refused test has none.
+    /// </summary>
     public static string WhyNotInPlace(StressTest test, StressRefused refused, RuntimeConnection connection)
     {
         ArgumentNullException.ThrowIfNull(test);
         string sentence = WhyNot(refused, connection);
+        bool mayHaveLoad = test.CannotConfirm || (test.IsRunning && test.Refusal is null);
         return refused.Reason == StressRefusal.GraphicsRescueOff &&
+            !mayHaveLoad &&
             test.NeverHere.Any(never => never.Reason == StressRefusal.GraphicsRescueOff)
             ? $"{sentence} {AfterAChangeOfTheRescue}"
             : sentence;

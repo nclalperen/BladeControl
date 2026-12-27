@@ -336,6 +336,17 @@ public sealed class StressTestPageTests
         AssertOpen(page);
         Assert.AreEqual(Rescue, page.NeverHereNote);
         Assert.AreEqual(1, bench.Script.ChildrenMade);
+
+        // Nothing asks for a restart of Windows beside a load.
+        child = bench.Script.Run();
+        string why = Rescue[..Rescue.IndexOf(" After a change", StringComparison.Ordinal)];
+        Assert.AreEqual(why, page.NeverHereNote);
+        Assert.AreEqual(why, page.GpuHelp);
+        Assert.AreEqual(why, page.BothHelp);
+        child.Say(ScriptedStressChild.Ended(StressEndReason.TimeOver));
+        child.Vanish();
+        Assert.AreEqual(Rescue, page.NeverHereNote);
+        Assert.AreEqual(Rescue, page.GpuHelp);
     }
 
     /// <summary>The card can only have been slow, or have given an error once.</summary>
