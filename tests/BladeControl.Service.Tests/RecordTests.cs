@@ -1110,6 +1110,7 @@ public sealed class RecordTests
     public async Task OffAndItsSenderAreTheLastLineAlsoAfterTooManyOrders()
     {
         await using var rig = new RecordRig();
+        rig.Record.Round();
         for (int count = 0; count < 10; count++)
         {
             _ = await rig.AskAsync(RuntimeIpcOperation.SetRecord, new SetRecordRequest(null));
