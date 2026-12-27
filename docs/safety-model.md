@@ -387,17 +387,20 @@ From the moment a call hangs until the fans are back, on the pretend clock:
 | The CPU reading | 3 seconds |
 | The GPU reading | 2 seconds, because the CPU reading before it is too old by then |
 | The question for the GPU limits, right after a start or a change of the mode | 3 seconds, because both readings before it are too old by then |
-| The same question in a regular check in Custom | 6 seconds: the question itself ends nothing, but two readings of the GPU then fail |
+| The same question in a regular check in Custom | 6 to 7 seconds: the question itself ends nothing, but two readings of the GPU then fail, and on a real laptop the CPU reading takes about 0.4 seconds in each of these two cycles |
 
 - While a call is still out, nothing more is asked of that sensor. A new reading or question waits up to
   1 second for the old call, out of its own limit, and then fails
   (`WhileACallIsOutANewOneIsRefusedAfterASecondAndNotStarted`). If the old call comes back in that time,
   the new one starts with what is left (`ANewCallWaitsForAnOlderOneAndStartsWithWhatIsLeft`). A late
   answer is thrown away.
-- Slow is not stuck. One answer after 2.3 seconds ends nothing (`OneSlowAnswerDoesNotLock`), with one
-  exception that is older than this limit: a GPU reading in an ordinary cycle, because the CPU reading
-  before it is too old by then (`OneSlowGpuReadingInAnOrdinaryCycleStillLocks`). A single CPU reading
-  that takes a little over 2 seconds ended the session before; now it is one failed reading.
+- Slow is not stuck. One answer after 2.3 seconds ends nothing (`OneSlowAnswerDoesNotLock`), with two
+  exceptions that are older than this limit. One is a GPU reading in an ordinary cycle, because the CPU
+  reading before it is too old by then (`OneSlowGpuReadingInAnOrdinaryCycleStillLocks`). The other is
+  the look after a change of the mode that was made outside BladeControl: the new state has to qualify
+  fully there, so such an answer ends the session, normally without a lock. A single CPU reading in an
+  ordinary cycle that takes a little over 2 seconds ended the session before; now it is one failed
+  reading.
 - A question for the limits that takes longer than 3 seconds counts as one without an answer. Right after
   a start or a change of the mode that ends the session and normally locks.
 - An answer after 1.9 seconds counts (`AReadingThatComesBackInTimeCounts`). Only time in which

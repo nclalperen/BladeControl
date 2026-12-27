@@ -363,6 +363,20 @@ public sealed class StuckSensorTests
             log.Lines.Single());
     }
 
+    /// <summary>
+    /// Fans that a crash left in Manual are given back only after the warning, so it must not keep
+    /// the service from starting.
+    /// </summary>
+    [TestMethod]
+    public void AnEventLogThatIsFullDoesNotKeepTheServiceFromStarting()
+    {
+        var log = new LineLogger { IsFull = true };
+
+        RuntimeWindowsHost.WarnOfSensorsNotOpened(["No CPU."], log);
+
+        Assert.AreEqual(1, log.Tries);
+    }
+
     [DataTestMethod]
     [Timeout(LongestTest)]
     [DataRow(Cpu)]
@@ -625,6 +639,10 @@ public sealed class StuckSensorTests
     {
         internal List<string> Lines { get; } = [];
 
+        internal bool IsFull { get; init; }
+
+        internal int Tries { get; private set; }
+
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull => null;
 
@@ -635,8 +653,16 @@ public sealed class StuckSensorTests
             EventId eventId,
             TState state,
             Exception? exception,
-            Func<TState, Exception?, string> formatter) =>
+            Func<TState, Exception?, string> formatter)
+        {
+            Tries++;
+            if (IsFull)
+            {
+                throw new InvalidOperationException("The event log is full.");
+            }
+
             Lines.Add($"{logLevel}: {formatter(state, exception)}");
+        }
     }
 
     /// <summary>

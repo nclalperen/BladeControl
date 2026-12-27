@@ -21,9 +21,10 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
     internal static readonly TimeSpan LimitsQuestionLimit = TimeSpan.FromSeconds(3);
 
     /// <summary>
-    /// How long the CPU sensor may take to open, with the check of the PawnIO driver before it. Long, because one that is given up is missing
-    /// until the service starts anew. While this waits, fans that a crash left in Manual stay
-    /// there, and an end of the service has to wait as well.
+    /// How long the CPU sensor may take to open, with the check of the PawnIO driver before it.
+    /// Long, because one that is given up is missing until the service starts anew. While this
+    /// waits, fans that a crash left in Manual stay there, and an end of the service has to wait as
+    /// well.
     /// </summary>
     internal static readonly TimeSpan OpeningLimit = TimeSpan.FromSeconds(15);
 

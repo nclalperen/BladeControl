@@ -148,13 +148,26 @@ public static class RuntimeWindowsHost
     }
 
     /// <summary>One line for the event log, also when both are missing.</summary>
+    /// <remarks>
+    /// Never throws. The log can be full or stopped, and fans that a crash left in Manual are given
+    /// back only after this. The refusal says the same anyway.
+    /// </remarks>
     internal static void WarnOfSensorsNotOpened(IReadOnlyList<string> sensors, ILogger? logger)
     {
-        if (sensors.Count > 0)
+        if (sensors.Count == 0)
+        {
+            return;
+        }
+
+        try
         {
             logger?.LogWarning(
                 "Dynamic and Fixed will be refused: {Reasons}",
                 string.Join(" ", sensors));
+        }
+        catch (Exception)
+        {
+            // The start of the service matters more than this line.
         }
     }
 
