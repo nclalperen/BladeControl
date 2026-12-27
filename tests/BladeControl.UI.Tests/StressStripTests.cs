@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Windows.Input;
 using BladeControl.UI.Stress;
 using BladeControl.UI.ViewModels;
 
@@ -222,7 +223,8 @@ public sealed partial class StressStripTests
             AsyncRelayCommand command = isOfTheFans
                 ? bench.Shell.FansThermal.ApplyFirmwareAutoCommand
                 : bench.Panel.ApplyCustomCommand;
-            (isOfTheFans ? command : bench.Panel.SelectSilentCommand).Execute(null);
+            ICommand press = isOfTheFans ? command : bench.Panel.SelectSilentCommand;
+            press.Execute(null);
             return StressBench.DoneAsync(command);
         }
     }
