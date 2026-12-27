@@ -371,8 +371,14 @@ public abstract class MeasuredFanSpeedDuringControlCases
         await using Rig rig = new(Kind);
         WaitingStatus question = new(rig) { InEveryCycle = true };
 
-        await rig.RunCycles(80);
+        // By then there has to be a number. Without one, the other cycles say nothing more.
+        await rig.RunCycles(8).WaitAsync(Limit);
+        question.Finish();
+        Assert.IsNotNull(
+            question.Answers[^1].FanSpeed?.AgeSeconds,
+            "No fan speed after 8 cycles: the status questions push the reading out.");
 
+        await rig.RunCycles(72).WaitAsync(Limit);
         question.Finish();
         Assert.AreEqual(80, question.Answers.Count);
 
@@ -399,6 +405,61 @@ public abstract class MeasuredFanSpeedDuringControlCases
 
         Assert.AreEqual(1, question.Answers.Count);
         Assert.AreEqual(BetweenTries, rig.AskedAt.Single() - start);
+    }
+
+    /// <summary>
+    /// A try does not wait, not even for a few milliseconds. Whoever waits like that can go before
+    /// those who stand in line.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true, DisplayName = "after a cycle")]
+    [DataRow(false, DisplayName = "after a look")]
+    public async Task ATryNeverWaitsForTheGate(bool afterCycle)
+    {
+        await using Rig rig = new(Kind);
+        TimeSpan? nextCycle = afterCycle ? rig.Clock.MonotonicNow + Period : null;
+
+        // Once before, so that the tries below find everything loaded.
+        Assert.IsTrue(rig.Runtime.TryReadFanSpeed(nextCycle));
+        int asked = rig.Transport.FanSpeedRequests.Count;
+        using var hasIt = new ManualResetEventSlim();
+        using var mayGo = new ManualResetEventSlim();
+        rig.Transport.AfterRequest = _ =>
+        {
+            hasIt.Set();
+            mayGo.Wait(Limit);
+        };
+        Task question = Task.Run(rig.Runtime.GetPerformanceState);
+        Assert.IsTrue(hasIt.Wait(Limit));
+
+        bool isTrying = false;
+        int refused = 0;
+        Thread tries = new(() =>
+        {
+            Volatile.Write(ref isTrying, true);
+            for (int count = 0; count < 10; count++)
+            {
+                refused += rig.Runtime.TryReadFanSpeed(nextCycle) ? 0 : 1;
+            }
+
+            Volatile.Write(ref isTrying, false);
+        })
+        {
+            IsBackground = true
+        };
+        tries.Start();
+        bool waited = false;
+        while (tries.IsAlive)
+        {
+            waited |= Volatile.Read(ref isTrying) &&
+                tries.ThreadState.HasFlag(ThreadState.WaitSleepJoin);
+        }
+
+        mayGo.Set();
+        await question.WaitAsync(Limit);
+        Assert.IsFalse(waited, "It waited for the gate.");
+        Assert.AreEqual(10, refused);
+        Assert.AreEqual(asked, rig.Transport.FanSpeedRequests.Count);
     }
 
     [TestMethod]
@@ -529,21 +590,30 @@ public abstract class MeasuredFanSpeedDuringControlCases
         rig.AssertRunsUndisturbed();
     }
 
+    /// <summary>
+    /// The end of the service has begun, but its stop still waits for its turn behind the question.
+    /// Then there is no further try and no further wait.
+    /// </summary>
     [TestMethod]
-    public async Task WhenTheServiceEndsDuringTheWaitNothingIsAsked()
+    public async Task OnceTheEndOfTheServiceHasBegunThereIsNoFurtherTry()
     {
         await using Rig rig = new(Kind);
         Task? end = null;
-        WaitingStatus question = new(rig)
+        int waits = 0;
+        WaitingStatus question = new(rig) { LetsGoAtWait = int.MaxValue };
+        question.DuringWait = _ =>
         {
-            DuringWait = _ => end = rig.Runtime.DisposeAsync().AsTask()
+            waits++;
+            end ??= rig.Runtime.DisposeAsync().AsTask();
         };
 
         await rig.RunCycles(1);
 
-        Assert.AreEqual(1, question.Answers.Count);
         Assert.IsNotNull(end);
+        Assert.IsFalse(end.IsCompleted, "The stop has not had its turn yet.");
+        question.Finish();
         await end.WaitAsync(Limit);
+        Assert.AreEqual(1, waits);
         Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
         Assert.AreEqual(0, rig.Lock.Saved.Count);
         Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone1FanMode);
@@ -638,8 +708,9 @@ public abstract class MeasuredFanSpeedDuringControlCases
         Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
     }
 
+    /// <summary>So it does not get as far as the fans.</summary>
     [TestMethod]
-    public async Task InAFaultAQuestionForThePerformanceStateAsksNoFan()
+    public async Task InAFaultTheQuestionForThePerformanceStateIsRefused()
     {
         await using Rig rig = new(Kind);
         rig.Transport.FailWriteNumbers.UnionWith(
@@ -766,6 +837,8 @@ public abstract class MeasuredFanSpeedDuringControlCases
             _ = rig.Runtime.GetStatus();
             rig.Telemetry.DuringRead = _ => Ask();
             rig.Clock.BeforeDelay = OnWait;
+
+            rig.LetGo = _mayGo.Set;
 
             // The status needs the time of day, and has the gate then.
             rig.Clock.BeforeTimeOfDay = () =>
@@ -906,6 +979,9 @@ public abstract class MeasuredFanSpeedDuringControlCases
 
         internal List<TimeSpan> AskedAt { get; } = [];
 
+        /// <summary>Has a question give the gate back, so that a failed test can end.</summary>
+        internal Action? LetGo { get; set; }
+
         internal static async Task<Rig> WithASpeed(SessionKind kind)
         {
             Rig rig = new(kind);
@@ -986,6 +1062,7 @@ public abstract class MeasuredFanSpeedDuringControlCases
 
         public async ValueTask DisposeAsync()
         {
+            LetGo?.Invoke();
             Transport.AfterRequest = null;
             Telemetry.DuringRead = null;
             await Runtime.DisposeAsync();

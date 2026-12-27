@@ -201,7 +201,10 @@ public sealed class BladeRuntime : IAsyncDisposable
     private readonly StandstillWatch _standstills = new();
     private readonly StandstillReport _standstillReport = new();
 
-    /// <summary>The real fan speed. Used only under <c>_operationGate</c>.</summary>
+    /// <summary>
+    /// The real fan speed. Used only under <c>_operationGate</c>, except for
+    /// <see cref="FanSpeedReader.IsDue"/>.
+    /// </summary>
     private readonly FanSpeedReader _fanSpeed = new();
     private readonly LockJudge _lockJudge;
 

@@ -9,7 +9,8 @@ namespace BladeControl.Runtime;
 /// <remarks>
 /// <para>One exchange asks one fan. Both in one control cycle would often take longer than the
 /// cycle has left, so the two halves of a reading come one after the other.</para>
-/// <para>Without locks of its own: it is used only while the operation gate is held.</para>
+/// <para>Without locks of its own: it is used only while the operation gate is held. The one
+/// exception is <see cref="IsDue"/>, which says why.</para>
 /// </remarks>
 internal sealed class FanSpeedReader
 {
