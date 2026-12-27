@@ -38,12 +38,16 @@ internal sealed record RecordFile(string Name, string Path, DateTime At, int Num
 }
 
 /// <summary>A line that begins with a time, and the lines without one that belong to it.</summary>
-internal sealed record RecordEntry(DateTime At, List<string> Lines);
+internal sealed record RecordEntry(DateTime At, List<string> Lines)
+{
+    /// <summary>What its first line says behind the time.</summary>
+    internal string What => Lines[0][RecordContent.TimeInLines.Length..].TrimStart();
+}
 
 /// <summary>What a file of the record holds, line by line and unchanged.</summary>
 internal sealed class RecordContent
 {
-    private const string TimeInLines = "yyyy-MM-dd HH:mm:ss.fff";
+    internal const string TimeInLines = "yyyy-MM-dd HH:mm:ss.fff";
 
     private RecordContent(IReadOnlyList<string> lines)
     {
@@ -98,8 +102,8 @@ internal sealed class RecordContent
 }
 
 /// <summary>
-/// The text of the file a person gives away: the last trouble, and the last ten minutes that were
-/// recorded. The service has cleaned every line, so none is changed here.
+/// The text of the file a person gives away: the last trouble, and the ten minutes up to the last line
+/// of the record. The service has cleaned every line, so none is changed here.
 /// </summary>
 internal static class RecordCopy
 {
@@ -108,15 +112,26 @@ internal static class RecordCopy
     /// the service's own affair.
     /// </summary>
     private const string Closing = "end of this file:";
+
+    // These lines are the service's words too. It writes the first one each time the record begins.
+    private const string Recording = "host    recording";
+    private const string ServiceEnded = "host    service ended";
+    private const string AnyOrder = "order   ";
+    private const string RecordOff = "order   record off";
     private const string LeftOut = "..... lines left out here .....";
     private const string TimeToTheSecond = "yyyy-MM-dd HH:mm:ss";
     private const int MostOfTheRecord = 2 * 1024 * 1024;
+    private const int MostGaps = 5;
 
     private static readonly TimeSpan AfterTrouble = TimeSpan.FromMinutes(5);
 
     /// <summary>The service writes the last line a moment after the five minutes.</summary>
     private static readonly TimeSpan ClosedAtTheLatest = AfterTrouble + TimeSpan.FromSeconds(30);
     private static readonly TimeSpan LastPart = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan ShortestGap = TimeSpan.FromSeconds(1);
+
+    /// <summary>By so much at most, the time of a line can be before that of the line above it.</summary>
+    private static readonly TimeSpan StepBack = TimeSpan.FromSeconds(5);
 
     /// <param name="now">The local time.</param>
     /// <param name="app">The version of this app.</param>
@@ -134,6 +149,9 @@ internal static class RecordCopy
     {
         RecordFile? last = trouble is null ? null : troubles[^1];
         var contents = new Dictionary<RecordFile, RecordContent?>();
+
+        // Read only to look for gaps. These do not come into the copy.
+        var lookedInto = new Dictionary<RecordFile, RecordContent?>();
 
         // From the end of what was recorded and not from now, so that the minutes before a crash or
         // before it was switched off are there too.
@@ -159,6 +177,7 @@ internal static class RecordCopy
             afterwards = reached < over ? (reached, over) : null;
         }
 
+        List<Block> partTwo = Blocks();
         var copy = new StringBuilder();
         Add("BladeControl saved record, format 1. Made by the app from the service's own files. " +
             "Read it before you share it.");
@@ -188,9 +207,22 @@ internal static class RecordCopy
 
         Add("2: " + (tenMinutes is { } part
             ? (afterwards is null ? string.Empty : "what the record files have after 1, and ") +
-                $"the last 10 minutes recorded, {Span(part)}" +
+                $"the 10 minutes up to the last line of the record, {Span(part)}" +
                 (trouble is null ? string.Empty : ", without the lines that stand in 1")
             : "no line with a time in the record files"));
+        DateTime[] times = [.. partTwo.SelectMany(block => block.Entries).Select(item => item.Entry.At)];
+        Add("lines under 2: " + (times.Length > 0 ? $"from {Span((times.Min(), times.Max()))}" : "none"));
+        List<(DateTime From, DateTime To, string Why)> gaps = Gaps();
+        if (gaps.Count > MostGaps)
+        {
+            Add($"{(gaps.Count - MostGaps).ToString(CultureInfo.InvariantCulture)} older gaps are not named");
+        }
+
+        foreach ((DateTime from, DateTime until, string why) in gaps.TakeLast(MostGaps))
+        {
+            Add($"nothing recorded from {Span((from, until))}: {why}");
+        }
+
         if (troubles.Count > 1)
         {
             Add("more trouble in the record: " +
@@ -205,7 +237,7 @@ internal static class RecordCopy
             Add(string.Empty);
         }
 
-        foreach (Block block in Blocks())
+        foreach (Block block in partTwo)
         {
             if (block.Content is not { } content)
             {
@@ -305,6 +337,133 @@ internal static class RecordCopy
             return blocks;
         }
 
+        // Every time in which the record was not on and that touches the time of 2, oldest first.
+        List<(DateTime From, DateTime To, string Why)> Gaps()
+        {
+            var found = new List<(DateTime From, DateTime To, string Why)>();
+            bool goesOn = false;
+            for (int file = 0; file < records.Count; file++)
+            {
+                if (!goesOn && !contents.ContainsKey(records[file]))
+                {
+                    continue;
+                }
+
+                RecordContent? content = LookInto(records[file]);
+                for (int index = 0; index < (content?.Entries.Count ?? 0); index++)
+                {
+                    RecordEntry entry = content!.Entries[index];
+                    if (entry.What == Recording &&
+                        (entry.At >= tenMinutes?.From || entry.At >= afterwards?.From) &&
+                        GapBefore(file, index) is { } gap &&
+                        (Meets(gap.From, gap.To, tenMinutes) || Meets(gap.From, gap.To, afterwards)))
+                    {
+                        found.Add(gap);
+                    }
+                }
+
+                // A gap that lasts longer than the five minutes ends in a file that has no line in 2.
+                goesOn = afterwards is { } time && content is not null && !(content.LastAt >= time.To);
+            }
+
+            return found;
+        }
+
+        // Null when there is none, or when the last line before it is not known.
+        (DateTime From, DateTime To, string Why)? GapBefore(int file, int index)
+        {
+            IReadOnlyList<RecordEntry> entries = LookInto(records[file])!.Entries;
+            DateTime began = entries[index].At;
+            DateTime until = entries
+                .Skip(index + 1)
+                .TakeWhile(entry => entry.What != Recording)
+                .Select(entry => entry.At)
+                .Where(at => (began - at).Duration() <= StepBack)
+                .Append(began)
+                .Min();
+            RecordEntry? lastLine = null;
+            DateTime from = default;
+            bool isOff = false;
+            foreach (RecordEntry? entry in LinesBefore(file, index))
+            {
+                if (entry is null)
+                {
+                    return null;
+                }
+
+                lastLine ??= entry;
+                if (entry.At > from && (lastLine.At - entry.At).Duration() <= StepBack)
+                {
+                    from = entry.At;
+                }
+
+                if (entry.What.StartsWith(AnyOrder, StringComparison.Ordinal))
+                {
+                    isOff = entry.What.StartsWith(RecordOff, StringComparison.Ordinal);
+                    break;
+                }
+
+                // An order before that says nothing of this gap.
+                if (entry.What == Recording)
+                {
+                    break;
+                }
+            }
+
+            // With lines of the trouble in between, the record file that had them too is gone.
+            if (lastLine is null ||
+                until - from < ShortestGap ||
+                (trouble?.Entries ?? []).Any(entry =>
+                    entry.At > from + StepBack &&
+                    entry.At < until &&
+                    !entry.What.Contains(Closing, StringComparison.Ordinal)))
+            {
+                return null;
+            }
+
+            return (from, until, isOff
+                ? "the record was off"
+                : lastLine.What == ServiceEnded
+                    ? "the service had ended"
+                    : "the record breaks off there");
+        }
+
+        // From the newest to the oldest, also those in the files before. Null stands for a file that is gone.
+        IEnumerable<RecordEntry?> LinesBefore(int file, int index)
+        {
+            RecordContent? content = LookInto(records[file]);
+            while (content is not null)
+            {
+                for (index--; index >= 0; index--)
+                {
+                    yield return content.Entries[index];
+                }
+
+                if (file == 0)
+                {
+                    yield break;
+                }
+
+                file--;
+                content = LookInto(records[file]);
+                index = content?.Entries.Count ?? 0;
+            }
+
+            yield return null;
+        }
+
+        RecordContent? LookInto(RecordFile file)
+        {
+            if (!contents.TryGetValue(file, out RecordContent? content) &&
+                !lookedInto.TryGetValue(file, out content))
+            {
+                content = read(file);
+                lookedInto.Add(file, content);
+            }
+
+            return content;
+        }
+
         // Its lines go up to the time in the name of the next one.
         bool Touches(int index, (DateTime From, DateTime To)? time) =>
             time is { } wanted &&
@@ -345,6 +504,9 @@ internal static class RecordCopy
 
     private static bool IsIn(RecordEntry entry, (DateTime From, DateTime To)? time) =>
         time is { } wanted && entry.At >= wanted.From && entry.At <= wanted.To;
+
+    private static bool Meets(DateTime from, DateTime to, (DateTime From, DateTime To)? time) =>
+        time is { } wanted && from <= wanted.To && to >= wanted.From;
 
     private static string Heading(string words) => $"########## {words} ##########";
 

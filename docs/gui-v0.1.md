@@ -768,13 +768,27 @@ stay, and no other file is touched. In the service's folder the app writes and d
 this order:
 
 1. When it was saved, by which version of the app, and what follows: whether the event file is whole, still
-   growing or cut off, from when to when the last ten minutes are, and the names of older event files.
+   growing or cut off, from when to when the ten minutes up to the last line of the record are, from when to
+   when the lines from the record files really are, the gaps in that time, and the names of older event files.
 2. The newest event file, letter for letter.
-3. From the record files the last ten minutes that were recorded, counted from the last line and not from
-   now, without the lines that stand in 2. If the event file ends before its 5 minutes are over, the lines of
-   those minutes too. Each file has its own header, and a mark stands where lines were left out. With more
-   than 2 MB the oldest lines go.
+3. From the record files the ten minutes up to the last line of the record, not up to now, without the lines
+   that stand in 2. If the event file ends before its 5 minutes are over, the lines of those minutes too.
+   Each file has its own header, and a mark stands where lines were left out. With more than 2 MB the oldest
+   lines go.
 4. `########## end ##########`, so that a cut copy can be told.
+
+A gap is the time before a line "host    recording", which the service writes each time the record begins. It
+is named with its whole length, also when it began before the ten minutes, and with its reason:
+
+| The lines before it | What the file says |
+| --- | --- |
+| The last order was "record off" | nothing recorded from … to …: the record was off |
+| Otherwise, the last line is "host    service ended" | … the service had ended |
+| Anything else, as after a crash or a power cut | … the record breaks off there |
+
+Of more than five only the newest five are named, and how many older ones there are. Not named are a gap
+shorter than a second or turned round by a changed clock, and one whose last line before it is not known
+because a file is gone.
 
 It is UTF-8 with Windows line ends. The service has cleaned every line before it wrote it, and the app
 changes none.

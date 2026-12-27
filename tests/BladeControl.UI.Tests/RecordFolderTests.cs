@@ -170,7 +170,9 @@ public sealed class RecordFolderTests
             FirstLine,
             "saved 2026-12-27 00:24:10 +03:00  |  app 0.2.1-test+05cc922a1b2c",
             $"1: {Trouble}, whole",
-            "2: the last 10 minutes recorded, 2026-12-27 00:14:08 to 00:24:08, without the lines that stand in 1",
+            "2: the 10 minutes up to the last line of the record, 2026-12-27 00:14:08 to 00:24:08, " +
+                "without the lines that stand in 1",
+            "lines under 2: from 2026-12-27 00:16:33 to 00:24:08",
             "more trouble in the record: event 2026-12-26 221001 ended.txt, event 2026-12-26 210000 fault.txt",
             "",
             $"########## 1: {Trouble} ##########",
@@ -218,7 +220,8 @@ public sealed class RecordFolderTests
                 FirstLine,
                 "saved 2026-12-27 09:00:00 +03:00  |  app 0.2.1-test+05cc922a1b2c",
                 "1: no trouble in the record",
-                "2: the last 10 minutes recorded, 2026-12-27 00:14:08 to 00:24:08",
+                "2: the 10 minutes up to the last line of the record, 2026-12-27 00:14:08 to 00:24:08",
+                "lines under 2: from 2026-12-27 00:14:08 to 00:24:08",
                 "",
                 $"########## 2: {Record} ##########",
                 .. Header,
@@ -261,8 +264,9 @@ public sealed class RecordFolderTests
                 FirstLine,
                 "saved 2026-12-27 01:00:00 +03:00  |  app 0.2.1-test+05cc922a1b2c",
                 CutOff,
-                "2: what the record files have after 1, and the last 10 minutes recorded, " +
+                "2: what the record files have after 1, and the 10 minutes up to the last line of the record, " +
                     "2026-12-27 00:35:00 to 00:45:00, without the lines that stand in 1",
+                "lines under 2: from 2026-12-27 00:18:00 to 00:45:00",
                 "",
                 $"########## 1: {Trouble} ##########",
                 .. Header,
@@ -331,7 +335,7 @@ public sealed class RecordFolderTests
             ]);
         string[] copy = await File.ReadAllLinesAsync((await SaveAsync(At(1, 20, 0))).Path!);
         Assert.AreEqual($"1: {Trouble}, whole", copy[2]);
-        StringAssert.StartsWith(copy[3], "2: what the record files have after 1, and the last 10 minutes ");
+        StringAssert.StartsWith(copy[3], "2: what the record files have after 1, and the 10 minutes up to ");
         CollectionAssert.IsSubsetOf(
             new[]
             {
@@ -803,8 +807,9 @@ public sealed class RecordFolderTests
                 FirstLine,
                 "saved 2026-08-19 03:00:00 +03:00  |  app 0.2.1-test+05cc922a1b2c",
                 $"1: {early}, whole",
-                "2: what the record files have after 1, and the last 10 minutes recorded, " +
+                "2: what the record files have after 1, and the 10 minutes up to the last line of the record, " +
                     "2026-08-18 02:57:04 to 03:07:04, without the lines that stand in 1",
+                "lines under 2: from 2026-08-18 03:02:20 to 03:07:04",
                 "more trouble in the record: event 2026-08-17 030042 emergency.txt, " +
                     "event 2026-08-16 030042 emergency.txt",
                 "",
@@ -815,6 +820,342 @@ public sealed class RecordFolderTests
             await SampleAsync(next) +
             Text(["", "########## end ##########"]),
             await CopyOfAsync(Source));
+    }
+
+    /// <summary>Seen on a laptop: saved four seconds after the record was switched on again.</summary>
+    [TestMethod]
+    public async Task TheTimeInWhichTheRecordWasOffIsNamed()
+    {
+        const string record = "record 2026-12-27 172644.txt";
+        Put(
+            record,
+            [
+                .. Header,
+                "2026-12-27 17:26:43.012  host    recording",
+                "2026-12-27 17:48:26.309  temp    a",
+                "2026-12-27 17:48:26.827  order   record off",
+                "2026-12-27 17:48:26.839  answer  taken, after 3 ms, from app",
+                "2026-12-27 18:03:52.324  host    recording",
+                "2026-12-27 18:03:52.216  order   record on",
+                "2026-12-27 18:03:52.217  answer  taken, after 1 ms, from app",
+                "2026-12-27 18:03:52.300  state   Stopped. Both zones Balanced + Manual.",
+                "2026-12-27 18:03:52.331  temp    b",
+                "2026-12-27 18:03:56.068  temp    c"
+            ]);
+        Assert.AreEqual(
+            Text(
+            [
+                FirstLine,
+                "saved 2026-12-27 18:03:58 +03:00  |  app 0.2.1-test+05cc922a1b2c",
+                "1: no trouble in the record",
+                "2: the 10 minutes up to the last line of the record, 2026-12-27 17:53:56 to 18:03:56",
+                "lines under 2: from 2026-12-27 18:03:52 to 18:03:56",
+                "nothing recorded from 2026-12-27 17:48:26 to 18:03:52: the record was off",
+                "",
+                $"########## 2: {record} ##########",
+                .. Header,
+                "2026-12-27 18:03:52.324  host    recording",
+                "2026-12-27 18:03:52.216  order   record on",
+                "2026-12-27 18:03:52.217  answer  taken, after 1 ms, from app",
+                "2026-12-27 18:03:52.300  state   Stopped. Both zones Balanced + Manual.",
+                "2026-12-27 18:03:52.331  temp    b",
+                "2026-12-27 18:03:56.068  temp    c",
+                "",
+                "########## end ##########"
+            ]),
+            await File.ReadAllTextAsync((await SaveAsync(At(18, 3, 58))).Path!));
+    }
+
+    [TestMethod]
+    public async Task EachGapIsNamed()
+    {
+        // The second "off" found no place for its line and answer, so the service wrote one itself.
+        Put(
+            "record 2026-12-27 120000.txt",
+            [
+                .. Header,
+                "2026-12-27 12:00:00.000  host    recording",
+                "2026-12-27 12:02:00.000  order   record off",
+                "2026-12-27 12:02:00.012  answer  taken, after 3 ms, from app",
+                "2026-12-27 12:04:00.100  host    recording",
+                "2026-12-27 12:03:59.900  order   record on",
+                "2026-12-27 12:05:00.000  order   record off, from app",
+                "2026-12-27 12:07:00.000  host    recording",
+                "2026-12-27 12:08:00.000  temp    a"
+            ]);
+        await AssertTopAsync(
+            "lines under 2: from 2026-12-27 12:00:00 to 12:08:00",
+            "nothing recorded from 2026-12-27 12:02:00 to 12:03:59: the record was off",
+            "nothing recorded from 2026-12-27 12:05:00 to 12:07:00: the record was off");
+    }
+
+    /// <summary>The last lines before a gap say why, also when they stand in the file before.</summary>
+    [TestMethod]
+    public async Task TheReasonOfAGapIsInTheLinesBeforeIt()
+    {
+        const string off = "2026-12-27 12:10:00.000  order   record off";
+        const string offByTheService = "2026-12-27 12:10:00.000  order   record off, from app";
+        const string answer = "2026-12-27 12:10:00.012  answer  taken, after 3 ms, from app";
+        const string ends = "2026-12-27 12:10:00.000  host    the service ends";
+        const string ended = "2026-12-27 12:10:00.120  host    service ended";
+        const string temp = "2026-12-27 12:10:00.000  temp    a";
+        const string wasOff = "the record was off";
+        const string hadEnded = "the service had ended";
+        const string breaksOff = "the record breaks off there";
+        const string before = "record 2026-12-27 120000.txt";
+        const string after = "record 2026-12-27 122000.txt";
+        Put(
+            after,
+            [
+                .. Header,
+                "2026-12-27 12:20:00.000  host    recording",
+                "2026-12-27 12:21:00.000  temp    b"
+            ]);
+        foreach ((string[] last, string why) in new[]
+        {
+            (new[] { off }, wasOff),
+            (new[] { off, answer }, wasOff),
+            (new[] { offByTheService }, wasOff),
+            (new[] { offByTheService, answer }, wasOff),
+            (new[] { off, answer, ended }, wasOff),
+            (new[] { ends, ended }, hadEnded),
+            (new[] { ends }, breaksOff),
+            (new[] { temp }, breaksOff)
+        })
+        {
+            // The older "off" belongs to an older gap.
+            Put(
+                before,
+                [
+                    .. Header,
+                    "2026-12-27 12:00:00.000  host    recording",
+                    "2026-12-27 12:01:00.000  order   record off",
+                    "2026-12-27 12:02:00.000  host    recording",
+                    .. last
+                ]);
+            string[] copy = await AssertTopAsync(
+                "lines under 2: from 2026-12-27 12:20:00 to 12:21:00",
+                $"nothing recorded from 2026-12-27 12:10:00 to 12:20:00: {why}");
+
+            Assert.IsFalse(copy.Any(line => line.Contains(before, StringComparison.Ordinal)));
+            CollectionAssert.DoesNotContain(copy, last[0]);
+        }
+
+        // An order after an "off" that did not end the record.
+        Put(before, [.. Header, off, "2026-12-27 12:10:01.000  order   record on"]);
+        _ = await AssertTopAsync(
+            "lines under 2: from 2026-12-27 12:20:00 to 12:21:00",
+            $"nothing recorded from 2026-12-27 12:10:01 to 12:20:00: {breaksOff}");
+
+        // A new file for its size came between the order and its answer, and a start wrote only its header.
+        Put(before, [.. Header, off]);
+        Put("record 2026-12-27 121000.txt", [.. Header, answer]);
+        Put("record 2026-12-27 121500.txt", Header);
+        string[] whole = await AssertTopAsync(
+            "lines under 2: from 2026-12-27 12:20:00 to 12:21:00",
+            $"nothing recorded from 2026-12-27 12:10:00 to 12:20:00: {wasOff}");
+
+        // The first one is too old for the copy and was only looked into.
+        Assert.IsFalse(whole.Any(line => line.Contains(before, StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task ARecordThatWentOnHasNoGap()
+    {
+        Put(
+            "record 2026-12-27 100000.txt",
+            [
+                .. Header,
+                "2026-12-27 10:00:00.000  host    recording",
+                "2026-12-27 10:59:00.000  temp    a"
+            ]);
+
+        // Begun for its size.
+        Put(
+            "record 2026-12-27 110000.txt",
+            [
+                .. Header,
+                "2026-12-27 11:00:00.000  temp    b",
+                "2026-12-27 11:05:00.000  lost    lost 12 things between 11:01:00 and 11:05:00",
+                "2026-12-27 12:05:00.000  host    still recording"
+            ]);
+        _ = await AssertTopAsync("lines under 2: from 2026-12-27 12:05:00 to 12:05:00");
+        Put(
+            "record 2026-12-27 110000.txt",
+            [
+                .. Header,
+                "2026-12-27 11:00:00.000  temp    b",
+                "2026-12-27 11:05:00.000  lost    lost 12 things between 11:01:00 and 11:05:00"
+            ]);
+        _ = await AssertTopAsync("lines under 2: from 2026-12-27 10:59:00 to 11:05:00");
+    }
+
+    [TestMethod]
+    public async Task WithoutTheFileBeforeNoGapIsNamed()
+    {
+        const string first = "record 2026-12-27 120000.txt";
+        const string before = "record 2026-12-27 121000.txt";
+        Put(first, [.. Header, "2026-12-27 12:09:59.000  order   record off"]);
+        Put(before, [.. Header, "2026-12-27 12:10:00.000  answer  taken, after 3 ms, from app"]);
+        Put(
+            "record 2026-12-27 122000.txt",
+            [
+                .. Header,
+                "2026-12-27 12:20:00.000  host    recording",
+                "2026-12-27 12:21:00.000  temp    b"
+            ]);
+
+        // The first one would only say why, and the copy does not need it. The other one it does.
+        foreach (string goes in new[] { first, before })
+        {
+            var folder = new TestFolder(Source, Copies)
+            {
+                BeforeRead = path =>
+                {
+                    if (Path.GetFileName(path) == goes)
+                    {
+                        File.Delete(path);
+                    }
+                }
+            };
+            SavedRecord saved = await folder.SaveAsync(CancellationToken.None);
+            Assert.IsNull(saved.WhyNot);
+            CollectionAssert.Contains(folder.Reads, goes);
+            string[] copy = await File.ReadAllLinesAsync(saved.Path!);
+            CollectionAssert.AreEqual(
+                new[] { "lines under 2: from 2026-12-27 12:20:00 to 12:21:00" },
+                TopUnderTwo(copy));
+            Assert.AreEqual(goes == before, copy.Contains($"{goes}: gone while this was saved"));
+        }
+
+        // Now they are not in the list either, so the record begins here.
+        _ = await AssertTopAsync("lines under 2: from 2026-12-27 12:20:00 to 12:21:00");
+    }
+
+    [TestMethod]
+    public async Task OnlyGapsThatTouchTheTimeAreNamed()
+    {
+        // The first is too old, the second is too short, and at the third the clock was set back.
+        Put(
+            Record,
+            [
+                .. Header,
+                "2026-12-27 12:00:00.000  order   record off",
+                "2026-12-27 12:05:00.000  host    recording",
+                "2026-12-27 12:16:00.000  order   record off",
+                "2026-12-27 12:16:00.900  host    recording",
+                "2026-12-27 12:17:00.000  temp    a",
+                "2026-12-27 12:10:00.000  host    recording",
+                "2026-12-27 12:16:30.000  temp    b"
+            ]);
+        _ = await AssertTopAsync("lines under 2: from 2026-12-27 12:10:00 to 12:16:30");
+    }
+
+    [TestMethod]
+    public async Task OfManyGapsTheNewestFiveAreNamed()
+    {
+        Put(
+            Record,
+            [
+                .. Header,
+                .. Enumerable.Range(0, 8).SelectMany(minute => new[]
+                {
+                    $"2026-12-27 12:0{minute}:00.000  host    recording",
+                    $"2026-12-27 12:0{minute}:30.000  order   record off"
+                })
+            ]);
+        _ = await AssertTopAsync(
+        [
+            "lines under 2: from 2026-12-27 12:00:00 to 12:07:30",
+            "2 older gaps are not named",
+            .. Enumerable.Range(2, 5).Select(minute =>
+                $"nothing recorded from 2026-12-27 12:0{minute}:30 to 12:0{minute + 1}:00: the record was off")
+        ]);
+    }
+
+    /// <summary>The five minutes after the trouble count too. The file in which the gap ends has no line in 2.</summary>
+    [TestMethod]
+    public async Task AGapAfterTheTroubleIsNamed()
+    {
+        string[] lines =
+        [
+            .. Header,
+            "2026-12-27 00:17:29.710  TROUBLE emergency",
+            "2026-12-27 00:18:00.000  temp    a"
+        ];
+        const string start = "record 2026-12-27 004000.txt";
+        Put(Trouble, lines);
+        Put(Record, lines);
+        Put(
+            start,
+            [
+                .. Header,
+                "2026-12-27 00:40:00.000  host    recording",
+                "2026-12-27 00:44:00.000  temp    b"
+            ]);
+        Put(
+            "record 2026-12-27 004500.txt",
+            [
+                .. Header,
+                "2026-12-27 00:45:00.000  temp    c",
+                "2026-12-27 01:00:00.000  temp    d"
+            ]);
+        string[] copy = await AssertTopAsync(
+            "lines under 2: from 2026-12-27 01:00:00 to 01:00:00",
+            "nothing recorded from 2026-12-27 00:18:00 to 00:40:00: the record breaks off there");
+        Assert.IsFalse(copy.Any(line => line.Contains(start, StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task WhenEverythingStandsInOneNothingIsUnderTwo()
+    {
+        string[] lines = [.. Header, "2026-12-27 00:17:29.710  TROUBLE emergency"];
+        Put(Trouble, lines);
+        Put(Record, lines);
+        _ = await AssertTopAsync("lines under 2: none");
+    }
+
+    /// <summary>The app has these words of the service a second time.</summary>
+    [TestMethod]
+    public async Task TheWordsAroundAGapAreTheServices()
+    {
+        string service = Path.Combine(RepositoryRoot(), "src", "BladeControl.Service", "Record");
+        string record = await File.ReadAllTextAsync(Path.Combine(service, "RuntimeRecord.cs"));
+        StringAssert.Contains(record, "\"host\", \"recording\");");
+        StringAssert.Contains(record, "\"host\", \"service ended\");");
+        StringAssert.Contains(record, "\"record off\" + (");
+        StringAssert.Contains(record, "Add(order.At, \"order\", order.Text");
+        string text = await File.ReadAllTextAsync(Path.Combine(service, "RecordText.cs"));
+        StringAssert.Contains(text, "false => \"record off\",");
+        StringAssert.Contains(text, "HH:mm:ss.fff}  {kind,-8}\");");
+        string copy = await File.ReadAllTextAsync(
+            Path.Combine(RepositoryRoot(), "src", "BladeControl.UI", "Services", "RecordCopy.cs"));
+        foreach ((string kind, string words) in new[]
+        {
+            ("host", "recording"),
+            ("host", "service ended"),
+            ("order", string.Empty),
+            ("order", "record off")
+        })
+        {
+            StringAssert.Contains(copy, $" = \"{kind,-8}{words}\";");
+        }
+    }
+
+    /// <summary>What the top says under the line of 2, up to the names of older files.</summary>
+    private static string[] TopUnderTwo(string[] copy) =>
+    [
+        .. copy.Skip(4).TakeWhile(line => line.Length > 0 &&
+            !line.StartsWith("more trouble in the record: ", StringComparison.Ordinal))
+    ];
+
+    /// <returns>All lines of the copy.</returns>
+    private async Task<string[]> AssertTopAsync(params string[] expected)
+    {
+        string[] copy = await File.ReadAllLinesAsync((await SaveAsync(At(18, 0, 0))).Path!);
+        StringAssert.StartsWith(copy[3], "2: ");
+        CollectionAssert.AreEqual(expected, TopUnderTwo(copy), string.Join("\n", copy));
+        return copy;
     }
 
     private static string ServiceSamples() =>
