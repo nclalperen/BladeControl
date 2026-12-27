@@ -168,6 +168,27 @@ distribution, not on a single snapshot.
 
 ---
 
+## A sensor that hangs is given up after two seconds
+
+If the driver of the CPU or GPU temperature does not come back, BladeControl gives up after 2 seconds
+and normally hands the fans to the laptop within about 4 seconds. Fan control is then locked until
+Windows restarts, as after any other loss of the temperatures. What this does not cover:
+
+- **Until then nobody reacts to heat,** and a Stop or a status question waits up to about 2 seconds,
+  right after a change of the mode up to about 4. The laptop's own slowdown and shutdown stay in force.
+- **The driver itself stays stuck.** BladeControl cannot end the call. The sensor is read again only if
+  the driver comes back; otherwise restart Windows.
+- **A sensor that takes longer to open at the start of the service is missing until the next start:**
+  15 seconds for the CPU sensor, and 5 to 15 for the GPU sensor. Dynamic and Fixed are refused then.
+  How long the sensors take to open at most has not been measured.
+- **An exchange with the laptop has no such limit.** If Windows does not come back from one, the
+  service can stop answering, and the fans stay as they are.
+
+Tested with pretend drivers and a pretend clock only. A sensor that hangs has never been seen on the
+laptop.
+
+---
+
 ## BladeControl does nothing before a sleep
 
 **Tested with a simulated laptop only, not across a real sleep.** The service does not hand the fans

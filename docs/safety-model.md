@@ -370,6 +370,36 @@ heat (`WithDynamicOffAWarmLaptopTakesEveryChange`).
 This does not cover everything: see *Changing performance mode during a session* in
 [known limitations](known-limitations.md).
 
+### A sensor that does not answer
+
+A driver can hang and never come back. So BladeControl waits for one sample of the temperatures, CPU
+and GPU together, for at most **2 seconds**. After that the reading has failed, like any other failed
+reading: the second one in a row, or a CPU temperature that is older than two seconds by then, hands
+the fans back, and that normally locks as before
+(`TheLaptopGetsItsFansBackAndEveryRequestIsAnswered`). A Stop, a status question or a press of Firmware
+that waits meanwhile gets its turn after these 2 seconds. The question for the GPU limits has 2 seconds
+of its own.
+
+- While a call is still out, nothing more is asked of that sensor, and each new reading fails at once
+  (`WhileACallIsOutANewOneIsRefusedAtOnceAndNotStarted`). A late answer is thrown away. Once the old
+  call is back, the sensor is read again (`ASensorThatComesBackLaterIsReadAgain`).
+- An answer after 1.9 seconds counts (`AReadingThatComesBackInTimeCounts`). Only time in which
+  BladeControl itself ran counts, so a sleep in the middle of a call uses up nothing
+  (`ASleepInTheMiddleOfACallUsesUpNoLimit`).
+- At its start the service opens the sensors before it gives back fans that were left in Manual. The
+  CPU sensor has 15 seconds for that. The GPU sensor has 15 seconds too, or at least 5 after a CPU
+  sensor that used up its own. The service then starts without the sensor that did not open, and
+  Dynamic and Fixed are refused until it starts anew
+  (`ASensorThatHangsWhenItIsOpenedDoesNotKeepTheFansInManual`).
+- The end of the service does not wait for a sensor either
+  (`TheEndOfTheServiceInTheMiddleOfAStuckReadingIsInTime`,
+  `ASensorThatHangsWhenItIsClosedDoesNotHoldUpTheEnd`).
+
+The event list says which reading did not come back, and so does the reason of the emergency. A call
+that hangs cannot be ended: its thread stays until the driver answers or the process ends. This limit
+is only for the sensors. It does not cover an exchange with the laptop: see
+[known limitations](known-limitations.md).
+
 ### The watchdog
 
 Every five seconds BladeControl re-reads both zones and confirms two things: that it still holds

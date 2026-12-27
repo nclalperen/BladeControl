@@ -109,7 +109,7 @@ public static class TelemetryHealthEvaluator
             now);
         if (!cpu.IsHealthy)
         {
-            return cpu;
+            return NameGpuFirstIfItIsMissing(cpu, snapshot.GpuTemperatureCelsius, now);
         }
 
         TelemetryHealth gpu = EvaluateRequiredGpuTemperature(
@@ -150,7 +150,7 @@ public static class TelemetryHealthEvaluator
             now);
         if (!cpu.IsHealthy)
         {
-            return cpu;
+            return NameGpuFirstIfItIsMissing(cpu, snapshot.GpuTemperatureCelsius, now);
         }
 
         TelemetryHealth gpu = EvaluateGpuTemperatureIntegrity(
@@ -162,6 +162,21 @@ public static class TelemetryHealthEvaluator
         }
 
         return new TelemetryHealth(TelemetryHealthKind.Healthy, "Required telemetry is healthy.");
+    }
+
+    /// <summary>
+    /// A GPU reading that did not come back also makes the CPU reading before it too old. What is
+    /// done stays the same, but the reason names the GPU first, because it is the cause.
+    /// </summary>
+    private static TelemetryHealth NameGpuFirstIfItIsMissing(
+        TelemetryHealth cpu,
+        TelemetryMetric<double> gpuTemperature,
+        DateTimeOffset now)
+    {
+        TelemetryHealth gpu = EvaluateGpuTemperatureIntegrity(gpuTemperature, now);
+        return cpu.Kind == TelemetryHealthKind.Stale && gpu.Kind == TelemetryHealthKind.Missing
+            ? cpu with { Reason = $"{gpu.Reason} {cpu.Reason}" }
+            : cpu;
     }
 
     /// <summary>
