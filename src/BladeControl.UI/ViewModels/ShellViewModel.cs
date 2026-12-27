@@ -562,6 +562,11 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
                 Diagnostics.RefreshCoolingAndPerformance();
             }
         }
+        else if (args.PropertyName is nameof(RuntimeConnection.RecordOrder) && Diagnostics.IsInView)
+        {
+            // Settings can be in view with it, and has the new words at once.
+            Diagnostics.Refresh();
+        }
 
         RaiseConnectionProperties();
     }

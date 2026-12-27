@@ -6,20 +6,28 @@ namespace BladeControl.UI.ViewModels;
 /// What BladeControl itself does when it starts and when a window is closed. The values are kept by
 /// the shell, which saves them.
 /// </summary>
-public sealed class SettingsViewModel(
-    ShellViewModel shell,
-    RuntimeConnection connection,
-    AppVersion appVersion,
-    CancellationToken lifetime) : PageViewModel(
-        connection,
-        lifetime,
-        "Settings",
-        "Settings")
+public sealed class SettingsViewModel : PageViewModel
 {
-    private readonly AppVersion _appVersion = appVersion;
-    private VersionCheck _check = VersionCheck.For(appVersion, connection);
+    private readonly AppVersion _appVersion;
+    private VersionCheck _check;
 
-    public ShellViewModel Shell { get; } = shell;
+    public SettingsViewModel(
+        ShellViewModel shell,
+        RuntimeConnection connection,
+        AppVersion appVersion,
+        CancellationToken lifetime)
+        : base(connection, lifetime, "Settings", "Settings")
+    {
+        _appVersion = appVersion;
+        _check = VersionCheck.For(appVersion, connection);
+        Shell = shell;
+        Record = new RecordViewModel(connection, appVersion, Announce, lifetime);
+    }
+
+    public ShellViewModel Shell { get; }
+
+    /// <summary>The switch of the service's record.</summary>
+    public RecordViewModel Record { get; }
 
     public IReadOnlyList<UiLaunchMode> LaunchModes { get; } = Enum.GetValues<UiLaunchMode>();
 
@@ -42,5 +50,7 @@ public sealed class SettingsViewModel(
             _check = check;
             RaiseAll(nameof(Version), nameof(ServiceVersion), nameof(ServiceVersionTone));
         }
+
+        Record.Refresh();
     }
 }

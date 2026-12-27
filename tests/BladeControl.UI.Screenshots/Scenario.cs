@@ -177,6 +177,44 @@ internal sealed record Scenario(
             AlsoScaled = true,
             ShowsAbout = true
         },
+        new(
+            "record-on",
+            fake => SetRecord(fake, new RecordStatus(true, true, fake.Now.AddMinutes(-4), fake.Now)),
+            null,
+            ["Diagnostics", "Settings"])
+        {
+            AlsoKeyboard = true,
+            Focused = [("Settings", "Write a record to disk")]
+        },
+        new(
+            "record-turning-on",
+            fake => fake.RecordWhenOn = new RecordStatus(true, false),
+            (_, shell) => shell.Settings.Record.Box = true,
+            ["Settings"]),
+
+        // The longest of its reasons.
+        new(
+            "record-not-recording",
+            fake => SetRecord(fake, new RecordStatus(
+                true,
+                false,
+                WhyNot: RecordStatus.ForeignFolder,
+                WhyNotDetail: "UnauthorizedAccessException")),
+            null,
+            ["Diagnostics", "Settings"])
+        {
+            AlsoScaled = true,
+            ShowsAbout = true
+        },
+        new(
+            "record-refused",
+            fake => fake.RefusesRecordWith = "This service does not write a record.",
+            (_, shell) => shell.Settings.Record.Box = true,
+            ["Settings"]),
+        new("record-old-service", fake => SetBuild(fake, "0.0.9+another"), null, ["Settings"])
+        {
+            IsOldService = true
+        },
         new("custom", fake => SetPerformance(fake, "Custom"), null, ["Diagnostics"])
         {
             AlsoKeyboard = true
@@ -1499,6 +1537,9 @@ internal sealed record Scenario(
             };
         }
     }
+
+    private static void SetRecord(FakeRuntimeUiClient fake, RecordStatus record) =>
+        fake.Status = fake.Status with { Record = record };
 
     private static void SetBuild(FakeRuntimeUiClient fake, string? build) =>
         fake.Status = fake.Status with { RuntimeBuild = build };

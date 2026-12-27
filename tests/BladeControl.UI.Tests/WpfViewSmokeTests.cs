@@ -565,6 +565,7 @@ public sealed partial class WpfViewSmokeTests
                 Try("Drop-downs", AssertTheWheelNeverChangesAClosedDropDown);
                 Try("About", AssertSettingsSaysWhichVersionItIs);
                 Try("Closing", AssertSettingsSaysWhatClosingDoes);
+                Try("Record card", AssertTheRecordCardDoesWhatItSays);
                 Try("Dot", AssertTheDotFollowsTheState);
                 Try("Too warm", AssertNothingIsSentWhileItIsTooWarm);
                 Try("Front", AssertAnOpenPanelStaysInItsPlace);

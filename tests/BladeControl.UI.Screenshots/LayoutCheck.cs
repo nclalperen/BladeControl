@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using BladeControl.Runtime;
 using BladeControl.UI.Controls;
+using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
 using BladeControl.UI.Views;
@@ -530,6 +531,7 @@ internal static partial class LayoutCheck
     public static void InspectMarks(Window window, string place, ShellViewModel shell)
     {
         InspectLockedButtons(window, place);
+        InspectRecordBox(window, place, shell);
         foreach (Control choice in window.Descendants().OfType<Control>().Where(item => item.IsVisible))
         {
             (string Name, ChoiceMark Mark)? expected = choice switch
@@ -557,6 +559,30 @@ internal static partial class LayoutCheck
                 Found.Add(
                     $"{place}: \"{item.Name}\" is {item.Mark}, but shows " +
                     $"{(ticked ? "a" : "no")} tick and {(dashed ? "a" : "no")} dashed edge");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The box of the record has a tick only while the record is really written, and a dash only while
+    /// the box has no state.
+    /// </summary>
+    private static void InspectRecordBox(Window window, string place, ShellViewModel shell)
+    {
+        RecordKind kind = RecordState.For(
+            shell.Connection,
+            new AppVersion(RuntimeUiSampleData.Build)).Kind;
+        foreach (CheckBox box in window.Descendants().OfType<CheckBox>()
+            .Where(item => item.IsVisible && Equals(item.Content, "Write a record to disk")))
+        {
+            Shape[] shapes = [.. box.Descendants().OfType<Shape>().Where(shape => shape.IsVisible)];
+            bool ticked = shapes.Any(shape => shape.Name == "Tick");
+            bool dashed = shapes.Any(shape => shape.Name == "Dash");
+            if (ticked != (kind == RecordKind.On) || dashed != (shell.Settings.Record.Box is null))
+            {
+                Found.Add(
+                    $"{place}: the record is {kind}, but its box shows " +
+                    $"{(ticked ? "a" : "no")} tick and {(dashed ? "a" : "no")} dash");
             }
         }
     }

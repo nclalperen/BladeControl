@@ -241,6 +241,7 @@ internal static class Program
             // The app does this as soon as an answer is too old. Nothing here watches the clock.
             shell.Performance.Refresh();
             shell.FansThermal.Refresh();
+            shell.Settings.Refresh();
             compactModel.Refresh();
             Pump.UntilIdle();
         }
