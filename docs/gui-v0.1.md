@@ -523,9 +523,8 @@ both. While a watched Fixed is on, the sentence about the white marks stands the
 lower then, and stays while both fans have one speed, also when heat has raised them. With 5,000 RPM on both
 fans it is lower still, because the sentence at the top is longer then. It goes with two speeds, because the
 second slider takes the room, and while a sentence under the modes says why they are locked, as on a laptop
-too warm for a change. While Custom is in use and Fixed is open there is no graph in the small panel, and none in
-the smallest full window while a Fixed is on: the line with the levels and the sentence under the slider
-take the room.
+too warm for a change. While Custom is in use and Fixed is open there is no graph in the small panel and none in
+the smallest full window: the line with the levels and the sentence under the slider take the room.
 
 Only one part is open at a time: the Custom levels, the Fixed speed, or Dynamic. The one asked for
 last opens, and the other becomes one line with a button that opens it. The newest result, the
