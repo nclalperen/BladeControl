@@ -132,9 +132,10 @@ No install, start, stop, or delete API exists in the BladeControl binaries.
 
 The installed service can write down what it does, so that it can still be read after an emergency, a
 crash or a restart of Windows. In a release the record is off until it is switched on. In a test build,
-whose version has a suffix such as `0.2.1-test`, it is on until it is switched off. The pipe request
-`SetRecord` switches it. The choice is the value `Record` in `HKLM\SOFTWARE\BladeControl`, and survives
-restarts, updates and an uninstall. A console host never writes a record.
+whose version has a suffix such as `0.2.1-test`, it is on until it is switched off. The switch is
+**Write a record to disk** in the full window, under Settings, RECORD. It sends the pipe request
+`SetRecord`. The choice is the value `Record` in `HKLM\SOFTWARE\BladeControl`, and survives restarts,
+updates and an uninstall. A console host never writes a record.
 
 **Written:** the temperatures, power and load of both chips and the clock of the processor, which the
 service reads anyway, the commands to the laptop and its answers, what the service decided and why,
@@ -162,13 +163,20 @@ the PC can read it.** If somebody else made a folder of that name first, nothing
 Together that is never more than 50 MB. The oldest files go first. With less than 500 MB free on the
 disk nothing is written.
 
+**Save the record**, on the same card of the app, copies the last trouble and the last ten minutes into
+one file that can be given away. [The app's own document](gui-v0.1.md#record) says what is in it.
+
 **Deleting it** needs administrator rights. An update and an uninstall leave the folder where it is.
-Switch the record off or uninstall BladeControl first, because the service would otherwise go on
-writing. Then run this in PowerShell as administrator:
+Untick **Write a record to disk** or uninstall BladeControl first, because the service would otherwise go
+on writing. Then run this in PowerShell as administrator:
 
 ```powershell
 Remove-Item -Recurse 'C:\ProgramData\BladeControl'
 ```
+
+This leaves the copies that the app saved with **Save the record**. They are in
+`%LocalAppData%\BladeControl\records` of the user who saved them, who can delete them without
+administrator rights. An uninstall leaves them too.
 
 ## Configuration
 

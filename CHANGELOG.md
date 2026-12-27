@@ -10,11 +10,13 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 - **The service can write a record of what it does**: readings, commands to the laptop, decisions, orders
   and trouble, as plain text. It is still there after a crash or a restart of Windows, and trouble gets
-  a file of its own, with what came before and after it. In a release it is off until it is
-  switched on, in a test build it is on. It is in `C:\ProgramData\BladeControl` and never takes more than
-  50 MB. Every user of the PC can read it. It holds neither the real fan speed nor which programs were
-  running. An uninstall leaves it, and deleting it needs administrator rights. Read a file before you
-  share it.
+  a file of its own, with what came before and after it. The switch is **Write a record to disk** in
+  Settings, under RECORD. In a release it is off until you tick it, in a test build it is on. The record
+  is in `C:\ProgramData\BladeControl` and never takes more than 50 MB. Every user of the PC can read it.
+  It holds neither the real fan speed nor which programs were running. An uninstall leaves it, and
+  deleting it needs administrator rights.
+  **Save the record**, below the switch, puts the last trouble and the last ten minutes into one file in
+  `%LocalAppData%\BladeControl\records`. Read a file before you share it.
   [The record](docs/runtime-core-v1.md#the-record) has the details.
 
 ## [0.2.0] — 2026-12-27

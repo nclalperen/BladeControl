@@ -108,8 +108,9 @@ In this order:
 3. If a runtime runs in a console window, stop it with `Ctrl+C`.
 4. Delete the folder.
 
-Your settings stay in `%LocalAppData%\BladeControl`. A runtime in a console window writes no record. A
-folder `C:\ProgramData\BladeControl` comes from the installed version, and is not removed with this one.
+Your settings stay in `%LocalAppData%\BladeControl`, with the copies of the record that you saved. A
+runtime in a console window writes no record. A folder `C:\ProgramData\BladeControl` comes from the
+installed version, and is not removed with this one.
 [The record](https://github.com/nclalperen/BladeControl/blob/main/docs/runtime-core-v1.md#the-record)
 says what is in it and how to delete it.
 
