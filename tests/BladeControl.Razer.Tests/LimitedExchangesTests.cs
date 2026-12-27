@@ -34,7 +34,7 @@ public sealed class LimitedExchangesTests
     public async Task AfterTwoSecondsItIsCutEvery100MillisecondsForASecond()
     {
         var laptop = new Laptop { Hangs = true };
-        using LetGoAtTheEnd _ = new(laptop);
+        using LetGoAtTheEnd atTheEnd = new(laptop);
         LimitedExchanges exchanges = laptop.Limited();
 
         CallNotBackException failure = await Fails(exchanges);
@@ -56,7 +56,7 @@ public sealed class LimitedExchangesTests
     public async Task TheNextExchangeFollowsOneThatWasCutAtOnce(int cutByTry, double seconds)
     {
         var laptop = new Laptop { Hangs = true, IsCutByTry = cutByTry };
-        using LetGoAtTheEnd _ = new(laptop);
+        using LetGoAtTheEnd atTheEnd = new(laptop);
         LimitedExchanges exchanges = laptop.Limited();
 
         Assert.IsTrue((await Fails(exchanges)).WasStarted, "It has failed all the same.");
@@ -75,7 +75,7 @@ public sealed class LimitedExchangesTests
     public async Task WhileOneIsOutNothingIsSentAndOnlyTheFirstWaits()
     {
         var laptop = new Laptop { Hangs = true };
-        using LetGoAtTheEnd _ = new(laptop);
+        using LetGoAtTheEnd atTheEnd = new(laptop);
         LimitedExchanges exchanges = laptop.Limited();
         _ = await Fails(exchanges);
 
@@ -106,7 +106,7 @@ public sealed class LimitedExchangesTests
             Sleep = sleep,
             ComesBackAt = sleep + TimeSpan.FromSeconds(1.9)
         };
-        using LetGoAtTheEnd _ = new(laptop);
+        using LetGoAtTheEnd atTheEnd = new(laptop);
 
         RazerTransportResponse answer = await InTime(() => laptop.Limited().Exchange(Question()));
 
@@ -168,7 +168,7 @@ public sealed class LimitedExchangesTests
     public async Task AtTheEndOfTheServiceAllExchangesShareOneLimit(int cutByTry, int received)
     {
         var laptop = new Laptop { Hangs = true, IsCutByTry = cutByTry };
-        using LetGoAtTheEnd _ = new(laptop);
+        using LetGoAtTheEnd atTheEnd = new(laptop);
         LimitedExchanges exchanges = laptop.Limited();
         exchanges.BeginTheEnd();
         exchanges.BeginTheEnd();
@@ -191,7 +191,7 @@ public sealed class LimitedExchangesTests
     public async Task TheLaptopIsNotClosedUnderAnExchangeButRightAfterIt()
     {
         var laptop = new Laptop { Hangs = true };
-        using LetGoAtTheEnd _ = new(laptop);
+        using LetGoAtTheEnd atTheEnd = new(laptop);
         LimitedExchanges exchanges = laptop.Limited();
         _ = await Fails(exchanges);
         TimeSpan before = laptop.Now;
@@ -232,7 +232,7 @@ public sealed class LimitedExchangesTests
     public async Task TheClientTellsOnlyOfExchangesThatWereSent()
     {
         var laptop = new Laptop { Hangs = true };
-        using LetGoAtTheEnd _ = new(laptop);
+        using LetGoAtTheEnd atTheEnd = new(laptop);
         var client = new RazerClient(laptop.Limited());
         int told = 0;
         client.ExchangeCompleted += _ => told++;
