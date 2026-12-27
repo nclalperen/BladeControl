@@ -99,9 +99,11 @@ public abstract class MeasuredFanSpeedDuringControlCases
     public async Task AnErrorBesideTheReadingLeavesTheSessionRunning()
     {
         await using Rig rig = new(Kind);
-        await rig.RunCycles(3);
+        await rig.RunCycles(4);
 
-        // Nothing later in such a cycle asks for the time of day. The next one is the reading.
+        // Two seconds after the first cycle the next reading is due. Nothing later in such a cycle
+        // asks for the time of day, so the next one to do so is the reading.
+        rig.Clock.Advance(Period);
         void BreakTheClock(RuntimeEvent item)
         {
             if (item is ThermalDecisionEvent)
