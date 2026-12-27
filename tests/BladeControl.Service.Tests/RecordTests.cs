@@ -1369,6 +1369,139 @@ public sealed class RecordTests
         StringAssert.Contains(rig.Disk.All("event"), $"  state   {states[1]}\r\n");
     }
 
+    /// <summary>
+    /// What was seen before a change of the mode is not the state after it. A change that failed may
+    /// have written something all the same.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(Dynamic, "Running.", true)]
+    [DataRow(Dynamic, "Running.", false)]
+    [DataRow(Fixed, "Stopped.", true)]
+    [DataRow(Fixed, "Stopped.", false)]
+    public async Task AfterAnOrderForTheModeTheZonesAreNamedFromTheNextLookOn(
+        string kind,
+        string on,
+        bool taken)
+    {
+        await using var rig = new RecordRig();
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        Begin(rig, kind);
+        await HoldTheFansAsync(rig);
+
+        // The made-up laptop does not change its mode by itself.
+        ChangeToBalanced(rig, RazerFanMode.Manual);
+        var order = new ApplyPerformanceProfileRequest("Balanced", null, null);
+        if (taken)
+        {
+            RuntimeIpcResponse answer =
+                await rig.AskAsync(RuntimeIpcOperation.ApplyPerformanceProfile, order);
+            Assert.IsTrue(answer.Data is ApplyProfileResultDto { Succeeded: true }, answer.Error);
+        }
+        else
+        {
+            rig.Tell(
+                RuntimeIpcOperation.ApplyPerformanceProfile,
+                order,
+                new ApplyProfileResultDto(false, "RestorationFailed", "made-up failure"));
+        }
+
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+        await HoldTheFansAsync(rig);
+
+        AssertStatesAre(
+            rig,
+            $"{on} Both zones Custom + Manual.",
+            on,
+            $"{on} Both zones Balanced + Manual.");
+    }
+
+    /// <summary>
+    /// The control loop may look while the order waits for its turn, and also between the change and
+    /// its answer. Only the second look shows the new mode.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(false, "Running.")]
+    [DataRow(true, "Running. Both zones Balanced + Manual.")]
+    public async Task ALookBeforeTheAnswerCountsOnlyWhenItCameAfterTheChange(
+        bool afterTheChange,
+        string state)
+    {
+        await using var rig = new RecordRig();
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        Begin(rig, Dynamic);
+        await HoldTheFansAsync(rig);
+
+        RuntimeIpcRequest order = RecordRig.Request(
+            RuntimeIpcOperation.ApplyPerformanceProfile,
+            new ApplyPerformanceProfileRequest("Balanced", null, null));
+        ((IPipeListener)rig.Record).Asked(order);
+        Look(RazerPerformanceMode.Custom);
+        foreach (byte zone in new byte[] { 1, 2 })
+        {
+            rig.Record.Take(new ProtocolExchangeEvent(
+                rig.NextNumber,
+                rig.Clock.UtcNow,
+                "made-up change",
+                RecordRig.Trace(0x02, [0, zone, 0, 1], [0, zone, 0, 1])));
+        }
+
+        if (afterTheChange)
+        {
+            Look(RazerPerformanceMode.Balanced);
+        }
+
+        ((IPipeListener)rig.Record).Answered(
+            order,
+            new RuntimeIpcResponse(
+                1,
+                order.RequestId,
+                true,
+                new ApplyProfileResultDto(true, "Applied", "ok"),
+                null),
+            TimeSpan.FromMilliseconds(96),
+            1);
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+
+        AssertStatesAre(rig, "Running. Both zones Custom + Manual.", state);
+
+        void Look(RazerPerformanceMode mode) => rig.Record.Take(new RazerWatchdogCheckEvent(
+            rig.NextNumber,
+            rig.Clock.UtcNow,
+            "made-up look",
+            new RuntimeRazerModeState(mode, RazerFanMode.Manual, mode, RazerFanMode.Manual, [])));
+    }
+
+    /// <summary>
+    /// The laptop may change its mode while it sleeps. However often the app asks, and although
+    /// Windows says it twice, there is one line without the zones.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(Dynamic, "Running.")]
+    [DataRow(Fixed, "Stopped.")]
+    public async Task AfterAPowerNoticeTheZonesAreNamedFromTheNextLookOn(string kind, string on)
+    {
+        await using var rig = new RecordRig();
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        Begin(rig, kind);
+        await HoldTheFansAsync(rig);
+
+        ChangeToBalanced(rig, RazerFanMode.Manual);
+        foreach (string way in new[] { "service message", "callback" })
+        {
+            rig.Runtime.NotePowerNotice($"Windows says the laptop is awake again (18, {way}).");
+            _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+            _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+        }
+
+        await HoldTheFansAsync(rig);
+
+        AssertStatesAre(
+            rig,
+            $"{on} Both zones Custom + Manual.",
+            on,
+            $"{on} Both zones Balanced + Manual.");
+    }
+
     /// <summary>Seven seconds, so with one look at the mode, and then the app asks.</summary>
     private static async Task HoldTheFansAsync(RecordRig rig, int cycles = 14)
     {
@@ -1376,9 +1509,9 @@ public sealed class RecordTests
         _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
     }
 
-    private static void ChangeToBalanced(RecordRig rig)
+    private static void ChangeToBalanced(RecordRig rig, RazerFanMode fans = RazerFanMode.Auto)
     {
-        rig.Hardware.SetMode(RazerPerformanceMode.Balanced, RazerFanMode.Auto);
+        rig.Hardware.SetMode(RazerPerformanceMode.Balanced, fans);
         rig.Telemetry.GpuThermalLimits = FakeRuntimeTelemetry.BalancedGpuLimits;
     }
 
