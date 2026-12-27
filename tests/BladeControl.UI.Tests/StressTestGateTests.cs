@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.RegularExpressions;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;

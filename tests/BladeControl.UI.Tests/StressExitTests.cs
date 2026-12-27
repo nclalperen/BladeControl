@@ -1,3 +1,4 @@
+using System.IO;
 using BladeControl.UI.Stress;
 
 namespace BladeControl.UI.Tests;
