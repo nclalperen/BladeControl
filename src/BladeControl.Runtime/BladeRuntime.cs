@@ -1519,18 +1519,30 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Reads the performance state, and then the real fan speed as after
+    /// <see cref="LookAtPerformanceState"/>.
+    /// </summary>
+    /// <remarks>
+    /// The app asks for it after a command. Without the second reading it would have no fan speed
+    /// until its next look.
+    /// </remarks>
     public PerformanceState GetPerformanceState()
     {
         EnsureReadOperationAllowed();
         WaitForTurn();
+        PerformanceState state;
         try
         {
-            return _hardware.GetPerformanceState();
+            state = _hardware.GetPerformanceState();
         }
         finally
         {
             _operationGate.Release();
         }
+
+        _ = TryReadFanSpeed(nextCycle: null);
+        return state;
     }
 
     /// <summary>
@@ -1539,7 +1551,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <remarks>
     /// For the app, which looks every few seconds while one of its windows is open. Six lines
     /// each time would push everything else out of the log. While neither Dynamic nor Fixed is on,
-    /// the real fan speed is read right after it: with no window open nobody would see it.
+    /// the real fan speed is read only right after one of these two: with no window open nobody
+    /// would see it.
     /// </remarks>
     public PerformanceState LookAtPerformanceState()
     {
@@ -1630,8 +1643,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// of BladeControl's own, which ends the session and locks.</para>
     /// </remarks>
     /// <param name="nextCycle">
-    /// When the next control cycle begins, or null after a look of the app. In the loop one fan is
-    /// asked. After a look both are, because no cycle waits then. Not private, so that a test can
+    /// When the next control cycle begins, or null after the performance state was read. In the loop
+    /// one fan is asked. Otherwise both are, because no cycle waits then. Not private, so that a test can
     /// let something else have its turn just before.
     /// </param>
     /// <returns>False only when somebody else has the gate, so that another try may help.</returns>

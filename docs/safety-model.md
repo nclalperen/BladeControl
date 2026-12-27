@@ -434,9 +434,12 @@ The laptop answers one question at a time, for every program. Two kinds of answe
 fans, so BladeControl asks again before it acts on them. An order is never sent twice, whatever its
 answer is (`AForeignAnswerToAnOrderIsRefusedAtOnce`).
 
-The real fan speed is the exception: it is only shown, so it is asked once. After a foreign answer the
-last good speed stays, with its age. An empty answer reads as 0 RPM. That is shown only when both fans
-read 0 twice in a row, 2 to 60 seconds apart (`TwoReadingsOfZeroMustLieTwoToSixtySecondsApart`).
+The real fan speed is the exception: it is only shown, so it is asked once. While Dynamic or Fixed is
+on, one fan is asked after a control cycle that leaves time for it, at most every 2 seconds. Otherwise
+both are asked right after the performance state was read for the app or the command line. After a
+foreign answer the last good speed stays, with its age. An empty answer reads as 0 RPM. That is shown
+only when both fans read 0 twice in a row, 2 to 60 seconds apart
+(`TwoReadingsOfZeroMustLieTwoToSixtySecondsApart`).
 
 - **A foreign answer** belongs to another request, normally of another program: its checksum is right,
   but it carries another transaction ID. The question is asked again after 10 ms and then after 40 ms,

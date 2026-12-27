@@ -626,6 +626,31 @@ public abstract class MeasuredFanSpeedDuringControlCases
         Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
     }
 
+    [TestMethod]
+    public async Task NothingIsAskedByAQuestionForThePerformanceStateWhileFanControlIsOn()
+    {
+        await using Rig rig = new(Kind);
+
+        _ = rig.Runtime.GetPerformanceState();
+
+        Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
+    }
+
+    [TestMethod]
+    public async Task InAFaultAQuestionForThePerformanceStateAsksNoFan()
+    {
+        await using Rig rig = new(Kind);
+        rig.Transport.FailWriteNumbers.UnionWith(
+            Enumerable.Range(rig.Transport.WriteCount + 1, 20));
+        _ = await rig.Runtime.StopThermalControlAsync();
+        Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State);
+
+        Assert.ThrowsException<InvalidOperationException>(
+            () => rig.Runtime.GetPerformanceState());
+
+        Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
+    }
+
     /// <summary>In a fault as after a lock, the look itself is refused.</summary>
     [TestMethod]
     public async Task InAFaultNothingIsAsked()
