@@ -576,7 +576,8 @@ release cycle for a layering improvement with no safety consequence.
   as status and diagnostic commands.
 - **BladeControl brings its own copy of .NET 10.** Updating .NET on your computer does not change it.
   Faults that Microsoft repairs in .NET later are repaired here only by a newer version of
-  BladeControl. BladeControl itself never goes online.
+  BladeControl. BladeControl itself never goes online. The tries on a real laptop that this page
+  names were made with .NET 8; on .NET 10 there has been none yet.
 
 ---
 

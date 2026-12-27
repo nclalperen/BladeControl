@@ -14,9 +14,9 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 ### Changed
 
 - **BladeControl now uses .NET 10**, because Microsoft stopped supporting .NET 8 on 10 November 2026.
-  You have nothing to install: BladeControl still brings its own copy. If the service fails at the
-  very beginning of its start, while it makes sure that it is the only one running, it now ends with a
-  failure code, as after a later failure. That was tested with a simulated failure only.
+  You have nothing to install: BladeControl still brings its own copy. Building it yourself now needs
+  the .NET 10 SDK that `global.json` names. Not tried on a real laptop yet: reading the temperatures,
+  Dynamic, Fixed and sleep on .NET 10.
 
 ## [0.2.0] — 2026-12-27
 
