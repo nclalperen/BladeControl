@@ -151,7 +151,9 @@ public sealed partial class RazerClient
     /// operation.</para>
     /// <para>A pair of reads that would stop or fail the operation is asked for once more, and only
     /// the second answer counts: the laptop sometimes gives an empty one, which reads as Balanced
-    /// and Auto or as 0 RPM. A read that fails is not repeated, and a write never is.</para>
+    /// and Auto or as 0 RPM. A read that fails is not repeated, and a write never is. If the second
+    /// question fails, the first answer counts, except that it never says who else has the fans.
+    /// </para>
     /// </remarks>
     internal ThermalFanTargetResult ApplyThermalFanTarget(FanRpm target)
     {
@@ -194,7 +196,13 @@ public sealed partial class RazerClient
         exchanges.AddRange(before.Exchanges);
         if (!before.IsOwnedManual)
         {
-            before = ReadOwnershipObservation();
+            // One answer alone is not enough to leave the fans to something else. So Auto that
+            // could not be asked about again is a failure too, and the caller hands them over.
+            before = TryRead(ReadOwnershipObservation) ?? throw new FanControlStateException(
+                "A fan target requires verified Manual fan mode in both zones, " +
+                $"in a known performance mode; firmware reported {before.Describe()}, " +
+                "and the second question failed. No SET was sent.",
+                RazerPerformanceReading.Of(before));
             exchanges.AddRange(before.Exchanges);
         }
 
@@ -254,19 +262,21 @@ public sealed partial class RazerClient
         {
             fanState = ReadFanStateObservation();
             exchanges.AddRange(fanState.Exchanges);
-            if (fanState.Zone1FirmwareReportedRpm != fan1.Value ||
-                fanState.Zone2FirmwareReportedRpm != fan2.Value)
+            if ((fanState.Zone1FirmwareReportedRpm != fan1.Value ||
+                 fanState.Zone2FirmwareReportedRpm != fan2.Value) &&
+                TryRead(ReadFanStateObservation) is { } secondFanState)
             {
-                fanState = ReadFanStateObservation();
+                fanState = secondFanState;
                 exchanges.AddRange(fanState.Exchanges);
             }
 
             after = ReadOwnershipObservation();
             exchanges.AddRange(after.Exchanges);
-            if (!after.IsOwnedManual ||
-                after.Zone1PerformanceMode != before.Zone1PerformanceMode)
+            if ((!after.IsOwnedManual ||
+                 after.Zone1PerformanceMode != before.Zone1PerformanceMode) &&
+                TryRead(ReadOwnershipObservation) is { } secondAfter)
             {
-                after = ReadOwnershipObservation();
+                after = secondAfter;
                 exchanges.AddRange(after.Exchanges);
             }
         }
@@ -332,6 +342,20 @@ public sealed partial class RazerClient
             after,
             null,
             exchanges);
+    }
+
+    /// <summary>Asks a second question. Null when it fails.</summary>
+    private static T? TryRead<T>(Func<T> read)
+        where T : class
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception exception) when (IsOperationalFailure(exception))
+        {
+            return null;
+        }
     }
 
     private static RazerPerformanceReading[] Modes(

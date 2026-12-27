@@ -2294,7 +2294,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// qualify falls through to a normal read.</para>
     /// <para>The laptop sometimes gives an empty answer. It passes every check and reads as
     /// Balanced and Auto. So an answer that would end the session is asked for once more, and only
-    /// the second one counts. A read that fails is not repeated.</para>
+    /// the second one counts. A read that fails is not repeated. If the second one fails, the fans
+    /// are handed over, and what the first one says about a change from outside still counts.</para>
     /// </remarks>
     private bool RunWatchdog(RazerOwnershipObservation? freshObservation)
     {
@@ -2330,7 +2331,10 @@ public sealed class BladeRuntime : IAsyncDisposable
         {
             return EmergencyHandoff(
                 ThermalTroubleKind.LaptopAnswer,
-                $"Razer watchdog read failed: {exception.Message}");
+                $"Razer watchdog read failed: {exception.Message}" +
+                    (doubted is null ? string.Empty : $" The answer before it was: {doubted}."),
+                comesFromOutsideChange: doubted is not null &&
+                    ShowsAnOutsideChange(ModesOf(doubted)));
         }
 
         // Ownership is the fan mode. The watchdog used to accept only Balanced + Manual, so a

@@ -190,6 +190,79 @@ public abstract class AskOnceMoreCases
         rig.AssertLocked("Razer watchdog read failed");
     }
 
+    /// <summary>
+    /// The laptop has taken nothing, so an order has to give it the fans, also when both halves
+    /// were empty and read as Auto. In Silent the first answer looks like a change from outside,
+    /// and that locks nothing.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(false, Silent, new[] { 1 }, DisplayName = "check, Silent, first half")]
+    [DataRow(false, Silent, new[] { 2 }, DisplayName = "check, Silent, second half")]
+    [DataRow(false, Silent, new[] { 1, 2 }, DisplayName = "check, Silent, both halves")]
+    [DataRow(false, Balanced, new[] { 1, 2 }, DisplayName = "check, Balanced, both halves")]
+    [DataRow(true, Silent, new[] { 1 }, DisplayName = "write, Silent, first half")]
+    [DataRow(true, Silent, new[] { 2 }, DisplayName = "write, Silent, second half")]
+    [DataRow(true, Silent, new[] { 1, 2 }, DisplayName = "write, Silent, both halves")]
+    [DataRow(true, Balanced, new[] { 1, 2 }, DisplayName = "write, Balanced, both halves")]
+    public async Task AnEmptyAnswerAndThenNoneGivesTheFansBack(
+        bool beforeFanWrite,
+        string mode,
+        int[] emptyCalls)
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, beforeFanWrite ? 2 : 4.5, mode);
+        int writes = rig.Transport.WriteCount;
+        rig.Cpu = beforeFanWrite ? Kind.CpuForAFanWrite : 50;
+        rig.AnswerEmpty(emptyCalls);
+        rig.AtCall(3, rig.FailThisCall);
+
+        await rig.RunFor(1);
+
+        rig.AssertGivenBackByAnOrder(writes);
+        Assert.AreEqual(0, rig.SpeedWritesSince(writes));
+        if (mode == Silent)
+        {
+            rig.AssertEndedByAChangeFromOutside(beforeFanWrite
+                ? "and the second question failed"
+                : "The answer before it was: Zone 1 ");
+        }
+        else
+        {
+            rig.AssertLocked(beforeFanWrite ? string.Empty : "The answer before it was: Zone 1 ");
+        }
+    }
+
+    /// <summary>The first answer counts then, so it ends as it did with one question.</summary>
+    [DataTestMethod]
+    [DataRow(Balanced, 5, 7, DisplayName = "Balanced, 0 RPM")]
+    [DataRow(Silent, 5, 7, DisplayName = "Silent, 0 RPM")]
+    [DataRow(Balanced, 7, 9, DisplayName = "Balanced, first half")]
+    [DataRow(Silent, 7, 9, DisplayName = "Silent, first half")]
+    [DataRow(Silent, 8, 9, DisplayName = "Silent, second half")]
+    public async Task AnEmptyAnswerAfterAFanWriteAndThenNoneEndsItAsBefore(
+        string mode,
+        int emptyCall,
+        int failingCall)
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2, mode);
+        int writes = rig.Transport.WriteCount;
+        rig.Cpu = Kind.CpuForAFanWrite;
+        rig.AnswerEmpty(emptyCall);
+        rig.AtCall(failingCall, rig.FailThisCall);
+
+        await rig.RunFor(0.5);
+
+        rig.AssertGivenBackByAnOrder(writes);
+        Assert.AreEqual(2, rig.SpeedWritesSince(writes), "Each order was sent once.");
+        if (mode == Silent && emptyCall != 5)
+        {
+            rig.AssertEndedByAChangeFromOutside("Fan ownership was lost during the target write");
+        }
+        else
+        {
+            rig.AssertLocked(string.Empty);
+        }
+    }
+
     /// <summary>An answer that is refused is not asked for again. The handover comes next.</summary>
     [TestMethod]
     public async Task ARefusedAnswerInTheRegularCheckStillEndsItAtOnce()
@@ -316,6 +389,43 @@ public abstract class AskOnceMoreCases
             Assert.AreEqual(0, Events.OfType<EmergencyHandoffEvent>().Count());
             Assert.AreEqual(0, _lock.Saved.Count);
             Assert.AreEqual(writes, Transport.WriteCount);
+        }
+
+        internal int SpeedWritesSince(int writes) => Transport.WriteRequests
+            .Skip(writes)
+            .Count(packet => packet.CommandId == RazerCommands.SetFanRpmCommandId);
+
+        /// <summary>Auto was ordered for both zones, and it arrived.</summary>
+        internal void AssertGivenBackByAnOrder(int writes)
+        {
+            CollectionAssert.AreEquivalent(
+                new[] { RazerZone.Zone1, RazerZone.Zone2 },
+                Transport.WriteRequests
+                    .Skip(writes)
+                    .Where(packet =>
+                        packet.CommandId ==
+                            RazerCommands.WriteBackPerformanceAndFanModeCommandId &&
+                        packet.Arguments[3] == RazerFanMode.Auto.Value)
+                    .Select(packet => (RazerZone)packet.Arguments[1])
+                    .Distinct()
+                    .ToArray());
+            Assert.AreEqual(RazerFanMode.Auto, Transport.Zone1FanMode);
+            Assert.AreEqual(RazerFanMode.Auto, Transport.Zone2FanMode);
+        }
+
+        internal void AssertEndedByAChangeFromOutside(string reason)
+        {
+            RuntimeStatus status = Runtime.GetStatus();
+            Assert.AreEqual(RuntimeState.Stopped, status.State, Describe());
+            Assert.AreEqual("OutsideChange", _kind.EndedBecause(Runtime));
+            Assert.IsNull(status.EmergencyStatus);
+            Assert.IsNull(status.LastFailureReason);
+            Assert.IsFalse(status.StopWouldHandOver);
+            Assert.AreEqual(0, _lock.Saved.Count);
+            Assert.IsFalse(Events.Any(item => item is EmergencyHandoffEvent or OwnershipLostEvent));
+            StringAssert.Contains(Events.OfType<SessionStoppedEvent>().Single().Message, reason);
+            Assert.AreEqual(RazerPerformanceMode.Silent, Transport.Zone1Mode);
+            Assert.AreEqual(RazerPerformanceMode.Silent, Transport.Zone2Mode);
         }
 
         internal void AssertLocked(string reason)
