@@ -45,8 +45,8 @@ internal sealed class CpuWork : ICpuWork
     /// The right result of one block. The two ways differ because they round differently. The
     /// tests calculate both again with a plain loop.
     /// </summary>
-    internal const ulong FusedResult = 0;
-    internal const ulong PlainResult = 0;
+    internal const ulong FusedResult = 0x801E_1B92_8551_FC10;
+    internal const ulong PlainResult = 0x0012_5CDF_BC3E_4D61;
 
     private static readonly double[] Factors = CreateFactors();
     private static readonly double[] Starts = CreateStarts();

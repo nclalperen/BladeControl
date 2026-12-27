@@ -70,7 +70,7 @@ public sealed class CpuStressLoadTests
     {
         var platform = new PretendCpuPlatform { PausesOnlyEndByStop = true };
         using CpuStressLoad load = Started(platform, new PretendCpuWork());
-        WaitForPausesOfEach(platform, 1);
+        WaitUntil(() => platform.PausesOfEach() is [1, 1]);
         Assert.IsFalse(load.WaitUntilGone(TimeSpan.Zero));
 
         load.RequestStop();
