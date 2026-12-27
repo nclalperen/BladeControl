@@ -24,6 +24,7 @@ internal sealed class OwnerLine : IStressOwner, IDisposable
     private readonly Stream _output;
     private readonly TextReader _input;
     private readonly Action _endProcess;
+    private readonly TimeSpan _endsWithin;
     private readonly Queue<string> _toSay = new();
     private readonly Thread _writer;
 
@@ -38,11 +39,13 @@ internal sealed class OwnerLine : IStressOwner, IDisposable
     /// <param name="input">What the owner says.</param>
     /// <param name="output">What the owner reads.</param>
     /// <param name="endProcess">Ends this process at once, without any clearing up.</param>
-    internal OwnerLine(Stream input, Stream output, Action endProcess)
+    /// <param name="endsWithin"><see cref="EndsWithin"/>, or longer in a test.</param>
+    internal OwnerLine(Stream input, Stream output, Action endProcess, TimeSpan endsWithin)
     {
         _output = output;
         _input = new StreamReader(input, StressLines.Encoding, false);
         _endProcess = endProcess;
+        _endsWithin = endsWithin;
         _writer = StartThread("BladeControl owner, writes", Write);
         _ = StartThread("BladeControl owner, reads", Listen);
     }
@@ -189,7 +192,7 @@ internal sealed class OwnerLine : IStressOwner, IDisposable
 
         _ = StartThread("BladeControl owner, end", () =>
         {
-            if (!_done.WaitOne(EndsWithin))
+            if (!_done.WaitOne(_endsWithin))
             {
                 _endProcess();
             }

@@ -77,7 +77,7 @@ internal sealed class StressCommand(
             return RanToItsEnd;
         }
 
-        return Tell(outcome, request!, marks, lastStrength);
+        return Tell(outcome, request!, dryRun, marks, lastStrength);
     }
 
     /// <summary>Stays with the child until its end. Nothing comes of it when it got no order.</summary>
@@ -89,6 +89,7 @@ internal sealed class StressCommand(
         long? orderedAt = null;
         long beatAt = clock.GetTimestamp();
         bool isStopped = false;
+        bool saysRestart = request.IncludesGpu;
         int lines = 0;
         int? lastStrength = null;
         while (!run.Result.IsCompleted)
@@ -113,6 +114,7 @@ internal sealed class StressCommand(
                 if (dryRun && StressTexts.WhyNotForReal(request, run.Hello.Result) is { } whyNot)
                 {
                     output.WriteLine(whyNot);
+                    saysRestart = false;
                 }
             }
 
@@ -120,6 +122,13 @@ internal sealed class StressCommand(
             {
                 beatAt = clock.GetTimestamp();
                 run.Beat();
+            }
+
+            // The first word about a running test: it was not refused.
+            if (saysRestart && orderedAt is not null && run.Latest is not null)
+            {
+                saysRestart = false;
+                output.WriteLine(StressTexts.RestartAfterTdrLevel);
             }
 
             if (orderedAt is { } since && run.Latest is { Phase: not StressPhase.Stopping } state)
@@ -130,12 +139,12 @@ internal sealed class StressCommand(
                 {
                     if (lines == 0)
                     {
-                        output.WriteLine(StressTexts.Heading);
+                        output.WriteLine(StressTexts.Heading(dryRun));
                     }
 
                     // After a pause the missed ones are not made up for.
                     lines = (int)(ran / BetweenLines);
-                    output.WriteLine(StressTexts.Line(ran, state));
+                    output.WriteLine(StressTexts.Line(ran, state, dryRun));
                 }
             }
 
@@ -148,6 +157,7 @@ internal sealed class StressCommand(
     private int Tell(
         StressOutcome outcome,
         StressRequest request,
+        bool dryRun,
         StressMarks? marks,
         int? lastStrength)
     {
@@ -163,18 +173,22 @@ internal sealed class StressCommand(
         {
             _ when !outcome.IsGone => NotStartedOrFailed,
             StressEndReason.TimeOver or StressEndReason.StoppedByUser => RanToItsEnd,
-            StressEndReason.ProcessLost or StressEndReason.BadOrder => NotStartedOrFailed,
+
+            // The test itself failed. The rest is a rule that did its work.
+            StressEndReason.LoadFault or StressEndReason.GuardLate or StressEndReason.LoadStuck or
+                StressEndReason.ProcessLost or StressEndReason.BadOrder => NotStartedOrFailed,
             _ => StoppedByARule
         };
         TextWriter writer = exitCode == RanToItsEnd ? output : error;
-        foreach (string line in StressTexts.Describe(ended, request, marks?.Fans, outcome.IsGone))
+        foreach (string line in StressTexts.Describe(
+            ended, request, dryRun, marks?.Fans, outcome.IsGone))
         {
             writer.WriteLine(line);
         }
 
-        if (lastStrength is { } strength)
+        if (StressTexts.LoadAtTheEnd(lastStrength, dryRun) is { } load)
         {
-            writer.WriteLine($"Load at the end: {strength} %.");
+            writer.WriteLine(load);
         }
 
         WriteDetail(writer, ended.Detail);

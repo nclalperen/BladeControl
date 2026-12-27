@@ -21,14 +21,18 @@ internal sealed class ServiceQuestions : IDisposable
     /// </summary>
     internal static readonly TimeSpan BetweenLooks = TimeSpan.FromSeconds(5);
 
-    /// <summary>For so long slow readings can put off a look that is due.</summary>
+    /// <summary>
+    /// For so long slow readings can put off a look that is due, while the laptop has the fans.
+    /// With Dynamic or Fixed there is no such end: the look would hold up the next readings, and
+    /// only two seconds may pass without one there.
+    /// </summary>
     internal static readonly TimeSpan LongestPutOff = TimeSpan.FromSeconds(30);
 
     internal const string ModeNotRead = "The performance mode could not be read.";
 
     private readonly IStressService _service;
     private readonly CancellationTokenSource _end = new();
-    private readonly CancellationTokenSource _endOfLimits;
+    private CancellationTokenSource? _endOfLimits;
     private Task<ServiceAnswer>? _status;
     private Task<HandoverLimits?>? _limits;
     private Task<PerformanceInForce?>? _look;
@@ -38,7 +42,6 @@ internal sealed class ServiceQuestions : IDisposable
     internal ServiceQuestions(IStressService service)
     {
         _service = service;
-        _endOfLimits = CancellationTokenSource.CreateLinkedTokenSource(_end.Token);
     }
 
     /// <summary>Whether the limits were asked for and the question has ended, however it did.</summary>
@@ -87,7 +90,7 @@ internal sealed class ServiceQuestions : IDisposable
             }
             else if (now - _askedAt >= LimitsWithin)
             {
-                _endOfLimits.Cancel();
+                _endOfLimits?.Cancel();
             }
         }
 
@@ -104,11 +107,15 @@ internal sealed class ServiceQuestions : IDisposable
     /// <param name="newReadingTook">
     /// How long the reading took that has just come, or null when none has.
     /// </param>
+    /// <param name="mayForceALook">
+    /// Whether a look that is long overdue is sent after a slow reading too.
+    /// </param>
     internal void AskNext(
         TimeSpan now,
         bool needsGpuLimits,
         bool needsTheMode,
-        TimeSpan? newReadingTook)
+        TimeSpan? newReadingTook,
+        bool mayForceALook)
     {
         if (_status is not null || _limits is not null || _look is not null)
         {
@@ -118,9 +125,14 @@ internal sealed class ServiceQuestions : IDisposable
         if (needsGpuLimits)
         {
             _askedAt = now;
+
+            // A new one each time: the last question may have been given up.
+            _endOfLimits = CancellationTokenSource.CreateLinkedTokenSource(_end.Token);
             _limits = Ask(_service.AskGpuLimitsAsync, _endOfLimits.Token);
         }
-        else if (needsTheMode ? MayLookForTheStart(now) : ShouldLook(now, newReadingTook))
+        else if (needsTheMode
+            ? MayLookForTheStart(now)
+            : ShouldLook(now, newReadingTook, mayForceALook))
         {
             _lookedAt = now;
             _look = Ask(_service.LookAtPerformanceAsync, _end.Token);
@@ -152,7 +164,7 @@ internal sealed class ServiceQuestions : IDisposable
     /// Only right after a new reading, so that the most time is left until the next one is missed,
     /// and only after a quick one, because then the service is not behind.
     /// </summary>
-    private bool ShouldLook(TimeSpan now, TimeSpan? newReadingTook)
+    private bool ShouldLook(TimeSpan now, TimeSpan? newReadingTook, bool mayForce)
     {
         if (newReadingTook is not { } took || now - _lookedAt < BetweenLooks)
         {
@@ -160,7 +172,7 @@ internal sealed class ServiceQuestions : IDisposable
         }
 
         return took < StressRules.UnhurriedReading ||
-            now - _lookedAt > BetweenLooks + LongestPutOff;
+            (mayForce && now - _lookedAt > BetweenLooks + LongestPutOff);
     }
 
     private static Task<T> Ask<T>(

@@ -146,10 +146,38 @@ public sealed class StressGuardTests
         Assert.IsTrue(world.Service.LookedAt.Any(at => at is >= 25 and < 26));
     }
 
+    /// <summary>
+    /// With Dynamic or Fixed a look after a slow reading holds up the next one for too long, so it
+    /// is not sent at all. Nothing is missing then, and the test goes on.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(0.9)]
+    [DataRow(0.95)]
+    [DataRow(1.0)]
+    public void SteadySlowReadingsWithDynamicOrFixedEndNothing(double seconds)
+    {
+        foreach (RuntimeStatusDto status in new[] { Answers.Dynamic, Answers.Fixed })
+        {
+            var world = new PretendWorld();
+            world.Service.Status = status;
+            world.Service.DoesOneThingAtATime = true;
+            world.Service.SecondsToLook = 1.4;
+            world.At(12, () => world.Service.ReadingTook = seconds);
+
+            StressEnded end = world.RunToTheEnd(minutes: 2);
+
+            Assert.AreEqual(StressEndReason.TimeOver, end.Reason, $"after {end.Ran}");
+            Assert.IsTrue(world.Service.LookedAt.Count >= 2);
+            Assert.IsFalse(world.Service.LookedAt.Any(at => at > 14));
+            AssertNeverInterrupted(world);
+        }
+    }
+
     [TestMethod]
-    public void ALookIsPutOffForThirtySecondsAtMost()
+    public void InFirmwareALookIsPutOffForThirtySecondsAtMost()
     {
         var world = new PretendWorld();
+        world.Service.Status = Answers.Firmware;
         world.Service.ReadingTook = 0.9;
 
         Assert.AreEqual(StressEndReason.TimeOver, world.RunToTheEnd(minutes: 2).Reason);
@@ -356,6 +384,21 @@ public sealed class StressGuardTests
         Assert.IsTrue(world.History.Where(item => item.At >= 21).All(item => item.Cpu == 0));
     }
 
+    /// <summary>The look found it before anybody noticed how long the look had taken.</summary>
+    [DataTestMethod]
+    [DataRow(1)]
+    [DataRow(3)]
+    public void WhatALookFoundStaysTheReasonAfterAHangInsideIt(double seconds)
+    {
+        var world = new PretendWorld();
+        world.HangInALookAt(20, seconds);
+        world.At(20.5, () => world.Machine.Signals = new MachineSignals(OnBattery: true));
+
+        Assert.AreEqual(StressEndReason.OnBattery, world.RunToTheEnd().Reason);
+        Assert.AreEqual(20 + seconds, world.Cpu.StoppedAt!.Value, 0.001);
+        Assert.IsTrue(world.History.Where(item => item.At >= 21).All(item => item.Cpu == 0));
+    }
+
     [TestMethod]
     public void AShortHangInsideALookInterruptsNothing()
     {
@@ -542,6 +585,34 @@ public sealed class StressGuardTests
             world.At(20, () => world.Service.GpuCelsius = 90);
             return world.RunToTheEnd(StressLoadKind.Gpu).LimitCelsius;
         }
+    }
+
+    /// <summary>
+    /// The first question for the limits was given up. After a change through BladeControl they are
+    /// asked for again, and that answer counts.
+    /// </summary>
+    [TestMethod]
+    public void AfterAQuestionThatWasGivenUpTheNextOneIsHeard()
+    {
+        var world = new PretendWorld();
+        world.Service.Status = Answers.Firmware;
+        world.Service.AnswersAboutLimits = false;
+        world.Service.SecondsToLook = 1;
+        world.At(2, () =>
+        {
+            world.Service.AnswersAboutLimits = true;
+            world.Service.Status = Answers.Firmware with
+            {
+                PerformanceApplyCount = Answers.Firmware.PerformanceApplyCount + 1
+            };
+        });
+        world.At(20, () => world.Service.GpuCelsius = 90);
+
+        StressEnded end = world.RunToTheEnd(StressLoadKind.Gpu);
+
+        Assert.AreEqual(2, world.Service.QuestionsAboutLimits);
+        Assert.AreEqual(StressEndReason.GpuHeat, end.Reason);
+        Assert.AreEqual(87d, end.LimitCelsius);
     }
 
     [TestMethod]

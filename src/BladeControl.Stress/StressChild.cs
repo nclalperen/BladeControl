@@ -11,9 +11,6 @@ namespace BladeControl.Stress;
 /// </remarks>
 public sealed class StressChild
 {
-    /// <summary>The last line is short, and the owner reads all the time.</summary>
-    private static readonly TimeSpan LastWordWithin = TimeSpan.FromMilliseconds(300);
-
     private static readonly StressLoadKind[] Parts = [StressLoadKind.Cpu, StressLoadKind.Gpu];
 
     private readonly IStressService _service;
@@ -35,6 +32,18 @@ public sealed class StressChild
         _loads = loads;
         _endProcess = endProcess;
     }
+
+    /// <summary>The guard's time. A test has its own, and so no machine is too slow for it.</summary>
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
+    /// <summary>Lets time pass between two looks of the guard.</summary>
+    internal Action<TimeSpan> Wait { get; init; } = Thread.Sleep;
+
+    /// <summary>The last line is short, and the owner reads all the time.</summary>
+    internal TimeSpan LastWordWithin { get; init; } = TimeSpan.FromMilliseconds(300);
+
+    /// <inheritdoc cref="OwnerLine.EndsWithin"/>
+    internal TimeSpan EndsWithin { get; init; } = OwnerLine.EndsWithin;
 
     /// <summary>
     /// Runs the child in this process, on its standard input and output, until its end.
@@ -63,7 +72,7 @@ public sealed class StressChild
 
     internal void Run(Stream input, Stream output)
     {
-        using var owner = new OwnerLine(input, output, _endProcess);
+        using var owner = new OwnerLine(input, output, _endProcess, EndsWithin);
         var never = new Dictionary<StressLoadKind, StressRefused>();
         foreach (StressLoadKind part in Parts)
         {
@@ -92,8 +101,9 @@ public sealed class StressChild
         StressRequest request = order.Request;
         foreach (StressLoadKind part in Parts)
         {
-            // A dry run never touches the graphics card, so nothing about the card speaks against
-            // it. The owner has heard above what would speak against a real test.
+            // A dry run opens no graphics card and puts no load on it, so nothing about the card
+            // speaks against it. Before the hello the cards may have been listed, and the owner has
+            // heard there what would speak against a real test.
             bool isAskedFor = part == StressLoadKind.Cpu
                 ? request.IncludesCpu
                 : request.IncludesGpu && !order.DryRun;
@@ -121,8 +131,8 @@ public sealed class StressChild
             dryRun ? new WithoutTheRescue(_machine) : _machine,
             _oneTest,
             process,
-            TimeProvider.System,
-            Thread.Sleep)
+            Clock,
+            Wait)
         {
             GpuThermometer = request.IncludesGpu && !dryRun ? _loads.CreateGpuThermometer() : null
         });

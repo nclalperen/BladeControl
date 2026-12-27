@@ -200,8 +200,8 @@ public sealed class StressChildTests
     }
 
     /// <summary>
-    /// A dry run goes the whole way even where the same test with load is refused, and leaves the
-    /// card alone.
+    /// A dry run goes the whole way even where the same test with load is refused. It opens no card
+    /// and makes no load for one. The cards may have been listed before the hello.
     /// </summary>
     [DataTestMethod]
     [DataRow(StressLoadKind.Gpu)]
@@ -367,8 +367,7 @@ public sealed class StressChildTests
             _output = new AnonymousPipeClientStream(PipeDirection.Out, _fromChild.ClientSafePipeHandle);
             _reader = new StreamReader(_fromChild, StressLines.Encoding);
             AllLoads = loads;
-            var child = new StressChild(
-                new RealTimeService(),
+            StressChild child = TestProcess.ChildOfASilentOwner(
                 machine ?? new PretendMachine(),
                 Turn,
                 loads,

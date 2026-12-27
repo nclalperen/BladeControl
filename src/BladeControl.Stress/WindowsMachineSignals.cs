@@ -32,7 +32,6 @@ public sealed class WindowsMachineSignals : IMachineSignals, IDisposable
         _clock = clock;
         _graphicsRescueOff = graphicsRescueOff;
         windows.ListenForSleep(() => _sleeps = true);
-        windows.ListenForEnd(() => _ends = true);
         LookNow();
     }
 

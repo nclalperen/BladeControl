@@ -6,7 +6,13 @@ namespace BladeControl.Cli;
 /// <summary>What <c>stress</c> says. The app uses the same sentences.</summary>
 internal static class StressTexts
 {
-    internal const string Heading = "  time   load    CPU    GPU";
+    /// <summary>
+    /// For load on the graphics card. The registry says what Windows does with a card that hangs,
+    /// but not whether Windows has been restarted since that was changed.
+    /// </summary>
+    internal const string RestartAfterTdrLevel =
+        "After a change of TdrLevel, restart Windows first. BladeControl can't see whether that " +
+        "has happened.";
 
     private const string RestartWindows = "restart Windows. Choose Restart, not Shut down.";
 
@@ -28,12 +34,17 @@ internal static class StressTexts
             $"CPU {Degrees(marks.CpuStopsAt)}, GPU {Degrees(marks.GpuStopsAt)}.";
     }
 
-    internal static string Line(TimeSpan ran, StressState state)
+    internal static string Heading(bool dryRun) => dryRun
+        ? "  time            load    CPU    GPU"
+        : "  time   load    CPU    GPU";
+
+    internal static string Line(TimeSpan ran, StressState state, bool dryRun)
     {
+        string load = dryRun ? $"would be {state.Strength,3} %" : $"{state.Strength,3} %";
         string time = string.Create(
             CultureInfo.InvariantCulture, $"{(int)ran.TotalMinutes}:{ran.Seconds:00}");
         string line =
-            $"{time,6}  {state.Strength,3} %  {Number(state.CpuCelsius),5}  {Number(state.GpuCelsius),5}";
+            $"{time,6}  {load}  {Number(state.CpuCelsius),5}  {Number(state.GpuCelsius),5}";
         return state.Phase switch
         {
             StressPhase.Climbing => $"{line}  still climbing",
@@ -77,7 +88,8 @@ internal static class StressTexts
         StressRefusal.NoSuitableGraphicsCard =>
             "BladeControl can't put load on this graphics card.",
         StressRefusal.ProgramMissing or StressRefusal.OtherVersion =>
-            "The program for the test is missing or another version. Install BladeControl again.",
+            "The program for the test is missing, did not start, or is another version. " +
+            "Install BladeControl again.",
         StressRefusal.CpuBoost =>
             "The test does not run with CPU Boost. Apply another CPU level first.",
         StressRefusal.GraphicsRescueOff =>
@@ -92,11 +104,13 @@ internal static class StressTexts
     /// <summary>How it ended, one sentence or two.</summary>
     /// <param name="ended">What the child said.</param>
     /// <param name="request">What was asked for.</param>
+    /// <param name="dryRun">Whether there was no load at all.</param>
     /// <param name="fans">Who had the fans at the start, or null when that is not known.</param>
     /// <param name="isGone">Whether Windows confirmed that the process with the load is gone.</param>
     internal static IEnumerable<string> Describe(
         StressEnded ended,
         StressRequest request,
+        bool dryRun,
         StressFans? fans,
         bool isGone)
     {
@@ -104,18 +118,33 @@ internal static class StressTexts
         {
             yield return why;
         }
+        else if (dryRun)
+        {
+            yield return "The test ended because of an error.";
+        }
         else if (isGone)
         {
             yield return "The test ended because of an error. There is no load any more.";
         }
 
-        if (!isGone)
+        if (!isGone && !dryRun)
         {
             yield return
                 "BladeControl can't confirm that the load has stopped. " +
                 "Save your work and restart Windows.";
         }
     }
+
+    /// <summary>What the load was at the end, or null when a test ended before its first word.</summary>
+    /// <param name="lastStrength">The last strength before the end, or null.</param>
+    /// <param name="dryRun">Whether there was no load at all.</param>
+    internal static string? LoadAtTheEnd(int? lastStrength, bool dryRun) => (dryRun, lastStrength) switch
+    {
+        (true, { } strength) => $"Dry run: there was no load. At the end it would be {strength} %.",
+        (true, null) => "Dry run: there was no load.",
+        (false, { } strength) => $"Load at the end: {strength} %.",
+        _ => null
+    };
 
     /// <summary>Null when it was an error of the test itself.</summary>
     private static string? Why(StressEnded ended, StressRequest request, StressFans? fans) =>

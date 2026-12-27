@@ -79,7 +79,7 @@ public sealed class StressProcessTests
     [DataRow(true)]
     public void WhenItsInputClosesTheChildEnds(bool isOrdered)
     {
-        using var child = new RawProcess(TestProcess.Child);
+        using var child = new RawProcess(TestProcess.Child, TestProcess.WithoutBeats);
         _ = child.ReadUntil<ChildWord.Hello>();
         if (isOrdered)
         {
@@ -98,7 +98,7 @@ public sealed class StressProcessTests
     [TestMethod]
     public void ALoadThatNeverStopsEndsItsOwnProcess()
     {
-        using var child = new RawProcess(TestProcess.StuckChild);
+        using var child = new RawProcess(TestProcess.StuckChild, TestProcess.WithoutBeats);
         _ = child.ReadUntil<ChildWord.Hello>();
         child.Send(StressLines.Go(OneMinute, dryRun: true));
         _ = child.ReadUntil<ChildWord.State>();

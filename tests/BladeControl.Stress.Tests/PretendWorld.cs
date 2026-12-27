@@ -135,6 +135,10 @@ internal sealed class PretendService : IStressService
     private ServiceReading? _reading;
     private double _readAt;
     private ServiceReading? _given;
+    private bool _isReading;
+    private bool _isLooking;
+    private double _busyUntil;
+    private double _nextReadingAt;
 
     internal PretendService(Func<double> now)
     {
@@ -147,6 +151,12 @@ internal sealed class PretendService : IStressService
     internal PerformanceInForce? Performance { get; set; } = Answers.BalancedMode;
 
     internal double SecondsToLook { get; set; }
+
+    /// <summary>
+    /// Whether readings and looks take their time one after the other, as in the real service. A
+    /// look then waits for the reading that is under way, and the next reading waits for the look.
+    /// </summary>
+    internal bool DoesOneThingAtATime { get; set; }
 
     /// <summary>When it was asked to look at the mode.</summary>
     internal List<double> LookedAt { get; } = [];
@@ -213,10 +223,21 @@ internal sealed class PretendService : IStressService
 
     internal void PassTime()
     {
-        if (_reading is null || _now() - _readAt >= SecondsBetweenReadings - 0.001)
+        if (DoesOneThingAtATime)
         {
-            _readAt = _now();
-            _reading = Answers.Reading(CpuCelsius, GpuCelsius, _readAt, ReadingTook);
+            WorkOneAfterTheOther();
+        }
+        else
+        {
+            if (_reading is null || _now() - _readAt >= SecondsBetweenReadings - 0.001)
+            {
+                Read();
+            }
+
+            if (_askedToLook is not null && _now() - LookedAt[^1] >= SecondsToLook - 0.001)
+            {
+                AnswerTheLook();
+            }
         }
 
         if (AnswersAboutLimits)
@@ -224,7 +245,6 @@ internal sealed class PretendService : IStressService
             _ = _askedForLimits?.TrySetResult(GpuLimitsWhenAsked);
         }
 
-        AnswerTheLook();
         if (IsSilent || _asked is not { } asked || _now() - _askedAt < SecondsToAnswer - 0.001)
         {
             return;
@@ -248,11 +268,47 @@ internal sealed class PretendService : IStressService
         asked.SetResult(new ServiceAnswer(Status, _reading));
     }
 
+    private void Read()
+    {
+        _readAt = _now();
+        _reading = Answers.Reading(CpuCelsius, GpuCelsius, _readAt, ReadingTook);
+    }
+
+    private void WorkOneAfterTheOther()
+    {
+        if (_now() < _busyUntil - 0.001)
+        {
+            return;
+        }
+
+        if (_isReading)
+        {
+            _isReading = false;
+            Read();
+        }
+
+        if (_isLooking)
+        {
+            _isLooking = false;
+            AnswerTheLook();
+        }
+
+        if (_askedToLook is not null)
+        {
+            _isLooking = true;
+            _busyUntil = _now() + SecondsToLook;
+        }
+        else if (_now() >= _nextReadingAt - 0.001)
+        {
+            _isReading = true;
+            _nextReadingAt = _now() + SecondsBetweenReadings;
+            _busyUntil = _now() + ReadingTook;
+        }
+    }
+
     private void AnswerTheLook()
     {
-        if (IsSilent ||
-            _askedToLook is not { } asked ||
-            _now() - LookedAt[^1] < SecondsToLook - 0.001)
+        if (IsSilent || _askedToLook is not { } asked)
         {
             return;
         }

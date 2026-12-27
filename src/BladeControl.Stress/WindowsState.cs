@@ -15,15 +15,16 @@ internal interface IWindowsState
     bool? IsUserThere();
 
     /// <summary>Whether the user signs out or Windows ends.</summary>
+    /// <remarks>
+    /// Windows sends no notice of it to this process, which has neither a window nor a console that
+    /// anybody sees. So it is asked.
+    /// </remarks>
     bool IsEnding();
 
     /// <summary>
     /// Asks to be called before the laptop sleeps or hibernates, until this process ends.
     /// </summary>
     void ListenForSleep(Action goesToSleep);
-
-    /// <summary>Asks to be called when the user signs out or Windows ends.</summary>
-    void ListenForEnd(Action ends);
 }
 
 /// <summary>Asks the real Windows. None of it changes a setting or keeps the laptop awake.</summary>
@@ -48,10 +49,6 @@ internal sealed class WindowsState : IWindowsState
 
     private const uint DeviceNotifyCallback = 2;
     private const uint GoingToSleep = 4;
-    private const uint ConsoleCloses = 2;
-
-    /// <summary>So long the end is held up, which lets the guard stop the load and say so.</summary>
-    private static readonly TimeSpan HoldsUpTheEnd = TimeSpan.FromSeconds(1);
 
     /// <summary>
     /// What Windows calls, kept until the process ends. A call to a function that is gone would end
@@ -61,10 +58,6 @@ internal sealed class WindowsState : IWindowsState
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate uint NotifyCallback(nint context, uint type, nint setting);
-
-    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private delegate bool ConsoleHandler(uint signal);
 
     public bool? IsOnMains() => !GetSystemPowerStatus(out PowerStatus status)
         ? null
@@ -133,23 +126,6 @@ internal sealed class WindowsState : IWindowsState
         _ = PowerRegisterSuspendResumeNotification(DeviceNotifyCallback, recipient, out _);
     }
 
-    public void ListenForEnd(Action ends)
-    {
-        ConsoleHandler handler = signal =>
-        {
-            if (signal >= ConsoleCloses)
-            {
-                ends();
-                Thread.Sleep(HoldsUpTheEnd);
-            }
-
-            // Windows ends the process then.
-            return false;
-        };
-        Keep(handler);
-        _ = SetConsoleCtrlHandler(handler, add: true);
-    }
-
     private static void Keep(Delegate called)
     {
         lock (Kept)
@@ -161,12 +137,6 @@ internal sealed class WindowsState : IWindowsState
     [DllImport("kernel32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetSystemPowerStatus(out PowerStatus status);
-
-    [DllImport("kernel32.dll", ExactSpelling = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetConsoleCtrlHandler(
-        ConsoleHandler handler,
-        [MarshalAs(UnmanagedType.Bool)] bool add);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern int GetSystemMetrics(int index);

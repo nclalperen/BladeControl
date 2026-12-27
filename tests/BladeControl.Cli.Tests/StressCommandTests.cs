@@ -99,6 +99,102 @@ public sealed class StressCommandTests
     }
 
     [TestMethod]
+    public void ADryRunSaysInEveryLineAndAtTheEndThatThereWasNoLoad()
+    {
+        var desk = new Desk();
+        desk.Child.Latest = new StressState(
+            StressPhase.HeldBack, 60, 60, null, 100, 40, StressHeldBackBy.CpuHeat, 88.4, 61);
+        desk.Child.EndsAt(11, Ended(StressEndReason.TimeOver));
+
+        Assert.AreEqual(0, desk.Run("cpu --minutes 1 --dry-run"));
+
+        CollectionAssert.AreEqual(
+            new[]
+            {
+                "Dry run: everything is checked and watched, but there is no load.",
+                "Dynamic controls the fans. Holds back at CPU 88 °C, GPU 85 °C. " +
+                    "Stops at CPU 93 °C, GPU 87 °C.",
+                "  time            load    CPU    GPU",
+                "  0:05  would be  60 %     88     61  held back, because the CPU is hot",
+                "  0:10  would be  60 %     88     61  held back, because the CPU is hot",
+                "The test ran for 1 minute. Warmest: CPU 88 °C, GPU 61 °C.",
+                "Dry run: there was no load. At the end it would be 60 %."
+            },
+            Lines(desk.Output)[1..]);
+    }
+
+    /// <summary>Whatever ended it, and also when its process does not go away.</summary>
+    [TestMethod]
+    public void NoEndOfADryRunSpeaksOfALoadThatWasThere()
+    {
+        foreach (StressEndReason reason in Enum.GetValues<StressEndReason>())
+        {
+            foreach (bool isGone in new[] { true, false })
+            {
+                var desk = new Desk();
+                desk.Child.EndsAt(1, Ended(reason), isGone);
+
+                int exitCode = desk.Run("cpu --dry-run");
+
+                string[] said = Lines(exitCode == 0 ? desk.Output : desk.Error);
+                Assert.AreEqual("Dry run: there was no load.", said[^1], $"{reason}");
+                Assert.IsFalse(said.Any(line =>
+                    line.Contains("no load any more", StringComparison.Ordinal) ||
+                    line.Contains("the load has stopped", StringComparison.Ordinal)));
+            }
+        }
+    }
+
+    /// <summary>
+    /// The registry does not say whether Windows was restarted since. Only a test that runs says
+    /// it, before its first line.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("gpu", true)]
+    [DataRow("both", true)]
+    [DataRow("gpu --dry-run", true)]
+    [DataRow("cpu", false)]
+    public void LoadOnTheGraphicsCardBeginsWithTheRestartOfWindows(string line, bool isSaid)
+    {
+        var desk = new Desk();
+        desk.Child.Latest = new StressState(
+            StressPhase.Holding, 60, null, 60, 60, 40, null, 70, 61);
+        desk.Child.EndsAt(11, Ended(StressEndReason.TimeOver));
+        Assert.AreEqual(0, desk.Run(line));
+
+        string[] said = Lines(desk.Output);
+        Assert.AreEqual(isSaid ? 1 : 0, said.Count(IsAboutTheRestart));
+        if (isSaid)
+        {
+            Assert.IsTrue(
+                Array.FindIndex(said, IsAboutTheRestart) <
+                Array.FindIndex(said, text => text.StartsWith("  time", StringComparison.Ordinal)));
+        }
+
+        var refused = new Desk();
+        refused.Child.EndsAt(1, new StressRefused(StressRefusal.OnBattery));
+        Assert.AreEqual(1, refused.Run(line));
+        Assert.IsFalse(Lines(refused.Output).Any(IsAboutTheRestart));
+
+        static bool IsAboutTheRestart(string text) =>
+            text.StartsWith(
+                "After a change of TdrLevel, restart Windows first.", StringComparison.Ordinal);
+    }
+
+    [TestMethod]
+    public void AChildThatNeverSaidHelloMayAlsoNotHaveStarted()
+    {
+        foreach (StressRefusal reason in
+            new[] { StressRefusal.ProgramMissing, StressRefusal.OtherVersion })
+        {
+            Assert.AreEqual(
+                "The program for the test is missing, did not start, or is another version. " +
+                "Install BladeControl again.",
+                StressTexts.Describe(new StressRefused(reason)));
+        }
+    }
+
+    [TestMethod]
     public void ADryRunSaysInOneLineWhyARealTestWouldBeRefused()
     {
         foreach (string load in new[] { "gpu", "both", "cpu" })
@@ -195,7 +291,9 @@ public sealed class StressCommandTests
             int expected = reason switch
             {
                 StressEndReason.TimeOver or StressEndReason.StoppedByUser => 0,
-                StressEndReason.ProcessLost or StressEndReason.BadOrder => 1,
+                StressEndReason.LoadFault or StressEndReason.GuardLate or
+                    StressEndReason.LoadStuck or StressEndReason.ProcessLost or
+                    StressEndReason.BadOrder => 1,
                 _ => 3
             };
 

@@ -186,7 +186,8 @@ public sealed class StressGuard
                     now,
                     waitsForLimits,
                     needsTheMode: _watch.Last is not null && _watch.Performance is null,
-                    newReadingTook: null);
+                    newReadingTook: null,
+                    mayForceALook: false);
                 _around.Wait(BetweenLooks);
             }
         }
@@ -235,8 +236,9 @@ public sealed class StressGuard
                 (StressEndReason Reason, string? Detail)? end = Look(questions, now, allowedAt);
 
                 // Once more, right before the new permission: the look itself may have hung, or the
-                // laptop slept in it, and then its judgement is an old one.
-                if (StressRules.JudgeStandstill(Now - allowedAt) is { } standstill)
+                // laptop slept in it, and then its judgement is an old one. What the look itself
+                // found came first and stays the reason.
+                if (end is null && StressRules.JudgeStandstill(Now - allowedAt) is { } standstill)
                 {
                     end = (standstill, null);
                 }
@@ -313,7 +315,8 @@ public sealed class StressGuard
                 now,
                 needsGpuLimits: false,
                 needsTheMode: false,
-                newReadingTook: isNew ? _watch.ReadingTook : null);
+                newReadingTook: isNew ? _watch.ReadingTook : null,
+                mayForceALook: _watch.Cooling == CoolingKind.Firmware);
             return null;
         }
 

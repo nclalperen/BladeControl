@@ -22,10 +22,17 @@ internal static class TestProcess
     /// <summary>Takes the order, says one state and then nothing more.</summary>
     internal const string SilentChild = "silent-child";
 
+    /// <summary>
+    /// Behind the name of a child: its owner is a test that sends no sign of life. See
+    /// <see cref="ChildOfASilentOwner"/>.
+    /// </summary>
+    internal const string WithoutBeats = "without-beats";
+
     /// <summary>Owns one of the children, and says which process that is.</summary>
     internal const string Owner = "owner";
 
     private static readonly TimeSpan BetweenBeats = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan PlentyOfTime = TimeSpan.FromMinutes(1);
 
     /// <summary>The program that runs this assembly.</summary>
     internal static string Program { get; } = Path.GetFullPath(Path.Combine(
@@ -53,6 +60,12 @@ internal static class TestProcess
             case [StuckChild]:
                 RunChild(new PretendLoads { AreStuck = true });
                 return 0;
+            case [Child, WithoutBeats]:
+                RunChildOfASilentOwner(new PretendLoads());
+                return 0;
+            case [StuckChild, WithoutBeats]:
+                RunChildOfASilentOwner(new PretendLoads { AreStuck = true });
+                return 0;
             case [DeafChild]:
                 Thread.Sleep(Timeout.Infinite);
                 return 0;
@@ -68,9 +81,45 @@ internal static class TestProcess
         }
     }
 
+    /// <summary>
+    /// A child for a test that sends no sign of life. Its clock is moved only by the guard's own
+    /// looks, and stands still before the guard would miss a sign. What else would end it after a
+    /// while has plenty of time. So nothing depends on how fast the machine is.
+    /// </summary>
+    internal static StressChild ChildOfASilentOwner(
+        IMachineSignals machine,
+        IOneStressTest oneTest,
+        IStressLoads loads,
+        Action endProcess)
+    {
+        var clock = new ManualClock();
+        long began = clock.GetTimestamp();
+        TimeSpan standsStillFrom = StressRules.LongestOwnerSilence - TimeSpan.FromSeconds(1);
+        return new StressChild(new RealTimeService(clock), machine, oneTest, loads, endProcess)
+        {
+            Clock = clock,
+            Wait = by =>
+            {
+                if (clock.GetElapsedTime(began) < standsStillFrom)
+                {
+                    clock.Advance(by);
+                }
+
+                Thread.Sleep(by);
+            },
+            LastWordWithin = PlentyOfTime,
+            EndsWithin = PlentyOfTime
+        };
+    }
+
+    private static void RunChildOfASilentOwner(PretendLoads loads) =>
+        ChildOfASilentOwner(
+            new PretendMachine(), new PretendTurn(), loads, StressChild.EndThisProcess)
+        .Run(Console.OpenStandardInput(), Console.OpenStandardOutput());
+
     private static void RunChild(PretendLoads loads) =>
         new StressChild(
-            new RealTimeService(),
+            new RealTimeService(TimeProvider.System),
             new PretendMachine(),
             new PretendTurn(),
             loads,
@@ -193,16 +242,16 @@ internal sealed class RawProcess : IDisposable
     }
 }
 
-/// <summary>A service whose readings go on in real time. Dynamic runs, and nothing gets warm.</summary>
-internal sealed class RealTimeService : IStressService
+/// <summary>A service whose readings go on with a clock. Dynamic runs, and nothing gets warm.</summary>
+internal sealed class RealTimeService(TimeProvider clock) : IStressService
 {
     private static readonly TimeSpan BetweenReadings = TimeSpan.FromMilliseconds(500);
 
-    private readonly long _since = TimeProvider.System.GetTimestamp();
+    private readonly long _since = clock.GetTimestamp();
 
     public Task<ServiceAnswer> AskAsync(CancellationToken cancellationToken)
     {
-        double reading = Math.Floor(TimeProvider.System.GetElapsedTime(_since) / BetweenReadings);
+        double reading = Math.Floor(clock.GetElapsedTime(_since) / BetweenReadings);
         return Task.FromResult(
             new ServiceAnswer(Answers.Dynamic, Answers.Reading(60, 50, reading)));
     }

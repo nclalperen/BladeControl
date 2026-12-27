@@ -61,7 +61,10 @@ public sealed class WindowsSignalsTests
         Assert.IsTrue(signals.Read() is { OnBattery: false, Locked: false });
     }
 
-    /// <summary>The notice counts at once and for good. After waking no test goes on.</summary>
+    /// <summary>
+    /// The notice of a sleep counts at once, and the end of Windows with the next look. Both count
+    /// for good: after waking no test goes on.
+    /// </summary>
     [TestMethod]
     public void SleepAndTheEndOfWindowsStay()
     {
@@ -73,16 +76,11 @@ public sealed class WindowsSignalsTests
         signals.LookNow();
         Assert.IsTrue(signals.Read().Sleeps);
 
-        windows.Ends!();
+        windows.Ending = true;
+        signals.LookNow();
+        windows.Ending = false;
+        signals.LookNow();
         Assert.IsTrue(signals.Read().SigningOut);
-
-        var others = new PretendWindows();
-        using var polled = new WindowsMachineSignals(others, new ManualClock(), false);
-        others.Ending = true;
-        polled.LookNow();
-        others.Ending = false;
-        polled.LookNow();
-        Assert.IsTrue(polled.Read().SigningOut);
     }
 
     [TestMethod]
@@ -210,8 +208,6 @@ public sealed class WindowsSignalsTests
 
         internal Action? GoesToSleep { get; private set; }
 
-        internal Action? Ends { get; private set; }
-
         public bool? IsOnMains() => Fails ? throw new InvalidOperationException() : OnMains;
 
         public bool? IsUserThere() => Fails ? throw new InvalidOperationException() : UserThere;
@@ -219,7 +215,5 @@ public sealed class WindowsSignalsTests
         public bool IsEnding() => Fails ? throw new InvalidOperationException() : Ending;
 
         public void ListenForSleep(Action goesToSleep) => GoesToSleep = goesToSleep;
-
-        public void ListenForEnd(Action ends) => Ends = ends;
     }
 }
