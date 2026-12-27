@@ -467,11 +467,11 @@ public abstract class MeasuredFanSpeedDuringControlCases
                     failures.Enqueue(exception);
                 }
 
-                Thread.Sleep(index % 2);
+                Thread.Sleep(20 + (7 * index));
             }
         })).ToArray();
 
-        await Task.Run(() => rig.RunCycles(3000)).WaitAsync(TimeSpan.FromMinutes(2));
+        await Task.Run(() => rig.RunCycles(20000)).WaitAsync(TimeSpan.FromMinutes(2));
         await end.CancelAsync();
         await Task.WhenAll(askers).WaitAsync(Limit);
 
