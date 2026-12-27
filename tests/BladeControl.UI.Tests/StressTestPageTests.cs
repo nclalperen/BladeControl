@@ -35,6 +35,7 @@ public sealed class StressTestPageTests
     [DataRow("Starting", "Dynamic is starting. Wait a moment.")]
     [DataRow("FansNotKnown", FansNotKnown)]
     [DataRow("NoProcessor", "BladeControl can't read the processor's temperature right now.")]
+    [DataRow("OldReadings", "BladeControl can't read the processor's temperature right now.")]
     [DataRow("Boost", Boost)]
     public async Task EachReasonLocksTheButton(string state, string reason)
     {
@@ -111,6 +112,25 @@ public sealed class StressTestPageTests
         bench.Client.StatusGate = null;
         gate.SetResult();
         await Task.WhenAll(waiting);
+        await bench.PollAsync();
+        AssertOpen(page);
+    }
+
+    /// <summary>The service answers, but the first look at the laptop is still on its way.</summary>
+    [TestMethod]
+    public async Task WhileTheFansAreReadItSaysSo()
+    {
+        using var bench = new StressBench();
+        StressTestViewModel page = PageOf(bench);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bench.Client.ReadGate = gate;
+        Task poll = bench.PollAsync();
+        await UiTestWait.UntilAsync(() => bench.Client.IsReadHeld);
+        AssertLocked(page, "Reading who controls the fans.");
+
+        bench.Client.ReadGate = null;
+        gate.SetResult();
+        await poll;
         await bench.PollAsync();
         AssertOpen(page);
     }
@@ -366,6 +386,10 @@ public sealed class StressTestPageTests
                 {
                     CpuPackageTemperatureCelsius = RuntimeUiSampleData.Metric(null)
                 };
+                break;
+            case "OldReadings":
+                client.TelemetrySample = RuntimeUiSampleData.Telemetry(
+                    timestamp: sample.Timestamp.AddSeconds(-4));
                 break;
             case "NoGraphics":
                 client.TelemetrySample = sample with

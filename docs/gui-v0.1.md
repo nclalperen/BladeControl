@@ -562,7 +562,7 @@ Only the design preview has it so far, and there it is made up: nothing puts a l
 installed app shows nothing of it.
 
 Its place on the sheet, between Charts and Diagnostics, has the choice of CPU, GPU or both, of 2, 5 or 10
-minutes, and Start test. While it cannot start, one sentence beside the button says why. What this laptop can never
+minutes, and Start test. While it cannot start, one sentence above the button says why. What this laptop can never
 run is grey and says why too. Below them stands how the last test ended.
 
 While a test runs, a strip in the panel of both windows says how much time is left, how strong the load is,
@@ -669,7 +669,7 @@ no Windows message and nothing in the small panel: this is not an alarm.
 ## Pictures of the interface
 
 `tests/BladeControl.UI.Screenshots` opens the real compact panel and the full window on sample data and
-saves a PNG of each state: every cooling mode, the emergencies, a refused command, and no
+saves a PNG of each state: every cooling mode, the emergencies, a refused command, no
 connection, and a made-up stress test. Each is drawn as the compact panel and as the full window at 1400 x 940 and at 1000 x 692,
 and a few of them at 150 and 200 % scaling as well. It uses the in-memory client, so it needs no service and cannot reach hardware.
 
