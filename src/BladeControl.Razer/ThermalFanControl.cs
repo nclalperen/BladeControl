@@ -87,6 +87,12 @@ public sealed record ThermalFanTargetResult(
     /// when it worked, or when the laptop did not answer.
     /// </summary>
     public IReadOnlyList<RazerPerformanceReading> ModesAroundTheFailure { get; init; } = [];
+
+    /// <summary>
+    /// True when the write failed only because the service ends and there was no time left for its next
+    /// exchange, and nothing had gone wrong before.
+    /// </summary>
+    public bool FailedForLackOfTime { get; init; }
 }
 
 public sealed partial class RazerClient
@@ -261,7 +267,10 @@ public sealed partial class RazerClient
                 return Recover(
                     exchanges,
                     recoveryMode,
-                    $"{operation.Description} failed: {exception.Message}");
+                    $"{operation.Description} failed: {exception.Message}") with
+                {
+                    FailedForLackOfTime = IsLackOfTime(exception)
+                };
             }
         }
 
@@ -269,6 +278,7 @@ public sealed partial class RazerClient
         RazerFanStateObservation fanState;
         RazerOwnershipObservation after;
         string secondQuestion = string.Empty;
+        bool sawAnotherSpeed = false;
         try
         {
             fanState = ReadFanStateObservation();
@@ -276,6 +286,7 @@ public sealed partial class RazerClient
             if (fanState.Zone1FirmwareReportedRpm != fan1.Value ||
                 fanState.Zone2FirmwareReportedRpm != fan2.Value)
             {
+                sawAnotherSpeed = true;
                 if (TryRead(ReadFanStateObservation) is { } secondFanState)
                 {
                     fanState = secondFanState;
@@ -308,7 +319,10 @@ public sealed partial class RazerClient
             return Recover(
                 exchanges,
                 recoveryMode,
-                $"Thermal target readback failed: {exception.Message}{secondQuestion}");
+                $"Thermal target readback failed: {exception.Message}{secondQuestion}") with
+            {
+                FailedForLackOfTime = IsLackOfTime(exception) && !sawAnotherSpeed
+            };
         }
 
         if (!after.IsOwnedManual)
@@ -380,6 +394,9 @@ public sealed partial class RazerClient
             return null;
         }
     }
+
+    private static bool IsLackOfTime(Exception exception) =>
+        exception is CallNotBackException { IsForLackOfTime: true };
 
     private static RazerPerformanceReading[] Modes(
         RazerOwnershipObservation before,

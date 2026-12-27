@@ -211,7 +211,9 @@ answer, and normally fan control is then locked until Windows restarts. What thi
 - **A press waits up to about 4 seconds** while an exchange hangs, and longer if several are slow.
 - **The end of the service has only 25 seconds.** By the sum of all limits it takes 23.1 at most: 9 for the
   sensors, 11.1 for the laptop and 3 for closing both. If an exchange does not come back within those 11,
-  the fans stay as they are until the service starts again.
+  the fans stay as they are until the service starts again. If the look before the handover is not
+  completed in time, the fans go back with Balanced instead of the mode that was on, until somebody
+  chooses another.
 - **Fans that a crash left in Manual can stay there.** If the first look at the start of the service takes
   longer than 2 seconds, the service ends before it gives them back. Windows starts it again after the
   first and the second failure of a day, 20 seconds later each time, and not after a third one.

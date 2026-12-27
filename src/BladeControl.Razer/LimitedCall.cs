@@ -307,6 +307,12 @@ internal sealed class CallNotBackException(string message, bool wasStarted) : Ex
 {
     /// <summary>False when nothing was asked, so nothing can have happened either.</summary>
     internal bool WasStarted { get; } = wasStarted;
+
+    /// <summary>
+    /// Nothing was asked, and only because the service ends and its time is used up. That says nothing
+    /// about the laptop.
+    /// </summary>
+    internal bool IsForLackOfTime { get; init; }
 }
 
 /// <summary>The clock and the waiting of <see cref="LimitedCall"/>. Tests have their own.</summary>

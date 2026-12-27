@@ -60,6 +60,11 @@ public enum ThermalTroubleKind
     /// <summary>The laptop did not answer, or not as it should.</summary>
     LaptopAnswer,
 
+    /// <summary>
+    /// The laptop was not asked, because the service ends and the time for that was used up.
+    /// </summary>
+    NoTimeLeft,
+
     /// <summary>Both fans were found in Auto, so something else has them.</summary>
     FansInAuto,
 
@@ -78,6 +83,12 @@ public sealed record ThermalTrouble(
     /// changed the mode. Empty when there was none.
     /// </summary>
     public IReadOnlyList<RazerPerformanceReading> Reads { get; init; } = [];
+
+    /// <summary>The kind of an exchange with the laptop that failed.</summary>
+    public static ThermalTroubleKind KindOf(Exception exception) =>
+        exception is CallNotBackException { IsForLackOfTime: true }
+            ? ThermalTroubleKind.NoTimeLeft
+            : ThermalTroubleKind.LaptopAnswer;
 }
 
 public sealed class ThermalPreflightException : Exception
@@ -650,7 +661,7 @@ public sealed class ThermalRuntimeController
         {
             string threw = $"Fan target operation threw: {exception.Message}";
             Found(
-                ThermalTroubleKind.LaptopAnswer,
+                ThermalTrouble.KindOf(exception),
                 threw,
                 reads: exception is FanControlStateException state ? [state.Observed] : []);
             EmergencyAutoAndRestore(threw);
@@ -676,7 +687,12 @@ public sealed class ThermalRuntimeController
         if (!apply.Succeeded)
         {
             string failed = $"Fan target operation failed: {apply.Message}";
-            Found(ThermalTroubleKind.LaptopAnswer, failed, reads: apply.ModesAroundTheFailure);
+            Found(
+                apply.FailedForLackOfTime
+                    ? ThermalTroubleKind.NoTimeLeft
+                    : ThermalTroubleKind.LaptopAnswer,
+                failed,
+                reads: apply.ModesAroundTheFailure);
             _autoAttempted |= apply.AutoRecoveryAttempted;
             if (apply.AutoActive)
             {

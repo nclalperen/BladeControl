@@ -1038,6 +1038,8 @@ public sealed class BladeRuntime : IAsyncDisposable
         WaitForTurn();
         try
         {
+            // It takes up to 5 seconds, and the end has none for it.
+            RefuseOnceTheEndHasBegun();
             return _controlTelemetry.QualifyThermalOwnership();
         }
         finally
@@ -2338,7 +2340,10 @@ public sealed class BladeRuntime : IAsyncDisposable
 
                 // When the laptop did not answer as it should, the decision only says why a write
                 // was due, and not what went wrong with it.
-                string reason = _found is { Trouble.Kind: ThermalTroubleKind.LaptopAnswer } failed
+                string reason = _found is
+                {
+                    Trouble.Kind: ThermalTroubleKind.LaptopAnswer or ThermalTroubleKind.NoTimeLeft
+                } failed
                     ? $"{decision.Reason} {failed.Trouble.Reason}"
                     : decision.Reason;
                 _emergencyLatched = true;
@@ -2521,8 +2526,11 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
         catch (Exception exception)
         {
+            // An odd answer before it is trouble of its own.
             return EmergencyHandoff(
-                ThermalTroubleKind.LaptopAnswer,
+                doubted is null
+                    ? ThermalTrouble.KindOf(exception)
+                    : ThermalTroubleKind.LaptopAnswer,
                 $"Razer watchdog read failed: {exception.Message}" +
                     (doubted is null
                         ? string.Empty
@@ -2797,7 +2805,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         catch (Exception exception)
         {
             return EmergencyHandoff(
-                ThermalTroubleKind.LaptopAnswer,
+                ThermalTrouble.KindOf(exception),
                 $"Performance state could not be read after a change: {exception.Message}",
                 comesFromOutsideChange: _outsideChangeIsOpen);
         }

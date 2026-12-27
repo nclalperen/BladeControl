@@ -463,14 +463,23 @@ cut that one call, every 0.1 seconds for at most 1 second more
   after the first and the second failure, and not after a third one. The count begins anew after a day.
   If the laptop is that slow each time, those fans stay in Manual until the service or Windows is
   started anew.
-- **At the end of the service** all exchanges together have 11 seconds, counted from the moment the end
-  is asked for, with the waiting and the cutting. A check or a command that is still going on has to
-  leave 5 of them for giving the fans back (`AtTheEndOfTheServiceAllExchangesShareOneLimit`). While the
+- **At the end of the service** all exchanges together have 11 seconds from the moment the end is asked
+  for, with the waiting and the cutting. They run only while an exchange is waited for, not while the
+  sensors are read. A check or a command that is still going on has to leave 5 of them for giving the
+  fans back
+  (`AtTheEndOfTheServiceAllExchangesShareOneLimit`). If nothing had gone wrong in that cycle before, such
+  a refusal ends Dynamic or Fixed without a lock, and the event list names the end of the service as the
+  reason (`TheEndOfTheServiceLocksNothingOnlyBecauseItsTimeIsOver`). Heat, a lost reading and an exchange
+  that hung lock as ever (`TheEndOfTheServiceStillLocksWhenItWasTooHot`,
+  `TheEndOfTheServiceStillLocksWhenAnExchangeHungFirst`). While the
   laptop is slow, the questions of that handover leave 4 for its two orders
-  (`ASlowLaptopIsNotAskedForSoLongThatNoTimeIsLeftForTheOrders`). If an exchange is out, the handover
+  (`ASlowLaptopIsNotAskedForSoLongThatNoTimeIsLeftForTheOrders`). If that look is not completed in time,
+  the fans go back with Balanced instead of the mode that was on, until somebody chooses another. If an
+  exchange is out, the handover
   waits for it with all the time that is left, and is then finished there and then
-  (`TheEndOfTheServiceWaitsForAnExchangeThatStillComesBack`). A command that has not had its turn by
-  then is refused (`OnceTheServiceEndsNoCommandGetsItsTurn`). The handle to the laptop is never closed under an
+  (`TheEndOfTheServiceWaitsForAnExchangeThatStillComesBack`). A command that has not had its turn when
+  the end begins is refused, and so is the look at whether Dynamic could start, which reads the sensors
+  for up to 5 seconds (`OnceTheServiceEndsNoCommandGetsItsTurn`). The handle to the laptop is never closed under an
   exchange that is out. The thread of that exchange closes it when it is back, or Windows does at the end
   of the process (`TheLaptopIsNotClosedUnderAnExchangeButRightAfterIt`).
 
@@ -645,7 +654,9 @@ offers no Stop in `Stopped`.)
 4. **One request is one try.** A failed write that was to give a fan back is not repeated in it. If
    that was the write for the first fan, the second fan is not tried. Another try comes only with a
    new request such as Stop or Firmware, at the end of the service, or at its next start. The one
-   exception is a pause of the laptop, see rule 5. After a Stop
+   exception is a pause of the laptop, see rule 5. And after an "Auto" for the first fan that was late or
+   was cut, the second fan still gets its own: see *An exchange with the laptop that does not come back*.
+   After a Stop
    whose handover failed the service is `Faulted`. The new try there is another Stop, which the app
    offers in that state.
    (`EachNewStopTriesAFailedHandoverOnceMore`, `AHandoverThatFailsInTheLoopEndsFaultedAndLocked`,
@@ -655,7 +666,8 @@ offers no Stop in `Stopped`.)
    app: `EveryNonStoppedStateGatesStaticWrites`. Read in the code, not shown by a test: in `Faulted` the
    app does not offer Firmware, and the service refuses it.)
 5. **A new Stop is a new try.** After a handover of Fixed or Dynamic that was not confirmed, each new
-   Stop tries once more, and so does an orderly end of the service, once in all. If a Stop of Fixed got
+   Stop tries once more, and so does an orderly end of the service, once in all. After a handover that an
+   exchange held up, that end sends only what was never sent. If a Stop of Fixed got
    Auto confirmed and only restoring the performance state failed, a new Stop writes nothing. A Stop of
    a session that has nothing to hand over keeps the reason that the status already gives, and does not
    report a failed handover. One exception: if the performance state from before was not put back and a

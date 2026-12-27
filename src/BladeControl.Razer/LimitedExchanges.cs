@@ -89,7 +89,10 @@ internal sealed class LimitedExchanges(
             {
                 throw new CallNotBackException(
                     "Not sent: the service ends, and there is no time left for this.",
-                    wasStarted: false);
+                    wasStarted: false)
+                {
+                    IsForLackOfTime = true
+                };
             }
 
             // Cutting only makes way for the next exchange. At the very end there is none.

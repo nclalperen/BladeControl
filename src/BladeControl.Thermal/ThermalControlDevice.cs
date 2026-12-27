@@ -152,6 +152,9 @@ public sealed record ThermalControlOperationResult(
     /// </summary>
     public IReadOnlyList<RazerPerformanceReading> ModesAroundTheFailure { get; init; } = [];
 
+    /// <inheritdoc cref="ThermalFanTargetResult.FailedForLackOfTime"/>
+    public bool FailedForLackOfTime { get; init; }
+
     /// <summary>
     /// What a handover read before its first write, or null when that read failed. What is read
     /// afterwards shows only what the handover itself has written.
@@ -300,7 +303,8 @@ public sealed class RazerThermalControlDevice : IFixedFanControlDevice
             result.OwnershipAfterWrite)
         {
             FansWereInAuto = result.FansWereInAuto,
-            ModesAroundTheFailure = result.ModesAroundTheFailure
+            ModesAroundTheFailure = result.ModesAroundTheFailure,
+            FailedForLackOfTime = result.FailedForLackOfTime
         };
     }
 
