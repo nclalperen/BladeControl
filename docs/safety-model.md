@@ -291,8 +291,9 @@ different:
   (`HeatBringsBothFansToFullSpeedWithThatReading`). On the reference part that is a GPU of 84 °C in
   Balanced and in Custom with the GPU on Medium or High, and of 72 °C in Silent and in Custom with the
   GPU on Low. The 3 °C are BladeControl policy, not a number of the device: a Fixed speed can be low,
-  and slow fans need time before the temperatures that hand the fans back. In one run in Balanced the
-  fans needed about 30 seconds from about 2,000 to about 3,200 RPM. Those temperatures are the same as for
+  and slow fans need time before the temperatures that hand the fans back. In one run in Balanced, 30
+  seconds after 5,000 RPM was asked for, fans that had been set to 2,000 RPM were at about 3,100 and
+  3,200 RPM. The temperatures that hand the fans back are the same as for
   Dynamic (`TheGraphicsCardMovesFixedThreeDegreesEarlierThanDynamic`), and so is the start. In Silent
   and Custom a Fixed can therefore start with the GPU at 72 to 74 °C, and its first cycle then raises
   the fans (`AWarmLaptopStillStartsFixed`). In Balanced a start is refused from 80 °C, so that cannot
@@ -568,24 +569,6 @@ is no lock, and everything below does not hold for it (see *Fixed*). The protect
 event as the protection being unable to run, and conflating them made a correct safety action look
 like a broken runtime.
 
-Whether heat locks Dynamic is one switch in the code: the constant `HeatLocksDynamicByDefault` in
-`BladeRuntime`. It is on, so heat locks Dynamic, and this document describes that
-(`WithoutTheParameterHeatLocksDynamic`). There is no setting for it, and only tests turn it off. With the
-switch off:
-
-- Heat ends Dynamic in the same cycle and with the same writes
-  (`HeatHandsOverWithTheSameCallsAsWithTheLock`), but nothing is locked and nothing is saved. The state
-  is `Stopped`, and `DynamicEnding` says `Emergency`. Dynamic, Fixed and Firmware can be chosen again
-  (`HeatLocksDynamicAndNotFixed`), and a start still needs a laptop that is cool enough
-  (`ALaptopThatIsStillHotRefusesTheNextStart`).
-- If the laptop did not confirm that it has the fans, the state is `Faulted`, and each new Stop tries
-  again (`HeatWithoutAConfirmedHandoverIsAFaultUntilAStopWorks`).
-- Heat no longer stands in the way when a pause or a change of the clock excuses something else, as in
-  Fixed (`HeatRightAfterAPauseIsNotExcused`, `AClockThatWasChangedExcusesNothingElse`).
-- Missing readings, a laptop that does not answer, a single fan in Auto and BladeControl's own errors
-  lock as before, and a lock that was saved still locks the next start
-  (`ASavedLockStillLocksTheNextStart`).
-
 If the laptop cannot be read first, Auto is normally still written once, and a read afterwards decides
 (`AFailedWatchdogReadStillWritesAuto`).
 
@@ -624,6 +607,24 @@ it: nothing is saved, and a new start is open (`ANewStartAfterAnythingElseIsOpen
 lock stays until Windows restarts, if one of the two finds only one fan in Auto, or if the fans are
 taken in the middle of such a write, so that the check after it fails. If the same read shows another
 mode, it is neither a fault nor an emergency: see *A change from outside does not lock*.
+
+Whether heat locks Dynamic is one switch in the code: the constant `HeatLocksDynamicByDefault` in
+`BladeRuntime`. It is on, so heat locks Dynamic, and this document describes that
+(`WithoutTheParameterHeatLocksDynamic`). There is no setting for it, and only tests turn it off. With the
+switch off:
+
+- Heat ends Dynamic in the same cycle and with the same writes
+  (`HeatHandsOverWithTheSameCallsAsWithTheLock`), but nothing is locked and nothing is saved. The state
+  is `Stopped`, and `DynamicEnding` says `Emergency`. Dynamic, Fixed and Firmware can be chosen again
+  (`HeatLocksDynamicAndNotFixed`), and a start still needs a laptop that is cool enough
+  (`ALaptopThatIsStillHotRefusesTheNextStart`).
+- If the laptop did not confirm that it has the fans, the state is `Faulted`, and each new Stop tries
+  again (`HeatWithoutAConfirmedHandoverIsAFaultUntilAStopWorks`).
+- Heat no longer stands in the way when a pause or a change of the clock excuses something else, as in
+  Fixed (`HeatRightAfterAPauseIsNotExcused`, `AClockThatWasChangedExcusesNothingElse`).
+- Missing readings, a laptop that does not answer, a single fan in Auto and BladeControl's own errors
+  lock as before, and a lock that was saved still locks the next start
+  (`ASavedLockStillLocksTheNextStart`).
 
 ### A pause of the laptop does not lock
 
