@@ -94,7 +94,7 @@
                                   SelectedItem="{Binding SelectedKind, Mode=TwoWay}"
                                   MinWidth="150"
                                   Margin="0,0,8,0" />
-                        <Button Content="Clear" Command="{Binding ClearEventsCommand}" Style="{StaticResource GhostButtonStyle}" />
+                        <Button Content="Clear all events here" Command="{Binding ClearEventsCommand}" Style="{StaticResource GhostButtonStyle}" />
                     </StackPanel>
                 </Grid>
 
@@ -105,7 +105,7 @@
                         BorderBrush="{StaticResource WarningBrush}"
                         BorderThickness="1"
                         Visibility="{Binding GapDetected, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <TextBlock Text="The runtime event stream had a retention gap or restarted. Earlier entries may be unavailable."
+                    <TextBlock Text="Events are missing from this list, or the service started anew."
                                Foreground="{StaticResource WarningTextBrush}"
                                FontSize="11.5"
                                TextWrapping="Wrap" />

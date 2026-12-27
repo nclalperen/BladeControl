@@ -258,7 +258,7 @@ public sealed record FirstLineMessage(
                 ? new FirstLineMessage(ended.Title, ended.Detail, Tone: ended.Tone)
                 : new FirstLineMessage(
                     "The laptop controls the fans.",
-                    "Firmware is on. BladeControl only shows the readings.")
+                    "Firmware is on. BladeControl leaves the fans alone.")
         : connection.IsReadingFans || InUse.IsSettling(connection, isChanging)
             ? new FirstLineMessage(Reading)
         : new FirstLineMessage(

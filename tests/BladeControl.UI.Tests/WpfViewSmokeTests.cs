@@ -560,6 +560,7 @@ public sealed partial class WpfViewSmokeTests
                 Try("Read again", AssertDiagnosticsIsReadAgainWhenItComesIntoView);
                 Try("Units", AssertANumberKeepsItsUnit);
                 Try("Event days", AssertEveryEventShowsItsDay);
+                Try("Record words", AssertTheChartsAndTheEventsSayWhatTheAppKeeps);
                 Try("Wheel", AssertTheWheelGoesOnBelowTheEvents);
                 Try("Drop-downs", AssertTheWheelNeverChangesAClosedDropDown);
                 Try("About", AssertSettingsSaysWhichVersionItIs);

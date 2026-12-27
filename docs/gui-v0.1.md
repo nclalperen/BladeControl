@@ -395,13 +395,13 @@ Charts renders lightweight real-time charts from IPC samples only:
 - CPU package and GPU power when supported;
 - CPU and GPU utilization when supported.
 
-History is an in-memory fixed-capacity ring sized for approximately two samples per
-second and at most 120 seconds. The user can select a 60- or 120-second window and clear
-the history. The compact panel keeps 120 seconds of its own whatever is selected here, and Clear
-empties both. Duplicate or out-of-order timestamps are ignored, unavailable metrics become
-gaps, and a line above the charts says where the latest sample comes from: read by Dynamic, read while
+The app keeps the samples of the charts in an in-memory fixed-capacity ring sized for approximately
+two samples per second and at most 120 seconds, and a line above the charts counts them ("241 samples
+in these charts"). The user can select a 60- or 120-second window. The compact panel keeps 120 seconds
+of its own whatever is selected here, and **Clear charts** empties both. Duplicate or
+out-of-order timestamps are ignored, unavailable metrics become gaps, and a line above the charts says where the latest sample comes from: read by Dynamic, read while
 Fixed is on, read while Dynamic is off, or read for Diagnostics. A line marks the moment of an emergency while it is still on the
-charts. Nothing is written to disk, no history grows without bound,
+charts. The app itself writes none of these samples to disk, its charts do not grow without bound,
 and offline/stale data pauses with an explicit label.
 
 ### Diagnostics
@@ -429,14 +429,15 @@ Diagnostics is a read-only health and provenance surface with these groups:
   duration.
 
 Runtime events are consumed with a sequence cursor, shown newest first, filterable by
-kind, and bounded to 500 entries in the UI. When the list is full, the oldest event of the kind
-that has the most goes first. So the routine events of Dynamic make room, and a sleep, a fault or a
+kind, and bounded to 500 entries in the UI ("240 events kept in the app (500 at most)"). **Clear all
+events here** empties this list, also of the kinds that the filter hides. When the list is full,
+the oldest event of the kind that has the most goes first. So the routine events of Dynamic make room, and a sleep, a fault or a
 changed mode stays far longer. The last 30 seconds of the routine events are kept whole too, unless
 they alone would fill the list. Each line has its day before its time, because it can stay for days;
 the copied text has the whole date with the year. Both are the local ones. The
 list, and so the copied text, can also say when the laptop slept and when its screen was on or off
-(`PowerNotice`). Cursor gaps and runtime restarts are indicated;
-structured decision, watchdog, exchange, timing, result, and session detail can be
+(`PowerNotice`). After a cursor gap or a restart of the runtime a message above the list says
+"Events are missing from this list, or the service started anew." Structured decision, watchdog, exchange, timing, result, and session detail can be
 expanded. No event has the good color, not even one the service reports as a success: a look that found
 no GPU limits is reported that way too. **Refresh diagnostics** explicitly runs fresh provider qualification and the
 full firmware diagnostic snapshot; ordinary monitoring never runs that heavyweight read.
@@ -542,7 +543,7 @@ Dynamic exposes readiness-gated Start; Stop is in the first line. The GUI runs n
 Settings, Diagnostics and Full window at the bottom open the full window there; in the full window the
 last one is Small panel and leads back. The full window
 is created lazily on first request, so there is never a second `MainWindow`, `RuntimeConnection`, or polling loop. While it is hidden, its
-charts stop repainting but telemetry history keeps recording, so switching surfaces loses
+charts stop repainting but the app goes on collecting samples for them, so switching surfaces loses
 no samples. The panel's own graph does not depend on it. Hiding or exiting the GUI never stops Runtime thermal control.
 
 ## Notification area behavior

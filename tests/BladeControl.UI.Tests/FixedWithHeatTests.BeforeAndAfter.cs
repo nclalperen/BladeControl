@@ -759,7 +759,7 @@ public sealed partial class FixedWithHeatTests
 
     [GeneratedRegex(
         @"\bIdle\b|no dynamic thermal session|no session|session over|last session (telemetry|scheduler)" +
-        "|only shows the readings|Dynamic is off|has not run a thermal session",
+        "|leaves the fans alone|Dynamic is off|has not run a thermal session",
         RegexOptions.IgnoreCase)]
     private static partial Regex NothingRuns();
 

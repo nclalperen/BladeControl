@@ -387,7 +387,11 @@ public sealed class DiagnosticsViewModel : PageViewModel
     }
 
     public string EventSummary =>
-        $"{_events.Count} of {MaximumRetainedEvents} retained · cursor {Connection.EventCursor}";
+        $"{EventsKept} · cursor {Connection.EventCursor}";
+
+    private string EventsKept =>
+        $"{_events.Count} {(_events.Count == 1 ? "event" : "events")} kept in the app " +
+        $"({MaximumRetainedEvents} at most)";
 
     public override void Refresh()
     {
@@ -546,7 +550,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
 
         builder.AppendLine();
         builder.AppendLine(CultureInfo.CurrentCulture,
-            $"[Runtime events] newest first, {_events.Count} retained");
+            $"[Runtime events] newest first, {EventsKept}");
         foreach (RuntimeEventViewModel item in _events)
         {
             builder.AppendLine(CultureInfo.CurrentCulture,

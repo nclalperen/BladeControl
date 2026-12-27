@@ -18,7 +18,7 @@ public sealed class FirstLineTests
         "CPU Package temperature held at or above 95 C for 10 consecutive samples (latest 100.0 C).";
 
     private const string Laptop =
-        "The laptop controls the fans. Firmware is on. BladeControl only shows the readings.";
+        "The laptop controls the fans. Firmware is on. BladeControl leaves the fans alone.";
 
     private const string Dynamic = "Dynamic controls the fans. Speed follows the temperature.";
 

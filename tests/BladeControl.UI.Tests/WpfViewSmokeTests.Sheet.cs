@@ -52,6 +52,9 @@ public sealed partial class WpfViewSmokeTests
     public void EveryEventShowsItsDayAndTimeOnOneLineAndItsButtonNamesThem() => AssertPassed("Event days");
 
     [TestMethod]
+    public void TheChartsAndTheEventsSayWhatTheAppKeepsAndNoMore() => AssertPassed("Record words");
+
+    [TestMethod]
     public void TheWheelMovesTheSheetOnceTheEventsAreAtTheirEnd() => AssertPassed("Wheel");
 
     [TestMethod]
@@ -526,6 +529,35 @@ public sealed partial class WpfViewSmokeTests
                 // What it asked for: its place is as high as the message beside it.
                 Assert.IsTrue(shown.DesiredSize.Height < shown.FontSize * 2, $"\"{when}\" is broken in two.");
                 Assert.IsNull(LayoutInformation.GetLayoutClip(shown), $"\"{when}\" is cut off.");
+            }
+        }, Smallest);
+
+    /// <summary>What a button says is what it empties: the app's own copy, and nothing of the service.</summary>
+    private static void AssertTheChartsAndTheEventsSayWhatTheAppKeeps() =>
+        InTheFullWindow(new FakeRuntimeUiClient(), (full, shell) =>
+        {
+            shell.SelectedPage = shell.Diagnostics;
+            shell.Diagnostics.AppendEvents([], gapDetected: true);
+            Settle(full);
+
+            AssertSays(shell.Monitoring.ClearCommand, "Clear charts");
+            AssertSays(shell.Diagnostics.ClearEventsCommand, "Clear all events here");
+            string[] shown = [.. AllDescendants(full).OfType<TextBlock>()
+                .Where(item => item.IsVisible)
+                .Select(item => item.Text)];
+            CollectionAssert.Contains(
+                shown,
+                "Events are missing from this list, or the service started anew.");
+            CollectionAssert.Contains(shown, shell.Diagnostics.EventSummary);
+
+            void AssertSays(ICommand command, string words)
+            {
+                Button button = AllDescendants(full).OfType<Button>()
+                    .Single(item => item.Command == command);
+                Assert.IsTrue(button.IsVisible, words);
+                Assert.AreEqual(words, button.Content);
+                Assert.AreEqual(words, NameOf(button));
+                Assert.IsNull(LayoutInformation.GetLayoutClip(button), $"\"{words}\" is cut off.");
             }
         }, Smallest);
 

@@ -258,7 +258,7 @@ public sealed class MonitoringViewModel : PageViewModel
         ClearCommand = new RelayCommand(() =>
         {
             Clear();
-            Announce("History cleared.");
+            Announce("Charts cleared.");
         });
         Connection.TelemetryObserved += OnTelemetryObserved;
         Connection.EventsReceived += OnEventsReceived;
@@ -333,7 +333,9 @@ public sealed class MonitoringViewModel : PageViewModel
     public string WindowLabel => $"Last {_windowSeconds} s";
 
     public string SampleCountLabel =>
-        $"{_history.SampleCount} samples retained (nothing written to disk)";
+        _history.SampleCount == 1
+            ? "1 sample in these charts"
+            : $"{_history.SampleCount} samples in these charts";
 
     public string SourceLabel => _latestAcceptedOrigin switch
     {
