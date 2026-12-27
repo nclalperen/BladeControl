@@ -79,13 +79,72 @@ public abstract class MeasuredFanSpeedDuringControlCases
         rig.AssertRunsUndisturbed();
     }
 
-    /// <summary>The counterpart: the regular check has not become more patient.</summary>
-    [TestMethod]
-    public async Task TheSameFailureInTheRegularCheckStillLocks()
+    /// <summary>
+    /// The regular check gets an empty answer and asks once more. A fan reading that fails right
+    /// beside it does not count as one of the two, and is not asked again itself.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true, "an exception", DisplayName = "an exception in the cycle before")]
+    [DataRow(true, "another number", DisplayName = "another number in the cycle before")]
+    [DataRow(false, "an exception", DisplayName = "an exception right after it")]
+    [DataRow(false, "another number", DisplayName = "another number right after it")]
+    public async Task AFailedReadingBesideACheckThatAsksAgainChangesNothing(
+        bool before,
+        string fault)
+    {
+        await using Rig rig = new(Kind);
+
+        // Nine cycles without spare time, so that no fan was asked yet. The check is due at 5 s.
+        rig.Telemetry.WorkDuration = TimeSpan.FromMilliseconds(460);
+        await rig.RunCycles(9);
+        rig.Telemetry.WorkDuration = TimeSpan.Zero;
+        rig.Clock.Advance(TimeSpan.FromMilliseconds(before ? 40 : 540));
+        int calls = rig.Transport.Requests.Count;
+        rig.Transport.EmptyAnswerCallNumbers.UnionWith([calls + 1, calls + 2]);
+        int callsBeforeTheReading = 0;
+        rig.Transport.AnswerFanSpeed = request =>
+        {
+            callsBeforeTheReading = rig.Transport.Requests.Count - calls;
+            return rig.BadAnswer(request, fault);
+        };
+
+        await rig.RunCycles(2);
+
+        Assert.AreEqual(1, rig.Transport.FanSpeedRequests.Count, "It is not asked again.");
+        Assert.AreEqual(before ? 0 : 4, callsBeforeTheReading);
+        Assert.AreEqual(calls + 4, rig.Transport.Requests.Count, "The check asked twice.");
+        StringAssert.Contains(
+            rig.Events.OfType<RazerWatchdogCheckEvent>().Single().Message,
+            "asked again after: ");
+        Assert.AreEqual("ReadFailed", rig.Runtime.GetStatus().FanSpeed?.WhyNot);
+        rig.AssertRunsUndisturbed();
+
+        await rig.RunCycles(12);
+        Assert.AreEqual(2, rig.Events.OfType<RazerWatchdogCheckEvent>().Count());
+        rig.AssertRunsUndisturbed();
+    }
+
+    /// <summary>
+    /// The counterpart: the regular check has not become more patient. A question of it that fails
+    /// ends the session, be it the first one or the second one after an empty answer.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(false, DisplayName = "the first question")]
+    [DataRow(true, DisplayName = "the second question, after an empty answer")]
+    public async Task TheSameFailureInTheRegularCheckStillLocks(bool afterAnEmptyAnswer)
     {
         await using Rig rig = new(Kind);
         await rig.RunCycles(9);
-        rig.Transport.FailCallNumbers.Add(rig.Transport.Requests.Count + 1);
+
+        // A question is two calls.
+        int calls = rig.Transport.Requests.Count;
+        if (afterAnEmptyAnswer)
+        {
+            rig.Transport.EmptyAnswerCallNumbers.UnionWith([calls + 1, calls + 2]);
+            calls += 2;
+        }
+
+        rig.Transport.FailCallNumbers.UnionWith([calls + 1, calls + 2]);
 
         await rig.RunCycles(4);
 
