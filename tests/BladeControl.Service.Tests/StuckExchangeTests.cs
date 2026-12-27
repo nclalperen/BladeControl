@@ -37,6 +37,9 @@ public sealed class StuckExchangeTests
 
     // The exchange that hangs.
     private const string Any = "the first one";
+
+    // Not "the first one" for a press: the loop goes on until the press ends it, and could make it.
+    private const string Look = "a reading of a level, which only a look at everything makes";
     private const string SpeedOrder = "an order for a speed";
     private const string SpeedReading = "a reading of a speed";
     private const string Manual1 = "Manual for fan 1";
@@ -62,10 +65,10 @@ public sealed class StuckExchangeTests
     [DataRow(Dynamic, Heat, SpeedOrder)]
     [DataRow(Dynamic, Heat, SpeedReading)]
     [DataRow(Fixed, Heat, SpeedOrder)]
-    [DataRow(Dynamic, Stop, Any)]
+    [DataRow(Dynamic, Stop, Look)]
     [DataRow(Dynamic, Stop, Auto1)]
     [DataRow(Dynamic, Stop, Auto2)]
-    [DataRow(Fixed, Stop, Any)]
+    [DataRow(Fixed, Stop, Look)]
     [DataRow(Fixed, Stop, Auto1)]
     [DataRow(Fixed, Stop, Auto2)]
     [DataRow(Fixed, Firmware, Auto1)]
@@ -195,9 +198,9 @@ public sealed class StuckExchangeTests
     [DataRow(Dynamic, Heat, SpeedOrder, RuntimeState.EmergencyHandoff)]
     [DataRow(Dynamic, Heat, SpeedReading, RuntimeState.EmergencyHandoff)]
     [DataRow(Fixed, Heat, SpeedOrder, RuntimeState.EmergencyHandoff)]
-    [DataRow(Dynamic, Stop, Any, RuntimeState.Stopped)]
+    [DataRow(Dynamic, Stop, Look, RuntimeState.Stopped)]
     [DataRow(Dynamic, Stop, Auto2, RuntimeState.Stopped)]
-    [DataRow(Fixed, Stop, Any, RuntimeState.Stopped)]
+    [DataRow(Fixed, Stop, Look, RuntimeState.Stopped)]
     [DataRow(Fixed, Firmware, Auto2, RuntimeState.Stopped)]
     [DataRow(Fixed, NewFixed, SpeedOrder, RuntimeState.Stopped)]
     [DataRow(Nothing, NewFixed, Manual1, RuntimeState.Stopped)]
@@ -287,10 +290,10 @@ public sealed class StuckExchangeTests
 
     [DataTestMethod]
     [Timeout(LongestTest)]
-    [DataRow(Dynamic, Stop, Any)]
+    [DataRow(Dynamic, Stop, Look)]
     [DataRow(Dynamic, Stop, Auto1)]
     [DataRow(Fixed, Stop, Auto2)]
-    [DataRow(Fixed, Firmware, Any)]
+    [DataRow(Fixed, Firmware, Look)]
     [DataRow(Fixed, Firmware, Auto1)]
     [DataRow(Nothing, NewFixed, Manual1)]
     [DataRow(Nothing, Start, SpeedOrder)]
@@ -330,8 +333,8 @@ public sealed class StuckExchangeTests
     [DataRow(Dynamic, Heat, SpeedOrder, 2.3)]
     [DataRow(Dynamic, Heat, SpeedOrder, 3.0)]
     [DataRow(Dynamic, Heat, SpeedOrder, 3.8)]
-    [DataRow(Dynamic, Stop, Any, 2.3)]
-    [DataRow(Dynamic, Stop, Any, 3.8)]
+    [DataRow(Dynamic, Stop, Look, 2.3)]
+    [DataRow(Dynamic, Stop, Look, 3.8)]
     [DataRow(Dynamic, Stop, Auto2, 3.8)]
     [DataRow(Nothing, NewFixed, Manual1, 2.3)]
     [DataRow(Nothing, NewFixed, Manual1, 3.8)]
@@ -424,7 +427,7 @@ public sealed class StuckExchangeTests
         await using var rig = new Rig();
         rig.Laptop.IsCutByTry = 1;
         await rig.Begin(on);
-        rig.Laptop.HangAt = SpeedReading;
+        rig.Laptop.HangAt = Look;
 
         await InTime(Task.Run(rig.EndTheService));
 
@@ -796,6 +799,7 @@ public sealed class StuckExchangeTests
         private static bool IsFor(RazerPacket packet, string? what) => what switch
         {
             Any => true,
+            Look => packet.CommandId == RazerCommands.GetPerformanceBoostLevelCommandId,
             SpeedOrder => packet.CommandId == RazerCommands.SetFanRpmCommandId,
             SpeedReading => packet.CommandId == RazerCommands.GetFanRpmCommandId,
             Manual1 => SetsFan(packet, RazerZone.Zone1, RazerFanMode.Manual),
