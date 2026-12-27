@@ -203,7 +203,6 @@ internal sealed record Scenario(
             null,
             ["Diagnostics", "Settings"])
         {
-            AlsoScaled = true,
             ShowsAbout = true
         },
         new(
