@@ -312,7 +312,8 @@ public sealed class RazerThermalControlDevice : IFixedFanControlDevice
     /// <remarks>
     /// The ordinary way reads first and refuses, before any write, when that read fails, a mode
     /// is unknown, or the modes differ with no fan in Manual. A handover may still be needed
-    /// then, so Auto is written once all the same, and the read afterwards decides.
+    /// then, so Auto is written once all the same, and the read afterwards decides. After an answer
+    /// to another request the client may give a fan back once more.
     /// </remarks>
     public ThermalControlOperationResult ReturnToFirmwareAuto()
     {

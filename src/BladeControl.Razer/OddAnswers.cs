@@ -3,8 +3,8 @@ using BladeControl.Razer.Protocol;
 namespace BladeControl.Razer;
 
 /// <summary>
-/// What the client does with an odd answer to a question. An order is never sent twice, whatever
-/// its answer is.
+/// What the client does with an odd answer to a question. An order is never sent twice, with one
+/// exception: the order that gives a fan back, see <see cref="GiveFansBack"/>.
 /// </summary>
 /// <remarks>
 /// <para>A <b>foreign</b> answer belongs to another request, normally of another program that talked
@@ -37,9 +37,14 @@ public sealed partial class RazerClient
 
     /// <summary>
     /// The values that the laptop last gave in an answer with values, or took from us. The key is
-    /// the question and its zone or chip.
+    /// the question and its zone or chip. <see cref="NotKnown"/> stands for none.
     /// </summary>
     private readonly Dictionary<(byte CommandId, byte Selector), int> _lastKnown = [];
+
+    /// <summary>
+    /// Not 0, so that an empty answer is asked about once more, and no value that the laptop can give.
+    /// </summary>
+    private const int NotKnown = -1;
 
     /// <summary>What is left for the operation that is going on, or null without a limit.</summary>
     private TriesLeft? _triesLeft;

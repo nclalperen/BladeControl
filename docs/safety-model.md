@@ -571,7 +571,9 @@ takes them again, because that is what was asked for, and goes on watching
 
 The laptop answers one question at a time, for every program. Two kinds of answer say nothing about the
 fans, so BladeControl asks again before it acts on them. An order is never sent twice, whatever its
-answer is (`AForeignAnswerToAnOrderIsRefusedAtOnce`).
+answer is (`AForeignAnswerToAnOrderIsRefusedAtOnce`,
+`AForeignAnswerToAnyOtherOrderIsNoReasonToSendItAgain`). There is one exception, "back to the laptop":
+see "A foreign answer to giving a fan back" below.
 
 - **A foreign answer** belongs to another request, normally of another program: its checksum is right,
   but it carries another transaction ID. The question is asked again after 10 ms and then after 40 ms,
@@ -591,14 +593,54 @@ answer is (`AForeignAnswerToAnOrderIsRefusedAtOnce`).
 So one odd answer to a question normally ends nothing, refuses nothing and locks nothing
 (`OneOddAnswerAnywhereChangesNothing`). Two things stay:
 
-- A foreign answer to an order counts as a failed order. In a fan write that ends the session, and that
-  normally locks.
+- A foreign answer to any order but "back to the laptop" counts as a failed order. In a fan write that
+  ends the session, and that normally locks.
 - An empty answer is believed where Balanced and Auto, or Low, was what BladeControl last knew. If the
   laptop has moved on since, a change of the mode can be refused because of it; nothing is written then
   (`AnEmptyAnswerIsBelievedWhereItFitsWhatWasKnown`).
 
 The event list has a line for every question, and it says when an answer was foreign. Questions of the
 app's regular look have no lines.
+
+### A foreign answer to giving a fan back
+
+"Back to the laptop" is the order that puts one fan into Auto. A foreign answer does not say whether it
+arrived. If it did not, the fan stays in Manual, and nobody may be left who watches the temperature. So
+this order may be sent a second time, under narrow rules:
+
+1. Both fans get their order first, also if the answer for fan 1 was foreign.
+2. Then BladeControl waits 10 ms and asks each fan whose answer was foreign for its mode. "Balanced and
+   Auto" reads like an empty answer, so that is asked about once more, and the second answer counts.
+3. Only if the fan is still in Manual, and in the mode of the order or the mode that BladeControl last
+   knew there, the same order is sent once more. In every other case nothing is sent: the laptop has the
+   fan, somebody has chosen another mode meanwhile, or the look cannot tell. A mode that BladeControl
+   cannot name never leads to a second order, also if it was the last known one
+   (`AnUnknownModeThatWasKnownBeforeSendsNothing`).
+4. If a look or a second order fails in another way than by a foreign answer, nothing more is asked or
+   sent before the full read. The same holds if the order for fan 2 fails in another way than fan 1's:
+   then there is no look, and the handover is not confirmed
+   (`AnotherFaultAtFanTwoLeavesNoLookAtFanOne`).
+5. The full read of the laptop decides, as always. If it shows both fans in Auto, they were given back,
+   also if an answer was foreign. If no look has shown where a fan is, one empty answer to that read is
+   not enough: it is asked about once more (`OneEmptyAnswerDoesNotConfirmAFanThatNobodySaw`).
+
+This holds for every handover, and for the way back after a failed take or a failed fan write. It adds
+at most six exchanges, not counting questions that are repeated because of foreign answers. Those come
+out of the same 12 as before. After any other fault, such as *busy* with our own number, the order is
+sent once, and after such a fault at fan 1 fan 2 is not tried.
+(`AForeignAnswerToGivingBackChangesNothing`, `AForeignAnswerIsLookedInto`,
+`ALookThatCannotTellSendsNothing`, `ASecondOrderThatIsLostTooIsTheLast`,
+`OnlyAForeignLookLetsTheOtherFanBeLookedAt`, `AfterEveryOtherFaultAnOrderIsSentOnce`,
+`AnUndisturbedHandoverIsAsBefore`, `TheLooksShareTheTwelveOfTheHandover`.)
+
+Two ends to know. If another program takes the fan in the same mode between the order and the look, that
+looks like an order that did not arrive, and BladeControl gives the fan back once more. And if
+**Firmware** is chosen during Fixed and the order for fan 1 is lost, fan 1 can stay in Manual while the
+laptop has fan 2, and Fixed is not watched any more. That happens if fan 1 is not given back a second
+time, whatever the cause: the look cannot tell, somebody has chosen another mode, or fan 2's order failed
+in another way. It also happens if the second order is lost too. The app then says that a Fixed speed may
+still be on, and Firmware can be chosen again
+(`ALookThatCannotTellEndsAsAHandoverThatWasNotConfirmed`).
 
 ---
 
@@ -652,11 +694,13 @@ offers no Stop in `Stopped`.)
    `FirmwareThatFailsForASingleFanCanBeChosenAgain`. Start of the service:
    `AStartThatCannotGiveASingleFanBackEndsFaulted`.)
 4. **One request is one try.** A failed write that was to give a fan back is not repeated in it. If
-   that was the write for the first fan, the second fan is not tried. Another try comes only with a
-   new request such as Stop or Firmware, at the end of the service, or at its next start. The one
-   exception is a pause of the laptop, see rule 5. And after an "Auto" for the first fan that was late or
-   was cut, the second fan still gets its own: see *An exchange with the laptop that does not come back*.
-   After a Stop
+   that was the write for the first fan, the second fan is not tried, except in two cases. A write whose
+   answer belongs to another request has not failed yet: the second fan gets its order, and after a look
+   the first one may be sent once more, see "A foreign answer to giving a fan back" above. And after an
+   "Auto" for the first fan that was late or was cut, the second fan still gets its own: see *An exchange
+   with the laptop that does not come back*. Another try comes only with a new request such as Stop or
+   Firmware, at the end of the service, or at its next start. The one exception is a pause of the laptop,
+   see rule 5. After a Stop
    whose handover failed the service is `Faulted`. The new try there is another Stop, which the app
    offers in that state.
    (`EachNewStopTriesAFailedHandoverOnceMore`, `AHandoverThatFailsInTheLoopEndsFaultedAndLocked`,
@@ -750,7 +794,8 @@ event as the protection being unable to run, and conflating them made a correct 
 like a broken runtime.
 
 If the laptop cannot be read first, Auto is normally still written once, and a read afterwards decides
-(`AFailedWatchdogReadStillWritesAuto`).
+(`AFailedWatchdogReadStillWritesAuto`). After an answer to another request a fan may get it once more, see
+"A foreign answer to giving a fan back".
 
 The runtime latches in that state and will not resume on its own
 (`HeatDoesNotAutomaticallyRestartThermalControl`). The lock stays until Windows restarts.

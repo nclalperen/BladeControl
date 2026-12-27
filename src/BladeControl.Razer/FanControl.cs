@@ -196,6 +196,11 @@ public sealed partial class RazerClient
         FanControlProfile profile)
     {
         FanControlPlan plan = BuildFanControlPlan(initialState, profile);
+        if (!profile.IsFixed)
+        {
+            return ExecuteAutoApply(plan, profile, initialState.HasFanInManual);
+        }
+
         var operations = new List<FanControlOperationResult>(plan.Operations.Count);
         bool manualMayHaveBeenEntered = initialState.HasFanInManual;
 
@@ -249,7 +254,7 @@ public sealed partial class RazerClient
 
         var postState = new FanControlState(postPerformanceState);
         FanControlVerification modeVerification = VerifyFanMode(postState, profile);
-        if (!modeVerification.Succeeded || !profile.IsFixed)
+        if (!modeVerification.Succeeded)
         {
             return new FanApplyAttempt(
                 plan,
@@ -274,6 +279,57 @@ public sealed partial class RazerClient
             observation.Verification,
             manualMayHaveBeenEntered);
     }
+
+    /// <summary>Gives the fans back, and reads whether the laptop has them.</summary>
+    private FanApplyAttempt ExecuteAutoApply(
+        FanControlPlan plan,
+        FanControlProfile profile,
+        bool hadFanInManual)
+    {
+        GivenBack given = GiveFansBack(plan.Operations);
+        if (given.StoppedAtAFault)
+        {
+            return FanApplyAttempt.Failed(
+                plan,
+                given.Results,
+                given.Explain(DescribeFailure(given)!),
+                hadFanInManual);
+        }
+
+        FanControlState state;
+        try
+        {
+            state = GetFanControlState();
+        }
+        catch (Exception exception) when (IsOperationalFailure(exception))
+        {
+            return FanApplyAttempt.Failed(
+                plan,
+                given.Results,
+                given.Explain(
+                    DescribeFailure(given) ??
+                    $"Post-apply state read failed: {exception.Message}"),
+                hadFanInManual);
+        }
+
+        given = given.JudgedBy(state);
+        FanControlVerification verification = VerifyFanMode(state, profile);
+        return new FanApplyAttempt(
+            plan,
+            given.Results,
+            state,
+            [],
+            verification.Succeeded
+                ? verification
+                : new FanControlVerification(
+                    false,
+                    given.Explain(DescribeFailure(given) ?? verification.Message)),
+            hadFanInManual);
+    }
+
+    private static string? DescribeFailure(GivenBack given) => given.Failure is { } failed
+        ? $"{failed.Operation.Description} failed: {failed.FailureReason}"
+        : null;
 
     private static FanControlPlan BuildFanControlPlan(
         FanControlState currentState,
@@ -461,64 +517,44 @@ public sealed partial class RazerClient
     internal FanAutoRecoveryResult AttemptEmergencyAuto(RazerPerformanceMode? mode = null)
     {
         RazerPerformanceMode target = mode ?? RazerPerformanceMode.Balanced;
-        var operations = new List<FanControlOperationResult>(capacity: 2);
         FanControlOperation[] recoveryPlan =
         [
             new(FanControlOperationKind.SetAutoZone1, performanceMode: target),
             new(FanControlOperationKind.SetAutoZone2, performanceMode: target)
         ];
-
-        foreach (FanControlOperation operation in recoveryPlan)
-        {
-            try
-            {
-                RazerExchangeTrace exchange = ExecuteFanOperation(operation);
-                operations.Add(new FanControlOperationResult(
-                    operation,
-                    true,
-                    exchange,
-                    null));
-            }
-            catch (Exception exception) when (IsOperationalFailure(exception))
-            {
-                operations.Add(new FanControlOperationResult(
-                    operation,
-                    false,
-                    LastExchange(exception),
-                    exception.Message));
-                return new FanAutoRecoveryResult(
-                    false,
-                    operations,
-                    TryReadFanControlState(),
-                    $"FAN AUTO RESTORATION FAILED: {operation.Description}: " +
-                    exception.Message);
-            }
-        }
-
+        GivenBack given = GiveFansBack(recoveryPlan);
         FanControlState? finalState = TryReadFanControlState();
-        bool succeeded = finalState?.IsKnownAuto == true;
+        given = given.JudgedBy(finalState);
+        bool succeeded = !given.StoppedAtAFault && finalState?.IsKnownAuto == true;
         return new FanAutoRecoveryResult(
             succeeded,
-            operations,
+            given.Results,
             finalState,
             succeeded
                 ? "Fan firmware control restored to Balanced + Auto."
-                : "FAN AUTO RESTORATION FAILED: readback did not confirm " +
-                  "Balanced + Auto.");
+                : given.Explain(given.Failure is { } failed
+                    ? $"FAN AUTO RESTORATION FAILED: {failed.Operation.Description}: " +
+                      failed.FailureReason
+                    : "FAN AUTO RESTORATION FAILED: readback did not confirm " +
+                      "Balanced + Auto."));
     }
 
     private FanAutoRecoveryResult AssessFailedAutoTransition(FanApplyAttempt attempt)
     {
         FanControlState? finalState = attempt.FinalState ?? TryReadFanControlState();
         bool succeeded = finalState?.IsKnownAuto == true;
+        bool repeated = attempt.Operations.Count > attempt.Plan.Operations.Count;
         return new FanAutoRecoveryResult(
             succeeded,
             attempt.Operations,
             finalState,
             succeeded
                 ? "Fan firmware control restored to Balanced + Auto."
-                : "FAN AUTO RESTORATION FAILED: the single Auto transition did " +
-                  "not validate. No Auto SET was repeated.");
+                : repeated
+                    ? "FAN AUTO RESTORATION FAILED: the Auto transition did not " +
+                      "validate, and an Auto SET was sent once more."
+                    : "FAN AUTO RESTORATION FAILED: the single Auto transition did " +
+                      "not validate. No Auto SET was repeated.");
     }
 
     private ManualEntryAttempt ExecuteManualEntryForSelfTest()
