@@ -1,0 +1,109 @@
+name: .NET 10 over the test build
+
+# Tries the update from the test build 3a97625 (.NET 8) to the first installer with .NET 10. Both
+# come from other runs; no installer is built here. This branch is not meant to be merged.
+
+on:
+  push:
+    branches: ['platform/check-net10-over-test-build']
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  OLD_RUN: '52097493382'
+  OLD_SHA256: 60f944890afccf37fc8742f2061c390b3e3335f3cc71219a03553aa1ab4a9bd4
+  NEW_RUN: '52148903358'
+  NEW_SHA256: ea4c1508c423612633b5d2cfdb2c95b7f57a125f9815a6a8ee032db3efefd72b
+
+jobs:
+  # The untouched files. Red when msiexec does not end with 0.
+  unchanged:
+    name: Unchanged installer (${{ matrix.which }})
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [old, new]
+    steps: &steps
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Get the old installer
+        uses: actions/download-artifact@v8
+        with:
+          name: installer-ci
+          path: artifacts/old
+          run-id: ${{ env.OLD_RUN }}
+          github-token: ${{ github.token }}
+
+      - name: Get the new installer
+        uses: actions/download-artifact@v8
+        with:
+          name: installer-ci
+          path: artifacts/new
+          run-id: ${{ env.NEW_RUN }}
+          github-token: ${{ github.token }}
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Try
+        shell: pwsh
+        run: ./build/check-over-test-build.ps1 -Try '${{ matrix.which || github.job }}'
+
+      - name: Keep lists and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: result-${{ matrix.which || github.job }}
+          path: artifacts/result
+          retention-days: 30
+
+  clean:
+    name: New installer on a clean machine
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps: *steps
+
+  over:
+    name: New installer over the test build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps: *steps
+
+  compare:
+    name: Compare both
+    needs: [clean, over]
+    if: ${{ !cancelled() }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Get both lists
+        uses: actions/download-artifact@v8
+        with:
+          pattern: result-*
+          path: lists
+
+      - name: Compare
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bad = 0
+          foreach ($name in 'files.txt', 'service.txt') {
+              $clean = @(Get-Content "lists/result-clean/$name")
+              $over = @(Get-Content "lists/result-over/$name")
+              if (-not $clean.Count -or -not $over.Count) { throw "An empty $name." }
+              $differences = @(Compare-Object $clean $over -CaseSensitive)
+              Write-Host "${name}: clean $($clean.Count) lines, over the test build $($over.Count) lines, $($differences.Count) differences"
+              foreach ($d in $differences) {
+                  Write-Host "  $($d.SideIndicator -eq '<=' ? 'only clean' : 'only over ')  $($d.InputObject)"
+              }
+              $bad += $differences.Count
+          }
+          if ($bad) { Write-Host "::error::$bad differences"; exit 1 }
+          Write-Host 'The same after the update as after a first install.'
