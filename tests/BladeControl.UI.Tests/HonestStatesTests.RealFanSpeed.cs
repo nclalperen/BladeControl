@@ -380,15 +380,14 @@ public sealed partial class HonestStatesTests
             "was left out.")]
     [DataRow(
         FanSpeed.TooSlow, 9.0,
-        "In RPM, measured in the laptop (Razer 0x0D88). Read 9 s ago. The last answer took too long, so " +
-            "the service waits 30 seconds.")]
+        "In RPM, measured in the laptop (Razer 0x0D88). Read 9 s ago. The last answer took too long.")]
     [DataRow("SomethingNew", 9.0, "In RPM, measured in the laptop (Razer 0x0D88). Read 9 s ago.")]
     [DataRow(null, 16.0, "The last reading is too old to show.")]
     [DataRow(FanSpeed.ReadFailed, 16.0, "The last try failed.")]
     [DataRow(FanSpeed.NotReadYet, null, "Not read yet.")]
     [DataRow(FanSpeed.ReadFailed, null, "The last try failed.")]
     [DataRow(FanSpeed.OddValue, null, "The last value made no sense and was left out.")]
-    [DataRow(FanSpeed.TooSlow, null, "The last answer took too long, so the service waits 30 seconds.")]
+    [DataRow(FanSpeed.TooSlow, null, "The last answer took too long.")]
     [DataRow("SomethingNew", null, "Not available.")]
     public async Task EveryWordOfTheServiceHasItsSentence(string? word, double? age, string detail)
     {
@@ -423,14 +422,14 @@ public sealed partial class HonestStatesTests
         "Read 9 s ago. The last value made no sense and was left out.")]
     [DataRow(
         3100, 3200, 9.0, FanSpeed.TooSlow,
-        "Read 9 s ago. The last answer took too long, so the service waits 30 seconds.")]
+        "Read 9 s ago. The last answer took too long.")]
     [DataRow(3100, 3200, 16.0, null, "The last reading is too old to show.")]
     [DataRow(null, null, null, FanSpeed.NotReadYet, "Not read yet.")]
     [DataRow(null, null, null, FanSpeed.ReadFailed, "The last try failed.")]
     [DataRow(null, null, null, FanSpeed.OddValue, "The last value made no sense and was left out.")]
     [DataRow(
         null, null, null, FanSpeed.TooSlow,
-        "The last answer took too long, so the service waits 30 seconds.")]
+        "The last answer took too long.")]
     public async Task WhatTheServiceKnowsIsWhatTheAppShows(
         int? fan1,
         int? fan2,

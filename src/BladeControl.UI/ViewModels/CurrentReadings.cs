@@ -15,7 +15,7 @@ internal static class CurrentReadings
 
     private const string LastTryFailed = "The last try failed.";
     private const string LastValueLeftOut = "The last value made no sense and was left out.";
-    private const string LastTooSlow = "The last answer took too long, so the service waits 30 seconds.";
+    private const string LastTooSlow = "The last answer took too long.";
 
     public static IReadOnlyList<DiagnosticItem> Sensors(RuntimeConnection connection)
     {
