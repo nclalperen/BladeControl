@@ -55,6 +55,10 @@ internal sealed class PretendWorld
     internal void HangAt(double seconds, double duration) =>
         At(seconds, () => _nextWait = TimeSpan.FromSeconds(duration));
 
+    /// <summary>The guard hangs in the middle of a look, from that time on for so long.</summary>
+    internal void HangInALookAt(double seconds, double duration) =>
+        At(seconds, () => Machine.WhenRead = () => Pass(TimeSpan.FromSeconds(duration)));
+
     internal StressResult Run(
         StressLoadKind load = StressLoadKind.Cpu,
         int minutes = 1,
@@ -92,8 +96,13 @@ internal sealed class PretendWorld
 
     private void Wait(TimeSpan by)
     {
-        TimeSpan left = _nextWait ?? by;
+        TimeSpan time = _nextWait ?? by;
         _nextWait = null;
+        Pass(time);
+    }
+
+    private void Pass(TimeSpan left)
+    {
         while (left > TimeSpan.Zero)
         {
             TimeSpan step = left < Step ? left : Step;
@@ -121,6 +130,7 @@ internal sealed class PretendService : IStressService
     private readonly Func<double> _now;
     private TaskCompletionSource<ServiceAnswer>? _asked;
     private TaskCompletionSource<HandoverLimits?>? _askedForLimits;
+    private TaskCompletionSource<PerformanceInForce?>? _askedToLook;
     private double _askedAt;
     private ServiceReading? _reading;
     private double _readAt;
@@ -133,7 +143,13 @@ internal sealed class PretendService : IStressService
 
     internal RuntimeStatusDto Status { get; set; } = Answers.Dynamic;
 
+    /// <summary>What a look at the mode finds, or null when the service refuses it.</summary>
     internal PerformanceInForce? Performance { get; set; } = Answers.BalancedMode;
+
+    internal double SecondsToLook { get; set; }
+
+    /// <summary>When it was asked to look at the mode.</summary>
+    internal List<double> LookedAt { get; } = [];
 
     internal double? CpuCelsius { get; set; } = 60;
 
@@ -187,6 +203,14 @@ internal sealed class PretendService : IStressService
         return asked.Task;
     }
 
+    public Task<PerformanceInForce?> LookAtPerformanceAsync(CancellationToken cancellationToken)
+    {
+        NoteQuestion();
+        LookedAt.Add(_now());
+        _askedToLook = new TaskCompletionSource<PerformanceInForce?>();
+        return _askedToLook.Task;
+    }
+
     internal void PassTime()
     {
         if (_reading is null || _now() - _readAt >= SecondsBetweenReadings - 0.001)
@@ -200,6 +224,7 @@ internal sealed class PretendService : IStressService
             _ = _askedForLimits?.TrySetResult(GpuLimitsWhenAsked);
         }
 
+        AnswerTheLook();
         if (IsSilent || _asked is not { } asked || _now() - _askedAt < SecondsToAnswer - 0.001)
         {
             return;
@@ -220,11 +245,32 @@ internal sealed class PretendService : IStressService
             ReadingsGiven++;
         }
 
-        asked.SetResult(new ServiceAnswer(Status, _reading, Performance));
+        asked.SetResult(new ServiceAnswer(Status, _reading));
+    }
+
+    private void AnswerTheLook()
+    {
+        if (IsSilent ||
+            _askedToLook is not { } asked ||
+            _now() - LookedAt[^1] < SecondsToLook - 0.001)
+        {
+            return;
+        }
+
+        _askedToLook = null;
+        if (Fails is not null)
+        {
+            asked.SetException(new IOException(Fails));
+            return;
+        }
+
+        asked.SetResult(Performance);
     }
 
     private void NoteQuestion() =>
-        WasAskedTwiceAtOnce |= _asked is not null || _askedForLimits is { Task.IsCompleted: false };
+        WasAskedTwiceAtOnce |= _asked is not null ||
+            _askedToLook is not null ||
+            _askedForLimits is { Task.IsCompleted: false };
 }
 
 /// <summary>An owner that beats twice a second until it is told not to.</summary>
@@ -266,7 +312,16 @@ internal sealed class PretendMachine : IMachineSignals
 {
     internal MachineSignals Signals { get; set; } = new(GraphicsRescueOff: false);
 
-    public MachineSignals Read() => Signals;
+    /// <summary>Happens once, while the guard asks for the signals.</summary>
+    internal Action? WhenRead { get; set; }
+
+    public MachineSignals Read()
+    {
+        Action? act = WhenRead;
+        WhenRead = null;
+        act?.Invoke();
+        return Signals;
+    }
 }
 
 internal sealed class PretendTurn : IOneStressTest

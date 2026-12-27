@@ -30,6 +30,11 @@ internal sealed class StressRules
     /// <summary>A reading that took longer lets the load no longer grow.</summary>
     internal static readonly TimeSpan UnhurriedReading = TimeSpan.FromSeconds(0.8);
 
+    /// <summary>
+    /// With so many failed looks at the mode in a row the test ends. They come five seconds apart.
+    /// </summary>
+    internal const int TooManyFailedLooks = 3;
+
     /// <summary>The owner beats twice a second.</summary>
     internal static readonly TimeSpan LongestOwnerSilence = TimeSpan.FromSeconds(3);
 
@@ -206,6 +211,15 @@ internal sealed class StressRules
         return JudgeState() ?? JudgeHeat(gpuOwnReading) ?? JudgeReadings(now);
     }
 
+    /// <summary>What it means that nobody could read the mode, or null.</summary>
+    /// <remarks>
+    /// The service ends nothing when something else changes the mode or a level, so without these
+    /// looks a test would go on in another mode.
+    /// </remarks>
+    /// <param name="failedInARow">How many looks have failed since the last good one.</param>
+    internal static StressEndReason? JudgeLooks(int failedInARow) =>
+        failedInARow >= TooManyFailedLooks ? StressEndReason.NoContact : null;
+
     /// <summary>What the owner's signs say against going on, or null.</summary>
     /// <param name="silentFor">The time since the last sign of life.</param>
     internal static StressEndReason? JudgeOwner(OwnerSignals owner, TimeSpan silentFor) => owner switch
@@ -349,9 +363,14 @@ internal sealed class StressRules
         : celsius >= limits.ClimbBelow ? Heat.Warm
         : Heat.None;
 
-    /// <summary>The higher of the service's temperature and the guard's own.</summary>
+    /// <summary>
+    /// The higher of the service's temperature and the guard's own. One that no chip can have does
+    /// not count.
+    /// </summary>
     private double? Warmest(double? gpuOwnReading) =>
-        gpuOwnReading is { } own && !(_watch.GpuCelsius >= own) ? own : _watch.GpuCelsius;
+        ServiceWatch.Plausible(gpuOwnReading) is { } own && !(_watch.GpuCelsius >= own)
+            ? own
+            : _watch.GpuCelsius;
 
     private void RememberHighest(double? gpuOwnReading)
     {

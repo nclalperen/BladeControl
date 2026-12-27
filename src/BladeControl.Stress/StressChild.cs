@@ -152,6 +152,10 @@ public sealed class StressChild
             return answer;
         }
 
+        public Task<PerformanceInForce?> LookAtPerformanceAsync(
+            CancellationToken cancellationToken) =>
+            service.LookAtPerformanceAsync(cancellationToken);
+
         public Task<HandoverLimits?> AskGpuLimitsAsync(CancellationToken cancellationToken) =>
             service.AskGpuLimitsAsync(cancellationToken);
 

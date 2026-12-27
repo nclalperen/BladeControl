@@ -29,6 +29,7 @@ internal enum CoolingKind
 internal sealed class ServiceWatch
 {
     private (DateTimeOffset Cpu, DateTimeOffset Gpu)? _newest;
+    private long _applyCountBeforeTheLook;
 
     internal ServiceAnswer? Last { get; private set; }
 
@@ -40,8 +41,17 @@ internal sealed class ServiceWatch
     /// <summary>How many different readings with both temperatures came so far.</summary>
     internal int Readings { get; private set; }
 
-    /// <summary>The last that was read, or null as long as it never was.</summary>
+    /// <summary>
+    /// The last that was read, or null when it never was, and after a change through BladeControl
+    /// until it is read anew.
+    /// </summary>
     internal PerformanceInForce? Performance { get; private set; }
+
+    /// <summary>
+    /// Whether an answer since then has shown that nothing was changed through BladeControl while
+    /// it was read. Then it belongs together with <see cref="Last"/>.
+    /// </summary>
+    internal bool PerformanceIsConfirmed { get; private set; }
 
     /// <summary>Of the last answer, or null when it is missing or impossible there.</summary>
     internal double? CpuCelsius { get; private set; }
@@ -60,7 +70,13 @@ internal sealed class ServiceWatch
     {
         Last = answer;
         LastAnswerAt = now;
-        Performance = answer.Performance ?? Performance;
+        PerformanceIsConfirmed = Performance is not null &&
+            answer.Status.PerformanceApplyCount == _applyCountBeforeTheLook;
+        if (!PerformanceIsConfirmed)
+        {
+            Performance = null;
+        }
+
         TelemetryMetricDto<double>? cpu = answer.Reading?.Sample.CpuPackageTemperatureCelsius;
         TelemetryMetricDto<double>? gpu = answer.Reading?.Sample.GpuTemperatureCelsius;
         CpuCelsius = ValueOf(cpu);
@@ -85,6 +101,21 @@ internal sealed class ServiceWatch
         return true;
     }
 
+    /// <summary>Takes in what a look has read. There has been an answer before it.</summary>
+    internal void TakePerformance(PerformanceInForce performance)
+    {
+        Performance = performance;
+        PerformanceIsConfirmed = false;
+        _applyCountBeforeTheLook = Last!.Status.PerformanceApplyCount;
+    }
+
+    /// <summary>A temperature that a chip can have, or null for anything else.</summary>
+    internal static double? Plausible(double? celsius) =>
+        celsius is > TelemetryHealthEvaluator.MinimumPlausibleTemperatureCelsius and
+            < TelemetryHealthEvaluator.MaximumPlausibleTemperatureCelsius
+            ? celsius
+            : null;
+
     internal static CoolingKind CoolingOf(RuntimeStatusDto status) => status.State switch
     {
         nameof(RuntimeState.Stopped) when status.FixedProtection?.IsWatching == true =>
@@ -100,9 +131,7 @@ internal sealed class ServiceWatch
     };
 
     private static double? ValueOf(TelemetryMetricDto<double>? metric) =>
-        metric is { IsSupported: true, IsValid: true, HasValue: true, Timestamp: not null } &&
-        metric.Value is > TelemetryHealthEvaluator.MinimumPlausibleTemperatureCelsius and
-            < TelemetryHealthEvaluator.MaximumPlausibleTemperatureCelsius
-            ? metric.Value
+        metric is { IsSupported: true, IsValid: true, HasValue: true, Timestamp: not null }
+            ? Plausible(metric.Value)
             : null;
 }

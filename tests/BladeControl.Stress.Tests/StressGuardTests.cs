@@ -69,10 +69,127 @@ public sealed class StressGuardTests
         AssertEnds(
             StressEndReason.FanControlEnded,
             world => world.Service.Status = Answers.Status("Stopping"));
-        AssertEnds(
-            StressEndReason.ModeChanged,
-            world => world.Service.Performance = new PerformanceInForce("Silent", "", ""));
         AssertEnds(StressEndReason.GpuHeat, world => world.Thermometer.Celsius = 87);
+    }
+
+    /// <summary>
+    /// E6. The service goes on when something else changes the mode or a level, so only the
+    /// guard's own look sees it.
+    /// </summary>
+    [TestMethod]
+    public void AChangeFromOutsideCountsWithTheNextLookAtTheMode()
+    {
+        foreach (RuntimeStatusDto status in
+            new[] { Answers.Dynamic, Answers.Fixed, Answers.Firmware })
+        {
+            AssertSeen(status, new PerformanceInForce("Silent", "", ""));
+            AssertSeen(status, new PerformanceInForce("Custom", "Boost", "High"));
+        }
+
+        static void AssertSeen(RuntimeStatusDto status, PerformanceInForce changedTo) =>
+            AssertEnds(
+                StressEndReason.ModeChanged,
+                world => world.Service.Performance = changedTo,
+                newReadingWithin: 5.5,
+                status);
+    }
+
+    /// <summary>
+    /// A look waits for a control cycle and for the laptop. The readings are missed for a while
+    /// then, and the test goes on.
+    /// </summary>
+    [TestMethod]
+    public void ALongLookAtTheModeEndsNothing()
+    {
+        foreach (RuntimeStatusDto status in
+            new[] { Answers.Dynamic, Answers.Fixed, Answers.Firmware })
+        {
+            var world = new PretendWorld();
+            world.Service.Status = status;
+            world.Service.SecondsToLook = 1.4;
+
+            Assert.AreEqual(StressEndReason.TimeOver, world.RunToTheEnd().Reason, status.State);
+            AssertNeverInterrupted(world);
+            AssertLooksAreApart(world, atLeast: 5, atMost: 6.5);
+        }
+    }
+
+    /// <summary>The temperatures come first, and the look is only sent when they are judged.</summary>
+    [TestMethod]
+    public void AHotReadingNeverWaitsForALook()
+    {
+        var calm = new PretendWorld();
+        calm.Service.SecondsToLook = 1.5;
+        _ = calm.RunToTheEnd();
+        double due = calm.Service.LookedAt[1];
+
+        var world = new PretendWorld();
+        world.Service.SecondsToLook = 1.5;
+        world.At(due - 0.5, () => world.Service.CpuCelsius = 93);
+
+        Assert.AreEqual(StressEndReason.CpuHeat, world.RunToTheEnd().Reason);
+        Assert.IsTrue(world.Cpu.StoppedAt <= due + 0.001, $"{world.Cpu.StoppedAt} s");
+        Assert.AreEqual(1, world.Service.LookedAt.Count);
+    }
+
+    /// <summary>After a slow reading the service is behind, and a look would only add to it.</summary>
+    [TestMethod]
+    public void ALookWaitsForAQuickReading()
+    {
+        var world = new PretendWorld();
+        world.At(8, () => world.Service.ReadingTook = 0.8);
+        world.At(25, () => world.Service.ReadingTook = 0.79);
+
+        Assert.AreEqual(StressEndReason.TimeOver, world.RunToTheEnd().Reason);
+
+        Assert.IsFalse(world.Service.LookedAt.Any(at => at is > 9 and < 25));
+        Assert.IsTrue(world.Service.LookedAt.Any(at => at is >= 25 and < 26));
+    }
+
+    [TestMethod]
+    public void ALookIsPutOffForThirtySecondsAtMost()
+    {
+        var world = new PretendWorld();
+        world.Service.ReadingTook = 0.9;
+
+        Assert.AreEqual(StressEndReason.TimeOver, world.RunToTheEnd(minutes: 2).Reason);
+
+        AssertLooksAreApart(world, atLeast: 35, atMost: 36);
+        Assert.IsTrue(world.Service.LookedAt.Count >= 4);
+    }
+
+    [TestMethod]
+    public void ThreeLooksInARowWithoutAnAnswerEndTheTest()
+    {
+        foreach (RuntimeStatusDto status in
+            new[] { Answers.Dynamic, Answers.Fixed, Answers.Firmware })
+        {
+            var world = new PretendWorld();
+            world.Service.Status = status;
+            world.At(20, () => world.Service.Performance = null);
+
+            StressEnded end = world.RunToTheEnd();
+
+            Assert.AreEqual(StressEndReason.NoContact, end.Reason);
+            Assert.AreEqual("The performance mode could not be read.", end.Detail);
+            Assert.AreEqual(3, world.Service.LookedAt.Count(at => at >= 20));
+            AssertLooksAreApart(world, atLeast: 5, atMost: 6);
+            Assert.AreEqual(world.Service.LookedAt[^1] + 0.05, world.Cpu.StoppedAt!.Value, 0.001);
+            AssertNeverInterrupted(world);
+        }
+    }
+
+    [TestMethod]
+    public void TwoFailedLooksAndAGoodOneEndNothing()
+    {
+        var world = new PretendWorld();
+        world.At(21, () => world.Service.Performance = null);
+        world.At(31, () => world.Service.Performance = Answers.BalancedMode);
+        world.At(38, () => world.Service.Performance = null);
+        world.At(48, () => world.Service.Performance = Answers.BalancedMode);
+
+        Assert.AreEqual(StressEndReason.TimeOver, world.RunToTheEnd().Reason);
+        AssertNeverInterrupted(world);
     }
 
     /// <summary>E10 to E13, and the owner's other words.</summary>
@@ -215,6 +332,35 @@ public sealed class StressGuardTests
     {
         var world = new PretendWorld();
         world.HangAt(20, 0.95);
+
+        Assert.AreEqual(StressEndReason.TimeOver, world.RunToTheEnd().Reason);
+        AssertNeverInterrupted(world);
+    }
+
+    /// <summary>
+    /// What was judged before the guard hung is old by then, so it allows nothing any more.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(1, StressEndReason.GuardLate)]
+    [DataRow(3, StressEndReason.Sleep)]
+    public void AfterAHangInsideALookThereIsNoLoadAgain(double seconds, StressEndReason expected)
+    {
+        var world = new PretendWorld();
+        world.HangInALookAt(20, seconds);
+
+        StressEnded end = world.RunToTheEnd();
+
+        Assert.AreEqual(expected, end.Reason);
+        Assert.AreEqual(20 + seconds, world.Cpu.StoppedAt!.Value, 0.001);
+        Assert.IsTrue(StrengthAt(world, 20.9) > 0);
+        Assert.IsTrue(world.History.Where(item => item.At >= 21).All(item => item.Cpu == 0));
+    }
+
+    [TestMethod]
+    public void AShortHangInsideALookInterruptsNothing()
+    {
+        var world = new PretendWorld();
+        world.HangInALookAt(20, 0.9);
 
         Assert.AreEqual(StressEndReason.TimeOver, world.RunToTheEnd().Reason);
         AssertNeverInterrupted(world);
@@ -461,9 +607,11 @@ public sealed class StressGuardTests
     private static void AssertEnds(
         StressEndReason expected,
         Action<PretendWorld> change,
-        double newReadingWithin = 0)
+        double newReadingWithin = 0,
+        RuntimeStatusDto? status = null)
     {
         var world = new PretendWorld();
+        world.Service.Status = status ?? Answers.Dynamic;
         world.At(20, () => change(world));
 
         StressEnded end = world.RunToTheEnd();
@@ -477,6 +625,19 @@ public sealed class StressGuardTests
 
     private static int StrengthAt(PretendWorld world, double seconds) =>
         world.History.Last(item => item.At <= seconds + 0.001).Cpu;
+
+    private static void AssertLooksAreApart(PretendWorld world, double atLeast, double atMost)
+    {
+        List<double> at = world.Service.LookedAt;
+        Assert.IsTrue(at.Count > 2);
+        for (int index = 1; index < at.Count; index++)
+        {
+            double apart = at[index] - at[index - 1];
+            Assert.IsTrue(
+                apart >= atLeast - 0.001 && apart <= atMost + 0.001,
+                $"{apart} s after {at[index - 1]} s");
+        }
+    }
 
     /// <summary>From its first step to its end the load was never without a strength.</summary>
     private static void AssertNeverInterrupted(PretendWorld world)

@@ -21,13 +21,19 @@ public sealed record StressSurroundings(
 
 /// <summary>What the guard asks the service. It only reads.</summary>
 /// <remarks>
-/// Both questions return their task at once, however long the answer takes. The guard never asks a
+/// Every question returns its task at once, however long the answer takes. The guard never asks a
 /// second one before the first has ended, because the service answers one at a time.
 /// </remarks>
 public interface IStressService
 {
     /// <summary>Asks for the state and the temperatures. Fails without a good answer.</summary>
     Task<ServiceAnswer> AskAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Asks for the performance mode and its levels, which the status does not name. Null when the
+    /// service refuses. May take long: it waits for a control cycle and then for the laptop.
+    /// </summary>
+    Task<PerformanceInForce?> LookAtPerformanceAsync(CancellationToken cancellationToken);
 
     /// <summary>
     /// Asks for the limits that Dynamic would have for the graphics card. The status only has them
@@ -38,11 +44,7 @@ public interface IStressService
 
 /// <summary>One good answer of the service.</summary>
 /// <param name="Reading">Null when the service has no temperatures to give.</param>
-/// <param name="Performance">Null when it was not read this time.</param>
-public sealed record ServiceAnswer(
-    RuntimeStatusDto Status,
-    ServiceReading? Reading,
-    PerformanceInForce? Performance);
+public sealed record ServiceAnswer(RuntimeStatusDto Status, ServiceReading? Reading);
 
 /// <summary>Temperatures, and how long it took to read them.</summary>
 /// <remarks>The same reading may come several times. Its timestamps tell.</remarks>

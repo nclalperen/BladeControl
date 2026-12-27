@@ -143,6 +143,11 @@ public sealed class StartRefusalTests
         var world = new PretendWorld();
         world.Thermometer.Celsius = 70;
         Assert.AreEqual(70d, AssertRefused(StressRefusal.GpuTooWarm, world).Celsius);
+
+        var broken = new PretendWorld();
+        broken.Thermometer.Celsius = double.NaN;
+        broken.Service.GpuCelsius = 70;
+        Assert.AreEqual(70d, AssertRefused(StressRefusal.GpuTooWarm, broken).Celsius);
     }
 
     [TestMethod]
@@ -243,6 +248,41 @@ public sealed class StartRefusalTests
         }
     }
 
+    /// <summary>The mode was read just before somebody changed it through BladeControl.</summary>
+    [TestMethod]
+    public void AChangeToCpuBoostDuringTheCheckIsAReason()
+    {
+        foreach (RuntimeStatusDto status in
+            new[] { Answers.Dynamic, Answers.Fixed, Answers.Firmware })
+        {
+            PretendWorld world = ChangedDuringTheCheck(
+                status,
+                new PerformanceInForce("Custom", "Boost", "High"));
+            AssertRefused(StressRefusal.CpuBoost, world);
+            Assert.AreEqual(2, world.Service.LookedAt.Count);
+        }
+    }
+
+    [TestMethod]
+    public void AfterAnotherChangeDuringTheCheckItBeginsAnewAndStarts()
+    {
+        foreach (RuntimeStatusDto status in
+            new[] { Answers.Dynamic, Answers.Fixed, Answers.Firmware })
+        {
+            PretendWorld world = ChangedDuringTheCheck(
+                status,
+                new PerformanceInForce("Silent", "", ""));
+
+            Assert.AreEqual(StressEndReason.TimeOver, world.RunToTheEnd().Reason);
+            Assert.IsTrue(world.Service.LookedAt[1] < world.Cpu.StartedAt);
+
+            // The limits of the graphics card belong to the mode.
+            Assert.AreEqual(
+                status == Answers.Firmware ? 2 : 0,
+                world.Service.QuestionsAboutLimits);
+        }
+    }
+
     [TestMethod]
     public void AnOwnerThatStopsBeforeTheLoadEndsTheTestWithoutAny()
     {
@@ -271,6 +311,23 @@ public sealed class StartRefusalTests
         static void AssertImpossible(TimeSpan duration, int strength) =>
             _ = Assert.ThrowsException<ArgumentOutOfRangeException>(
                 () => new StressRequest(StressLoadKind.Cpu, duration, strength));
+    }
+
+    /// <summary>The first look has been answered by then, and the next status has not.</summary>
+    private static PretendWorld ChangedDuringTheCheck(
+        RuntimeStatusDto status,
+        PerformanceInForce changedTo)
+    {
+        var world = new PretendWorld();
+        world.Service.Status = status;
+        world.At(0.2, () =>
+        {
+            Assert.AreEqual(1, world.Service.LookedAt.Count);
+            Assert.AreEqual(1, world.Service.Questions);
+            world.Service.Performance = changedTo;
+            world.Service.Status = status with { PerformanceApplyCount = 4 };
+        });
+        return world;
     }
 
     private static void AssertRefused(StressRefusal expected, RuntimeStatusDto status)

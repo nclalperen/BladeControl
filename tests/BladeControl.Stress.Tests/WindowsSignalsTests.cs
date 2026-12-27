@@ -189,7 +189,10 @@ public sealed class WindowsSignalsTests
     private sealed class OneAnswer(RuntimeStatusDto status, HandoverLimits? limits) : IStressService
     {
         public Task<ServiceAnswer> AskAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(new ServiceAnswer(status, null, null));
+            Task.FromResult(new ServiceAnswer(status, null));
+
+        public Task<PerformanceInForce?> LookAtPerformanceAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<PerformanceInForce?>(null);
 
         public Task<HandoverLimits?> AskGpuLimitsAsync(CancellationToken cancellationToken) =>
             Task.FromResult(limits);

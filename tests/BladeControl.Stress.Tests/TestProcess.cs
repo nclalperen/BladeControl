@@ -203,9 +203,12 @@ internal sealed class RealTimeService : IStressService
     public Task<ServiceAnswer> AskAsync(CancellationToken cancellationToken)
     {
         double reading = Math.Floor(TimeProvider.System.GetElapsedTime(_since) / BetweenReadings);
-        return Task.FromResult(new ServiceAnswer(
-            Answers.Dynamic, Answers.Reading(60, 50, reading), Answers.BalancedMode));
+        return Task.FromResult(
+            new ServiceAnswer(Answers.Dynamic, Answers.Reading(60, 50, reading)));
     }
+
+    public Task<PerformanceInForce?> LookAtPerformanceAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<PerformanceInForce?>(Answers.BalancedMode);
 
     public Task<HandoverLimits?> AskGpuLimitsAsync(CancellationToken cancellationToken) =>
         Task.FromResult<HandoverLimits?>(Answers.Balanced);

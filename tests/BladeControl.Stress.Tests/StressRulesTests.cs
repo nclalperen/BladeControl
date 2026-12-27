@@ -262,6 +262,27 @@ public sealed class StressRulesTests
         Assert.AreEqual(87d, test.Rules.GpuHighest);
     }
 
+    /// <summary>A broken thermometer of the guard does not hide what the service reads.</summary>
+    [DataTestMethod]
+    [DataRow(double.NaN)]
+    [DataRow(double.PositiveInfinity)]
+    [DataRow(double.NegativeInfinity)]
+    [DataRow(0)]
+    [DataRow(120)]
+    [DataRow(1e9)]
+    public void ATemperatureThatNoChipCanHaveDoesNotCount(double gpuOwn)
+    {
+        var test = new RunningTest(StressLoadKind.Gpu, Answers.Dynamic);
+        test.ClimbTo(50);
+
+        Assert.IsNull(test.Read(60, 50, gpuOwn: gpuOwn));
+        Assert.AreEqual(50, test.GpuStrength);
+        Assert.IsNull(test.Read(60, 85, gpuOwn: gpuOwn));
+        Assert.AreEqual(35, test.GpuStrength);
+        Assert.AreEqual(StressEndReason.GpuHeat, test.Read(60, 87, gpuOwn: gpuOwn));
+        Assert.AreEqual(87d, test.Rules.GpuHighest);
+    }
+
     [TestMethod]
     public void WithLoadOnBothTheHotChipGivesFirstAndTheOtherWhenItHasNothingLeft()
     {
@@ -502,8 +523,42 @@ public sealed class StressRulesTests
         Assert.IsTrue(Take(Answers.Sample(61, 51, at: -3600)));
 
         bool Take(ThermalTelemetrySampleDto sample) => watch.Take(
-            new ServiceAnswer(Answers.Dynamic, new ServiceReading(sample, TimeSpan.Zero), null),
+            new ServiceAnswer(Answers.Dynamic, new ServiceReading(sample, TimeSpan.Zero)),
             TimeSpan.Zero);
+    }
+
+    /// <summary>The mode counts once an answer after the look has the same count of changes.</summary>
+    [TestMethod]
+    public void AModeThatWasReadAroundAChangeDoesNotCount()
+    {
+        var watch = new ServiceWatch();
+        Take(Answers.Dynamic);
+        watch.TakePerformance(Answers.BalancedMode);
+        Assert.IsFalse(watch.PerformanceIsConfirmed);
+        Take(Answers.Dynamic);
+        Assert.IsTrue(watch.PerformanceIsConfirmed);
+        Take(Answers.Dynamic);
+        Assert.IsTrue(watch.PerformanceIsConfirmed);
+
+        Take(Answers.Dynamic with { PerformanceApplyCount = 4 });
+        Assert.IsFalse(watch.PerformanceIsConfirmed);
+        Assert.IsNull(watch.Performance);
+
+        watch.TakePerformance(Answers.BalancedMode);
+        Take(Answers.Dynamic with { PerformanceApplyCount = 4 });
+        Assert.IsTrue(watch.PerformanceIsConfirmed);
+        Assert.AreEqual(Answers.BalancedMode, watch.Performance);
+
+        void Take(RuntimeStatusDto status) =>
+            _ = watch.Take(new ServiceAnswer(status, null), TimeSpan.Zero);
+    }
+
+    [TestMethod]
+    public void TheThirdFailedLookInARowEndsTheTest()
+    {
+        Assert.IsNull(StressRules.JudgeLooks(0));
+        Assert.IsNull(StressRules.JudgeLooks(2));
+        Assert.AreEqual(StressEndReason.NoContact, StressRules.JudgeLooks(3));
     }
 
     /// <summary>E2, E6, E13, E15 and E16, and what is not understood.</summary>
@@ -657,19 +712,22 @@ public sealed class StressRulesTests
 
         internal StressEndReason? AnswerWithoutAReading()
         {
-            _ = _watch.Take(new ServiceAnswer(Status, null, null), Now);
+            _ = _watch.Take(new ServiceAnswer(Status, null), Now);
             return Rules.JudgeService(Now, null);
         }
 
         private bool Take(double? cpu, double? gpu, double took)
         {
             Now += TimeSpan.FromSeconds(0.5);
-            return _watch.Take(
-                new ServiceAnswer(
-                    Status,
-                    Answers.Reading(cpu, gpu, Now.TotalSeconds, took),
-                    Performance),
+            bool isNew = _watch.Take(
+                new ServiceAnswer(Status, Answers.Reading(cpu, gpu, Now.TotalSeconds, took)),
                 Now);
+            if (Performance is not null)
+            {
+                _watch.TakePerformance(Performance);
+            }
+
+            return isNew;
         }
     }
 }

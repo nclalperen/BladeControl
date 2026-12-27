@@ -36,7 +36,7 @@ internal sealed class StartCheck
         !waitsForGpuLimits &&
         _watch.HasBothTemperatures &&
         _watch.Readings >= ReadingsNeeded &&
-        _watch.Performance is not null &&
+        _watch.PerformanceIsConfirmed &&
         Refuse(TimeSpan.Zero, gpuOwnReading, gpuLimits, waitsForGpuLimits) is null;
 
     /// <param name="now">The time since the order.</param>
@@ -91,7 +91,7 @@ internal sealed class StartCheck
                 return TooWarm(StressRefusal.CpuTooWarm, cpu, limits.Cpu);
             }
 
-            double warmest = Math.Max(gpu, gpuOwnReading ?? gpu);
+            double warmest = Math.Max(gpu, ServiceWatch.Plausible(gpuOwnReading) ?? gpu);
             if (warmest >= limits.Gpu.StartBelow)
             {
                 return TooWarm(StressRefusal.GpuTooWarm, warmest, limits.Gpu);
@@ -104,8 +104,8 @@ internal sealed class StartCheck
             return null;
         }
 
-        return _watch.HasBothTemperatures && _watch.Performance is null
-            ? new StressRefused(StressRefusal.ServiceMissing, "The performance mode could not be read.")
+        return _watch.HasBothTemperatures && !_watch.PerformanceIsConfirmed
+            ? new StressRefused(StressRefusal.ServiceMissing, ServiceQuestions.ModeNotRead)
             : new StressRefused(StressRefusal.NoReadings);
     }
 
