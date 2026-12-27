@@ -156,6 +156,7 @@ exit `$result
 "@
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
     $task = 'BladeControl record check'
+    $runs = 0x41301
     $notRunYet = 0x41303
     Register-ScheduledTask -TaskName $task -User 'NT AUTHORITY\LOCAL SERVICE' -Action (
         New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -EncodedCommand $encoded") | Out-Null
@@ -164,8 +165,11 @@ exit `$result
         $until = (Get-Date).AddSeconds(60)
         do {
             Start-Sleep -Milliseconds 500
+            # The state first: the other way round the task could end between the two questions, and
+            # the result would still be the one of a running task.
+            $isReady = (Get-ScheduledTask -TaskName $task).State -eq 'Ready'
             $result = (Get-ScheduledTaskInfo -TaskName $task).LastTaskResult
-            $isOver = (Get-ScheduledTask -TaskName $task).State -eq 'Ready' -and $result -ne $notRunYet
+            $isOver = $isReady -and $result -notin $runs, $notRunYet
         } while (-not $isOver -and (Get-Date) -lt $until)
         if (-not $isOver) { throw 'The check as an ordinary user did not end.' }
         $result
