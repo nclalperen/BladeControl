@@ -203,7 +203,11 @@ answer, and normally fan control is then locked until Windows restarts. What thi
   laptop's own slowdown and shutdown stay in force.
 - **The laptop may have taken an order that was cut.** BladeControl does not send it again by itself. If
   it was the way back to Auto and the laptop did not take it, that fan stays as it is until you press
-  Stop. The other fan is given back without that.
+  Stop. The other fan is given back without that. An "Auto" is sent once more only if its answer
+  belonged to another program and a look then shows the fan still in Manual. If that look hangs, or the
+  order for the other fan does, the first one counts as sent as well. The tries after a pause, the end of
+  the service and its next start are new handovers: see *When a fan is sent "Auto" a second time* in
+  [safety-model.md](safety-model.md).
 - **The performance mode may stay another one.** When BladeControl finishes such a handover by itself, it
   gives back only the fans. The event list says if the mode from before was not put back.
 - **An answer that takes longer than 2 seconds counts as none,** also when it would have come. Before,
