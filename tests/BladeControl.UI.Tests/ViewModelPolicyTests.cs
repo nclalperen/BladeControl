@@ -1162,7 +1162,7 @@ public sealed class ViewModelPolicyTests
         Assert.AreEqual("Custom", viewModel.SelectedMode);
         Assert.AreEqual("Low", viewModel.SelectedCpuLevel);
         Assert.AreEqual("Low", viewModel.SelectedGpuLevel);
-        Assert.AreEqual(2, client.PerformanceStateRequestCount);
+        Assert.AreEqual(4, client.PerformanceStateRequestCount, "Each new state twice.");
         Assert.AreEqual(0, client.PerformanceRequests.Count);
     }
 
@@ -1255,7 +1255,7 @@ public sealed class ViewModelPolicyTests
         }
 
         Assert.AreEqual("Silent", viewModel.SelectedMode);
-        Assert.AreEqual(1, client.PerformanceStateRequestCount);
+        Assert.AreEqual(2, client.PerformanceStateRequestCount);
         Assert.AreEqual(1, client.FanStateRequestCount);
         Assert.AreEqual(0, client.PerformanceRequests.Count);
     }

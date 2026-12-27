@@ -35,14 +35,14 @@ public sealed class OldLinesTests
             await bench.PollAsync(1);
         }
 
-        Assert.AreEqual(1, bench.Client.Readings);
+        Assert.AreEqual(2, bench.Client.Readings, "One reading: the first answer has to come twice.");
         Assert.AreEqual("Balanced", bench.ModeInUse);
         bench.WatchTheMode();
 
         await bench.CatchUpAsync();
 
         Assert.IsTrue(bench.Client.Service.EventRequestCount > 7, "Several answers.");
-        Assert.AreEqual(1, bench.Client.Readings);
+        Assert.AreEqual(2, bench.Client.Readings, "One reading: the first answer has to come twice.");
         Assert.AreEqual(1, bench.Client.Service.FanStateRequestCount);
         Assert.AreEqual(0, bench.TimesNotKnown);
     }
@@ -59,12 +59,12 @@ public sealed class OldLinesTests
             await bench.CatchUpAsync();
         }
 
-        Assert.AreEqual(1, bench.Client.Readings);
+        Assert.AreEqual(2, bench.Client.Readings, "One reading: the first answer has to come twice.");
         Assert.AreEqual(!whileOldOnesAreFetched, bench.HasEveryLine);
         bench.ChangeOutside("Silent");
         await bench.CatchUpAsync();
 
-        Assert.AreEqual(2, bench.Client.Readings);
+        Assert.AreEqual(4, bench.Client.Readings);
         Assert.AreEqual("Silent", bench.ModeInUse);
     }
 
@@ -78,14 +78,17 @@ public sealed class OldLinesTests
         TaskCompletionSource gate = bench.Client.HoldNextReading();
         Task poll = bench.PollAsync(1);
         await UiTestWait.UntilAsync(() => bench.Client.Readings == 1);
-        bench.ChangeOutside("Silent");
+        TaskCompletionSource second = bench.Client.HoldNextReading();
         gate.SetResult();
+        await UiTestWait.UntilAsync(() => bench.Client.Readings == 2);
+        bench.ChangeOutside("Silent");
+        second.SetResult();
         await poll;
         Assert.AreEqual("Balanced", bench.ModeInUse);
 
         await bench.CatchUpAsync();
 
-        Assert.AreEqual(2, bench.Client.Readings);
+        Assert.AreEqual(4, bench.Client.Readings);
         Assert.AreEqual("Silent", bench.ModeInUse);
     }
 
@@ -101,7 +104,7 @@ public sealed class OldLinesTests
 
         bench.Client.Service.RejectReadsWith = null;
         await bench.CatchUpAsync();
-        Assert.AreEqual(failed + 1, bench.Client.Readings);
+        Assert.AreEqual(failed + 2, bench.Client.Readings);
         Assert.AreEqual("Balanced", bench.ModeInUse);
 
         // The line is fetched with the first of these polls or the second, and only once.
@@ -141,7 +144,7 @@ public sealed class OldLinesTests
         bench.ChangeOutside("Silent");
         await bench.CatchUpAsync();
 
-        Assert.AreEqual(readings + 1, bench.Client.Readings);
+        Assert.AreEqual(readings + 2, bench.Client.Readings);
         Assert.AreEqual("Silent", bench.ModeInUse);
     }
 
