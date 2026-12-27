@@ -41,7 +41,8 @@ public sealed class WindowsGraphicsRescueTests
     {
         Assert.IsNull(WindowsGraphicsRescue.Describe(GraphicsRescueState.On));
         Assert.AreEqual(
-            "Windows does not reset a hanging graphics card on this computer (TdrLevel, TdrDebugMode).",
+            "Windows does not reset a hanging graphics card on this computer (TdrLevel, TdrDebugMode). "
+            + "After a change of these settings Windows has to be restarted.",
             WindowsGraphicsRescue.Describe(GraphicsRescueState.Off));
         Assert.IsNotNull(WindowsGraphicsRescue.Describe(GraphicsRescueState.Unknown));
     }

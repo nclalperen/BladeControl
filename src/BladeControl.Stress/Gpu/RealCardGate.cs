@@ -28,6 +28,6 @@ internal static class RealCardGate
 
         return rescue == GraphicsRescueState.On
             ? null
-            : $"{WindowsGraphicsRescue.Describe(rescue)} So the graphics card gets no load.";
+            : $"The graphics card gets no load. {WindowsGraphicsRescue.Describe(rescue)}";
     }
 }

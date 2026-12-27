@@ -207,8 +207,11 @@ public sealed class GraphicsLoadLoopTests
         Assert.IsTrue(device.Works[^1].Groups is > 3_000 and < 3_200);
     }
 
-    [TestMethod]
-    public void ACardThatStaysFarTooSlowEndsIt()
+    [DataTestMethod]
+    [DataRow(100, 3)]
+    [DataRow(25, 5)]
+    [DataRow(5, 20)]
+    public void ACardThatStaysFarTooSlowEndsIt(int strength, int seconds)
     {
         var device = new PretendGraphicsDevice(_clock)
         {
@@ -216,12 +219,13 @@ public sealed class GraphicsLoadLoopTests
         };
 
         GraphicsLoadException exception =
-            Assert.ThrowsException<GraphicsLoadException>(() => Run(device, () => 100));
+            Assert.ThrowsException<GraphicsLoadException>(() =>
+                Run(device, () => strength, deadline: TimeSpan.FromMinutes(1)));
 
         StringAssert.Contains(exception.Message, "too busy or too slow");
         Assert.AreEqual(1, device.Works[^1].Groups);
         Assert.AreEqual(0, device.Pending, "The last piece was not waited for.");
-        Assert.IsTrue(device.Now < TimeSpan.FromSeconds(3), $"ended at {device.Now}");
+        Assert.IsTrue(device.Now < TimeSpan.FromSeconds(seconds), $"ended at {device.Now}");
     }
 
     [TestMethod]
@@ -292,13 +296,15 @@ public sealed class GraphicsLoadLoopTests
     }
 
     /// <summary>
-    /// Runs for ten seconds of the test's clock. As often as the loop sleeps or waits, it is
-    /// allowed what <paramref name="allow"/> says; null allows nothing new.
+    /// Runs for ten seconds of the test's clock, or until another deadline. As often as the
+    /// loop sleeps or waits, it is allowed what <paramref name="allow"/> says; null allows nothing
+    /// new.
     /// </summary>
     private void Run(
         PretendGraphicsDevice device,
         Func<int?> allow,
-        Func<TimeSpan, TimeSpan>? actualRest = null)
+        Func<TimeSpan, TimeSpan>? actualRest = null,
+        TimeSpan? deadline = null)
     {
         Action? before = device.Waiting;
         device.Waiting = () =>
@@ -317,7 +323,7 @@ public sealed class GraphicsLoadLoopTests
                 Allow(allow());
             },
             () => _finished++);
-        _permission.Start(TenSeconds);
+        _permission.Start(deadline ?? TenSeconds);
         Allow(allow());
         loop.Run();
     }

@@ -86,6 +86,8 @@ public sealed class PieceSizerTests
         }
 
         Assert.AreEqual(1, sizer.Groups);
+        sizer.StartSmall();
+        Assert.AreEqual(1, sizer.Groups, "A rest made it larger.");
         GraphicsLoadException exception = Assert.ThrowsException<GraphicsLoadException>(() =>
             sizer.Finished(1, TimeSpan.FromMilliseconds(150)));
         Assert.AreEqual(

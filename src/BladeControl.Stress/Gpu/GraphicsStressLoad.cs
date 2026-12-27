@@ -6,9 +6,10 @@ namespace BladeControl.Stress.Gpu;
 /// lost or does not answer ends it with a <see cref="StressLoadReport.Fault"/>, and it never tries
 /// again.</para>
 /// <para>A call into the driver that hangs has no time limit, and the load cannot report it. So the
-/// guard has to act on two signs itself: <see cref="StressLoadReport.SinceLastWork"/> grows although
-/// load is allowed, and <see cref="WaitUntilGone"/> stays false after a stop. Then only the end of
-/// the program helps.</para>
+/// guard has to act on the signs itself: <see cref="StressLoadReport.SinceLastWork"/> grows although
+/// load is allowed, or stays null and does not grow when opening the card hangs, and
+/// <see cref="WaitUntilGone"/> stays false after a stop. Then only the end of the program
+/// helps.</para>
 /// </remarks>
 public sealed class GraphicsStressLoad : IStressLoad
 {

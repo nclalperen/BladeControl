@@ -36,7 +36,8 @@ public static class WindowsGraphicsRescue
     {
         GraphicsRescueState.On => null,
         GraphicsRescueState.Off =>
-            "Windows does not reset a hanging graphics card on this computer (TdrLevel, TdrDebugMode).",
+            "Windows does not reset a hanging graphics card on this computer (TdrLevel, TdrDebugMode). "
+            + "After a change of these settings Windows has to be restarted.",
         _ => "It is not known whether Windows resets a hanging graphics card on this computer."
     };
 

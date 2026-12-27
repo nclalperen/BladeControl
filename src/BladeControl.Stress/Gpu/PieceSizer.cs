@@ -19,8 +19,11 @@ internal sealed class PieceSizer(int mostGroups)
     /// <summary>How often the pieces became smaller.</summary>
     internal int Shrinks { get; private set; }
 
-    /// <summary>Begins small again. A card that had a rest runs slower at first.</summary>
-    internal void StartSmall() => Set(Math.Min(FirstGroups, mostGroups));
+    /// <summary>
+    /// Begins small again. A card that had a rest runs slower at first. A size that is smaller
+    /// already stays, or a card that is far too slow would never be noticed.
+    /// </summary>
+    internal void StartSmall() => Set(Math.Min(FirstGroups, Groups));
 
     /// <summary>Takes in how long a piece took.</summary>
     /// <param name="isOld">

@@ -26,12 +26,13 @@ public sealed class RealCardGateTests
     public void WithoutWindowsRescueNotEvenTheCommandLineMay()
     {
         Assert.AreEqual(
-            "Windows does not reset a hanging graphics card on this computer (TdrLevel, "
-            + "TdrDebugMode). So the graphics card gets no load.",
+            "The graphics card gets no load. Windows does not reset a hanging graphics card on this "
+            + "computer (TdrLevel, TdrDebugMode). After a change of these settings Windows has to be "
+            + "restarted.",
             RealCardGate.WhyShutFor("BladeControl.Cli", GraphicsRescueState.Off));
         Assert.AreEqual(
-            "It is not known whether Windows resets a hanging graphics card on this computer. "
-            + "So the graphics card gets no load.",
+            "The graphics card gets no load. It is not known whether Windows resets a hanging "
+            + "graphics card on this computer.",
             RealCardGate.WhyShutFor("BladeControl.Cli", GraphicsRescueState.Unknown));
     }
 
