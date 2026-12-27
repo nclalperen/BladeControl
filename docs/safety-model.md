@@ -434,6 +434,10 @@ The laptop answers one question at a time, for every program. Two kinds of answe
 fans, so BladeControl asks again before it acts on them. An order is never sent twice, whatever its
 answer is (`AForeignAnswerToAnOrderIsRefusedAtOnce`).
 
+The real fan speed is the exception: it is only shown, so it is asked once. After a foreign answer the
+last good speed stays, with its age. An empty answer reads as 0 RPM. That is shown only when both fans
+read 0 twice in a row, 2 to 60 seconds apart (`TwoReadingsOfZeroMustLieTwoToSixtySecondsApart`).
+
 - **A foreign answer** belongs to another request, normally of another program: its checksum is right,
   but it carries another transaction ID. The question is asked again after 10 ms and then after 40 ms,
   each time with a new number. The third foreign answer counts as a failed read. There are limits for the extra questions
@@ -459,7 +463,7 @@ So one odd answer to a question normally ends nothing, refuses nothing and locks
   (`AnEmptyAnswerIsBelievedWhereItFitsWhatWasKnown`).
 
 The event list has a line for every question, and it says when an answer was foreign. Questions of the
-app's regular look have no lines.
+app's regular look and questions for the real fan speed have no lines.
 
 ---
 

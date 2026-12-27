@@ -67,7 +67,8 @@ public interface IRuntimeHardwareController : IFixedFanControlDevice
     /// <summary>Reads who has the fans, in both zones.</summary>
     /// <remarks>
     /// An answer without values comes back as Balanced and Auto. Whoever would act on that has to ask
-    /// once more. All the other reads here do so themselves.
+    /// once more. All the other reads here do so themselves, except
+    /// <see cref="ReadMeasuredFanSpeed"/>.
     /// </remarks>
     RuntimeRazerModeState ReadModeState();
 
@@ -76,6 +77,9 @@ public interface IRuntimeHardwareController : IFixedFanControlDevice
     PerformanceApplyResult ApplyPerformanceProfile(PerformanceProfile profile);
 
     FanControlState GetFanState();
+
+    /// <summary>Asks how fast one fan really turns, in one exchange. Returns RPM.</summary>
+    int ReadMeasuredFanSpeed(RazerZone zone);
 
     FanControlApplyResult ApplyFanProfile(FanControlProfile profile);
 }
@@ -136,6 +140,8 @@ public sealed class RazerRuntimeHardwareController : IRuntimeHardwareController
         _client.ApplyPerformanceProfile(profile);
 
     public FanControlState GetFanState() => _client.GetFanControlState();
+
+    public int ReadMeasuredFanSpeed(RazerZone zone) => _client.ReadMeasuredFanSpeed(zone);
 
     public FanControlApplyResult ApplyFanProfile(FanControlProfile profile) =>
         profile.IsFixed

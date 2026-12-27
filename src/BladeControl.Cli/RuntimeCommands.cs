@@ -483,6 +483,34 @@ internal static partial class Program
                 $"max {statistics.Maximum.TotalMilliseconds:F1} ms " +
                 $"({statistics.SampleCount} samples)";
 
+    /// <summary>How fast the fans really turn, never the speed they were told to have.</summary>
+    /// <remarks>
+    /// The numbers are those of the last good reading, however old. So their age stands beside
+    /// them, and also that the last try gave no better ones. A word that is not known here is
+    /// left out.
+    /// </remarks>
+    private static string Describe(FanSpeed? speed) => speed switch
+    {
+        null => "not reported by this service",
+        { Fan1Rpm: { } fan1, Fan2Rpm: { } fan2, AgeSeconds: { } age } =>
+            $"fan 1 {fan1} RPM, fan 2 {fan2} RPM ({FormatAge(TimeSpan.FromSeconds(age))} ago)" +
+            speed.WhyNot switch
+            {
+                FanSpeed.ReadFailed => "; the last try failed",
+                FanSpeed.OddValue => "; the last value was refused",
+                FanSpeed.TooSlow => "; the last answer took too long",
+                _ => ""
+            },
+        { WhyNot: var whyNot } => "not available" + whyNot switch
+        {
+            FanSpeed.NotReadYet => " (not read yet)",
+            FanSpeed.ReadFailed => " (the last try failed)",
+            FanSpeed.OddValue => " (the last value was refused)",
+            FanSpeed.TooSlow => " (the last answer took too long)",
+            _ => ""
+        }
+    };
+
     internal static void PrintRuntimeStatus(
         RuntimeStatusDto status,
         bool verbose,
@@ -578,6 +606,10 @@ internal static partial class Program
         {
             return;
         }
+
+        output.WriteLine();
+        output.WriteLine("Fans");
+        output.WriteLine($"  Measured fan speed     {Describe(status.FanSpeed)}");
 
         // Deliberately outside PrintSchedulerStatistics. These fields describe the runtime's
         // whole lifetime, not one session's scheduler, and they used to be rendered inside

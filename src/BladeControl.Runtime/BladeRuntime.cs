@@ -101,6 +101,9 @@ public sealed record RuntimeStatus(
     /// Dynamic, Fixed or Firmware. Null when the user ended it.
     /// </summary>
     public DynamicEnding? DynamicEnding { get; init; }
+
+    /// <summary>How fast the fans really turn. Only shown: nothing is decided by it.</summary>
+    public FanSpeed? FanSpeed { get; init; }
 }
 
 public sealed class RuntimeOwnershipException : Exception
@@ -197,6 +200,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </summary>
     private readonly StandstillWatch _standstills = new();
     private readonly StandstillReport _standstillReport = new();
+
+    /// <summary>The real fan speed. Used only under <c>_operationGate</c>.</summary>
+    private readonly FanSpeedReader _fanSpeed = new();
     private readonly LockJudge _lockJudge;
 
     /// <summary>
@@ -368,6 +374,12 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <summary>What the controller has found in this cycle or start, already judged.</summary>
     private JudgedTrouble? _found;
 
+    /// <summary>
+    /// A standstill from which on the laptop may have slept, and the last fan speed says nothing
+    /// any more.
+    /// </summary>
+    private static readonly TimeSpan ShortestSleep = TimeSpan.FromSeconds(2);
+
     /// <summary>How long BladeControl waits between two tries of its own.</summary>
     private static readonly TimeSpan TimeBetweenOwnTries = TimeSpan.FromSeconds(2);
 
@@ -439,7 +451,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     private bool _emergencyLatched;
 
     /// <summary>
-    /// True while a regular look of the app reads the laptop, whose exchanges are not logged.
+    /// True while a regular look of the app or the reading of the real fan speed asks the laptop.
+    /// Their exchanges are not logged.
     /// Only written under <c>_operationGate</c>, which every later exchange needs as well.
     /// </summary>
     private bool _lookInProgress;
@@ -1048,7 +1061,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         try
         {
             await _scheduler.RunAsync(
-                RunScheduledCycleAsync,
+                RunCycleAndReadFanSpeedAsync,
                 cancellationToken,
                 maximumCycles).ConfigureAwait(false);
         }
@@ -1408,7 +1421,8 @@ public sealed class BladeRuntime : IAsyncDisposable
                     PerformanceChange = JudgePerformanceChange(),
                     StopWouldHandOver = StopWouldHandOver(),
                     FixedProtection = DescribeFixedProtection(),
-                    DynamicEnding = _dynamicEnding
+                    DynamicEnding = _dynamicEnding,
+                    FanSpeed = DescribeFanSpeed()
                 };
             }
         }
@@ -1524,21 +1538,145 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </summary>
     /// <remarks>
     /// For the app, which looks every few seconds while one of its windows is open. Six lines
-    /// each time would push everything else out of the log.
+    /// each time would push everything else out of the log. While neither Dynamic nor Fixed is on,
+    /// the real fan speed is read right after it: with no window open nobody would see it.
     /// </remarks>
     public PerformanceState LookAtPerformanceState()
     {
         EnsureReadOperationAllowed();
         WaitForTurn();
+        PerformanceState state;
         try
         {
             _lookInProgress = true;
-            return _hardware.GetPerformanceState();
+            state = _hardware.GetPerformanceState();
         }
         finally
         {
             _lookInProgress = false;
             _operationGate.Release();
+        }
+
+        TryReadFanSpeed(nextCycle: null);
+        return state;
+    }
+
+    /// <summary>One control cycle, and after it the real speed of one fan if there is time.</summary>
+    private async ValueTask<bool> RunCycleAndReadFanSpeedAsync(
+        SchedulerCycle cycle,
+        CancellationToken cancellationToken)
+    {
+        bool goesOn = await RunScheduledCycleAsync(cycle, cancellationToken)
+            .ConfigureAwait(false);
+        if (goesOn && !cancellationToken.IsCancellationRequested)
+        {
+            TryReadFanSpeed(nextCycle: cycle.Deadline + _controlPeriod);
+        }
+
+        return goesOn;
+    }
+
+    /// <summary>
+    /// Reads the real fan speed if nothing speaks against it now. Otherwise, and after any
+    /// failure, only the number is missing.
+    /// </summary>
+    /// <remarks>
+    /// <para>It has a turn of its own at the gate and never waits for it, so whoever does goes
+    /// first. It is no part of the cycle, of the regular check or of a command.</para>
+    /// <para>Nothing gets out of here. An exception that reached the loop would count as an error
+    /// of BladeControl's own, which ends the session and locks.</para>
+    /// </remarks>
+    /// <param name="nextCycle">
+    /// When the next control cycle begins, or null after a look of the app. In the loop one fan is
+    /// asked. After a look both are, because no cycle waits then. Not private, so that a test can
+    /// let something else have its turn just before.
+    /// </param>
+    internal void TryReadFanSpeed(TimeSpan? nextCycle)
+    {
+        try
+        {
+            if (!_operationGate.Wait(0))
+            {
+                return;
+            }
+
+            try
+            {
+                DropFanSpeedFromBeforeAPause();
+                if (!MayReadFanSpeed(nextCycle))
+                {
+                    return;
+                }
+
+                _lookInProgress = true;
+                _fanSpeed.Step(_hardware.ReadMeasuredFanSpeed, _clock);
+                if (nextCycle is null && _fanSpeed.WaitsForFan2)
+                {
+                    _fanSpeed.Step(_hardware.ReadMeasuredFanSpeed, _clock);
+                }
+            }
+            finally
+            {
+                _lookInProgress = false;
+                _operationGate.Release();
+            }
+        }
+        catch (Exception)
+        {
+            // The gate is gone when the service ends in this moment.
+        }
+    }
+
+    /// <summary>
+    /// Whether the laptop may be asked for the real fan speed now. Only asked while the gate is
+    /// held.
+    /// </summary>
+    private bool MayReadFanSpeed(TimeSpan? nextCycle)
+    {
+        TimeSpan now = _clock.MonotonicNow;
+        if (_serviceEndStopRequested ||
+            !_fanSpeed.IsDue(now) ||
+            _standstills.Find(now, now) is not null)
+        {
+            return false;
+        }
+
+        // Asked again here, because somebody else may have had the gate since the cycle or the look.
+        // While Fixed is on the state says Stopped as well. Then the reading is the loop's. A stop
+        // would hand over whenever there is a loop, so HasALoop only says it plainly.
+        return nextCycle is { } start
+            ? SessionHoldsFans && start - now >= FanSpeedReader.LongestExchange
+            : State == RuntimeState.Stopped && !HasALoop && !StopWouldHandOver();
+    }
+
+    private FanSpeed DescribeFanSpeed()
+    {
+        DropFanSpeedFromBeforeAPause();
+        return _fanSpeed.Describe(_clock.MonotonicNow);
+    }
+
+    /// <summary>
+    /// Forgets a speed that was read before the laptop slept, so that it cannot look new after
+    /// waking.
+    /// </summary>
+    /// <remarks>
+    /// Usually the steady clock runs on through sleep and the standstill shows. If it does not on
+    /// some laptop, the time of day has moved on further than that clock. A shorter standstill is
+    /// only a busy computer.
+    /// </remarks>
+    private void DropFanSpeedFromBeforeAPause()
+    {
+        if (_fanSpeed.OldestReading is not { } read)
+        {
+            return;
+        }
+
+        TimeSpan now = _clock.MonotonicNow;
+        TimeSpan uncounted = _clock.UtcNow - read.TimeOfDay - (now - read.Steady);
+        if (_standstills.Find(read.Steady, now)?.Duration >= ShortestSleep ||
+            uncounted > ShortestSleep)
+        {
+            _fanSpeed.Forget();
         }
     }
 

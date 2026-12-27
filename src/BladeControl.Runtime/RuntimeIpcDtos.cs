@@ -212,6 +212,10 @@ public sealed record RuntimeStatusDto(
     /// too old to say.
     /// </summary>
     public RecordStatus? Record { get; init; }
+
+    /// <summary>How fast the fans really turn.</summary>
+    /// <remarks>Null from a service that does not read it.</remarks>
+    public FanSpeed? FanSpeed { get; init; }
 }
 
 internal static class RuntimeIpcDtoMapper
@@ -312,7 +316,8 @@ internal static class RuntimeIpcDtoMapper
         PerformanceChange = status.PerformanceChange,
         StopWouldHandOver = status.StopWouldHandOver,
         FixedProtection = status.FixedProtection,
-        DynamicEnding = status.DynamicEnding
+        DynamicEnding = status.DynamicEnding,
+        FanSpeed = status.FanSpeed
     };
 
     internal static PerformanceStateDto ToDto(PerformanceState state) => new(
