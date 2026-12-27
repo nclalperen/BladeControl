@@ -610,6 +610,19 @@ internal sealed class FakeRuntimeHardware : IRuntimeHardwareController
 
     public FanControlState GetFanState() => new(CreatePerformanceState());
 
+    /// <summary>What the fans really do. Without it they turn as fast as they were told to.</summary>
+    internal Func<RazerZone, int>? AnswerMeasuredFanSpeed { get; set; }
+
+    public int ReadMeasuredFanSpeed(RazerZone zone)
+    {
+        _ = Emit(0x0D, 0x88);
+        return AnswerMeasuredFanSpeed is { } answer
+            ? answer(zone)
+            : zone == RazerZone.Zone1
+                ? _state.FirmwareReportedFan1Rpm
+                : _state.FirmwareReportedFan2Rpm;
+    }
+
     public FanControlApplyResult ApplyFanProfile(FanControlProfile profile) =>
         ApplyFan(profile);
 

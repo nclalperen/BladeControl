@@ -59,6 +59,9 @@ public interface IRuntimeHardwareController : IFixedFanControlDevice
 
     FanControlState GetFanState();
 
+    /// <summary>Asks how fast one fan really turns, in one exchange. Returns RPM.</summary>
+    int ReadMeasuredFanSpeed(RazerZone zone);
+
     FanControlApplyResult ApplyFanProfile(FanControlProfile profile);
 }
 
@@ -116,6 +119,8 @@ public sealed class RazerRuntimeHardwareController : IRuntimeHardwareController
         _client.ApplyPerformanceProfile(profile);
 
     public FanControlState GetFanState() => _client.GetFanControlState();
+
+    public int ReadMeasuredFanSpeed(RazerZone zone) => _client.ReadMeasuredFanSpeed(zone);
 
     public FanControlApplyResult ApplyFanProfile(FanControlProfile profile) =>
         _client.ApplyFanControlProfile(profile);

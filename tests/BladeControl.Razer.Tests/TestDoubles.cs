@@ -182,6 +182,21 @@ internal sealed class StatefulPerformanceTransport : IRazerTransport
     internal List<RazerPacket> Requests { get; } = [];
 
     /// <summary>
+    /// The questions for the real fan speed. They stand in a list of their own, and
+    /// <see cref="AfterRequest"/> does not see them: the service asks them when it has time, and
+    /// many tests count the other requests.
+    /// </summary>
+    internal List<RazerPacket> FanSpeedRequests { get; } = [];
+
+    /// <summary>What the fans really do, whatever they were told.</summary>
+    internal int MeasuredFan1Rpm { get; set; } = 3800;
+
+    internal int MeasuredFan2Rpm { get; set; } = 3700;
+
+    /// <summary>Takes the place of the answer to such a question. It may throw.</summary>
+    internal Func<RazerPacket, byte[]>? AnswerFanSpeed { get; set; }
+
+    /// <summary>
     /// Invoked after each request is recorded, so a test can model the machine changing
     /// underneath an operation.
     /// </summary>
@@ -242,6 +257,13 @@ internal sealed class StatefulPerformanceTransport : IRazerTransport
     {
         RazerPacket packet = RazerPacketCodec.DecodeHidFeatureReport(
             request.FeatureReport.Span);
+        if (packet.CommandId == RazerCommands.GetMeasuredFanSpeedCommandId)
+        {
+            FanSpeedRequests.Add(packet);
+            return new RazerTransportResponse(
+                AnswerFanSpeed?.Invoke(packet) ?? GoodFanSpeedAnswer(packet));
+        }
+
         Requests.Add(packet);
         AfterRequest?.Invoke(packet);
         bool isWrite = packet.CommandId is
@@ -297,6 +319,16 @@ internal sealed class StatefulPerformanceTransport : IRazerTransport
 
     public void Dispose()
     {
+    }
+
+    /// <summary>The right answer to a question for the real fan speed.</summary>
+    internal byte[] GoodFanSpeedAnswer(RazerPacket request)
+    {
+        byte[] arguments = request.Arguments.ToArray();
+        int rpm = arguments[1] == (byte)RazerZone.Zone1 ? MeasuredFan1Rpm : MeasuredFan2Rpm;
+        arguments[2] = checked((byte)(rpm / 100));
+        return RazerPacketCodec.EncodeHidFeatureReport(
+            ScriptedRazerTransport.CreateResponse(request, arguments: arguments));
     }
 
     private void ApplyWrite(RazerPacket packet)
