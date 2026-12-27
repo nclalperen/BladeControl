@@ -480,9 +480,19 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <!-- Two lines are a little higher than the button. The row stays as high as the button. -->
-                <TextBlock Text="{Binding ApplyNote}" Margin="0,-1,10,-1" VerticalAlignment="Center"
-                           Style="{StaticResource CompactCaptionTextStyle}" />
+                <TextBlock Text="{Binding ApplyNote}" VerticalAlignment="Center">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource CompactCaptionTextStyle}">
+                            <Setter Property="Margin" Value="0,0,10,0" />
+                            <Style.Triggers>
+                                <!-- Two lines are a little higher than "Apply Fixed". The row stays as high as the button. -->
+                                <DataTrigger Binding="{Binding IsFixedOpen}" Value="True">
+                                    <Setter Property="Margin" Value="0,-1,10,-1" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
                 <Button Grid.Column="1" Content="Undo" Margin="0,0,6,0" VerticalAlignment="Center"
                         controls:FocusKeeper.Home="{Binding ElementName=CustomChoice}"
                         Command="{Binding UndoCommand}"
