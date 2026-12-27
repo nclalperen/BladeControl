@@ -46,14 +46,15 @@ $script:IsTest = $PSBoundParameters.ContainsKey('TestPipe')
 $script:IsGuard = [bool]$GuardOf
 $script:PipeName = if ($script:IsTest) { $TestPipe } else { 'BladeControl.Runtime.v1' }
 $script:Build = $Build
-if (-not $OutFolder) {
+function Get-DefaultFolder([string]$List) {
     $name = if ($List) { [IO.Path]::GetFileNameWithoutExtension($List) } else { 'no list' }
-    $OutFolder = Join-Path ([Environment]::GetFolderPath('MyDocuments')) "BladeControl fan runs\$name $(Get-Date -Format 'yyyy-MM-dd HH-mm-ss')"
+    Join-Path ([Environment]::GetFolderPath('MyDocuments')) "BladeControl fan runs\$name $(Get-Date -Format 'yyyy-MM-dd HH-mm-ss')"
 }
+if (-not $OutFolder) { $OutFolder = Get-DefaultFolder $List }
 $script:OutFolder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutFolder).TrimEnd('\')
 $script:OwnSha = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash
 $script:ExitCode = 1
-$script:Out = $null; $script:FileFault = $false; $script:LastStatusRaw = ''; $script:ReadFans = $null
+$script:Out = $null; $script:Held = @(); $script:FileFault = $false; $script:LastStatusRaw = ''; $script:ReadFans = $null
 $script:Points = @(); $script:Done = @(); $script:P = $null; $script:NotDone = @(); $script:AtTheEnd = 'not reached'
 # The mode and the count of changes that are right now. Two of each while a change had no clear answer.
 $script:Found = $null; $script:Modes = @(); $script:Counts = @()
@@ -75,10 +76,13 @@ function Hide-Person([string]$Text) {
     foreach ($word in $env:USERPROFILE, $env:USERNAME) { if ($word) { $Text = $Text -replace [regex]::Escape($word), '<user>' } }
     $Text
 }
-# Never throws: no fault of the file may stop the way back.
-function Write-Record([string]$Text) {
-    try { $script:Out.WriteLine((Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff') + '  ' + (Hide-Person $Text)) }
-    catch { $script:FileFault = $true }
+# Never throws: no fault of the file may stop the way back. A line with -Later waits for the next one, so that no
+# writing stands between a warning and the order.
+function Write-Record([string]$Text, [switch]$Later) {
+    $script:Held += (Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff') + '  ' + (Hide-Person $Text)
+    if ($Later) { return }
+    try { foreach ($line in $script:Held) { $script:Out.WriteLine($line) } } catch { $script:FileFault = $true }
+    $script:Held = @()
 }
 function Say([string]$Text, [string]$Color = 'Gray') {
     Write-Record "SCREEN $Text"
@@ -283,10 +287,9 @@ function Test-OurDynamic($Status) {
 # ---------- The CHECK lines ----------
 
 # Compares real answers with what is wanted and returns the difference, or ''. A fan answer that does not fit is asked
-# for once more, and the second one counts. A missing answer counts as different.
+# for once more, and the second one counts. A missing answer counts as different and is not asked for again.
 function Add-Check($Name, $Wanted, $Status, $Fans) {
     if (-not $Status) { $Status = Ask 'GetRuntimeStatus' 'null' $script:T.AskShort }
-    $script:CheckStatus = $Status
     $s = $Status.Data; $fixed = $s.FixedProtection
     $seen = @{ State = [string]$s.State; Session = [string]$s.SessionId; Emergency = [string]$s.EmergencyStatus
         Fixed = $(if ($fixed.IsWatching) { "$($fixed.ChosenFan1Rpm)/$($fixed.ChosenFan2Rpm)" } elseif (Test-False $fixed.IsWatching) { 'off' } else { '?' })
@@ -294,15 +297,15 @@ function Add-Check($Name, $Wanted, $Status, $Fans) {
     foreach ($try in 1, 2) {
         if (-not $Fans) { $Fans = Ask 'GetFanState' 'null' $script:T.AskShort }
         $m = $Fans.Data.Mode; $seen.Fans = "$($m.Zone1FanMode)/$($m.Zone2FanMode)"; $seen.Mode = "$($m.Zone1PerformanceMode)/$($m.Zone2PerformanceMode)"
-        if ($try -eq 2 -or ($Fans.Good -and $seen.Fans -ceq $Wanted.Fans -and $seen.Mode -ceq $Wanted.Mode)) { break }
-        Write-Record "FANS, answer 1 $($Fans.Error) $($Fans.Raw)"
+        if ($try -eq 2 -or -not $Fans.Good -or ($seen.Fans -ceq $Wanted.Fans -and $seen.Mode -ceq $Wanted.Mode)) { break }
+        Write-Record "FANS, answer 1 $($Fans.Raw)" -Later
         $Fans = $null; Wait-Seconds $script:T.AskAgain
     }
     $differs = @(foreach ($key in $Wanted.Keys) { if ($seen[$key] -cne $Wanted[$key]) { "$key is '$($seen[$key])', not '$($Wanted[$key])'" } })
     if (-not $Status.Good) { $differs += "the status did not come: $($Status.Error)" }
     if (-not $Fans.Good) { $differs += "the fan state did not come: $($Fans.Error)" }
     $word = if ($differs) { 'DIFFERS: ' + ($differs -join '; ') } else { 'as it should be' }
-    Write-Record "CHECK $Name | $word | $(($Wanted.Keys | ForEach-Object { "$_ '$($seen[$_])'" }) -join ', ') | STATUS $($Status.Raw) | FANS $($Fans.Raw)"
+    Write-Record "CHECK $Name | $word | $(($Wanted.Keys | ForEach-Object { "$_ '$($seen[$_])'" }) -join ', ') | STATUS $($Status.Raw) | FANS $($Fans.Raw)" -Later
     $word
 }
 # The controller names only the mode here, for Custom not its levels.
@@ -352,10 +355,15 @@ function Show-Plan {
     Say "At the end the mode comes back that was on before$(if ($script:Found) { ": $(Get-ModeText $script:Found)" })."
     Say 'RISK: this can overheat the laptop or lock fan control. 2000 RPM is little air: a sudden load can heat the laptop' 'Yellow'
     Say "faster than the fans gain speed. A point ends at GPU $($T.Gpu); below $($T.RpmWeak) RPM at one CPU reading of $($T.WeakCpuOnce) degrees or $($T.Thrice) in a row" 'Yellow'
-    Say "of $($T.WeakCpuThrice); otherwise at $($T.Thrice) in a row of $($T.CpuThrice). That can come too late. In Dynamic, heat that lasts about five seconds locks fan" 'Yellow'
-    Say 'control. Two missing temperature readings in a row, or a lost connection to the fans, lock it in Fixed and in' 'Yellow'
-    Say 'Dynamic, before this script can do anything. Then only a restart of Windows opens it. SAVE YOUR OPEN WORK FIRST.' 'Yellow'
-    Say 'Close every BladeControl window, also beside the clock, and leave it closed. Leave the laptop alone, but stay here.' 'White'
+    Say "of $($T.WeakCpuThrice); otherwise at $($T.Thrice) in a row of $($T.CpuThrice). A Fixed also ends when BladeControl raises the fans to another speed, and" 'Yellow'
+    Say "from $($T.RpmWeak) RPM to below $($T.RpmMax) RPM at $($T.Twice) in a row of $($T.CpuAsleep) without a raise; Dynamic also at $($T.CpuWarm) for $($T.Warm) seconds. Every point ends" 'Yellow'
+    Say "when a key is pressed, the charger is out, there is no new temperature for $($T.Fresh) seconds or no answer for $($T.Answer), this" 'Yellow'
+    Say "script stood still for $($T.Stall) or lost its guard or its file, it was below $($T.RpmWeak) RPM for $($T.WeakClock), or somebody else changes" 'Yellow'
+    Say 'the speeds or the mode. All that can come too late.' 'Yellow'
+    Say 'In Dynamic, heat that lasts about five seconds locks fan control. Two missing temperature readings in a row, or' 'Yellow'
+    Say 'a lost connection to the fans, lock it in Fixed and in Dynamic, before this script can do anything. Then only a' 'Yellow'
+    Say 'restart of Windows opens it. SAVE YOUR OPEN WORK FIRST.' 'Yellow'
+    Say 'Close every BladeControl window, also beside the clock, and leave it closed. Do not use the laptop, but stay here.' 'White'
     Say 'Any key stops everything and gives the fans back. Do not click into this window.' 'White'
     Say 'If this window stands still or closes: open BladeControl and press Firmware.' 'White'
     Say 'After the run, listen: if the fans stay at one speed, press Firmware; if that shows a fault, restart Windows.' 'White'
@@ -387,10 +395,11 @@ function Show-Red {
     Say 'IT IS NOT CERTAIN THAT THE LAPTOP HAS THE FANS. Press Stop or Firmware in BladeControl. If neither helps, restart Windows.' 'Red'
 }
 # Gives the fans back and goes on until it is proven. Used by every ending after the press, and by the guard. The order
-# comes before file and screen. Ends only our own Dynamic or a Fixed with a speed of this point.
+# comes before file and screen. Ends only our own Dynamic or a Fixed with a speed of this point. Clean only if one
+# order was enough and no red words came.
 function Give-FansBack {
     $T = $script:T; $whole = [Diagnostics.Stopwatch]::StartNew(); $stopping = $null
-    $failed = $red = $answered = $seen = $false; $stuck = $proofs = 0
+    $failed = $red = $sent = $answered = $seen = $false; $stuck = $proofs = 0
     $r = [pscustomobject]@{ Proven = $false; Clean = $true; Since = $null; Words = ''; Status = $null; Fans = $null }
     while ($true) {
         $look = Ask 'GetRuntimeStatus' 'null' $T.AskShort; $s = $look.Data; $fixed = $s.FixedProtection; $r.Status = $look
@@ -439,10 +448,11 @@ function Give-FansBack {
             $order = Send-Order 'StopThermalControl' 'null'; $pause = $T.StopEvery
             if ($order.Since) { $answered = $true }
         } else { $order = Send-Fans 'Auto' 'null'; $pause = $T.Again }
-        if ($order.Sent) { $failed = -not $order.Worked } elseif ($order) { $pause = $T.Again }
+        if ($order -and $sent) { $r.Clean = $false }
+        if ($order.Sent) { $sent = $true; $failed = -not $order.Worked } elseif ($order) { $pause = $T.Again }
         if ($order.Worked -and -not $r.Since) { $r.Since = $order.Since; $pause = 0.1 }   # the first one counts
         Write-Record "BEFORE THAT state $($s.State), session $($s.SessionId), watched $($fixed.IsWatching), stop would hand over $($s.StopWouldHandOver), a fan in Manual $manual $($look.Error)"
-        if (-not $red -and (($stopping -and $stopping.Elapsed.TotalSeconds -ge $T.NextPhase) -or $whole.Elapsed.TotalSeconds -ge 2 * $T.NextPhase)) { $red = $true; Show-Red }
+        if (-not $red -and (($stopping -and $stopping.Elapsed.TotalSeconds -ge $T.NextPhase) -or $whole.Elapsed.TotalSeconds -ge 2 * $T.NextPhase)) { $red = $true; $r.Clean = $false; Show-Red }
         Wait-Seconds $pause
     }
 }
@@ -569,11 +579,14 @@ function Watch-Point($Point) {
         $before = $part
         $why = Watch-For $part.Seconds $part $memory
         if ($why) { return "at $($part.Text): $why" }
-        $name = "$($script:P.Checks.Count + 1), $($part.Text)"
-        $script:P.Checks[$name] = Add-Check $name (Get-WantedOn $part)
-        if ($script:P.Checks[$name] -cne $script:Fits) { return "the check after $($part.Text) $($script:P.Checks[$name])" }
-        $why = Get-StopReason $script:CheckStatus.Data $part $memory
+        # The CHECK. Its status is judged first, because the questions about the fans take time.
+        $status = Ask 'GetRuntimeStatus' 'null' $script:T.AskShort
+        $why = if ($status.Good) { Get-StopReason $status.Data $part $memory } else { "BladeControl does not answer: $($status.Error)" }
         if ($why) { return "at $($part.Text): $why" }
+        $name = "$($script:P.Checks.Count + 1), $($part.Text)"
+        $script:P.Checks[$name] = Add-Check $name (Get-WantedOn $part) $status
+        if ($memory.Lap.Elapsed.TotalSeconds -ge $script:T.Stall) { return "at $($part.Text): this script stood still for $([int]$memory.Lap.Elapsed.TotalSeconds) seconds" }
+        if ($script:P.Checks[$name] -cne $script:Fits) { return "the check after $($part.Text) $($script:P.Checks[$name])" }
     }
     ''
 }
@@ -933,6 +946,7 @@ try {
 } catch { Write-Host $_.Exception.Message -ForegroundColor Red; Write-Record "FAULT $($_.Exception.Message)" }
 finally {
     $script:RunLock.Dispose()
-    if ($script:Out) { $script:Out.Dispose() }
+    # A full disk can throw here too. That must not change the code into 1, which means that nothing was sent.
+    if ($script:Out) { try { $script:Out.Dispose() } catch { if ($script:ExitCode -eq 0) { $script:ExitCode = 3 } } }
 }
 exit $script:ExitCode

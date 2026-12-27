@@ -6,11 +6,12 @@ Sets the fans of one laptop model, the RZ09-0483, for a few minutes and writes d
 ## The risk
 
 - **2,000 RPM is little air.** A sudden load can heat the laptop faster than the fans gain speed. The script ends a
-  point when it reads too much heat, but that can come too late.
+  point when it reads too much heat, but that can come too late. The plan on the screen names what else ends a
+  point.
 - **Fan control can lock.** In Dynamic, heat that lasts about five seconds locks it. In Fixed and in Dynamic, two
   missing temperature readings in a row or a lost connection to the fans lock it, before this script can do anything.
   Then only a restart of Windows opens it. **Save your open work first.**
-- **Stay here** while it runs, and leave the laptop alone. Any key stops everything and gives the fans back.
+- **Stay here** while it runs, and do not use the laptop. Any key stops everything and gives the fans back.
 - **If the window stands still or closes**, open BladeControl and press Firmware.
 - **After a run, listen:** if the fans stay at one speed, press Firmware; if that shows a fault, restart Windows.
 
@@ -24,15 +25,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File fan-run.ps1 -List lists\shor
 ```
 
 Without `-Build` it asks the service one question, shows the plan and the risk, prints the full command with the build of
-your service, and sends no order. Start that full command if you want the run. It shows the plan again and sends nothing
-before you type `yes`.
+your service, and sends no order. Start that full command if you want the run; add `-OutFolder` again if you want another
+folder. It shows the plan again and sends nothing before you type `yes`.
 
 | Parameter | What it is |
 |---|---|
 | `-List` | The list to run |
 | `-Build` | The build of the service the run is meant for; another one is refused |
 | `-OutFolder` | Where the files go. Normally a new folder in `Documents\BladeControl fan runs\` |
-| `-YesFrom` | For a start from another program: the yes that a person gave before, with the name and the time |
+| `-YesFrom` | For a start from another program: the yes that a person gave before, with the name and the time. Somebody has to be at the laptop then too. This text is saved in the file |
 | `-Reader`, `-ReaderSha256` | A script that reads the real speed of the fans, and its SHA-256; see below |
 
 ## What a point does
@@ -62,8 +63,11 @@ A run counts only if all three are true:
 | 4 | Not proven that the laptop has the fans, or fan control is locked |
 
 The folder of a run holds `fan-run.txt` with everything the script saw, one `guard-<n>.txt` for each point,
-`events.jsonl` with the service's events, and `last-status.json`. Your user name is replaced in them. Read them all the
-same before you give them to somebody.
+`events.jsonl` with the service's events, and `last-status.json`. Your Windows user name is replaced in them, a name in
+`-YesFrom` is not. Read them before you give them to somebody.
+
+A way back that needed more than one order is not complete either. A change of the Custom levels by other software during
+a point is not always noticed. Close such software before a run.
 
 ## Lists
 
@@ -84,6 +88,9 @@ dynamic for <s> [then mode Balanced|Silent for <s>]...
   also changes the mode;
 - a mode change inside a point only in Dynamic or at 3,500 RPM or more, two at most;
 - `dynamic` only under Balanced or Silent.
+
+Each part takes about a second more than its number. After 130 seconds below 3,500 RPM a point ends, so one with many short
+parts there cannot be complete.
 
 | List | What it answers |
 |---|---|

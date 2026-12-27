@@ -109,8 +109,10 @@ jobs:
       - name: Check out
         uses: actions/checkout@v7
 
+      # A step that runs out of time counts as failed, so the files are still uploaded.
       - name: Test
         shell: powershell
+        timeout-minutes: 17
         run: ./tools/fan-run/fan-run.tests.ps1 -Folder artifacts/fan-run-tests
 
       - name: Upload the files of the runs
