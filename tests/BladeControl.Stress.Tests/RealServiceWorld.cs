@@ -316,6 +316,9 @@ internal sealed class PretendHardware : IRuntimeHardwareController
     public ThermalFanModeObservation ReadFanModeObservation() =>
         new(Mode, _fanMode, Mode, _fanMode, []);
 
+    /// <summary>These fans turn at once as fast as they were asked to.</summary>
+    public int ReadMeasuredFanSpeed(RazerZone zone) => zone == RazerZone.Zone1 ? _fan1 : _fan2;
+
     public ThermalMachineState CaptureState() =>
         new(Device, Mode, Mode, _fanMode, _fanMode, CpuLevel, GpuLevel, _fan1, _fan2, []);
 

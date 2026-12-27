@@ -586,7 +586,7 @@ public sealed partial class FixedWithHeatTests
 
     /// <summary>
     /// Word for word what the service says when heat ended Fixed (BladeRuntime.EndWithoutLock with
-    /// LockExcuse.HeatInFixed), and after it the reading. While the laptop has not confirmed that it has
+    /// LockExcuse.Heat), and after it the reading. While the laptop has not confirmed that it has
     /// the fans, it is the reason of the fault too.
     /// </summary>
     [DataTestMethod]
