@@ -728,8 +728,7 @@ public sealed class ThermalRuntimeController
     /// </param>
     /// <param name="onlyWhatWasNotSent">
     /// Whether that is only to send what an exchange that did not come back had held up: see
-    /// <see cref="IThermalControlDevice.FinishHandover"/>. The performance state is left as it is then,
-    /// because nobody asked for this, and somebody may have chosen another one meanwhile.
+    /// <see cref="IThermalControlDevice.FinishHandover"/>.
     /// </param>
     public ThermalSessionResult Stop(bool handOverAgain = false, bool onlyWhatWasNotSent = false)
     {
@@ -738,13 +737,13 @@ public sealed class ThermalRuntimeController
         if (handsOver)
         {
             _autoAttempted = false;
-            _restoreAttempted &= onlyWhatWasNotSent || !TriesUntilTheLaptopHasTheFans;
+            _restoreAttempted &= !TriesUntilTheLaptopHasTheFans;
             ReturnToAutoOnce(
                 holdsFans
                     ? "Normal stop: firmware handoff before performance restoration."
                     : "New stop: another firmware handoff after one that was not confirmed.",
                 onlyWhatWasNotSent);
-            if (!onlyWhatWasNotSent && FinalState?.IsKnownAuto == true)
+            if (FinalState?.IsKnownAuto == true)
             {
                 RestoreOriginalPerformanceOnce();
             }

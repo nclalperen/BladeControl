@@ -13,18 +13,6 @@ internal interface IRazerTransport : IDisposable
     /// </summary>
     bool HasOneOut => false;
 
-    /// <summary>
-    /// Whether the exchanges now are for giving the fans back. At the end of the service a part of the
-    /// time is kept for those.
-    /// </summary>
-    bool IsForAHandover
-    {
-        get => false;
-        set
-        {
-        }
-    }
-
     /// <summary>The service ends. From now on all exchanges together have only a short time.</summary>
     void BeginTheEnd()
     {
@@ -39,13 +27,9 @@ internal sealed class RazerTransportRequest
     {
         RazerCommands.EnsureAllowed(packet);
         _featureReport = RazerPacketCodec.EncodeHidFeatureReport(packet);
-        IsAQuestion = packet.CommandId >= 0x80;
     }
 
     internal ReadOnlyMemory<byte> FeatureReport => _featureReport;
-
-    /// <summary>It reads and changes nothing. The highest bit of the command says so.</summary>
-    internal bool IsAQuestion { get; }
 }
 
 internal sealed class RazerTransportResponse
