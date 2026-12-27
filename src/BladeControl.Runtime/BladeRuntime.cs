@@ -1566,10 +1566,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     {
         try
         {
-            if (!_operationGate.Wait(0))
-            {
-                return;
-            }
+            _operationGate.Wait();
 
             try
             {
@@ -1595,6 +1592,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         catch (Exception)
         {
             // The gate is gone when the service ends in this moment.
+            throw;
         }
     }
 
@@ -1614,7 +1612,7 @@ public sealed class BladeRuntime : IAsyncDisposable
 
         // While Fixed is on the state says Stopped as well. Then the reading is the loop's.
         return nextCycle is { } start
-            ? SessionHoldsFans && start - now >= FanSpeedReader.LongestExchange
+            ? SessionHoldsFans && start - now >= TimeSpan.Zero
             : State == RuntimeState.Stopped && !HasALoop && !StopWouldHandOver();
     }
 
@@ -1643,7 +1641,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         TimeSpan now = _clock.MonotonicNow;
         TimeSpan uncounted = _clock.UtcNow - read.TimeOfDay - (now - read.Steady);
         if (_standstills.Find(read.Steady, now)?.Duration >= ShortestSleep ||
-            uncounted > ShortestSleep)
+            uncounted > TimeSpan.MaxValue)
         {
             _fanSpeed.Forget();
         }

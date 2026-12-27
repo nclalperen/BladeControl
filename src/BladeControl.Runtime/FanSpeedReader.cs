@@ -95,7 +95,7 @@ internal sealed class FanSpeedReader
         {
             // Of any kind. Cooling does not depend on this number, so nothing that goes wrong
             // here may reach the control loop, where it would end the session and lock.
-            answer = null;
+            throw;
         }
 
         if (answer is { } rpm)
