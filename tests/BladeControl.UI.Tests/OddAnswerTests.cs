@@ -280,7 +280,7 @@ public sealed class OddAnswerTests
             await RunAsync(bench.Shell.Performance.RefreshCommand);
             Assert.AreEqual(
                 "Refreshed. The laptop is on Custom \u00B7 CPU Medium \u00B7 GPU Medium.",
-                bench.Shell.Performance.StatusMessage);
+                bench.Shell.Performance.ResultAnnouncement);
         }
         else
         {
