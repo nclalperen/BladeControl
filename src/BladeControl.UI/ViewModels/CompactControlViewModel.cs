@@ -223,24 +223,44 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     // --- The FAN tile -------------------------------------------------------------------
     //
-    // The compact window shows CPU, FAN and GPU side by side, and the fan figure is the one
-    // that has to be handled carefully. No physical tachometer signal has been found on this
-    // machine: 0x0D81 returns the firmware's commanded target echoed back, LibreHardwareMonitor
-    // reports no fan sensors, and NVML reports fan speed as unavailable. So there is no measured
-    // RPM to show, and presenting a commanded value as though it were one would be a claim the
-    // evidence does not support.
+    // The compact window shows CPU, FAN and GPU side by side, and the fan figure is the one that has
+    // to be handled carefully: two different numbers exist for it. How fast the fans really turn comes
+    // from Razer 0x0D88 through the service. 0x0D81 is only what was asked for, echoed back.
     //
-    // What is shown instead is what BladeControl actually knows: the target it asked for, said
-    // plainly to be a target. Under firmware Auto there is no BladeControl target at all, and
-    // the last one is meaningless, so the tile shows nothing rather than a stale number.
+    // The large number is always the real speed and never the target. The target stands small under
+    // it. The state decides the words and the colour, whether there is a number or not, so nothing
+    // moves or changes its colour when a reading is missing.
+    //
+    // A service that does not read the real speed has the tile from before: its target, said plainly
+    // to be asked for. Under firmware Auto there is none, and then the tile shows no number.
 
     private const string AskedFor = "RPM, asked for";
+    private const string RaisedByHeat = "RPM, raised by heat";
+    private const string NotConfirmed = "target · not confirmed";
+    private const string NotKnown = "not known";
+    private const string BeingRead = "reading";
+    private const string NoFixedTarget = "fixed target unavailable";
+    private const string NoDynamicTarget = "dynamic target unavailable";
 
-    /// <summary>The number under "Fan target", or an em dash when there is nothing truthful to show.</summary>
-    public string FanValue => FanPresentation.Value;
+    /// <summary>The large number is the real speed. It hangs on the service alone, not on a reading.</summary>
+    public bool ShowsRealFans => Connection.SaysFanSpeed;
 
-    /// <summary>Two speeds of a Fixed stand there. They need smaller letters.</summary>
-    public bool HasTwoFanValues => FanPresentation.Value != Display.Unavailable &&
+    public string FanTitle => ShowsRealFans ? "Fan speed, RPM" : "Fan target";
+
+    /// <summary>
+    /// How fast both fans really turn, or an em dash for what is not known. With an older service the
+    /// number that was asked for, or an em dash when there is nothing truthful to show.
+    /// </summary>
+    public string FanValue => !ShowsRealFans ? FanPresentation.Value
+        : Connection.RealFans is { } fans ? $"{Number(fans.Fan1Rpm)} / {Number(fans.Fan2Rpm)}"
+        : Display.Unavailable;
+
+    /// <summary>
+    /// Two speeds of a Fixed stand there as the target. They need smaller letters. The real speeds are
+    /// always two and have a size of their own.
+    /// </summary>
+    public bool HasTwoFanValues => !ShowsRealFans &&
+        FanPresentation.Value != Display.Unavailable &&
         !IsRaisedByHeat &&
         InUse.IsFixedAtTwoSpeeds(Connection);
 
@@ -248,10 +268,62 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
     private bool IsRaisedByHeat =>
         Connection.FixedRaisedTo is not null && InUse.NamesFixed(Connection);
 
-    /// <summary>What the number above it is, in the user's words rather than the protocol's.</summary>
-    public string FanCaption => FanPresentation.Caption;
+    /// <summary>
+    /// Under the number: what was asked for or who decides. With an older service what the number is, in
+    /// the user's words rather than the protocol's.
+    /// </summary>
+    public string FanCaption
+    {
+        get
+        {
+            (string value, string caption, _) = FanPresentation;
+            return !ShowsRealFans ? caption : caption switch
+            {
+                AskedFor => $"target {TwoTargets ?? value}",
+                RaisedByHeat => $"raised to {value}",
+                NotConfirmed => Connection.FixedTargetsInForce is { } speeds && speeds.Fan1 == speeds.Fan2
+                    ? $"{Number(speeds.Fan1)} not confirmed"
+                    : "target not confirmed",
+                NotKnown or NoFixedTarget or NoDynamicTarget => "target not known",
 
-    public StatusTone FanTone => FanPresentation.Tone;
+                // After a sleep nothing at all is known yet, not only the target.
+                BeingRead when !Connection.IsAfterWaking => "reading the target",
+                _ => caption
+            };
+        }
+    }
+
+    /// <summary>Both speeds of a Fixed that has two, unless heat holds the fans at one.</summary>
+    private string? TwoTargets =>
+        !IsRaisedByHeat &&
+        InUse.IsFixedAtTwoSpeeds(Connection) &&
+        Connection.FixedTargetsInForce is { } speeds
+            ? $"{Number(speeds.Fan1)} / {Number(speeds.Fan2)}"
+            : null;
+
+    /// <summary>White where nothing is wrong, like the numbers of the CPU and the GPU beside it.</summary>
+    public StatusTone FanTone
+    {
+        get
+        {
+            StatusTone tone = FanPresentation.Tone;
+            return ShowsRealFans && tone == StatusTone.Neutral ? StatusTone.Good : tone;
+        }
+    }
+
+    /// <summary>
+    /// The real speeds for a screen reader, which reads them when it gets there. Nothing announces them.
+    /// Null with an older service, where the number itself is read.
+    /// </summary>
+    public string? FanSpoken => !ShowsRealFans ? null
+        : Connection.RealFans is { } fans
+            ? $"Fan 1 {SpokenNumber(fans.Fan1Rpm)}, fan 2 {SpokenNumber(fans.Fan2Rpm)}"
+            : "Fan speed not known";
+
+    private static string Number(int? rpm) =>
+        rpm?.ToString("N0", CultureInfo.CurrentCulture) ?? Display.Unavailable;
+
+    private static string SpokenNumber(int? rpm) => rpm is null ? NotKnown : Display.Rpm(rpm);
 
     /// <summary>
     /// One speed for both fans; both zones still travel over IPC explicitly.
@@ -587,6 +659,9 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// The state of the fans, and the tile of a service that does not read the real speed, word for word.
+    /// </summary>
     private (string Value, string Caption, StatusTone Tone) FanPresentation
     {
         get
@@ -604,13 +679,13 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             if (Connection.IsAfterWaking || Connection.IsGivingBack)
             {
                 return Connection.IsGivingBack
-                    ? (Display.Unavailable, "not known", StatusTone.Warning)
-                    : (Display.Unavailable, "reading", StatusTone.Neutral);
+                    ? (Display.Unavailable, NotKnown, StatusTone.Warning)
+                    : (Display.Unavailable, BeingRead, StatusTone.Neutral);
             }
 
             if (IsSilent && Connection.RuntimeStateName is not "Stopped")
             {
-                return (Display.Unavailable, "not known", StatusTone.Warning);
+                return (Display.Unavailable, NotKnown, StatusTone.Warning);
             }
 
             if (IsEmergencyHandoff)
@@ -644,7 +719,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
                     "Faulted" => "runtime fault",
                     "Starting" => "session starting",
                     "Stopping" => "session stopping",
-                    "Stopped" => isRead ? "reading" : "not known",
+                    "Stopped" => isRead ? BeingRead : NotKnown,
                     _ => "target unavailable"
                 };
                 return (Display.Unavailable, caption,
@@ -658,28 +733,28 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
                 if (IsRaisedByHeat && Connection.FixedRaisedTo is { } raisedTo)
                 {
                     return (raisedTo.ToString("N0", CultureInfo.CurrentCulture),
-                        FixedMessage.IsAlreadyThatFast(Connection) ? AskedFor : "RPM, raised by heat",
+                        FixedMessage.IsAlreadyThatFast(Connection) ? AskedFor : RaisedByHeat,
                         StatusTone.Warning);
                 }
 
                 bool doubtful = !InUse.NamesFixed(Connection);
                 if (doubtful && isRead && Connection.FixedTargetsInForce is not null)
                 {
-                    return (Display.Unavailable, "reading", StatusTone.Neutral);
+                    return (Display.Unavailable, BeingRead, StatusTone.Neutral);
                 }
 
                 return Connection.Status?.CurrentEffectiveFanTargetRpm is { } target
                     ? (Connection.FixedTargetsInForce is { } speeds
                             ? Display.Speeds(speeds.Fan1, speeds.Fan2)
                             : target.ToString("N0", CultureInfo.CurrentCulture),
-                        doubtful ? "target · not confirmed" : AskedFor,
+                        doubtful ? NotConfirmed : AskedFor,
                         doubtful ? StatusTone.Warning : StatusTone.Good)
-                    : (Display.Unavailable, "fixed target unavailable", StatusTone.Warning);
+                    : (Display.Unavailable, NoFixedTarget, StatusTone.Warning);
             }
 
             return Connection.Status?.CurrentEffectiveFanTargetRpm is { } dynamicTarget
                 ? (dynamicTarget.ToString("N0", CultureInfo.CurrentCulture), AskedFor, StatusTone.Good)
-                : (Display.Unavailable, "dynamic target unavailable", StatusTone.Warning);
+                : (Display.Unavailable, NoDynamicTarget, StatusTone.Warning);
         }
     }
 
@@ -779,6 +854,7 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
             nameof(OperationMessage), nameof(OperationIsError), nameof(OperationTone),
             nameof(HasOperationMessage),
             nameof(FooterText), nameof(FooterTone),
+            nameof(ShowsRealFans), nameof(FanTitle), nameof(FanSpoken),
             nameof(FanValue), nameof(HasTwoFanValues), nameof(FanCaption), nameof(FanTone),
             nameof(FanTarget), nameof(ShowsTwoFans), nameof(Fan1Target), nameof(Fan2Target),
             nameof(CpuCaption), nameof(GpuCaption),

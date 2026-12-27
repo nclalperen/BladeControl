@@ -116,6 +116,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// <summary>An answer older than this no longer says how things are.</summary>
     public static readonly TimeSpan OldestKnownAnswer = TimeSpan.FromSeconds(25);
 
+    /// <summary>A real fan speed older than this is not shown.</summary>
+    public static readonly TimeSpan OldestFanSpeed = TimeSpan.FromSeconds(15);
+
     /// <summary>
     /// For how long the service tries by itself to give the fans back after a pause
     /// (StandstillWatch.CountsFor). After that only a press does.
@@ -187,6 +190,12 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// end that came after the question, it is as new as that end.
     /// </summary>
     private long _statusAskedAtTicks;
+
+    /// <summary>
+    /// When that question was asked, whatever the answer names. A fan speed from before a sleep would
+    /// look new if it counted from an end that came after the question.
+    /// </summary>
+    private long _fanSpeedAskedAtTicks;
     private long _commandSentAtTicks;
     private ThermalTelemetrySampleDto? _telemetry;
     private TelemetryOrigin _telemetryOrigin;
@@ -358,10 +367,62 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             if (Set(ref _status, value))
             {
                 Raise(nameof(RuntimeStateName));
+                Raise(nameof(SaysFanSpeed));
                 RaiseGating();
             }
         }
     }
+
+    /// <summary>
+    /// The service is one that reads the real fan speed, also while it has no number. An older one never
+    /// says so. Before the first answer it is taken for one that does.
+    /// </summary>
+    public bool SaysFanSpeed => _status is null || _status.FanSpeed is not null;
+
+    /// <summary>
+    /// How old the last good reading of the real fan speed is, or null when there is none that may be
+    /// shown: older than <see cref="OldestFanSpeed"/>, or from before the app stood still.
+    /// </summary>
+    /// <remarks>
+    /// The service says how old it was when it answered. The answer can have been on its way for long,
+    /// so the time since the question is added.
+    /// </remarks>
+    public TimeSpan? FanSpeedAge
+    {
+        get
+        {
+            if (!IsOnline ||
+                IsAfterWaking ||
+                _status?.FanSpeed?.AgeSeconds is not { } seconds ||
+                seconds < 0 ||
+                seconds > OldestFanSpeed.TotalSeconds)
+            {
+                return null;
+            }
+
+            // First by itself: a clock that was set back gives a time that nothing can be added to.
+            TimeSpan sinceAsked = Elapsed(
+                new DateTimeOffset(Interlocked.Read(ref _fanSpeedAskedAtTicks), TimeSpan.Zero),
+                _now());
+            if (sinceAsked > OldestFanSpeed)
+            {
+                return null;
+            }
+
+            TimeSpan age = TimeSpan.FromSeconds(seconds) + sinceAsked;
+            return age <= OldestFanSpeed ? age : null;
+        }
+    }
+
+    /// <summary>
+    /// How fast the fans really turn, or null when no number may be shown. One of the two can be missing.
+    /// It is only shown: no colour, warning, sentence or lock hangs on it.
+    /// </summary>
+    public FanSpeed? RealFans =>
+        FanSpeedAge is not null && _status?.FanSpeed is { } speed &&
+        (speed.Fan1Rpm is not null || speed.Fan2Rpm is not null)
+            ? speed
+            : null;
 
     public ThermalTelemetrySampleDto? Telemetry
     {
@@ -1120,6 +1181,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 ? endedAt
                 : askedAt;
         Interlocked.Exchange(ref _statusAskedAtTicks, countsFrom.UtcTicks);
+        Interlocked.Exchange(ref _fanSpeedAskedAtTicks, askedAt.UtcTicks);
         Interlocked.Exchange(ref _statusAskedAfterCommands, performanceCommands);
         Status = status;
         LastReadError = null;
@@ -1801,6 +1863,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         bool wasWaitingAfterWaking = false;
         bool wasGivingBack = false;
         bool wereLimitsOnTheirWay = false;
+        bool hadRealFans = false;
         while (true)
         {
             try
@@ -1820,9 +1883,11 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             bool isWaitingAfterWaking = IsWaitingAfterWaking;
             bool isGivingBack = IsGivingBack;
             bool areLimitsOnTheirWay = AreGpuLimitsOnTheirWay;
+            bool hasRealFans = RealFans is not null;
             if ((stateWasKnown && !stateIsKnown) ||
                 (serviceAnswered && !serviceAnswers) ||
                 (wereLimitsOnTheirWay && !areLimitsOnTheirWay && GpuLimits is null) ||
+                (hadRealFans && !hasRealFans) ||
                 wasAfterWaking != isAfterWaking ||
 
                 // In an emergency nothing on screen waits for this, but the voice does.
@@ -1857,6 +1922,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             wasWaitingAfterWaking = isWaitingAfterWaking;
             wasGivingBack = isGivingBack;
             wereLimitsOnTheirWay = areLimitsOnTheirWay;
+            hadRealFans = hasRealFans;
         }
     }
 
@@ -2094,6 +2160,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(IsGivingBack));
         Raise(nameof(IsNoFaultYet));
         Raise(nameof(IsAfterWaking));
+        Raise(nameof(FanSpeedAge));
+        Raise(nameof(RealFans));
         Raise(nameof(StaticProfileBlockedReason));
     }
 

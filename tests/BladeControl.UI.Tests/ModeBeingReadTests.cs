@@ -361,7 +361,8 @@ public sealed class ModeBeingReadTests
 
         private Bench()
         {
-            Client = new FakeRuntimeUiClient(Now);
+            // The tile here is the one of a service that does not read the real fan speed.
+            Client = new FakeRuntimeUiClient(Now) { SaysFanSpeed = false };
             Shell = new ShellViewModel(
                 new RuntimeConnection(Client, Screen, now: Now),
                 new UiSettings { MinimizeToTray = false },

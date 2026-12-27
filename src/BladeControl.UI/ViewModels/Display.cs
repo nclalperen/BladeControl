@@ -330,8 +330,8 @@ public static class Display
                 : StatusTone.Warning;
 
     /// <summary>
-    /// The Razer 0x0D81 field has not been proven to be a physical tachometer, so it is
-    /// always presented as a firmware-reported value and never as measured fan speed.
+    /// The Razer 0x0D81 field is what was last asked of the firmware, so it is always presented as a
+    /// firmware-reported value and never as the real fan speed, which comes from 0x0D88.
     /// </summary>
     public static string FirmwareFanValue(int rpm) =>
         rpm <= 0 ? Unavailable : rpm.ToString("N0", CultureInfo.CurrentCulture);

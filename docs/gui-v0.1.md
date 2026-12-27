@@ -369,9 +369,9 @@ run at full speed and where the laptop takes over, and a dot marks what is asked
 the dot and the sentence come from the service's latest `ThermalDecision` event; without one that is
 less than three seconds old there is no dot. In every other state the lines are thin and the rows are
 gone, but for a watched Fixed, which ends at the same points. With Fixed in use a flat line shows the chosen speed, which holds until the laptop gets too hot, or
-two lines when the fans have two speeds. The sentence above it, the fan target in the panel, the chart of
-the fan target and Diagnostics then name both. While heat holds the fans up, the panel names that one
-speed; the line stays at the chosen one.
+two lines when the fans have two speeds. The sentence above it, the target under the real fan speed in the
+panel, the chart of the fan target and Diagnostics then name both. While heat holds the fans up, the panel
+says "raised to" and that one speed; the line stays at the chosen one.
 
 **Curve points** opens the table, also after an emergency and without the service. The editor in it
 loads Runtime Core's immutable `default` CPU/GPU document as soon as the service answers, whatever
@@ -385,8 +385,9 @@ Runtime Core V1 exposes no user-curve save/apply IPC and rejects every start nam
 sent, and Start Dynamic Cooling always starts the backend's immutable `default` curve.
 See [GUI backend needs](gui-backend-needs.md#2-add-typed-saveselect-support-for-user-thermal-curves).
 
-`0x0D81` is shown only as firmware-reported fan state/value. It is not called Actual RPM,
-Physical fan RPM, or Tachometer. Runtime Core's commanded value is labelled Fan Target.
+The real speed of both fans comes from Razer `0x0D88` through the service. It is only shown: no colour,
+warning, sentence or lock hangs on it. `0x0D81` is what was last asked of the firmware. It is shown only as
+firmware-reported fan state and never as the real speed. Runtime Core's commanded value is called the target.
 
 ### Charts
 
@@ -412,14 +413,14 @@ Diagnostics is a read-only health and provenance surface with these groups:
 
 - **Readings:** temperature, power and utilization of CPU and GPU, how fresh they are, and the
   telemetry health of the thermal session.
-- **Cooling and performance:** thermal session, fan target, the firmware's fan mode and reported fan
-  state, the last watchdog observation, the mode in use with its levels in Custom, and the mode as it
-  was last read.
+- **Cooling and performance:** thermal session, fan target, the real speed of both fans with its age, or
+  why there is none, the firmware's fan mode and reported fan state, the last watchdog observation, the
+  mode in use with its levels in Custom, and the mode as it was last read.
 - **Runtime:** connection, pipe, state, session, active profile, protocol, event count,
   failure, emergency status, the version of this app, from its own file, and the runtime version, as the
   runtime itself reports it. The latter is yellow when the two differ.
 - **Razer:** HID availability, watchdog zones, zone agreement, known Auto/Manual state,
-  and explicitly qualified firmware-reported fan values.
+  and the firmware-reported fan values, which are what was last asked for and not the real speed.
 - **Telemetry:** CPU Package health/provenance, GPU/NVML health, deterministic GPU
   selection, selected GPU and PCI ID, LibreHardwareMonitor version, ACPI availability,
   and thermal-ownership readiness.
@@ -458,7 +459,8 @@ says when that was.
 
 A watched Fixed has the state Stopped, but its rows are those of something that runs: "Fixed, watching the
 temperature", "Live", "Healthy", and "Scheduler" without "Last". While heat holds the fans up, "Fan target"
-names that speed, the chip that caused it and the speed that was chosen. Only the session ID stays "Last
+names that speed, the chip that caused it and the speed that was chosen. "Real fan speed" stands below it
+and is what the fans really do. Only the session ID stays "Last
 session ID", because it is Dynamic's. When the last look at the fans speaks against that Fixed, nobody
 knows who controls them, and none of these rows says "Live" or "Healthy". Readings that are too old are
 called "Stale" in either case, never "Stopped".
@@ -502,8 +504,12 @@ the panel says "Runtime offline" and the full window what was reported last, suc
 after a watched Fixed.
 
 It shows the BladeControl identity, Runtime Online/Offline, temperature, power and load of CPU
-and GPU, and the fan target that was asked for. Readings that are too old are grey, with the time
-they are from; for a missing one it says when the last one was.
+and GPU, and how fast both fans really turn, such as "3,100 / 3,200", with "target 5,000" small under it.
+Without a Fixed or Dynamic "the laptop decides" stands there. A fan speed older than 15 seconds, counted
+from when the app asked, becomes "—", and nothing else changes with it; Diagnostics says why. A service
+that does not read the real speed has the tile from before: "Fan target", the number and "RPM, asked for".
+Readings of the chips that are too old are grey, with the time they are from; for a missing one it says when
+the last one was.
 
 Below them is one line for each chip, from 40 to 100 °C, with a white mark. While Dynamic runs or a watched Fixed is on the
 mark is where the laptop takes over if the chip stays that hot (the CPU for about five seconds, the GPU
@@ -677,7 +683,9 @@ hardware host. The wire DTOs did not move: they still live in `BladeControl.Runt
 GUI still references. That reference is hardware-free and asserted to stay so, but the shared
 contract component the constraint asked for exists only for the endpoint, not the contract.
 
-Two remain, and the interface still degrades around them: only the immutable default curve is
-usable, because the runtime serves `GetThermalCurve` but has no typed save or select; and
-firmware fan reports are not proven physical tachometer data. Exact backend requirements and
-current UI behavior are recorded in [GUI backend needs](gui-backend-needs.md).
+A fourth is closed with a service that reads it: the status has the real speed of both fans, with its age.
+The firmware's fan report is still only what was asked for.
+
+One remains, and the interface still degrades around it: only the immutable default curve is
+usable, because the runtime serves `GetThermalCurve` but has no typed save or select. Exact backend
+requirements and current UI behavior are recorded in [GUI backend needs](gui-backend-needs.md).

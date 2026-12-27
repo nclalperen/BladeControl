@@ -99,6 +99,16 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     public bool IsOldService { get; set; }
 
     /// <summary>
+    /// False for a service that watches a Fixed but does not read the real fan speed, as 0.2.0.
+    /// </summary>
+    public bool SaysFanSpeed { get; set; } = true;
+
+    /// <summary>
+    /// How fast the fans really turn. Null for what fits the state: see <see cref="RealSpeed"/>.
+    /// </summary>
+    public FanSpeed? RealFans { get; set; }
+
+    /// <summary>
     /// When set, a Fixed that is not on yet is refused with this sentence, as on a laptop that is too
     /// warm (BladeRuntime.WhyFixedCannotStart). A new speed for a Fixed that is on is never refused so.
     /// </summary>
@@ -809,7 +819,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         ArgumentNullException.ThrowIfNull(status);
         if (IsOldService)
         {
-            return status with { FixedProtection = null, DynamicEnding = null };
+            return status with { FixedProtection = null, DynamicEnding = null, FanSpeed = null };
         }
 
         bool isFixed = status is { State: "Stopped", CurrentProfile: "Fan/Fixed" };
@@ -826,7 +836,8 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
             GpuLimits = protection.IsWatching ? status.GpuLimits ?? Doctor.GpuLimits : status.GpuLimits,
             PerformanceChange = protection.IsWatching && !GivesNoVerdict
                 ? status.PerformanceChange ?? RuntimeUiSampleData.ChangeAllowed
-                : status.PerformanceChange
+                : status.PerformanceChange,
+            FanSpeed = SaysFanSpeed ? RealFans ?? RealSpeed(status, protection) : null
         };
 
         // The status names the higher speed only.
@@ -835,6 +846,42 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
             Math.Max(fans.Fan1Rpm, fans.Fan2Rpm) == target
                 ? new FixedProtection(true, fans.Fan1Rpm, fans.Fan2Rpm)
                 : new FixedProtection(true, target, target);
+    }
+
+    /// <summary>
+    /// The fans as they turn once they had time: 100 below what was asked for, and in Custom not below
+    /// 3,800. The service reads nothing in an emergency, a fault, a start or a stop, so the number is an
+    /// old one then.
+    /// </summary>
+    private FanSpeed RealSpeed(RuntimeStatusDto status, FixedProtection protection)
+    {
+        const double Lately = 2;
+        const double LongAgo = 60;
+        const int SlowestInCustom = 3800;
+        bool isInCustom = PerformanceState.Mode is
+        {
+            Zone1PerformanceMode: "Custom",
+            Zone2PerformanceMode: "Custom"
+        };
+        (int Fan1, int Fan2)? target = status switch
+        {
+            { State: "Running", CurrentEffectiveFanTargetRpm: { } rpm } => (rpm, rpm),
+            { State: "Stopped", CurrentProfile: "Fan/Fixed" } => protection switch
+            {
+                { RaisedToRpm: { } raised } => (raised, raised),
+                { ChosenFan1Rpm: { } fan1, ChosenFan2Rpm: { } fan2 } => (fan1, fan2),
+                _ => null
+            },
+            _ => null
+        };
+        double age = status.State is "Stopped" or "Running" ? Lately : LongAgo;
+        return target is { } asked
+            ? new FanSpeed(Reached(asked.Fan1), Reached(asked.Fan2), age)
+            : new FanSpeed(2000, 1800, age);
+
+        int Reached(int rpm) => status.State == "Stopped" && isInCustom
+            ? Math.Max(rpm - 100, SlowestInCustom)
+            : rpm - 100;
     }
 
     /// <summary>

@@ -859,10 +859,10 @@ public sealed class DiagnosticsViewModel : PageViewModel
                 // This value comes from GetFanState, not LastRazerWatchdogState. It has no
                 // timestamp, so runtime state cannot establish whether it is current or
                 // historical. Name its independent source without presenting it as a live fan
-                // or physical tachometer reading.
+                // reading: it is what was last asked for. The real speed has a row of its own.
                 "Most recent direct profile-read snapshot; not a watchdog observation or a " +
-                    "live fan reading. Firmware-reported (Razer 0x0D81) and not proven to be " +
-                    "a physical tachometer reading.",
+                    "live fan reading. It is what was last asked of the firmware (Razer 0x0D81), " +
+                    "not the real speed.",
                 StatusTone.Muted)
         ]);
 

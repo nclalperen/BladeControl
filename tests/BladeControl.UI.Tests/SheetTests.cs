@@ -50,6 +50,7 @@ public sealed partial class SheetTests
                 "Readings: Session telemetry",
                 "Cooling and performance: Thermal session",
                 "Cooling and performance: Fan target",
+                "Cooling and performance: Real fan speed",
                 "Cooling and performance: Firmware fan mode",
                 "Cooling and performance: Reported fan state",
                 "Cooling and performance: Watchdog fan mode",
