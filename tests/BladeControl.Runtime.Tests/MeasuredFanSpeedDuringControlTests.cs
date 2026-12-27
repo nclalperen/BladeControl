@@ -584,7 +584,7 @@ public abstract class MeasuredFanSpeedDuringControlCases
         rig.Transport.AfterRequest = _ =>
         {
             hasIt.Set();
-            _ = mayGo.Wait(Limit);
+            mayGo.Wait(Limit);
         };
         Task first = Task.Run(rig.Runtime.GetPerformanceState);
         Assert.IsTrue(hasIt.Wait(Limit), "It is free.");
