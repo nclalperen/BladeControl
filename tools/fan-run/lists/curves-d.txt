@@ -1,0 +1,5 @@
+# How fast do the fans lose speed?
+# About 9 minutes.
+mode Balanced
+fixed 5000 for 90 then 2000 for 20
+fixed 5000 for 90 then 2000 for 60

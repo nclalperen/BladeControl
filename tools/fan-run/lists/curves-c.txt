@@ -1,0 +1,4 @@
+# Do the fans gain speed in Custom as they do in Balanced?
+# About 4 minutes.
+mode Custom Medium Low
+fixed 2000 for 70 then 5000 for 20

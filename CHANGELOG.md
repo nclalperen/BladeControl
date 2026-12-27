@@ -6,6 +6,11 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 ## [Unreleased]
 
+### Added
+
+- **A script for testing the fans of the RZ09-0483 step by step**, in `tools/fan-run`, for people who
+  build BladeControl. It is not part of the installer. Its README names the risk first.
+
 ## [0.2.0] — 2026-12-27
 
 A new design for both windows, Fixed with heat protection, every Custom level, and fixes to handing

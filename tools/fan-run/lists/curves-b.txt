@@ -1,0 +1,8 @@
+# How fast do the fans gain speed? Each line stops at another moment on the way up.
+# About 20 minutes.
+mode Balanced
+fixed 2000 for 70 then 5000 for 10
+fixed 2000 for 70 then 5000 for 20
+fixed 2000 for 70 then 5000 for 45
+fixed 2000 for 70 then 5000 for 60
+fixed 3000 for 70 then 5000 for 20
