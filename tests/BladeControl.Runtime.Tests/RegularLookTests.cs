@@ -78,7 +78,7 @@ public sealed class RegularLookTests
         CollectionAssert.AreEqual(
             new[] { 1, 2 },
             rig.Transport.FanSpeedRequests.Select(request => (int)request.Arguments[1]).ToArray());
-        var status = (RuntimeStatusDto)await rig.AskAsync(RuntimeIpcOperation.GetStatus);
+        var status = (RuntimeStatusDto)await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
         Assert.AreEqual(new FanSpeed(3800, 3700, 10), status.FanSpeed);
         Assert.AreEqual(total, status.TotalEventCount, "The fans leave no line either.");
         Assert.AreEqual(0, rig.Transport.WriteCount);
@@ -93,7 +93,7 @@ public sealed class RegularLookTests
         _ = await rig.AskAsync(RuntimeIpcOperation.GetPerformanceState);
         _ = await rig.AskAsync(RuntimeIpcOperation.GetFanState);
         rig.Clock.Advance(TimeSpan.FromMinutes(1));
-        _ = await rig.AskAsync(RuntimeIpcOperation.GetStatus);
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
 
         Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
     }
