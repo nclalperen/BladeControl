@@ -66,6 +66,12 @@ internal sealed class RecordTrouble
 
     internal void Answered() => _endWasAskedFor = false;
 
+    /// <summary>
+    /// Fixed or Dynamic is on because somebody asked for it. What ended while that order waited is
+    /// told, and the next end is another one.
+    /// </summary>
+    internal void Began() => _isOver = false;
+
     internal void ServiceEnds() => _serviceEnds = true;
 
     /// <summary>The host has said in what state it is, so a lock from before is not news.</summary>
@@ -115,6 +121,7 @@ internal sealed class RecordTrouble
         _saidSo = IsLockedOrAtFault(status.State);
         if (_saidSo && !saidSo)
         {
+            _isOver = true;
             return (Fault, $"{status.State}: {status.LastFailureReason ?? status.EmergencyStatus}");
         }
 

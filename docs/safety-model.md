@@ -434,9 +434,12 @@ The laptop answers one question at a time, for every program. Two kinds of answe
 fans, so BladeControl asks again before it acts on them. An order is never sent twice, whatever its
 answer is (`AForeignAnswerToAnOrderIsRefusedAtOnce`).
 
-The real fan speed is the exception: it is only shown, so it is asked once. After a foreign answer the
-last good speed stays, with its age. An empty answer reads as 0 RPM. That is shown only when both fans
-read 0 twice in a row, 2 to 60 seconds apart (`TwoReadingsOfZeroMustLieTwoToSixtySecondsApart`).
+The real fan speed is the exception: it is only shown, so it is asked once. While Dynamic or Fixed is
+on, one fan is asked after a control cycle that leaves time for it, at most every 2 seconds. Otherwise
+both are asked right after the performance state was read for the app or the command line. After a
+foreign answer the last good speed stays, with its age. An empty answer reads as 0 RPM. That is shown
+only when both fans read 0 twice in a row, 2 to 60 seconds apart
+(`TwoReadingsOfZeroMustLieTwoToSixtySecondsApart`).
 
 - **A foreign answer** belongs to another request, normally of another program: its checksum is right,
   but it carries another transaction ID. The question is asked again after 10 ms and then after 40 ms,
@@ -636,7 +639,9 @@ starts it again, but may leave it stopped if it keeps failing.
 The service remembers the lock in a registry key that Windows keeps only in memory and drops when it
 restarts (`TheKeyIsOneThatARestartOfWindowsRemoves` shows the kind of key; on 27 December 2026 a restart
 of Windows ended the lock of a real emergency on the reference laptop, with a test version). Nothing else
-is stored. The fans are handed over before the key is written
+is stored about the lock. [The record](runtime-core-v1.md#the-record), if it is switched on, may tell of
+the emergency, but the service never reads it to decide anything. The fans are handed over before the
+key is written
 (`TheFansAreHandedOverBeforeAnythingIsSaved`). If it cannot be written or read, the handover and the
 start work all the same, and the event list says so. After a failed write the next start may be open;
 after a failed read this one is (`AKeyThatCannotBeWrittenChangesNothingButTheEventList`,

@@ -1,6 +1,6 @@
 BladeControl record, format 1. One line per thing, oldest first.
 service 0.2.1-test+0123456789ab  |  Windows 10.0.22631, started 2026-08-14 08:02  |  service started 2026-08-18 03:02  |  times: clock of this PC, +03:00
-C Celsius, W watts, % load, MHz clock, rpm = asked for, never measured. "-" = the sensor gave nothing. #n = number of the event.
+C Celsius, W watts, % load, MHz clock, rpm = asked for, unless the line says measured. "-" = the sensor gave nothing. #n = number of the event.
 order = asked by a person or program, razer = command to the laptop and its answer, decide = what the service chose
 2026-08-18 03:02:20.000  host    recording
 2026-08-18 03:02:20.750  host    ready. State EmergencyHandoff. Both zones Custom + Auto. Emergency: Emergency handoff to Custom + Auto completed: CPU 100.0 C, at or above 100 C. GPU NVIDIA GeForce RTX 4080 Laptop GPU

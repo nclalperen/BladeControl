@@ -1,6 +1,9 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using BladeControl.Razer;
+using BladeControl.Razer.Protocol;
+using BladeControl.Razer.Tests;
 using BladeControl.Runtime;
 using BladeControl.Runtime.Tests;
 using BladeControl.Telemetry;
@@ -203,7 +206,8 @@ internal sealed class MadeUpTime(VirtualRuntimeClock clock) : TimeProvider
 }
 
 /// <summary>Remembers on which threads lines were made, and can fail.</summary>
-internal sealed class WatchedText() : RecordText(Zone, ["LAPTOP-OF-SOMEBODY"])
+internal sealed class WatchedText(Func<IEnumerable<string>>? computerNames = null)
+    : RecordText(Zone, computerNames ?? (() => ["LAPTOP-OF-SOMEBODY"]))
 {
     internal static readonly TimeZoneInfo Zone = TimeZoneInfo.CreateCustomTimeZone(
         "three hours",
@@ -264,6 +268,23 @@ internal sealed class MadeUpLogger : ILogger
     }
 }
 
+/// <summary>A program that asked, and whether it was closed.</summary>
+internal sealed class MadeUpProgram(PipeSender which, Action? asked) : IAskingProgram
+{
+    private int _timesClosed;
+
+    internal int TimesClosed => Volatile.Read(ref _timesClosed);
+
+    public PipeSender Which()
+    {
+        ObjectDisposedException.ThrowIf(TimesClosed != 0, this);
+        asked?.Invoke();
+        return which;
+    }
+
+    public void Dispose() => _ = Interlocked.Increment(ref _timesClosed);
+}
+
 /// <summary>What an earlier start of the service has left behind.</summary>
 internal sealed class SavedLock(string reason) : IEmergencyLock
 {
@@ -279,6 +300,10 @@ internal sealed class RecordRig : IAsyncDisposable
 {
     private long _number;
 
+    /// <param name="laptop">
+    /// A simulated laptop behind the real client. Without it <see cref="Hardware"/> stands for both,
+    /// and its exchanges hold no bytes.
+    /// </param>
     internal RecordRig(
         bool withRecord = true,
         bool wanted = true,
@@ -287,7 +312,8 @@ internal sealed class RecordRig : IAsyncDisposable
         ILogger? logger = null,
         Action<bool>? store = null,
         IEmergencyLock? emergencyLock = null,
-        TimeSpan clockChange = default)
+        TimeSpan clockChange = default,
+        StatefulPerformanceTransport? laptop = null)
     {
         Clock.ClockChange = clockChange;
         Time = new MadeUpTime(Clock);
@@ -296,7 +322,12 @@ internal sealed class RecordRig : IAsyncDisposable
         Runtime = new BladeRuntime(
             Telemetry,
             Telemetry,
-            Hardware,
+            laptop is null
+                ? Hardware
+                : new RazerRuntimeHardwareController(new RazerClient(
+                    laptop,
+                    new SequentialTransactionIdSource(),
+                    new RecordingFanObservationDelay())),
             new InProcessRuntimeOwnershipGate(),
             Clock,
             emergencyLock: emergencyLock);
@@ -311,11 +342,20 @@ internal sealed class RecordRig : IAsyncDisposable
             logger,
             places)
         {
-            SenderOf = client => client == 1 ? PipeSender.App : PipeSender.CommandLine
+            OpenProgram = client =>
+            {
+                var program = new MadeUpProgram(
+                    client == 1 ? PipeSender.App : PipeSender.CommandLine,
+                    Asked);
+                Programs.Enqueue(program);
+                return program;
+            }
         };
         if (withRecord)
         {
             Runtime.EventPublished += Record.Take;
+            Runtime.FanSpeedExchangeCompleted += Record.TakeFanSpeed;
+            Runtime.FanSpeedExchangeCompleted += (_, _) => FanSpeedQuestions++;
         }
 
         Dispatcher = new RuntimeIpcDispatcher(Runtime, record: Record);
@@ -339,8 +379,17 @@ internal sealed class RecordRig : IAsyncDisposable
 
     internal RuntimeRecord Record { get; }
 
+    /// <summary>Every program that was opened for the record.</summary>
+    internal ConcurrentQueue<MadeUpProgram> Programs { get; } = new();
+
+    /// <summary>Runs when the record asks which program it was.</summary>
+    internal Action? Asked { get; set; }
+
     /// <summary>Set when the host has the runtime, because it closes it itself.</summary>
     internal bool HostEndsTheRuntime { get; init; }
+
+    /// <summary>How many questions for the real fan speed the record was told of.</summary>
+    internal int FanSpeedQuestions { get; private set; }
 
     internal long NextNumber => ++_number;
 
@@ -442,24 +491,34 @@ internal sealed class RecordRig : IAsyncDisposable
             TelemetryMetric<double>.Available(value, at, source);
     }
 
-    internal static RazerExchangeTrace Trace(byte command, byte[] sent, byte[]? got)
+    /// <param name="answerTo">The number of the request that the answer names. This one has 1.</param>
+    /// <param name="answerCommand">The command that the answer names, when it is another one.</param>
+    internal static RazerExchangeTrace Trace(
+        byte command,
+        byte[] sent,
+        byte[]? got,
+        byte answerTo = 1,
+        byte answerClass = 0x0D,
+        byte status = 2,
+        byte? answerCommand = null)
     {
         return new RazerExchangeTrace(
             1,
             0x0D,
             command,
-            Report(0, sent),
-            got is null ? [] : Report(2, got));
+            Report(0, 1, 0x0D, command, sent),
+            got is null ? [] : Report(status, answerTo, answerClass, answerCommand ?? command, got));
 
-        byte[] Report(byte status, byte[] arguments)
+        byte[] Report(byte state, byte number, byte group, byte id, byte[] arguments)
         {
             var report = new byte[91];
-            report[1] = status;
-            report[2] = 1;
+            report[1] = state;
+            report[2] = number;
             report[6] = (byte)arguments.Length;
-            report[7] = 0x0D;
-            report[8] = command;
+            report[7] = group;
+            report[8] = id;
             arguments.CopyTo(report, 9);
+            report[89] = RazerPacketCodec.CalculateChecksum(report.AsSpan(1));
             return report;
         }
     }

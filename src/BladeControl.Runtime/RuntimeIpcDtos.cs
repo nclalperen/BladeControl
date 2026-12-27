@@ -207,15 +207,15 @@ public sealed record RuntimeStatusDto(
     /// <remarks>Also null from a service that is too old to say.</remarks>
     public DynamicEnding? DynamicEnding { get; init; }
 
-    /// <summary>How fast the fans really turn.</summary>
-    /// <remarks>Null from a service that does not read it.</remarks>
-    public FanSpeed? FanSpeed { get; init; }
-
     /// <summary>
     /// The service's record on the disk. Null from a service that writes none, also from one that is
     /// too old to say.
     /// </summary>
     public RecordStatus? Record { get; init; }
+
+    /// <summary>How fast the fans really turn.</summary>
+    /// <remarks>Null from a service that does not read it.</remarks>
+    public FanSpeed? FanSpeed { get; init; }
 }
 
 internal static class RuntimeIpcDtoMapper

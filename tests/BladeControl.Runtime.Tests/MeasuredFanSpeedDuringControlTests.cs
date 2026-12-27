@@ -19,6 +19,8 @@ public abstract class MeasuredFanSpeedDuringControlCases
 
     private static readonly TimeSpan Period = BladeRuntime.DefaultControlPeriod;
 
+    private static readonly TimeSpan BetweenTries = TimeSpan.FromMilliseconds(15);
+
     private static readonly FanSpeed Nothing = new(WhyNot: "NotReadYet");
 
     private protected abstract SessionKind Kind { get; }
@@ -97,9 +99,11 @@ public abstract class MeasuredFanSpeedDuringControlCases
     public async Task AnErrorBesideTheReadingLeavesTheSessionRunning()
     {
         await using Rig rig = new(Kind);
-        await rig.RunCycles(3);
+        await rig.RunCycles(4);
 
-        // Nothing later in such a cycle asks for the time of day. The next one is the reading.
+        // Two seconds after the first cycle the next reading is due. Nothing later in such a cycle
+        // asks for the time of day, so the next one to do so is the reading.
+        rig.Clock.Advance(Period);
         void BreakTheClock(RuntimeEvent item)
         {
             if (item is ThermalDecisionEvent)
@@ -125,8 +129,8 @@ public abstract class MeasuredFanSpeedDuringControlCases
         await using Rig rig = new(Kind);
         await rig.Runtime.DisposeAsync();
 
-        rig.Runtime.TryReadFanSpeed(rig.Clock.MonotonicNow + Period);
-        rig.Runtime.TryReadFanSpeed(nextCycle: null);
+        _ = rig.Runtime.TryReadFanSpeed(rig.Clock.MonotonicNow + Period);
+        _ = rig.Runtime.TryReadFanSpeed(nextCycle: null);
 
         Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
     }
@@ -263,7 +267,7 @@ public abstract class MeasuredFanSpeedDuringControlCases
 
         // The look came before the lock, and only its reading after it.
         Assert.IsFalse(status.StopWouldHandOver);
-        rig.Runtime.TryReadFanSpeed(nextCycle: null);
+        _ = rig.Runtime.TryReadFanSpeed(nextCycle: null);
         Assert.AreEqual(asked, rig.Transport.FanSpeedRequests.Count);
     }
 
@@ -355,62 +359,243 @@ public abstract class MeasuredFanSpeedDuringControlCases
         rig.AssertRunsUndisturbed();
     }
 
+    // --- When somebody else has the gate -------------------------------------------------------
+
     /// <summary>
-    /// Somebody asks while the cycle runs. The turn after it is theirs, and the reading is left
-    /// out instead of waiting behind them.
+    /// The status is asked for in step with the cycles, as the app does. Each question gets the gate
+    /// the moment the cycle gives it back.
     /// </summary>
     [TestMethod]
-    public async Task AWaitingQuestionGoesFirst()
+    public async Task AStatusQuestionInEveryCycleDoesNotPushTheReadingOut()
     {
         await using Rig rig = new(Kind);
+        WaitingStatus question = new(rig) { InEveryCycle = true };
 
-        // Once before, so that the question below waits for nothing but its turn.
+        await rig.RunCycles(80);
+
+        question.Finish();
+        Assert.AreEqual(80, question.Answers.Count);
+
+        // Each fan is asked 15 ms after its cycle. Two seconds later that is still 15 ms too early,
+        // so a fan is asked every 2.5 s. The older half of a pair is then 5 s old when the next pair
+        // begins, and up to 7.5 s when that is complete. The first pair is there after cycle 6.
+        double?[] ages = question.Answers
+            .Skip(6)
+            .Select(item => item.FanSpeed?.AgeSeconds)
+            .ToArray();
+        Assert.IsTrue(ages.All(age => age <= 7.5), string.Join(", ", ages));
+        rig.AssertRunsUndisturbed();
+    }
+
+    [TestMethod]
+    public async Task ASecondTryReadsWhenAStatusQuestionHadTheGate()
+    {
+        await using Rig rig = new(Kind);
+        rig.RememberWhenAFanIsAsked();
+        TimeSpan start = rig.Clock.MonotonicNow;
+        WaitingStatus question = new(rig);
+
+        await rig.RunCycles(1);
+
+        Assert.AreEqual(1, question.Answers.Count);
+        Assert.AreEqual(BetweenTries, rig.AskedAt.Single() - start);
+    }
+
+    [TestMethod]
+    public async Task WhoeverAlreadyWaitsGoesFirst()
+    {
+        await using Rig rig = new(Kind);
         _ = rig.Runtime.GetPerformanceState();
-        using var cycleIsOver = new ManualResetEventSlim();
-        bool wasLetGo = false;
-        Exception? failure = null;
-        var question = new Thread(() =>
-        {
-            try
-            {
-                _ = rig.Runtime.GetPerformanceState();
-            }
-            catch (Exception exception)
-            {
-                failure = exception;
-            }
-        })
-        {
-            IsBackground = true
-        };
-
-        // The question keeps the gate until the loop has gone past the reading.
+        List<int> askedBefore = [];
+        Thread second = new(() => rig.Runtime.GetPerformanceState()) { IsBackground = true };
         rig.Transport.AfterRequest = _ =>
         {
-            if (Thread.CurrentThread == question)
+            if (Thread.CurrentThread == second)
             {
-                wasLetGo |= cycleIsOver.Wait(Limit);
+                askedBefore.Add(rig.Transport.FanSpeedRequests.Count);
             }
         };
-        rig.Telemetry.DuringRead = _ =>
+        WaitingStatus question = new(rig) { BehindIt = second };
+        question.DuringWait = _ => Assert.IsTrue(second.Join(Limit));
+
+        await rig.RunCycles(1);
+
+        Assert.AreEqual(1, question.Answers.Count);
+        CollectionAssert.AreEqual(new int[6], askedBefore, "Its six questions came first.");
+        Assert.AreEqual(1, rig.Transport.FanSpeedRequests.Count);
+    }
+
+    /// <summary>After the third try the reading is left out, and the next cycle is on time.</summary>
+    [TestMethod]
+    public async Task WhenTheGateIsHeldForLongerNothingIsAsked()
+    {
+        await using Rig rig = new(Kind);
+        TimeSpan start = rig.Clock.MonotonicNow;
+        List<TimeSpan> cycles = [];
+        rig.Telemetry.BeforeRead = _ => cycles.Add(rig.Clock.MonotonicNow - start);
+        int waits = rig.Clock.Delays.Count;
+        int asked = -1;
+        WaitingStatus question = new(rig) { LetsGoAtWait = 3 };
+        question.DuringWait = wait =>
         {
-            question.Start();
-            Assert.IsTrue(SpinWait.SpinUntil(
-                () => question.ThreadState.HasFlag(ThreadState.WaitSleepJoin),
-                Limit));
+            if (wait == 3)
+            {
+                asked = rig.Transport.FanSpeedRequests.Count;
+            }
         };
 
-        await rig.RunCycles(1).WaitAsync(Limit);
-        int asked = rig.Transport.FanSpeedRequests.Count;
-        cycleIsOver.Set();
+        await rig.RunCycles(2);
 
-        Assert.IsTrue(question.Join(Limit));
-        Assert.IsNull(failure, failure?.ToString());
-        Assert.IsTrue(wasLetGo);
+        Assert.AreEqual(1, question.Answers.Count);
         Assert.AreEqual(0, asked);
-        rig.Telemetry.DuringRead = null;
-        await rig.RunCycles(1);
+        CollectionAssert.AreEqual(
+            new[] { BetweenTries, BetweenTries, Period - (2 * BetweenTries) },
+            rig.Clock.Delays.Skip(waits).ToArray());
+        CollectionAssert.AreEqual(new[] { TimeSpan.Zero, Period }, cycles);
         Assert.AreEqual(1, rig.Transport.FanSpeedRequests.Count, "The next cycle asks.");
+    }
+
+    /// <summary>15 ms until the next try, and 60 for the reading.</summary>
+    [DataTestMethod]
+    [DataRow(425, 0, 1, 1)]
+    [DataRow(426, 0, 0, 0, DisplayName = "No time for another try")]
+    [DataRow(425, 1, 1, 0, DisplayName = "The wait took longer")]
+    public async Task AnotherTryNeedsTime(int cycleTakes, int longer, int waits, int asked)
+    {
+        await using Rig rig = new(Kind);
+        rig.Telemetry.WorkDuration = TimeSpan.FromMilliseconds(cycleTakes);
+        int before = rig.Clock.Delays.Count;
+        WaitingStatus question = new(rig)
+        {
+            DuringWait = _ => rig.Clock.Advance(TimeSpan.FromMilliseconds(longer))
+        };
+
+        await rig.RunCycles(1);
+
+        question.Finish();
+        Assert.AreEqual(waits, rig.Clock.Delays.Count - before);
+        Assert.AreEqual(asked, rig.Transport.FanSpeedRequests.Count);
+    }
+
+    [TestMethod]
+    public async Task WhenNoReadingIsDueThereIsNoTryAndNoWait()
+    {
+        await using Rig rig = new(Kind);
+        await rig.RunCycles(1);
+        Assert.AreEqual(1, rig.Transport.FanSpeedRequests.Count);
+        rig.Clock.Advance(Period);
+        int waits = rig.Clock.Delays.Count;
+        WaitingStatus question = new(rig);
+
+        await rig.RunCycles(1);
+
+        question.Finish();
+        Assert.AreEqual(1, question.Answers.Count);
+        Assert.AreEqual(waits, rig.Clock.Delays.Count);
+        Assert.AreEqual(1, rig.Transport.FanSpeedRequests.Count);
+    }
+
+    [DataTestMethod]
+    [DataRow(true, DisplayName = "Cancelled")]
+    [DataRow(false, DisplayName = "An error of the clock")]
+    public async Task TheEndOfTheWaitEndsNothingElse(bool cancelled)
+    {
+        await using Rig rig = new(Kind);
+        using var end = new CancellationTokenSource();
+        int waits = 0;
+        WaitingStatus question = new(rig) { LetsGoAtWait = int.MaxValue };
+        question.DuringWait = _ =>
+        {
+            waits++;
+            if (!cancelled)
+            {
+                throw new InvalidOperationException("injected clock error");
+            }
+
+            end.Cancel();
+        };
+
+        await rig.Runtime.RunScheduledAsync(end.Token, maximumCycles: 1);
+
+        // The question had the gate all the time.
+        question.Finish();
+        question.DuringWait = null;
+        Assert.AreEqual(1, waits);
+        Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
+
+        // The session is still there, and a new loop goes on with it.
+        await rig.RunCycles(14);
+        Assert.IsTrue(rig.Transport.FanSpeedRequests.Count > 0);
+        rig.AssertRunsUndisturbed();
+    }
+
+    [TestMethod]
+    public async Task WhenTheServiceEndsDuringTheWaitNothingIsAsked()
+    {
+        await using Rig rig = new(Kind);
+        Task? end = null;
+        WaitingStatus question = new(rig)
+        {
+            DuringWait = _ => end = rig.Runtime.DisposeAsync().AsTask()
+        };
+
+        await rig.RunCycles(1);
+
+        Assert.AreEqual(1, question.Answers.Count);
+        Assert.IsNotNull(end);
+        await end.WaitAsync(Limit);
+        Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
+        Assert.AreEqual(0, rig.Lock.Saved.Count);
+        Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone1FanMode);
+    }
+
+    /// <summary>Given back twice, two could have it at once. Not given back, nobody could.</summary>
+    [DataTestMethod]
+    [DataRow("read")]
+    [DataRow("the reading fails")]
+    [DataRow("too late after the wait")]
+    [DataRow("never free")]
+    [DataRow("cancelled")]
+    public async Task TheGateIsGivenBackExactlyOnce(string wayOut)
+    {
+        await using Rig rig = new(Kind);
+        using var end = new CancellationTokenSource();
+        WaitingStatus question = new(rig);
+        switch (wayOut)
+        {
+            case "the reading fails":
+                rig.Transport.AnswerFanSpeed = _ => throw new IOException("injected");
+                break;
+            case "too late after the wait":
+                question.DuringWait = _ => rig.Clock.Advance(TimeSpan.FromMilliseconds(450));
+                break;
+            case "never free":
+                question.LetsGoAtWait = int.MaxValue;
+                break;
+            case "cancelled":
+                question.LetsGoAtWait = int.MaxValue;
+                question.DuringWait = _ => end.Cancel();
+                break;
+        }
+
+        await rig.Runtime.RunScheduledAsync(end.Token, maximumCycles: 1);
+
+        question.Finish();
+        using var hasIt = new ManualResetEventSlim();
+        using var mayGo = new ManualResetEventSlim();
+        rig.Transport.AfterRequest = _ =>
+        {
+            hasIt.Set();
+            mayGo.Wait(Limit);
+        };
+        Task first = Task.Run(rig.Runtime.GetPerformanceState);
+        Assert.IsTrue(hasIt.Wait(Limit), "It is free.");
+        Task second = Task.Run(rig.Runtime.GetStatus);
+        await Task.Delay(100);
+        Assert.IsFalse(second.IsCompleted, "Only one can have it.");
+        mayGo.Set();
+        await first.WaitAsync(Limit);
+        await second.WaitAsync(Limit);
     }
 
     /// <summary>
@@ -421,12 +606,12 @@ public abstract class MeasuredFanSpeedDuringControlCases
     public async Task AfterAStopBetweenTheCycleAndTheReadingNothingIsAsked()
     {
         await using Rig rig = new(Kind);
-        rig.Runtime.TryReadFanSpeed(rig.Clock.MonotonicNow + Period);
+        _ = rig.Runtime.TryReadFanSpeed(rig.Clock.MonotonicNow + Period);
         Assert.AreEqual(1, rig.Transport.FanSpeedRequests.Count, "Without a stop it is asked.");
         rig.Clock.Advance(TimeSpan.FromSeconds(3));
 
         _ = await rig.Runtime.StopThermalControlAsync();
-        rig.Runtime.TryReadFanSpeed(rig.Clock.MonotonicNow + Period);
+        _ = rig.Runtime.TryReadFanSpeed(rig.Clock.MonotonicNow + Period);
 
         Assert.AreEqual(RuntimeState.Stopped, rig.Runtime.State);
         Assert.AreEqual(1, rig.Transport.FanSpeedRequests.Count);
@@ -439,6 +624,31 @@ public abstract class MeasuredFanSpeedDuringControlCases
         await using Rig rig = new(Kind);
 
         _ = rig.Runtime.LookAtPerformanceState();
+
+        Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
+    }
+
+    [TestMethod]
+    public async Task NothingIsAskedByAQuestionForThePerformanceStateWhileFanControlIsOn()
+    {
+        await using Rig rig = new(Kind);
+
+        _ = rig.Runtime.GetPerformanceState();
+
+        Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
+    }
+
+    [TestMethod]
+    public async Task InAFaultAQuestionForThePerformanceStateAsksNoFan()
+    {
+        await using Rig rig = new(Kind);
+        rig.Transport.FailWriteNumbers.UnionWith(
+            Enumerable.Range(rig.Transport.WriteCount + 1, 20));
+        _ = await rig.Runtime.StopThermalControlAsync();
+        Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State);
+
+        Assert.ThrowsException<InvalidOperationException>(
+            () => rig.Runtime.GetPerformanceState());
 
         Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
     }
@@ -535,6 +745,116 @@ public abstract class MeasuredFanSpeedDuringControlCases
             waited >= TimeSpan.FromSeconds(15) && waited < TimeSpan.FromSeconds(17),
             $"{waited}");
         Assert.AreEqual(1, rig.Transport.FanSpeedRequests[^rig.AskedAt.Count].Arguments[1]);
+    }
+
+    /// <summary>
+    /// Somebody asks for the status while a cycle runs. So the question waits, gets the gate the
+    /// moment the cycle gives it back, and keeps it until the loop waits.
+    /// </summary>
+    private sealed class WaitingStatus
+    {
+        private readonly Rig _rig;
+        private readonly ManualResetEventSlim _mayGo = new();
+        private Thread? _thread;
+        private int _waits;
+
+        internal WaitingStatus(Rig rig)
+        {
+            _rig = rig;
+
+            // Once before, so that the question later waits for nothing but its turn.
+            _ = rig.Runtime.GetStatus();
+            rig.Telemetry.DuringRead = _ => Ask();
+            rig.Clock.BeforeDelay = OnWait;
+
+            // The status needs the time of day, and has the gate then.
+            rig.Clock.BeforeTimeOfDay = () =>
+            {
+                if (Thread.CurrentThread == _thread)
+                {
+                    _ = _mayGo.Wait(Limit);
+                }
+            };
+        }
+
+        /// <summary>Otherwise only in the next one.</summary>
+        internal bool InEveryCycle { get; init; }
+
+        /// <summary>At which wait of the loop after the cycle it gives the gate back.</summary>
+        internal int LetsGoAtWait { get; set; } = 1;
+
+        /// <summary>Starts right after it, and waits behind it.</summary>
+        internal Thread? BehindIt { get; init; }
+
+        /// <summary>
+        /// Runs at each wait of the loop while it is there, after it may have let go. The number of
+        /// the wait begins with 1.
+        /// </summary>
+        internal Action<int>? DuringWait { get; set; }
+
+        internal List<RuntimeStatus> Answers { get; } = [];
+
+        internal void Finish()
+        {
+            if (_thread is not { } thread)
+            {
+                return;
+            }
+
+            _mayGo.Set();
+            Assert.IsTrue(thread.Join(Limit));
+            _thread = null;
+        }
+
+        private void Ask()
+        {
+            if (_thread is not null)
+            {
+                // The sensors are read twice in a cycle that confirms the GPU limits.
+                return;
+            }
+
+            if (!InEveryCycle)
+            {
+                _rig.Telemetry.DuringRead = null;
+            }
+
+            _waits = 0;
+            _mayGo.Reset();
+            _thread = new Thread(() => Answers.Add(_rig.Runtime.GetStatus()))
+            {
+                IsBackground = true
+            };
+            StartAndLetWait(_thread);
+            if (BehindIt is { } second)
+            {
+                StartAndLetWait(second);
+            }
+        }
+
+        private void OnWait()
+        {
+            if (_thread is null)
+            {
+                return;
+            }
+
+            int wait = ++_waits;
+            if (wait == LetsGoAtWait)
+            {
+                Finish();
+            }
+
+            DuringWait?.Invoke(wait);
+        }
+
+        private static void StartAndLetWait(Thread thread)
+        {
+            thread.Start();
+            Assert.IsTrue(SpinWait.SpinUntil(
+                () => thread.ThreadState.HasFlag(ThreadState.WaitSleepJoin),
+                Limit));
+        }
     }
 
     private sealed class Rig : IAsyncDisposable

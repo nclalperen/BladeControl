@@ -1,0 +1,4 @@
+# Do the fans follow the lowest Fixed speed in Balanced?
+# About 5 minutes.
+mode Balanced
+fixed 2000 for 120

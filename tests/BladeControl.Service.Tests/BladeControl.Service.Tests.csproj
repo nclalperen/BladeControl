@@ -35,6 +35,8 @@
   <ItemGroup>
     <Compile Include="..\BladeControl.Runtime.Tests\RuntimeTestDoubles.cs"
              Link="Shared\RuntimeTestDoubles.cs" />
+    <Compile Include="..\BladeControl.Razer.Tests\TestDoubles.cs"
+             Link="Shared\Razer\TestDoubles.cs" />
   </ItemGroup>
 
   <!-- The tests of the app read the same files. -->

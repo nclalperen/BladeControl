@@ -16,6 +16,15 @@ internal enum PipeSender
     AnotherProgram
 }
 
+/// <summary>
+/// The program that sent something, held open so that it can be asked for later. Whoever has it has to
+/// close it.
+/// </summary>
+internal interface IAskingProgram : IDisposable
+{
+    PipeSender Which();
+}
+
 /// <summary>Hears what comes over the pipe and what is answered. It cannot change either.</summary>
 internal interface IPipeListener
 {
@@ -24,7 +33,7 @@ internal interface IPipeListener
 
     /// <summary>
     /// After that, and before the answer is sent: the sender is still waiting for it, so its
-    /// process can still be looked up.
+    /// process can still be opened.
     /// </summary>
     /// <param name="client">The process that asked, or null when Windows does not say.</param>
     void Answered(

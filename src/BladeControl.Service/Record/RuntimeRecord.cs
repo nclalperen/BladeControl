@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text;
+using BladeControl.Razer;
 using BladeControl.Runtime;
 using Microsoft.Extensions.Logging;
 using static System.FormattableString;
@@ -73,6 +74,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     private long _lostTo;
     private volatile bool _wanted;
     private volatile bool _tryNow;
+    private volatile bool _writerIsGone;
     private volatile RecordStatus _status;
 
     /// <summary>When the round that is running began, or 0. A disk that hangs shows here.</summary>
@@ -115,10 +117,10 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     private string _gpu = "not known";
 
     /// <summary>
-    /// Whether the order that is not answered yet has a line, and whether it was valid. Neither when
-    /// the order itself found no place in the queue.
+    /// Whether the order that is not answered yet has a line, and its text when it was valid. Neither
+    /// when the order itself found no place in the queue.
     /// </summary>
-    private (bool HasALine, bool IsValid) _order;
+    private (bool HasALine, string? Text) _order;
     private long? _secondOfOrders;
     private int _ordersInThisSecond;
     private int _moreOrders;
@@ -128,7 +130,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     private long? _switchedOffAt;
 
     /// <summary>The answer to "off", once it has come.</summary>
-    private (bool HasALine, PipeSender Sender)? _off;
+    private Off? _off;
 
     /// <param name="about">The build, Windows, and since when both run.</param>
     /// <param name="store">Keeps the choice of the switch.</param>
@@ -216,8 +218,9 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         _thread.Start();
     }
 
-    /// <summary>Who a process is. Another one is for tests.</summary>
-    internal Func<uint?, PipeSender> SenderOf { get; init; } = NativePipeMethods.SenderOf;
+    /// <summary>Opens the process that asked. Another one is for tests.</summary>
+    internal Func<uint?, IAskingProgram?> OpenProgram { get; init; } =
+        NativePipeMethods.Open;
 
     /// <summary>How many things were put into the queue.</summary>
     internal long Taken => Interlocked.Read(ref _taken);
@@ -296,6 +299,18 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         }
     }
 
+    /// <summary>
+    /// Takes one question for the real fan speed, which is no event of the runtime. It runs inside
+    /// the exchange, on the control thread too, so it promises the same as <see cref="Take"/>.
+    /// </summary>
+    internal void TakeFanSpeed(DateTimeOffset at, RazerExchangeTrace exchange)
+    {
+        if (_wanted)
+        {
+            Put(new FanSpeedQuestion(at, exchange), PlacesForOrdersAndTrouble, at);
+        }
+    }
+
     void IPipeListener.Asked(RuntimeIpcRequest request)
     {
         if (IsOrder(request.Operation) && (_wanted || IsTheSwitch(request.Operation)))
@@ -328,14 +343,29 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
             new Answer(
                 now,
                 request.Operation,
-                SenderOf(client),
                 duration,
                 response.Succeeded,
-                response.Data is RuntimeEventBatchDto batch ? batch.Status : response.Data,
-                error?.Length > RecordText.LongestLine ? error[..RecordText.LongestLine] : error),
+                WhatIsWritten(response.Data),
+                error?.Length > RecordText.LongestLine ? error[..RecordText.LongestLine] : error,
+
+                // Only opened here. Which program it is, the writer asks: Windows may take its time.
+                OpenProgram(client)),
             isOrder ? PlacesForTrouble : PlacesForOrdersAndTrouble,
             now);
     }
+
+    /// <summary>
+    /// What <see cref="Write(Answer)"/> uses of an answer. All else, such as the doctor's report or a
+    /// batch of events, would only fill the memory while the disk hangs.
+    /// </summary>
+    private static object? WhatIsWritten(object? data) => data switch
+    {
+        RuntimeEventBatchDto batch => batch.Status,
+        TelemetrySnapshotDto snapshot => snapshot.Telemetry,
+        ApplyProfileResultDto or StopThermalControlResultDto or RecordStatus or RuntimeStatusDto or
+            PerformanceStateDto or ThermalTelemetrySampleDto => data,
+        _ => null
+    };
 
     internal void Gpu(string? name) =>
         Tell(new HostNote(_time.GetUtcNow(), Gpu: name ?? "not known"));
@@ -367,6 +397,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         if (_thread is null)
         {
             LastRound();
+            TheWriterIsGone();
         }
         else
         {
@@ -391,11 +422,36 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
             _ = Interlocked.Exchange(ref _lostTo, at.UtcTicks);
             _ = Interlocked.Increment(ref _notReportedLost);
             _ = Interlocked.Increment(ref _lost);
+            Close(item);
             return;
         }
 
         _queue.Enqueue(item);
         _ = Interlocked.Increment(ref _taken);
+        if (_writerIsGone)
+        {
+            DropTheQueue();
+        }
+    }
+
+    /// <summary>The program that asked is held open as long as its answer waits here.</summary>
+    private static void Close(object item) => (item as Answer)?.Program?.Dispose();
+
+    private void DropTheQueue()
+    {
+        while (_queue.TryDequeue(out object? item))
+        {
+            _ = Interlocked.Decrement(ref _inQueue);
+            Close(item);
+        }
+    }
+
+    /// <summary>What comes from now on is dropped by whoever brings it.</summary>
+    private void TheWriterIsGone()
+    {
+        _writerIsGone = true;
+        Interlocked.MemoryBarrier();
+        DropTheQueue();
     }
 
     private static bool IsTheSwitch(RuntimeIpcOperation operation) =>
@@ -425,6 +481,8 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         {
             // Rather no record than no service.
         }
+
+        TheWriterIsGone();
     }
 
     /// <summary>Writes down what has come since the last one.</summary>
@@ -439,6 +497,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         WorkThroughTheQueue();
         if (_wanted)
         {
+            _ = WriteTheAnswerToOff();
             _switchedOffAt = null;
             _off = null;
         }
@@ -450,13 +509,13 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     });
 
     /// <summary>
-    /// Too many orders in one second, or a full queue, can have left "off" without a line. Without
-    /// one the record would end as after a crash.
+    /// The last line. Too many orders in one second, or a full queue, can have left "off" without
+    /// one, and then the record would end as after a crash.
     /// </summary>
     private void SayWhoSwitchedItOff()
     {
         SayHowManyMoreOrders();
-        if (_off?.HasALine != true)
+        if (!WriteTheAnswerToOff())
         {
             Add(
                 _time.GetUtcNow(),
@@ -465,11 +524,29 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         }
     }
 
+    /// <summary>
+    /// The answer to "off" waits until everything else has its line, because it has to be the last
+    /// one. When another order comes after it, it gets its place before that order.
+    /// </summary>
+    /// <returns>False when nothing was waiting.</returns>
+    private bool WriteTheAnswerToOff()
+    {
+        if (_off is not { Answer: { } answer } off)
+        {
+            return false;
+        }
+
+        _off = off with { Answer = null };
+        Add(off.At, "answer", answer);
+        return true;
+    }
+
     private void LastRound() => Guarded(() =>
     {
         if (_recording || _wanted)
         {
             WorkThroughTheQueue();
+            _ = WriteTheAnswerToOff();
             Add(_time.GetUtcNow(), "host", "service ended");
             StopRecording("The service ended.");
         }
@@ -524,6 +601,10 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
                     (item is RuntimeEvent it ? Invariant($"event #{it.Sequence}") : "something") +
                         $" could not be written: {exception.GetType().Name}");
             }
+            finally
+            {
+                Close(item);
+            }
         }
 
         SayWhatFoundNoPlace();
@@ -537,6 +618,10 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         {
             case RuntimeEvent happened:
                 Write(happened);
+                break;
+            case FanSpeedQuestion question:
+                // Only a line. It says nothing about trouble or the state.
+                Add(question.At, "razer", RecordText.Describe(question.Exchange));
                 break;
             case Order order:
                 Write(order);
@@ -608,6 +693,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
 
     private void Write(Order order)
     {
+        _ = WriteTheAnswerToOff();
         _trouble.Ordered(order.Operation);
 
         // Whether the next speed is a raise is judged from here, not from a raise before it.
@@ -619,7 +705,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
             _ordersInThisSecond = 0;
         }
 
-        _order = (++_ordersInThisSecond <= LinesForOrdersPerSecond, order.Text is not null);
+        _order = (++_ordersInThisSecond <= LinesForOrdersPerSecond, order.Text);
         if (_order.HasALine)
         {
             Add(order.At, "order", order.Text ?? "not valid");
@@ -635,35 +721,46 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     {
         // Any answer: the pipe takes one request at a time, and the right one may have been lost.
         _trouble.Answered();
+        PipeSender sender = answer.Program?.Which() ?? PipeSender.AnotherProgram;
         if (!IsOrder(answer.Operation))
         {
-            _asked[(int)answer.Sender]++;
-            WriteWhatWasRead(answer);
+            _asked[(int)sender]++;
+            WriteWhatWasRead(answer, _asked[(int)sender]);
         }
         else
         {
+            (bool taken, string? reason) = answer.Data switch
+            {
+                ApplyProfileResultDto applied => (applied.Succeeded, applied.Message),
+                StopThermalControlResultDto stopped => (stopped.Succeeded, stopped.Message),
+                _ => (answer.Succeeded, answer.Error)
+            };
+            if (taken && _order.Text is { } text && RecordText.BeginsControl(text))
+            {
+                _trouble.Began();
+            }
+
+            // Only when the order to this answer was lost: otherwise it has its line already.
+            _ = WriteTheAnswerToOff();
+            string? line = null;
             if (_order.HasALine)
             {
-                (bool taken, string? reason) = answer.Data switch
-                {
-                    ApplyProfileResultDto applied => (applied.Succeeded, applied.Message),
-                    StopThermalControlResultDto stopped => (stopped.Succeeded, stopped.Message),
-                    _ => (answer.Succeeded, answer.Error)
-                };
-
                 // A refusal repeats what was sent, so its words only get in for a valid order.
-                Add(
-                    answer.At,
-                    "answer",
+                line =
                     Invariant($"{(taken ? "taken" : "not taken")}, after {answer.Duration.TotalMilliseconds:F0} ms, ") +
-                        $"from {Name(answer.Sender)}" +
-                        (taken || !_order.IsValid ? string.Empty : $": {reason}"));
-                _pressNow = true;
+                    $"from {Name(sender)}" +
+                    (taken || _order.Text is null ? string.Empty : $": {reason}");
             }
 
             if (answer.Data is RecordStatus choice)
             {
-                _off = choice.Wanted ? null : (_order.HasALine, answer.Sender);
+                _off = choice.Wanted ? null : new Off(answer.At, sender, line);
+            }
+
+            if (line is not null && answer.Data is not RecordStatus { Wanted: false })
+            {
+                Add(answer.At, "answer", line);
+                _pressNow = true;
             }
 
             // The next answer may be to an order that found no place in the queue.
@@ -682,12 +779,13 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         }
     }
 
-    private void WriteWhatWasRead(Answer answer)
+    /// <param name="count">How often this program has asked since the last line about it.</param>
+    private void WriteWhatWasRead(Answer answer, int count)
     {
         if (answer.Operation == RuntimeIpcOperation.LookAtPerformanceState)
         {
             // Not more lines than orders may have. How many there were is said once a minute.
-            if (_asked[(int)answer.Sender] <= LinesForOrdersPerSecond * 60)
+            if (count <= LinesForOrdersPerSecond * 60)
             {
                 Add(answer.At, "look", answer.Data is PerformanceStateDto look
                     ? Invariant($"{RecordText.Describe(look)}, after {answer.Duration.TotalMilliseconds:F0} ms")
@@ -697,13 +795,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
             return;
         }
 
-        ThermalTelemetrySampleDto? sample = answer.Data switch
-        {
-            ThermalTelemetrySampleDto itself => itself,
-            TelemetrySnapshotDto snapshot => snapshot.Telemetry,
-            _ => null
-        };
-        if (sample is not null && IsNewReading(sample.Timestamp))
+        if (answer.Data is ThermalTelemetrySampleDto sample && IsNewReading(sample.Timestamp))
         {
             RecordText.Reading reading = RecordText.Reading.From(sample);
             Add(sample.Timestamp, "temp", reading.ToString());
@@ -936,11 +1028,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     /// <summary>Switched off, nothing is kept.</summary>
     private void Forget()
     {
-        while (_queue.TryDequeue(out _))
-        {
-            _ = Interlocked.Decrement(ref _inQueue);
-        }
-
+        DropTheQueue();
         _ = Interlocked.Exchange(ref _notReportedLost, 0);
         _ = Interlocked.Exchange(ref _lostFrom, 0);
         _remembered.Clear();
@@ -1328,16 +1416,21 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
 
     // --- What goes through the queue, besides the runtime's events -------------------------------
 
+    private sealed record FanSpeedQuestion(DateTimeOffset At, RazerExchangeTrace Exchange);
+
     private sealed record Order(DateTimeOffset At, RuntimeIpcOperation Operation, string? Text);
+
+    /// <param name="Answer">The line that waits, or null when it has none or is written.</param>
+    private sealed record Off(DateTimeOffset At, PipeSender Sender, string? Answer);
 
     private sealed record Answer(
         DateTimeOffset At,
         RuntimeIpcOperation Operation,
-        PipeSender Sender,
         TimeSpan Duration,
         bool Succeeded,
         object? Data,
-        string? Error);
+        string? Error,
+        IAskingProgram? Program);
 
     /// <summary>Exactly one of the three is set. None means that the service ends.</summary>
     private sealed record HostNote(

@@ -1,0 +1,4 @@
+# Do the fans follow the lowest Fixed speed in Custom?
+# About 5 minutes.
+mode Custom Medium Low
+fixed 2000 for 120

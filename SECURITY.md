@@ -34,6 +34,9 @@ performance and embedded-controller hardware. Reports that matter most:
   issue, not just a bug.
 - **Installer issues** — unquoted service paths, writable install directories, DLL or EXE
   planting, or elevation reachable through the MSI beyond the single intended prompt.
+- **The service's record** — getting the service to write, replace or delete a file outside its folder,
+  changing the record without administrator rights, or getting text of your own into it.
+  [docs/runtime-core-v1.md](docs/runtime-core-v1.md#the-record) says where it is and what it holds.
 - **Supply-chain issues** in what BladeControl actually redistributes (see
   [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).
 
@@ -43,6 +46,8 @@ performance and embedded-controller hardware. Reports that matter most:
   designed. The pipe ACL deliberately grants locally logged-on users write access, because they
   are the physical operators of the machine — they already control its power button. The ACL is
   the "who may ask" boundary, not the thermal-safety boundary.
+- **A user of the PC reading the record.** Every user can read it, and it stays after an uninstall. That
+  is intended and documented. A password or a folder path in it is a mistake, so report that.
 - **An administrator doing administrator things.** Anyone who is already an administrator can
   stop the service, replace the binaries, or load their own driver.
 - **PawnIO, NVML and the NVIDIA driver.** BladeControl redistributes none of these; report

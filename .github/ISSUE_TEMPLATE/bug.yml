@@ -7,7 +7,7 @@ body:
       value: |
         **Is it a security problem?** Then stop here and [report it privately](https://github.com/nclalperen/BladeControl/security/advisories/new).
 
-        **Everything you send here is public.** Read text that you copied, for example from "Copy diagnostics", before you paste it, and take out what nobody else should see.
+        **Everything you send here is public.** Read text that you copied, for example from "Copy diagnostics" or from a file of the service's record, before you paste it, and take out what nobody else should see.
   - type: dropdown
     id: laptop
     attributes:

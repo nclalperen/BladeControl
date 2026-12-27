@@ -1,0 +1,4 @@
+# Do the fans follow a high Fixed speed?
+# About 4 minutes.
+mode Balanced
+fixed 5000 for 75

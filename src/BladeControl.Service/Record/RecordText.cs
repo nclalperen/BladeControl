@@ -17,7 +17,7 @@ namespace BladeControl.Service;
 /// <para>A line is made from chosen values and never from a whole object. Nothing that a program
 /// sent gets in as text: any signed-in program may write to the pipe, and could forge lines or put
 /// orders in for whoever reads the record.</para>
-/// <para>Used by the writer's thread, apart from <see cref="Order"/>.</para>
+/// <para>Used by the writer's thread, apart from <see cref="Order"/> and <see cref="Minute"/>.</para>
 /// </remarks>
 internal class RecordText
 {
@@ -30,18 +30,30 @@ internal class RecordText
     /// </summary>
     internal const string EndOfFile = "end of this file:";
 
+    private const string Fixed = "Fixed";
+    private const string Dynamic = "Dynamic";
+
     private static readonly JsonSerializerOptions Strict = new()
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
     private readonly TimeZoneInfo _zone;
-    private readonly Regex _private;
+    private readonly Func<IEnumerable<string>> _computerNames;
+    private Regex? _private;
 
-    internal RecordText(TimeZoneInfo zone, IEnumerable<string> computerNames)
+    /// <param name="computerNames">
+    /// Asked for the first line and not before. The laptop is opened without waiting for the answer.
+    /// </param>
+    internal RecordText(TimeZoneInfo zone, Func<IEnumerable<string>> computerNames)
     {
         _zone = zone;
-        string computers = string.Join('|', computerNames
+        _computerNames = computerNames;
+    }
+
+    private Regex WhatIsPrivate()
+    {
+        string computers = string.Join('|', _computerNames()
             .Where(name => !string.IsNullOrWhiteSpace(name))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderByDescending(name => name.Length)
@@ -49,7 +61,7 @@ internal class RecordText
 
         // A path without quotes has no visible end, so it goes up to the end of the text. The
         // others are the numbers by which one GPU, one device or one request can be told.
-        _private = new Regex(
+        return new Regex(
             @"(?<path>(?:\b[A-Za-z]:[\\/]|\\\\)[^'""|<>]*[^'""|<>\s])" +
             @"|(?<id>\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b)" +
             @"|(?<id>\b[0-9a-f]{4,8}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9a-f]\b)" +
@@ -59,7 +71,9 @@ internal class RecordText
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
-    internal static RecordText ForThisComputer()
+    internal static RecordText ForThisComputer() => new(TimeZoneInfo.Local, NamesOfThisComputer);
+
+    private static List<string> NamesOfThisComputer()
     {
         var names = new List<string> { Environment.MachineName };
         try
@@ -72,7 +86,7 @@ internal class RecordText
             // The first one is known all the same.
         }
 
-        return new RecordText(TimeZoneInfo.Local, names);
+        return names;
     }
 
     /// <summary>The first lines of every file.</summary>
@@ -81,8 +95,8 @@ internal class RecordText
     [
         "BladeControl record, format 1. One line per thing, oldest first.",
         Clean(Invariant($"{about}  |  times: clock of this PC, {Local(now):zzz}")),
-        "C Celsius, W watts, % load, MHz clock, rpm = asked for, never measured. \"-\" = the sensor " +
-            "gave nothing. #n = number of the event.",
+        "C Celsius, W watts, % load, MHz clock, rpm = asked for, unless the line says measured. " +
+            "\"-\" = the sensor gave nothing. #n = number of the event.",
         "order = asked by a person or program, razer = command to the laptop and its answer, " +
             "decide = what the service chose"
     ];
@@ -138,7 +152,7 @@ internal class RecordText
                 RuntimeIpcOperation.StopThermalControl => "Stop",
                 RuntimeIpcOperation.StartThermalControl =>
                     Read<StartThermalControlRequest>(request) is { Curve: "default" }
-                        ? "Dynamic, curve default"
+                        ? $"{Dynamic}, curve default"
                         : null,
                 RuntimeIpcOperation.SetRecord => Read<SetRecordRequest>(request)?.On switch
                 {
@@ -150,7 +164,7 @@ internal class RecordText
                 {
                     { Mode: "Auto", Fan1Rpm: null, Fan2Rpm: null } => "Firmware",
                     { Mode: "Fixed", Fan1Rpm: { } fan1, Fan2Rpm: { } fan2 } =>
-                        Invariant($"Fixed {fan1}/{fan2} rpm"),
+                        Invariant($"{Fixed} {fan1}/{fan2} rpm"),
                     _ => null
                 },
                 RuntimeIpcOperation.ApplyPerformanceProfile =>
@@ -179,6 +193,11 @@ internal class RecordText
             return null;
         }
     }
+
+    /// <param name="order">What <see cref="Order"/> made.</param>
+    internal static bool BeginsControl(string order) =>
+        order.StartsWith(Fixed, StringComparison.Ordinal) ||
+        order.StartsWith(Dynamic, StringComparison.Ordinal);
 
     internal static string Describe(PerformanceStateDto look) =>
         $"{Mode(look.Mode)}, CPU {look.CpuLevel}, GPU {look.GpuLevel}";
@@ -223,6 +242,7 @@ internal class RecordText
                     : sign);
         }
 
+        _private ??= WhatIsPrivate();
         return _private.Replace(plain.ToString(), found =>
             found.Groups["path"].Success ? "<path>"
             : found.Groups["id"].Success ? "<id>"
@@ -231,13 +251,41 @@ internal class RecordText
 
     // --- Commands to the laptop ----------------------------------------------------------------
 
-    private static string Describe(RazerExchangeTrace exchange)
+    internal static string Describe(RazerExchangeTrace exchange)
     {
         ReadOnlySpan<byte> sent = Arguments(exchange.RequestReport.Span);
         ReadOnlySpan<byte> got = Arguments(exchange.ResponseReport.Span);
         const byte success = 2;
         byte status = exchange.HasResponse ? exchange.ResponseReport.Span[1] : success;
         string answer = exchange.HasResponse ? $"got {Hex(got)}" : "no answer";
+        if (exchange.HasResponse)
+        {
+            byte group = exchange.ResponseReport.Span[7];
+            byte command = exchange.ResponseReport.Span[8];
+            bool sameClass = group == exchange.CommandClass;
+            bool sameCommand = sameClass && command == exchange.CommandId;
+            bool another = exchange.AnswersAnotherRequest;
+            if (another || !sameCommand)
+            {
+                // An answer of another class can hold the serial number, so its bytes stay out.
+                answer = (another ? "answer to another request" : "answer to another command") +
+                    Invariant($" ({group:X2}{command:X2})") +
+                    (sameClass ? $", {answer}" : string.Empty);
+            }
+
+            if (another || !sameCommand || status != success)
+            {
+                // Its bytes are no values for what was asked here.
+                got = [];
+            }
+            else if (AskedAbout(exchange.CommandId) is { } what &&
+                sent.Length > 1 && got.Length > 1 && got[1] != sent[1])
+            {
+                answer = $"answer for another {what}, {answer}";
+                got = [];
+            }
+        }
+
         return Invariant($"{exchange.CombinedCommand:X4} {Words(exchange.CommandId, sent, got)}") +
             $" | sent {Hex(sent)} | {answer}" +
             (status == success ? string.Empty : Invariant($", status {status:X2}"));
@@ -256,6 +304,15 @@ internal class RecordText
     private static string Hex(ReadOnlySpan<byte> bytes) => bytes.IsEmpty
         ? "nothing"
         : BitConverter.ToString(bytes.ToArray()).Replace('-', ' ');
+
+    /// <summary>What the second byte of a question names, or null when it is no question.</summary>
+    private static string? AskedAbout(byte command) => command switch
+    {
+        0x81 or 0x88 => "fan",
+        0x82 => "zone",
+        0x87 => "chip",
+        _ => null
+    };
 
     private static string Words(byte command, ReadOnlySpan<byte> sent, ReadOnlySpan<byte> got)
     {
@@ -276,9 +333,16 @@ internal class RecordText
                 (got.Length > 3 ? $": {Mode(got)}" : string.Empty),
             0x87 => $"ask {Chip(sent[1])} level" +
                 (got.Length > 2 ? $": {Level(got[2])}" : string.Empty),
+            0x88 => Invariant($"ask measured speed of fan {zone}") +
+                (got.Length > 2 ? $": {Measured(got[2] * 100)}" : string.Empty),
             _ => "command"
         };
     }
+
+    /// <remarks>An answer without a value reads as 0 too, so 0 does not say that the fan stands.</remarks>
+    private static string Measured(int rpm) => rpm == 0
+        ? "0 rpm or no value"
+        : Invariant($"{rpm} rpm");
 
     private static string Mode(ReadOnlySpan<byte> arguments)
     {
