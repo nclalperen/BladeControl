@@ -63,20 +63,72 @@ public abstract class MeasuredFanSpeedDuringControlCases
             "The event list is that of good readings.");
     }
 
-    [TestMethod]
-    public async Task AnAnswerThatComesLateLeavesTheSessionRunningToo()
+    [DataTestMethod]
+    [DataRow(80)]
+    [DataRow(1000)]
+    public async Task AnAnswerThatComesLateLeavesTheSessionRunningToo(int milliseconds)
     {
         await using Rig rig = new(Kind);
-        rig.Transport.AnswerFanSpeed = request =>
-        {
-            rig.Clock.Advance(TimeSpan.FromSeconds(1));
-            return rig.Transport.GoodFanSpeedAnswer(request);
-        };
+        rig.AnswerFansAfter(milliseconds);
 
         await rig.RunCycles(14);
 
         Assert.AreEqual(1, rig.Transport.FanSpeedRequests.Count, "Then the reading pauses.");
+        Assert.AreEqual(new FanSpeed(WhyNot: "TooSlow"), rig.Runtime.GetStatus().FanSpeed);
         rig.AssertRunsUndisturbed();
+    }
+
+    [TestMethod]
+    public async Task AnAnswerThatComesLateLeavesTheOlderNumber()
+    {
+        await using Rig rig = await Rig.WithASpeed(Kind);
+        rig.AnswerFansAfter(80);
+
+        // The last one of these begins 4 s after the start, and asks.
+        await rig.RunCycles(4);
+
+        Assert.AreEqual(
+            new FanSpeed(3800, 3700, 4.08, "TooSlow"),
+            rig.Runtime.GetStatus().FanSpeed);
+    }
+
+    /// <summary>Not the exchange fails here, but what stands around it.</summary>
+    [TestMethod]
+    public async Task AnErrorBesideTheReadingLeavesTheSessionRunning()
+    {
+        await using Rig rig = new(Kind);
+        await rig.RunCycles(3);
+
+        // Nothing later in such a cycle asks for the time of day. The next one is the reading.
+        void BreakTheClock(RuntimeEvent item)
+        {
+            if (item is ThermalDecisionEvent)
+            {
+                rig.Clock.FailNextTimeOfDay();
+            }
+        }
+
+        rig.Runtime.EventPublished += BreakTheClock;
+        await rig.RunCycles(1);
+        rig.Runtime.EventPublished -= BreakTheClock;
+
+        Assert.IsNull(rig.Clock.BeforeTimeOfDay, "The error came.");
+        await rig.RunCycles(10);
+        Assert.IsTrue(rig.Transport.FanSpeedRequests.Count > 1, "The gate is free again.");
+        rig.AssertRunsUndisturbed();
+    }
+
+    /// <summary>The service has ended between the cycle, or the look, and the reading.</summary>
+    [TestMethod]
+    public async Task WhenTheGateIsGoneNothingGetsOut()
+    {
+        await using Rig rig = new(Kind);
+        await rig.Runtime.DisposeAsync();
+
+        rig.Runtime.TryReadFanSpeed(rig.Clock.MonotonicNow + Period);
+        rig.Runtime.TryReadFanSpeed(nextCycle: null);
+
+        Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
     }
 
     /// <summary>
@@ -158,6 +210,10 @@ public abstract class MeasuredFanSpeedDuringControlCases
         rig.Clock.Advance(TimeSpan.FromMinutes(1));
         Assert.ThrowsException<RuntimeOwnershipException>(
             () => rig.Runtime.LookAtPerformanceState());
+
+        // The look came before the lock, and only its reading after it.
+        Assert.IsFalse(status.StopWouldHandOver);
+        rig.Runtime.TryReadFanSpeed(nextCycle: null);
         Assert.AreEqual(asked, rig.Transport.FanSpeedRequests.Count);
     }
 
@@ -305,6 +361,25 @@ public abstract class MeasuredFanSpeedDuringControlCases
         rig.Telemetry.DuringRead = null;
         await rig.RunCycles(1);
         Assert.AreEqual(1, rig.Transport.FanSpeedRequests.Count, "The next cycle asks.");
+    }
+
+    /// <summary>
+    /// The cycle was good, but before the reading had its turn a stop had one, and the laptop has
+    /// the fans.
+    /// </summary>
+    [TestMethod]
+    public async Task AfterAStopBetweenTheCycleAndTheReadingNothingIsAsked()
+    {
+        await using Rig rig = new(Kind);
+        rig.Runtime.TryReadFanSpeed(rig.Clock.MonotonicNow + Period);
+        Assert.AreEqual(1, rig.Transport.FanSpeedRequests.Count, "Without a stop it is asked.");
+        rig.Clock.Advance(TimeSpan.FromSeconds(3));
+
+        _ = await rig.Runtime.StopThermalControlAsync();
+        rig.Runtime.TryReadFanSpeed(rig.Clock.MonotonicNow + Period);
+
+        Assert.AreEqual(RuntimeState.Stopped, rig.Runtime.State);
+        Assert.AreEqual(1, rig.Transport.FanSpeedRequests.Count);
     }
 
     /// <summary>While one of them is on, the loop reads. A look of the app adds nothing.</summary>
@@ -467,6 +542,12 @@ public abstract class MeasuredFanSpeedDuringControlCases
 
         internal Task RunCycles(int count) =>
             Runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: count).AsTask();
+
+        internal void AnswerFansAfter(int milliseconds) => Transport.AnswerFanSpeed = request =>
+        {
+            Clock.Advance(TimeSpan.FromMilliseconds(milliseconds));
+            return Transport.GoodFanSpeedAnswer(request);
+        };
 
         internal void RememberWhenAFanIsAsked() => Transport.AnswerFanSpeed = request =>
         {

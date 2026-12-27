@@ -255,7 +255,8 @@ public sealed class StatusRenderingTests
     [DataRow(null, "")]
     [DataRow("ReadFailed", "; the last try failed")]
     [DataRow("OddValue", "; the last value was refused")]
-    [DataRow("AWordFromANewerService", "; the last try failed")]
+    [DataRow("TooSlow", "; the last answer took too long")]
+    [DataRow("AWordFromANewerService", "")]
     public void TheMeasuredFanSpeedIsShownWithItsAge(string? whyNot, string added)
     {
         string report = Render(Status("Running") with
@@ -270,13 +271,17 @@ public sealed class StatusRenderingTests
     }
 
     [DataTestMethod]
-    [DataRow("NotReadYet")]
-    [DataRow("ReadFailed")]
-    public void WithoutAMeasuredFanSpeedNoNumberIsShown(string whyNot)
+    [DataRow("NotReadYet", " (not read yet)")]
+    [DataRow("ReadFailed", " (the last try failed)")]
+    [DataRow("OddValue", " (the last value was refused)")]
+    [DataRow("TooSlow", " (the last answer took too long)")]
+    [DataRow("AWordFromANewerService", "")]
+    [DataRow(null, "")]
+    public void WithoutAMeasuredFanSpeedTheReasonIsShown(string? whyNot, string added)
     {
         string report = Render(Status("Stopped") with { FanSpeed = new FanSpeed(WhyNot: whyNot) });
 
-        AssertHas(report, $"Measured fan speed     not available{Environment.NewLine}");
+        AssertHas(report, $"Measured fan speed     not available{added}{Environment.NewLine}");
     }
 
     [TestMethod]

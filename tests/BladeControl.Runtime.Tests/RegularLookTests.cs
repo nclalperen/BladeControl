@@ -116,6 +116,26 @@ public sealed class RegularLookTests
         _ = await rig.AskAsync(RuntimeIpcOperation.GetPerformanceState);
     }
 
+    /// <summary>Not the exchange fails here, but what stands around it.</summary>
+    [TestMethod]
+    public async Task AnErrorBesideTheFanReadingDoesNotSpoilTheLook()
+    {
+        await using Rig rig = new();
+
+        // A look does not ask for the time of day. The next one who does is the fan reading.
+        rig.Transport.AfterRequest = _ => rig.Clock.FailNextTimeOfDay();
+
+        var state = (PerformanceStateDto)await rig.AskAsync(
+            RuntimeIpcOperation.LookAtPerformanceState);
+
+        Assert.IsNull(rig.Clock.BeforeTimeOfDay, "The error came.");
+        Assert.AreEqual("Silent", state.Mode.Zone1PerformanceMode);
+        Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
+        rig.Transport.AfterRequest = null;
+        _ = await rig.AskAsync(RuntimeIpcOperation.LookAtPerformanceState);
+        Assert.AreEqual(2, rig.Transport.FanSpeedRequests.Count, "The gate is free again.");
+    }
+
     [TestMethod]
     public async Task RightAfterWakingALookReadsNoFan()
     {
