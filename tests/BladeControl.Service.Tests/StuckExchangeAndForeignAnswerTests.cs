@@ -191,6 +191,69 @@ public sealed partial class StuckExchangeTests
     }
 
     /// <summary>
+    /// Every exchange takes that long from one kind on, and the orders with a foreign answer are lost. A
+    /// second one goes out wherever it and the look before it still fit into the 11 seconds.
+    /// </summary>
+    /// <param name="from">
+    /// A reading of a speed is the first of the six questions before the orders, and the look is the
+    /// fifth. The regular check makes neither, but a fan write reads the speeds.
+    /// </param>
+    [DataTestMethod]
+    [Timeout(LongestTest)]
+    [DataRow(Dynamic, SpeedReading, 0.6, true, true, 2, 2)]
+    [DataRow(Dynamic, SpeedReading, 1.0, true, false, 2, 1)]
+    [DataRow(Dynamic, SpeedReading, 1.0, false, true, 1, 2)]
+    [DataRow(Dynamic, SpeedReading, 1.0, true, true, 2, 1)]
+    [DataRow(Dynamic, SpeedReading, 1.5, true, false, 1, 1)]
+    [DataRow(Dynamic, Look, 1.5, true, false, 2, 1)]
+    [DataRow(Dynamic, Auto1, 1.5, true, true, 2, 2)]
+    [DataRow(Dynamic, Auto1, 1.9, true, true, 2, 1)]
+    [DataRow(Fixed, SpeedReading, 0.6, true, true, 2, 2)]
+    [DataRow(Fixed, SpeedReading, 1.0, true, false, 2, 1)]
+    [DataRow(Fixed, SpeedReading, 1.0, false, true, 1, 2)]
+    [DataRow(Fixed, SpeedReading, 1.0, true, true, 2, 1)]
+    [DataRow(Fixed, SpeedReading, 1.5, true, false, 1, 1)]
+    [DataRow(Fixed, Look, 1.5, true, false, 2, 1)]
+    [DataRow(Fixed, Auto1, 1.5, true, true, 2, 2)]
+    [DataRow(Fixed, Auto1, 1.9, true, true, 2, 1)]
+    public async Task AtTheEndASlowLaptopGetsASecondOrderWhereThereIsTime(
+        string on,
+        string from,
+        double seconds,
+        bool fan1IsLost,
+        bool fan2IsLost,
+        int toFan1,
+        int toFan2)
+    {
+        await using var rig = new Rig();
+        rig.Laptop.ComesBackAfter = TimeSpan.FromSeconds(seconds);
+        await rig.Begin(on);
+
+        // The loop may still write right after the start, and could then make the first slow exchange.
+        await Until(() => rig.Laptop.Received.Count > 20 && !rig.Laptop.Received.TakeLast(20).Any(
+            packet => packet.CommandId == RazerCommands.GetFanRpmCommandId));
+        if (fan1IsLost)
+        {
+            rig.Laptop.ForeignAt.Add(Auto1);
+        }
+
+        if (fan2IsLost)
+        {
+            rig.Laptop.ForeignAt.Add(Auto2);
+        }
+
+        rig.Laptop.Hangs = () => rig.Laptop.HangEvery = true;
+        rig.Laptop.HangAt = from;
+
+        await InTime(Task.Run(rig.EndTheService));
+
+        rig.Laptop.AssertAutoWasSent(toFan1, toFan2);
+        Assert.AreEqual(!fan1IsLost || toFan1 == 2, rig.Laptop.FanIsInAuto(1));
+        Assert.AreEqual(!fan2IsLost || toFan2 == 2, rig.Laptop.FanIsInAuto(2));
+        AssertItWasInTime(rig, TimeSpan.FromSeconds(11.3));
+    }
+
+    /// <summary>
     /// The end waits for an exchange that comes back after 5 seconds, or after 4 more if it was given up
     /// before, and what it sends then gets a foreign answer.
     /// </summary>

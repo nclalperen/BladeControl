@@ -71,7 +71,7 @@ public sealed class ForeignAnswerInAHeldUpHandoverTests
         FanAutoRecoveryResult again = client.FinishHandOver();
         Assert.IsFalse(again.Succeeded);
         Assert.AreEqual("1 2 1", laptop.Orders);
-        StringAssert.EndsWith(again.Message, NotRepeated);
+        StringAssert.EndsWith(again.Message, Repeated);
 
         // A press is a new handover.
         Assert.IsTrue(HandOver(client).Succeeded);
@@ -94,7 +94,10 @@ public sealed class ForeignAnswerInAHeldUpHandoverTests
         Assert.AreEqual("1 2 1", laptop.Orders);
     }
 
-    /// <summary>It may have arrived, so nothing follows it.</summary>
+    /// <summary>
+    /// It may have arrived, so nothing follows it. The words are about the whole handover, and so about
+    /// the second order that went out before the finish.
+    /// </summary>
     [TestMethod]
     public void ASecondOrderThatHungCountsAsSent()
     {
@@ -107,7 +110,7 @@ public sealed class ForeignAnswerInAHeldUpHandoverTests
 
         Assert.IsFalse(finished.Succeeded);
         Assert.AreEqual("1 2 1", laptop.Orders);
-        StringAssert.EndsWith(finished.Message, NotRepeated);
+        StringAssert.EndsWith(finished.Message, Repeated);
     }
 
     /// <summary>Nobody has seen then whether the first one arrived.</summary>
@@ -167,6 +170,27 @@ public sealed class ForeignAnswerInAHeldUpHandoverTests
 
         _ = client.FinishHandOver();
         Assert.AreEqual(orders, laptop.Orders, "Nothing more without a press.");
+    }
+
+    /// <summary>Fan 2 is looked at all the same, and gets its second order.</summary>
+    [TestMethod]
+    public void InTheFinishALookThatHungKeepsNoLookFromTheOtherFan()
+    {
+        using var laptop = new PlannedLaptop("refused foreign", "foreign")
+        {
+            TheFirstLookHangs = true
+        };
+        RazerClient client = laptop.CreateClient();
+        Assert.IsFalse(HandOver(client).Succeeded);
+        Assert.AreEqual("", laptop.Orders);
+
+        FanAutoRecoveryResult finished = client.FinishHandOver();
+
+        Assert.IsFalse(laptop.TheFirstLookHangs);
+        Assert.AreEqual("1 2 2", laptop.Orders);
+        Assert.IsTrue(laptop.Fan2IsInAuto);
+        Assert.IsFalse(finished.Succeeded, "Nobody knows where fan 1 is.");
+        StringAssert.EndsWith(finished.Message, Repeated);
     }
 
     /// <summary>The second order of the finish is refused, and a later finish sends it.</summary>
@@ -236,9 +260,9 @@ public sealed class ForeignAnswerInAHeldUpHandoverTests
             " ",
             _laptop.WriteRequests.Select(packet => $"{packet.Arguments[1]}"));
 
-        internal bool FansAreInAuto =>
-            _laptop.Zone1FanMode == RazerFanMode.Auto &&
-            _laptop.Zone2FanMode == RazerFanMode.Auto;
+        internal bool FansAreInAuto => _laptop.Zone1FanMode == RazerFanMode.Auto && Fan2IsInAuto;
+
+        internal bool Fan2IsInAuto => _laptop.Zone2FanMode == RazerFanMode.Auto;
 
         public RazerTransportResponse Exchange(RazerTransportRequest request)
         {
