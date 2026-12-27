@@ -367,7 +367,7 @@ internal sealed partial record Scenario(
         },
         new(
             "fan-speed-not-read",
-            fake => fake.RealFans = new FanSpeed(WhyNot: "NotReadYet"),
+            fake => fake.RealFans = new FanSpeed(WhyNot: FanSpeed.NotReadYet),
             null,
             ["Fans"]),
         new(

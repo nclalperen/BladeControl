@@ -61,6 +61,52 @@ public sealed class FanSpeedStatusTests
         }
     }
 
+    /// <summary>
+    /// What the app has after the service filled its status with this speed and sent it: through the
+    /// service's own mapping, its answer as text and the options with which the app reads.
+    /// </summary>
+    internal static FanSpeed? FromServiceToApp(FanSpeed? speed) =>
+        Read(Sent(Mapped(speed)).ToJsonString(), AppOptions).FanSpeed;
+
+    /// <summary>The service's own way from what it knows to what it sends. It is not public.</summary>
+    private static RuntimeStatusDto Mapped(FanSpeed? speed)
+    {
+        var status = new RuntimeStatus(
+            RuntimeState.Stopped,
+            SessionId: null,
+            StartTimestamp: null,
+            CurrentProfile: null,
+            CapturedOriginalPerformanceState: null,
+            CurrentEffectiveFanTargetRpm: null,
+            LatestAuthoritativeTelemetry: null,
+            TelemetryHealth: null,
+            Scheduler: SchedulerMetrics.Idle(TimeSpan.FromMilliseconds(500)),
+            SchedulerHealth: "Idle",
+            RuntimeBuild: "test",
+            LastRazerWatchdogState: null,
+            LastRazerWatchdogObservedAt: null,
+            LastFailureReason: null,
+            LastStartRejectionReason: null,
+            EmergencyStatus: null,
+            LastTelemetryAcquisitionDuration: TimeSpan.Zero,
+            TelemetryAcquisition: DurationStatistics.Empty,
+            ActuatorDuration: DurationStatistics.Empty,
+            CpuAcquisition: DurationStatistics.Empty,
+            GpuAcquisition: DurationStatistics.Empty,
+            WatchdogCoalescedCount: 0,
+            TotalEventCount: 0,
+            RetainedThermalDecisionCount: 0,
+            RetainedThermalTraceCount: 0,
+            RecentEvents: [])
+        {
+            FanSpeed = speed
+        };
+        return (RuntimeStatusDto)typeof(RuntimeStatusDto).Assembly
+            .GetType("BladeControl.Runtime.RuntimeIpcDtoMapper", throwOnError: true)!
+            .GetMethod("ToSummaryDto", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, [status])!;
+    }
+
     /// <summary>The options with which the app really reads an answer.</summary>
     private static JsonSerializerOptions AppOptions =>
         (JsonSerializerOptions)typeof(NamedPipeRuntimeUiClient).GetField(
@@ -72,11 +118,14 @@ public sealed class FanSpeedStatusTests
 
     /// <summary>The answer as the service writes it.</summary>
     private static JsonObject Sent(FanSpeed speed) =>
+        Sent(RuntimeUiSampleData.Status() with { FanSpeed = speed });
+
+    private static JsonObject Sent(RuntimeStatusDto status) =>
         JsonNode.Parse(RuntimeIpcDispatcher.SerializeResponse(new RuntimeIpcResponse(
             RuntimeIpcDispatcher.ProtocolVersion,
             Guid.NewGuid(),
             true,
-            RuntimeUiSampleData.Status() with { FanSpeed = speed },
+            status,
             null)))!.AsObject();
 
     /// <summary>First the envelope and then the status in it, as both clients do.</summary>

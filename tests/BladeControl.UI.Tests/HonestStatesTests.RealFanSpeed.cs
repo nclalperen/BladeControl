@@ -87,7 +87,7 @@ public sealed partial class HonestStatesTests
 
         // The service has dropped its old number, and has read none since.
         bench.Client.IsOnline = true;
-        bench.Client.RealFans = new FanSpeed(WhyNot: "NotReadYet");
+        bench.Client.RealFans = new FanSpeed(WhyNot: FanSpeed.NotReadYet);
         await bench.PollAsync();
         AssertRealTile(bench.Windows, "—", "target 3500", StatusTone.Good);
     }
@@ -329,9 +329,9 @@ public sealed partial class HonestStatesTests
         foreach ((FanSpeed speed, string value) in new[]
         {
             (new FanSpeed(3400, null, 2), "3400 / —"),
-            (new FanSpeed(WhyNot: "NotReadYet"), "—"),
-            (new FanSpeed(3400, 3400, 20, "ReadFailed"), "—"),
-            (new FanSpeed(3400, 3400, 4, "OddValue"), "3400 / 3400"),
+            (new FanSpeed(WhyNot: FanSpeed.NotReadYet), "—"),
+            (new FanSpeed(3400, 3400, 20, FanSpeed.ReadFailed), "—"),
+            (new FanSpeed(3400, 3400, 4, FanSpeed.OddValue), "3400 / 3400"),
             (new FanSpeed(), "—")
         })
         {
@@ -355,7 +355,7 @@ public sealed partial class HonestStatesTests
         string[]? first = null;
         foreach (FanSpeed speed in new[]
         {
-            new FanSpeed(0, 0, 2), new FanSpeed(7000, 100, 2), new FanSpeed(WhyNot: "ReadFailed")
+            new FanSpeed(0, 0, 2), new FanSpeed(7000, 100, 2), new FanSpeed(WhyNot: FanSpeed.ReadFailed)
         })
         {
             using Bench bench = await InStateAsync(state, client => client.RealFans = speed);
@@ -372,23 +372,23 @@ public sealed partial class HonestStatesTests
     [DataTestMethod]
     [DataRow(null, 2.0, "In RPM, measured in the laptop (Razer 0x0D88). Read 2 s ago.")]
     [DataRow(
-        "ReadFailed", 9.0,
+        FanSpeed.ReadFailed, 9.0,
         "In RPM, measured in the laptop (Razer 0x0D88). Read 9 s ago. The last try failed.")]
     [DataRow(
-        "OddValue", 9.0,
+        FanSpeed.OddValue, 9.0,
         "In RPM, measured in the laptop (Razer 0x0D88). Read 9 s ago. The last value made no sense and " +
             "was left out.")]
     [DataRow(
-        "TooSlow", 9.0,
+        FanSpeed.TooSlow, 9.0,
         "In RPM, measured in the laptop (Razer 0x0D88). Read 9 s ago. The last answer took too long, so " +
             "the service waits 30 seconds.")]
     [DataRow("SomethingNew", 9.0, "In RPM, measured in the laptop (Razer 0x0D88). Read 9 s ago.")]
     [DataRow(null, 16.0, "The last reading is too old to show.")]
-    [DataRow("ReadFailed", 16.0, "The last try failed.")]
-    [DataRow("NotReadYet", null, "Not read yet.")]
-    [DataRow("ReadFailed", null, "The last try failed.")]
-    [DataRow("OddValue", null, "The last value made no sense and was left out.")]
-    [DataRow("TooSlow", null, "The last answer took too long, so the service waits 30 seconds.")]
+    [DataRow(FanSpeed.ReadFailed, 16.0, "The last try failed.")]
+    [DataRow(FanSpeed.NotReadYet, null, "Not read yet.")]
+    [DataRow(FanSpeed.ReadFailed, null, "The last try failed.")]
+    [DataRow(FanSpeed.OddValue, null, "The last value made no sense and was left out.")]
+    [DataRow(FanSpeed.TooSlow, null, "The last answer took too long, so the service waits 30 seconds.")]
     [DataRow("SomethingNew", null, "Not available.")]
     public async Task EveryWordOfTheServiceHasItsSentence(string? word, double? age, string detail)
     {
@@ -409,6 +409,65 @@ public sealed partial class HonestStatesTests
         await bench.PollFor(1);
         Assert.AreEqual(Display.Unavailable, bench.Shell.Row("Real fan speed").Value);
         Assert.AreEqual("Runtime Core is offline.", bench.Shell.Row("Real fan speed").Detail);
+    }
+
+    /// <summary>
+    /// From the service's own mapping to both windows and Diagnostics. A reason beside a good reading
+    /// is that of a later try.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(3100, 3200, 2.0, null, "Read 2 s ago.")]
+    [DataRow(3100, 3200, 9.0, FanSpeed.ReadFailed, "Read 9 s ago. The last try failed.")]
+    [DataRow(
+        3100, 3200, 9.0, FanSpeed.OddValue,
+        "Read 9 s ago. The last value made no sense and was left out.")]
+    [DataRow(
+        3100, 3200, 9.0, FanSpeed.TooSlow,
+        "Read 9 s ago. The last answer took too long, so the service waits 30 seconds.")]
+    [DataRow(3100, 3200, 16.0, null, "The last reading is too old to show.")]
+    [DataRow(null, null, null, FanSpeed.NotReadYet, "Not read yet.")]
+    [DataRow(null, null, null, FanSpeed.ReadFailed, "The last try failed.")]
+    [DataRow(null, null, null, FanSpeed.OddValue, "The last value made no sense and was left out.")]
+    [DataRow(
+        null, null, null, FanSpeed.TooSlow,
+        "The last answer took too long, so the service waits 30 seconds.")]
+    public async Task WhatTheServiceKnowsIsWhatTheAppShows(
+        int? fan1,
+        int? fan2,
+        double? age,
+        string? word,
+        string detail)
+    {
+        FanSpeed? arrived = FanSpeedStatusTests.FromServiceToApp(new FanSpeed(fan1, fan2, age, word));
+        Assert.IsNotNull(arrived, "Then the app would take the service for an older one.");
+        using Bench bench = await Bench.InAsync("fixed", arrange: client => client.RealFans = arrived);
+        bool isShown = age <= 15;
+
+        AssertRealTile(
+            WindowsOf(bench), isShown ? "3100 / 3200" : "—", "target 3500", StatusTone.Good);
+        DiagnosticItem row = bench.Shell.Row("Real fan speed");
+        Assert.AreEqual(isShown ? Local("Fan 1 3100 · Fan 2 3200") : Display.Unavailable, row.Value);
+        Assert.AreEqual(
+            isShown ? $"In RPM, measured in the laptop (Razer 0x0D88). {detail}" : detail,
+            row.Detail);
+    }
+
+    [TestMethod]
+    public async Task AServiceThatSaysNothingOfTheSpeedHasTheTileFromBefore()
+    {
+        FanSpeed? arrived = FanSpeedStatusTests.FromServiceToApp(null);
+        Assert.IsNull(arrived);
+        using Bench bench = await Bench.InAsync(
+            "fixed",
+            arrange: client => client.SaysFanSpeed = arrived is not null);
+
+        foreach (CompactControlViewModel window in WindowsOf(bench))
+        {
+            Assert.AreEqual("Fan target", window.FanTitle);
+            Assert.AreEqual(Local("3500"), window.FanValue);
+        }
+
+        Assert.AreEqual("This service does not read it.", bench.Shell.Row("Real fan speed").Detail);
     }
 
     [TestMethod]
@@ -432,7 +491,7 @@ public sealed partial class HonestStatesTests
         {
             (new FanSpeed(3100, 3200, 2), "Fan 1 3100 RPM, fan 2 3200 RPM"),
             (new FanSpeed(0, 0, 2), "Fan 1 0 RPM, fan 2 0 RPM"),
-            (new FanSpeed(WhyNot: "ReadFailed"), "Fan speed not known")
+            (new FanSpeed(WhyNot: FanSpeed.ReadFailed), "Fan speed not known")
         })
         {
             bench.Client.RealFans = speed;

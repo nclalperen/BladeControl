@@ -13,12 +13,6 @@ internal static class CurrentReadings
     /// <summary>Three of the watchdog's regular checks.</summary>
     private static readonly TimeSpan LongestSinceALook = TimeSpan.FromSeconds(15);
 
-    /// <summary>The words of the service for why a reading of the real fan speed failed.</summary>
-    private const string NotReadYet = "NotReadYet";
-    private const string ReadFailed = "ReadFailed";
-    private const string OddValue = "OddValue";
-    private const string TooSlow = "TooSlow";
-
     private const string LastTryFailed = "The last try failed.";
     private const string LastValueLeftOut = "The last value made no sense and was left out.";
     private const string LastTooSlow = "The last answer took too long, so the service waits 30 seconds.";
@@ -256,9 +250,9 @@ internal static class CurrentReadings
                 $"In RPM, measured in the laptop (Razer 0x0D88). Read {age.TotalSeconds:0} s ago.");
             return whyNot switch
             {
-                ReadFailed => $"{read} {LastTryFailed}",
-                OddValue => $"{read} {LastValueLeftOut}",
-                TooSlow => $"{read} {LastTooSlow}",
+                FanSpeed.ReadFailed => $"{read} {LastTryFailed}",
+                FanSpeed.OddValue => $"{read} {LastValueLeftOut}",
+                FanSpeed.TooSlow => $"{read} {LastTooSlow}",
                 _ => read
             };
         }
@@ -269,10 +263,10 @@ internal static class CurrentReadings
             : whyNot switch
             {
                 null => "The last reading is too old to show.",
-                NotReadYet => "Not read yet.",
-                ReadFailed => LastTryFailed,
-                OddValue => LastValueLeftOut,
-                TooSlow => LastTooSlow,
+                FanSpeed.NotReadYet => "Not read yet.",
+                FanSpeed.ReadFailed => LastTryFailed,
+                FanSpeed.OddValue => LastValueLeftOut,
+                FanSpeed.TooSlow => LastTooSlow,
                 _ => "Not available."
             };
     }
