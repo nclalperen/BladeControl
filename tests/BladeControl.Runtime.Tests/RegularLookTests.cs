@@ -130,6 +130,26 @@ public sealed class RegularLookTests
         Assert.AreEqual(2, rig.Transport.FanSpeedRequests.Count);
     }
 
+    /// <summary>
+    /// A speed that could not be taken back. The state says Stopped, but the fans still are to be
+    /// given back.
+    /// </summary>
+    [TestMethod]
+    public async Task WhileAFixedMayStillBeOnALookReadsNoFan()
+    {
+        await using Rig rig = new();
+        rig.Transport.FailWriteNumbers.UnionWith([3, 4]);
+        _ = rig.Runtime.ApplyFanProfile(SessionKind.Fixed2000);
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual(RuntimeState.Stopped, status.State);
+        Assert.IsFalse(status.FixedProtection.IsWatching);
+        Assert.IsTrue(status.StopWouldHandOver);
+
+        _ = await rig.AskAsync(RuntimeIpcOperation.LookAtPerformanceState);
+
+        Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
+    }
+
     [TestMethod]
     public async Task OnceTheServiceEndsALookReadsNoFan()
     {
