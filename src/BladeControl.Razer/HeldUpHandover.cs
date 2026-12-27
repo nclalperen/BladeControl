@@ -1,13 +1,12 @@
 namespace BladeControl.Razer;
 
 /// <summary>
-/// A handover that could not be finished, because an exchange did not come back and nothing more was
-/// sent.
+/// A handover in which an exchange did not come back in time, or was not sent. So it may have ended
+/// before a fan got its "Auto".
 /// </summary>
 /// <remarks>
-/// Once that exchange is back, <see cref="FinishHandOver"/> sends what is missing. An order is never sent
-/// twice for that, so each "Auto" that was sent since the handover began is remembered, also one that
-/// got no answer.
+/// <see cref="FinishHandOver"/> sends what is missing. An order is never sent twice for that, so each
+/// "Auto" that was sent since the handover began is remembered, also one that got no answer.
 /// </remarks>
 public sealed partial class RazerClient
 {
@@ -17,12 +16,12 @@ public sealed partial class RazerClient
     /// <summary>How many exchanges have not come back in time so far.</summary>
     private int _exchangesNotBack;
 
-    /// <summary>True when something was not sent, or not finished, in the handover that goes on.</summary>
+    /// <summary>True when an exchange of the handover that goes on was late or was not sent.</summary>
     private bool _handoverIsHeldUp;
 
     /// <summary>
-    /// Which exchange holds up a handover, by <see cref="_exchangesNotBack"/>, or 0 when none is to be
-    /// finished.
+    /// How many exchanges were late when a handover was held up, by <see cref="_exchangesNotBack"/>, or 0
+    /// when none is to be finished.
     /// </summary>
     private volatile int _heldUpBy;
 
@@ -30,8 +29,8 @@ public sealed partial class RazerClient
     public bool AnExchangeIsOut => _transport.HasOneOut;
 
     /// <summary>
-    /// Whether the last handover was held up by an exchange that did not come back. True until
-    /// <see cref="FinishHandOver"/> or a new handover got through.
+    /// Whether an exchange of the last handover did not come back in time, or was not sent. True until
+    /// <see cref="FinishHandOver"/> or a new handover got through without that.
     /// </summary>
     public bool HandoverIsHeldUp => _heldUpBy != 0;
 
@@ -57,8 +56,15 @@ public sealed partial class RazerClient
     {
         FanControlState? state = TryReadFanControlState();
         var operations = new List<FanControlOperationResult>(capacity: 2);
-        RazerPerformanceMode mode =
-            state?.OwnershipPerformanceMode ?? RazerPerformanceMode.Balanced;
+
+        // The order carries a mode. It keeps the one that is on. If the two halves differ, the half that
+        // has its Auto already counts, because the laptop has the fans only when both agree.
+        RazerPerformanceMode mode = state?.OwnershipPerformanceMode ??
+            new[] { state?.Zone1Mode, state?.Zone2Mode }
+                .FirstOrDefault(zone =>
+                    zone?.FanMode == RazerFanMode.Auto && zone.PerformanceMode.IsKnown)
+                ?.PerformanceMode ??
+            RazerPerformanceMode.Balanced;
         foreach (RazerZone zone in (RazerZone[])[RazerZone.Zone1, RazerZone.Zone2])
         {
             RazerModeReading? found = zone == RazerZone.Zone1 ? state?.Zone1Mode : state?.Zone2Mode;
@@ -97,9 +103,9 @@ public sealed partial class RazerClient
             operations,
             final,
             succeeded
-                ? "The exchange that was out is back, and both fans were read in Auto."
-                : "FAN AUTO RESTORATION FAILED: the exchange that was out is back, but both fans " +
-                  "were not read in Auto. No Auto SET was repeated.");
+                ? "The handover was finished, and both fans were read in Auto."
+                : "FAN AUTO RESTORATION FAILED: the handover was finished, but both fans were not " +
+                  "read in Auto. No Auto SET was repeated.");
     }
 
     /// <summary>
@@ -119,6 +125,8 @@ public sealed partial class RazerClient
     /// </param>
     private T NotingWhatIsHeldUp<T>(Func<T> handOver, bool endsAnEarlierOne = true)
     {
+        bool wasForAHandover = _transport.IsForAHandover;
+        _transport.IsForAHandover = true;
         _handoverIsHeldUp = false;
         try
         {
@@ -126,6 +134,7 @@ public sealed partial class RazerClient
         }
         finally
         {
+            _transport.IsForAHandover = wasForAHandover;
             if (_handoverIsHeldUp || endsAnEarlierOne)
             {
                 _heldUpBy = _handoverIsHeldUp ? _exchangesNotBack : 0;

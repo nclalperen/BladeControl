@@ -417,7 +417,7 @@ public sealed partial class RazerClient
             if (exception is CallNotBackException)
             {
                 _exchangesNotBack++;
-                _handoverIsHeldUp |= _transport.HasOneOut;
+                _handoverIsHeldUp = true;
             }
 
             throw;

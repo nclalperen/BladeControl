@@ -90,6 +90,7 @@ internal sealed class LimitedCall(ICallWaiting? waiting = null)
     /// the call is back or <see cref="LongestCutting"/> is over. The call has failed all the same, but
     /// the next one does not have to wait for it. Must neither wait nor throw.
     /// </param>
+    /// <param name="longestCutting">Less than <see cref="LongestCutting"/>, where time is short.</param>
     /// <exception cref="CallNotBackException">
     /// It did not come back in time or was not started. Every other exception is the call's own.
     /// </exception>
@@ -99,7 +100,8 @@ internal sealed class LimitedCall(ICallWaiting? waiting = null)
         CallLimit limit,
         Action<T>? late = null,
         bool waitsForAnOlderCall = true,
-        Action? cut = null)
+        Action? cut = null,
+        TimeSpan? longestCutting = null)
     {
         // Decides between an answer and the end of the limit when both come at the same moment.
         var decision = new object();
@@ -179,7 +181,9 @@ internal sealed class LimitedCall(ICallWaiting? waiting = null)
         {
             if (cut is not null)
             {
-                CutUntilNothingIsOut(cut, limit);
+                CutUntilNothingIsOut(
+                    cut,
+                    new CallLimit(longestCutting ?? LongestCutting, partOf: limit));
             }
 
             throw new CallNotBackException(
@@ -192,9 +196,8 @@ internal sealed class LimitedCall(ICallWaiting? waiting = null)
     }
 
     /// <summary>Only for the call that was just given up: nothing else can be out then.</summary>
-    private void CutUntilNothingIsOut(Action cut, CallLimit limit)
+    private void CutUntilNothingIsOut(Action cut, CallLimit cutting)
     {
-        var cutting = new CallLimit(LongestCutting, partOf: limit);
         do
         {
             cut();

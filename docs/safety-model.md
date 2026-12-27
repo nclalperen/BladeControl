@@ -440,35 +440,61 @@ cut that one call, every 0.1 seconds for at most 1 second more
 - **Once it is back,** also much later, BladeControl finishes the handover by itself. It looks every 2
   seconds whether that is so, then asks who has the fans, and sends "Auto" to each fan that is not in
   Auto and was not sent one since the handover began. The exchange that hung counts as sent. So no order
-  goes out twice without a press, and a lock stays
+  goes out twice without a press there, and a lock stays. Two things that are older than this do
+  repeat an "Auto" without a press: the tries after a pause (rule 5 of *The rules*) and the
+  one new try at the end of the service (rule 4). After a handover that an exchange held up, that end
+  sends only what was never sent
   (`NothingMoreIsSentUntilItIsBackAndThenTheLaptopGetsItsFans`,
   `AnAutoThatHungIsNotSentAgainWithoutAPress`, `FansThatAreInAutoByThenAreSentNothing`). If the fans are
-  still not confirmed in Auto after that, it is up to a new Stop.
+  still not confirmed in Auto after that, it is up to a new Stop. The performance mode and the levels
+  are not put back then, because somebody may have chosen others meanwhile, and the event list says so
+  (`ByItselfItPutsNoModeBack`).
+- **The same after an "Auto" that was only late or was cut.** The handover ends there, as after any
+  failed order for the first fan, but the second fan gets its own "Auto" without a press
+  (`ASlowExchangeStaysOneFailure`, `ASlowAutoInTheWayBackLeavesNoFanInManual`).
 - **Slow is not stuck.** An answer after 1.9 seconds counts
   (`AnAnswerAfter1900MillisecondsCounts`, `APressWithAnAnswerAfter1900MillisecondsWorks`). One that comes
   after more than 2 and up to about 4 seconds is one failure, and nothing after it is refused
   (`ASlowExchangeStaysOneFailure`). A sleep in the middle of an exchange uses up nothing
   (`ASleepInTheMiddleUsesUpNoLimit`).
 - **At the start of the service** a first look that takes longer than 2 seconds ends the service with an
-  error, and Windows starts it again (`AStartThatHangsEndsTheServiceInsteadOfHoldingItUp`).
-- **At the end of the service** all exchanges together have 15 seconds, counted from the moment the end
-  is asked for, with the waiting and the cutting
-  (`AtTheEndOfTheServiceAllExchangesShareOneLimit`). The handle to the laptop is never closed under an
+  error, before it gives back fans that a crash left in Manual
+  (`AStartThatHangsEndsTheServiceInsteadOfHoldingItUp`). Windows starts the service again 20 seconds
+  after the first and the second failure, and not after a third one. The count begins anew after a day.
+  If the laptop is that slow each time, those fans stay in Manual until the service or Windows is
+  started anew.
+- **At the end of the service** all exchanges together have 11 seconds, counted from the moment the end
+  is asked for, with the waiting and the cutting. A check or a command that is still going on has to
+  leave 5 of them for giving the fans back (`AtTheEndOfTheServiceAllExchangesShareOneLimit`). While the
+  laptop is slow, the questions of that handover leave 4 for its two orders
+  (`ASlowLaptopIsNotAskedForSoLongThatNoTimeIsLeftForTheOrders`). If an exchange is out, the handover
+  waits for it with all the time that is left, and is then finished there and then
+  (`TheEndOfTheServiceWaitsForAnExchangeThatStillComesBack`). A command that has not had its turn by
+  then is refused (`OnceTheServiceEndsNoCommandGetsItsTurn`). The handle to the laptop is never closed under an
   exchange that is out. The thread of that exchange closes it when it is back, or Windows does at the end
   of the process (`TheLaptopIsNotClosedUnderAnExchangeButRightAfterIt`).
 
-The most that the end of the service can take, against its 25 seconds:
+The most that the end of the service can take, against its 25 seconds. The slowest order of events is an
+end that is asked for at the beginning of a cycle that also has to look at the GPU limits, while the app
+waits for a reading:
 
 | Part | Seconds |
 | --- | --- |
-| The sensor reading or the exchange that was going on: at most 3 for the exchange, 2 for the reading | 3 |
-| All further exchanges together | 15 |
-| Cutting the last one, if that goes over the 15 | 1 |
+| The temperatures of that cycle | 2 |
+| Its look at the GPU limits: the temperatures again, and the question for the limits | 2 + 3 |
+| The reading that the app waits for | 2 |
+| All exchanges with the laptop, with the waiting and the cutting | 11 |
+| The last cut, which can begin when the 11 are over | 0.1 |
 | Closing the sensors, and the handle to the laptop | 2 + 1 |
-| Together | 22 |
+| Together | 23.1 |
 
-`TheEndOfTheServiceIsInTimeWithEveryExchangeHanging` checks the part of the exchanges in the middle of a
-regular check. The question for the GPU limits has 3 seconds instead of 2 and stays within that sum.
+An exchange that was already going on is not part of the 11 and takes up to 3 seconds. But the
+temperatures of that cycle were read before it then, and after one that failed there is no look at the
+limits, so that comes to 23.1 at most as well. A start of Dynamic that is going on reads the
+temperatures twice and asks for the limits once, 7 seconds, and leaves room for no reading of the app:
+less again. What is left of the 25 is for ordinary work such as the short waits before a question is
+asked again. (`TheEndOfTheServiceIsInTimeWithSlowSensorsAndSlowExchanges`,
+`TheEndOfTheServiceIsInTimeWithEveryExchangeHanging`)
 
 If Windows has no thread for an exchange, it is made without a limit, because the fans matter more
 (`WithoutAThreadTheExchangeIsMadeAllTheSame`). The cutting itself was only read and never tried on a

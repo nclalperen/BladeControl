@@ -203,13 +203,18 @@ answer, and normally fan control is then locked until Windows restarts. What thi
   laptop's own slowdown and shutdown stay in force.
 - **The laptop may have taken an order that was cut.** BladeControl does not send it again by itself. If
   it was the way back to Auto and the laptop did not take it, that fan stays as it is until you press
-  Stop. If it was the order for the first fan, the second one waits for that Stop too.
+  Stop. The other fan is given back without that.
+- **The performance mode may stay another one.** When BladeControl finishes such a handover by itself, it
+  gives back only the fans. The event list says if the mode from before was not put back.
 - **An answer that takes longer than 2 seconds counts as none,** also when it would have come. Before,
   BladeControl waited for it.
 - **A press waits up to about 4 seconds** while an exchange hangs, and longer if several are slow.
-- **The end of the service can go over its 25 seconds** if a command of the app is going on just then and
-  a sensor hangs at the same time. Windows then ends the service, and the fans stay as they are until it
-  starts again.
+- **The end of the service has only 25 seconds.** By the sum of all limits it takes 23.1 at most: 9 for the
+  sensors, 11.1 for the laptop and 3 for closing both. If an exchange does not come back within those 11,
+  the fans stay as they are until the service starts again.
+- **Fans that a crash left in Manual can stay there.** If the first look at the start of the service takes
+  longer than 2 seconds, the service ends before it gives them back. Windows starts it again after the
+  first and the second failure of a day, 20 seconds later each time, and not after a third one.
 - **The process may not end** while Windows holds on to an exchange. The service then cannot start anew
   before a restart of Windows.
 - **Finding the laptop and opening the connection to it have no limit.** That happens once, when the
