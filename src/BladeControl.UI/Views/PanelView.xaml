@@ -318,6 +318,7 @@
                             <Slider Grid.Column="1"
                                     VerticalAlignment="Center"
                                     AutomationProperties.Name="Fan target in RPM"
+                                    AutomationProperties.HelpText="{Binding CustomNote, TargetNullValue=''}"
                                     Minimum="{Binding MinimumFanRpm}" Maximum="{Binding MaximumFanRpm}"
                                     TickFrequency="{Binding FanRpmIncrement}" IsSnapToTickEnabled="True"
                                     Value="{Binding FanTarget, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
@@ -337,6 +338,7 @@
                             <Slider Grid.Column="1"
                                     VerticalAlignment="Center"
                                     AutomationProperties.Name="Fan 1 target in RPM"
+                                    AutomationProperties.HelpText="{Binding CustomNote, TargetNullValue=''}"
                                     Minimum="{Binding MinimumFanRpm}" Maximum="{Binding MaximumFanRpm}"
                                     TickFrequency="{Binding FanRpmIncrement}" IsSnapToTickEnabled="True"
                                     Value="{Binding Fan1Target, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
@@ -354,6 +356,7 @@
                             <Slider Grid.Column="1"
                                     VerticalAlignment="Center"
                                     AutomationProperties.Name="Fan 2 target in RPM"
+                                    AutomationProperties.HelpText="{Binding CustomNote, TargetNullValue=''}"
                                     Minimum="{Binding MinimumFanRpm}" Maximum="{Binding MaximumFanRpm}"
                                     TickFrequency="{Binding FanRpmIncrement}" IsSnapToTickEnabled="True"
                                     Value="{Binding Fan2Target, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
@@ -362,6 +365,14 @@
                                        FontWeight="SemiBold" />
                         </Grid>
                     </StackPanel>
+                    <!-- The place stays while Custom is on, so that nothing moves with the slider. -->
+                    <Grid MinHeight="19"
+                          Visibility="{Binding HasPlaceForCustomNote, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="{Binding CustomNote}"
+                                   Margin="0,3,0,0"
+                                   Style="{StaticResource CompactCaptionTextStyle}"
+                                   Visibility="{Binding HasCustomNote, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    </Grid>
                 </StackPanel>
                 <Grid Margin="0,8,0,0" Visibility="{Binding IsDynamicOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <TextBlock Text="Dynamic Cooling" FontWeight="SemiBold" />
@@ -469,7 +480,8 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="{Binding ApplyNote}" Margin="0,0,10,0" VerticalAlignment="Center"
+                <!-- Two lines are a little higher than the button. The row stays as high as the button. -->
+                <TextBlock Text="{Binding ApplyNote}" Margin="0,-1,10,-1" VerticalAlignment="Center"
                            Style="{StaticResource CompactCaptionTextStyle}" />
                 <Button Grid.Column="1" Content="Undo" Margin="0,0,6,0" VerticalAlignment="Center"
                         controls:FocusKeeper.Home="{Binding ElementName=CustomChoice}"

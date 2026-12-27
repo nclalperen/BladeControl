@@ -71,6 +71,7 @@ internal static partial class LayoutCheck
         {
             panel.Fans.HasFixedNotice ? panel.Fans.FixedNoticeTitle : null,
             panel.Fans.HasFixedNotice ? panel.Fans.FixedNoticeDetail : null,
+            panel.IsFixedOpen ? panel.ApplyNote : null,
             panel.OperationBrief,
             panel.ConnectionText
         })
@@ -83,6 +84,7 @@ internal static partial class LayoutCheck
             }
         }
 
+        InspectFixedWords(root, place, scenario, panel);
         InspectWhyNot(window, root, place, scenario);
         InspectNoRawReason(window, root, place, panel);
 
@@ -132,6 +134,49 @@ internal static partial class LayoutCheck
         Console.WriteLine($"room    {place}: " + (scrollers.Length > 0
             ? $"{scrollers[0].ScrollableHeight:0.#} too little"
             : $"{Empty(root):0.#} left"));
+    }
+
+    /// <summary>
+    /// The sentence under the slider for Fixed is whole and takes the one line that is kept for it, and
+    /// the one beside "Apply Fixed" is not higher than the button. More would be taken from the graph.
+    /// </summary>
+    private static void InspectFixedWords(
+        FrameworkElement root,
+        string place,
+        Scenario scenario,
+        CompactControlViewModel panel)
+    {
+        const double KeptForOneLine = 19;
+        TextBlock? note = panel.CustomNote is { } words
+            ? root.Descendants().OfType<TextBlock>().FirstOrDefault(text =>
+                text.IsVisible && text.Text == words)
+            : null;
+
+        // It stands in the part that scrolls, on a screen that has no room for all of it.
+        if (scenario.PanelHeight is null &&
+            panel.CustomNote is not null &&
+            (note is null || !IsWhole(note) || CutOff(note) >= SmallestCut))
+        {
+            Found.Add($"{place}: \"{panel.CustomNote}\" is not whole and in view");
+        }
+
+        if (note is not null && note.ActualHeight > KeptForOneLine)
+        {
+            Found.Add($"{place}: \"{note.Text}\" is {note.ActualHeight:0.#} high, " +
+                $"more than the {KeptForOneLine} kept for it");
+        }
+
+        // A reason why nothing can be applied may be longer.
+        if (panel.IsFixedOpen &&
+            panel.Fans.ProfileBlockedReason is null &&
+            root.Descendants().OfType<Button>().FirstOrDefault(button =>
+                button.IsVisible && button.Content as string == "Apply Fixed") is { } apply &&
+            VisualTreeHelper.GetParent(apply) is Grid row &&
+            row.ActualHeight > apply.ActualHeight + 0.5)
+        {
+            Found.Add($"{place}: the row with \"Apply Fixed\" is {row.ActualHeight:0.#} high, " +
+                $"its button only {apply.ActualHeight:0.#}");
+        }
     }
 
     /// <summary>
