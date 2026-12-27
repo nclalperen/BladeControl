@@ -165,13 +165,15 @@ internal sealed class LimitedCall(ICallWaiting? waiting = null)
 /// <summary>How long a call may take. Several calls in a row can share one.</summary>
 internal sealed class CallLimit(TimeSpan whole)
 {
+    private readonly TimeSpan _whole = whole;
+
     internal TimeSpan Left { get; private set; } = whole;
 
     internal void Use(TimeSpan time) => Left = time < Left ? Left - time : TimeSpan.Zero;
 
     /// <summary>The whole of it, for messages.</summary>
     public override string ToString() =>
-        whole.TotalSeconds.ToString("0.#", CultureInfo.InvariantCulture) + " seconds";
+        _whole.TotalSeconds.ToString("0.#", CultureInfo.InvariantCulture) + " seconds";
 }
 
 /// <summary>A call did not come back in time, or was not started because of that.</summary>
