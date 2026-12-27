@@ -1,5 +1,6 @@
 using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
+using BladeControl.UI.Services;
 using BladeControl.UI.ViewModels;
 
 namespace BladeControl.UI.Screenshots;
@@ -118,6 +119,11 @@ internal sealed partial record Scenario(
     /// <summary>A service from before it said whether it would take a change of the mode.</summary>
     public bool IsOldService { get; init; }
 
+    /// <summary>
+    /// What the app finds in the folder of the record. Never a real one, and never a real path.
+    /// </summary>
+    public IRecordFolder Folder { get; init; } = new SampleRecordFolder();
+
     /// <summary>Whether the last two minutes must be in the small panel, or must not. Null for either.</summary>
     public bool? HasGraph { get; init; }
 
@@ -176,6 +182,80 @@ internal sealed partial record Scenario(
         {
             AlsoScaled = true,
             ShowsAbout = true
+        },
+        new(
+            "record-on",
+            fake => SetRecord(fake, new RecordStatus(true, true, fake.Now.AddMinutes(-4), fake.Now)),
+            null,
+            ["Diagnostics", "Settings"])
+        {
+            AlsoKeyboard = true,
+            Focused = [("Settings", "Write a record to disk"), ("Settings", "Save the record")],
+            Folder = Recorded("emergency", minutesAgo: 252)
+        },
+        new(
+            "record-turning-on",
+            fake => fake.RecordWhenOn = new RecordStatus(true, false),
+            (_, shell) => shell.Settings.Record.Box = true,
+            ["Settings"])
+        {
+            Folder = new SampleRecordFolder { Look = new RecordLook(true, null, null, null) }
+        },
+
+        // The longest of its reasons.
+        new(
+            "record-not-recording",
+            fake => SetRecord(fake, new RecordStatus(
+                true,
+                false,
+                WhyNot: RecordStatus.ForeignFolder,
+                WhyNotDetail: "UnauthorizedAccessException")),
+            null,
+            ["Diagnostics", "Settings"])
+        {
+            AlsoScaled = true,
+            ShowsAbout = true
+        },
+        new(
+            "record-refused",
+            fake => fake.RefusesRecordWith = "This service does not write a record.",
+            (_, shell) => shell.Settings.Record.Box = true,
+            ["Settings"]),
+
+        // What is in the folder can be saved all the same.
+        new("record-old-service", fake => SetBuild(fake, "0.0.9+another"), null, ["Settings"])
+        {
+            IsOldService = true,
+            Folder = Recorded("fault", minutesAgo: 252)
+        },
+
+        // The longest words of both.
+        new("record-saved", null, (_, shell) => SaveTheRecord(shell), ["Settings"])
+        {
+            AlsoScaled = true,
+            ShowsAbout = true,
+            Folder = Recorded("ended", minutesAgo: 2, new SavedRecord(
+                @"C:\Users\Somebody\AppData\Local\BladeControl\records\BladeControl record 2026-03-02 143000.txt",
+                LocalStart.AddMinutes(3),
+                null))
+        },
+        new("record-not-saved", null, (_, shell) => SaveTheRecord(shell), ["Settings"])
+        {
+            Folder = Recorded(
+                "emergency",
+                minutesAgo: 252,
+                new SavedRecord(null, null, "there is no room on the disk"))
+        },
+        new("record-not-readable", null, null, ["Settings"])
+        {
+            Folder = new SampleRecordFolder
+            {
+                Look = new RecordLook(
+                    false,
+                    null,
+                    null,
+                    @"the folder C:\ProgramData\BladeControl does not belong to the service")
+            }
         },
         new("custom", fake => SetPerformance(fake, "Custom"), null, ["Diagnostics"])
         {
@@ -239,6 +319,13 @@ internal sealed partial record Scenario(
             AlsoSmallest = true,
             AlsoScaled = true
         },
+
+        // The same heat, but the laptop has not confirmed that it has the fans: a fault that Stop can end.
+        new(
+            "fixed-ended-emergency-unconfirmed",
+            SetFixed,
+            (fake, _) => fake.EndFixedBecause(FixedProtection.Emergency, laptopHasTheFans: false),
+            ["Fans", "Diagnostics"]),
         new("fixed-ended-pause", SetFixed, EndFixed(FixedProtection.Pause), ["Fans"]),
         new("fixed-ended-outside", SetFixed, EndFixed("OutsideChange"), ["Fans"]) { AlsoScaled = true },
         new("fixed-ended-unknown", SetFixed, EndFixed("SomethingNew"), ["Fans"]),
@@ -263,7 +350,46 @@ internal sealed partial record Scenario(
         },
         new("fixed-old-service", SetFixed, null, ["Fans"]) { IsOldService = true },
 
-        // In Custom the laptop can keep the fans faster than a low Fixed.
+        // How fast the fans really turn: on their way, not read yet, too old, and with a service that
+        // watches a Fixed but does not read it.
+        new(
+            "fixed-speeding-up",
+            fake =>
+            {
+                SetFixedAtMost(fake);
+                fake.RealFans = new FanSpeed(3100, 3200, 2);
+            },
+            null,
+            ["Fans", "Diagnostics"])
+        {
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+        new(
+            "fan-speed-not-read",
+            fake => fake.RealFans = new FanSpeed(WhyNot: "NotReadYet"),
+            null,
+            ["Fans"]),
+        new(
+            "fan-speed-old",
+            fake =>
+            {
+                SetFixed(fake);
+                fake.RealFans = new FanSpeed(3400, 3400, 16);
+            },
+            null,
+            ["Fans"]),
+        new(
+            "fixed-service-without-speed",
+            fake =>
+            {
+                SetFixed(fake);
+                fake.SaysFanSpeed = false;
+            },
+            null,
+            ["Fans"]),
+
+        // In Custom a low Fixed may stay faster than it was set.
         new(
             "fixed-low-in-custom",
             fake =>
@@ -1544,6 +1670,38 @@ internal sealed partial record Scenario(
             };
         }
     }
+
+    private static DateTime LocalStart => ToolClock.Start.ToLocalTime().DateTime;
+
+    /// <summary>A record with one trouble in it.</summary>
+    private static SampleRecordFolder Recorded(
+        string word,
+        int minutesAgo,
+        SavedRecord? saved = null)
+    {
+        var folder = new SampleRecordFolder
+        {
+            Look = new RecordLook(true, word, LocalStart.AddMinutes(-minutesAgo), null)
+        };
+        folder.Saved = saved ?? folder.Saved;
+        return folder;
+    }
+
+    /// <summary>The button is open only after a look, and that needs the place on the screen.</summary>
+    private static void SaveTheRecord(ShellViewModel shell)
+    {
+        shell.SetAdvancedVisibility(true);
+        shell.Show(shell.Settings);
+        Press(shell.Settings.Record.SaveCommand);
+        shell.SetAdvancedVisibility(false);
+        if (!shell.Settings.Record.HasSaveResult)
+        {
+            throw new InvalidOperationException("Nothing was saved, so the pictures would not show it.");
+        }
+    }
+
+    private static void SetRecord(FakeRuntimeUiClient fake, RecordStatus record) =>
+        fake.Status = fake.Status with { Record = record };
 
     private static void SetBuild(FakeRuntimeUiClient fake, string? build) =>
         fake.Status = fake.Status with { RuntimeBuild = build };

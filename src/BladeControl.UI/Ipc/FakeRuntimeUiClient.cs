@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using BladeControl.Runtime;
+using BladeControl.Telemetry;
 using BladeControl.UI.ViewModels;
 
 namespace BladeControl.UI.Ipc;
@@ -33,6 +34,11 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
 
     /// <summary>How the service's sentence about a pause begins (LockExcuse.Describe).</summary>
     private const string Interrupted = "BladeControl was interrupted for 2 min.";
+
+    /// <summary>The reading that ends a Fixed for heat (ThermalDecisionEngine).</summary>
+    private const string HeatThatStays =
+        "Emergency firmware handoff required: CPU Package temperature held at or above 95 C for 10 " +
+            "consecutive samples (latest 96.0 C).";
 
     private readonly object _sync = new();
     private readonly Func<DateTimeOffset> _now;
@@ -99,6 +105,16 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     public bool IsOldService { get; set; }
 
     /// <summary>
+    /// False for a service that watches a Fixed but does not read the real fan speed, as 0.2.0.
+    /// </summary>
+    public bool SaysFanSpeed { get; set; } = true;
+
+    /// <summary>
+    /// How fast the fans really turn. Null for what fits the state: see <see cref="RealSpeed"/>.
+    /// </summary>
+    public FanSpeed? RealFans { get; set; }
+
+    /// <summary>
     /// When set, a Fixed that is not on yet is refused with this sentence, as on a laptop that is too
     /// warm (BladeRuntime.WhyFixedCannotStart). A new speed for a Fixed that is on is never refused so.
     /// </summary>
@@ -115,6 +131,12 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     public ThermalTelemetrySampleDto TelemetrySample { get; set; }
 
     public PerformanceStateDto PerformanceState { get; set; }
+
+    /// <summary>
+    /// What the next readings of mode, levels and fans answer, one each, before
+    /// <see cref="PerformanceState"/> is the answer again. As on a laptop that answers oddly once.
+    /// </summary>
+    public Queue<Func<PerformanceStateDto>> NextAnswers { get; } = new();
 
     public FanStateDto FanState { get; set; }
 
@@ -186,6 +208,18 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     public List<string> StartThermalRequests { get; } = [];
 
     public int StopThermalRequestCount { get; private set; }
+
+    /// <summary>What the record was asked to be, one after the other.</summary>
+    public List<bool> RecordRequests { get; } = [];
+
+    /// <summary>What becomes of the record when it is turned on. Null when it writes at once.</summary>
+    public RecordStatus? RecordWhenOn { get; set; }
+
+    /// <summary>When set, the record is not switched, and the service says this.</summary>
+    public string? RefusesRecordWith { get; set; }
+
+    /// <summary>When set, switching the record awaits this.</summary>
+    public TaskCompletionSource? RecordGate { get; set; }
 
     public async Task<RuntimeStatusDto> GetStatusAsync(CancellationToken cancellationToken)
     {
@@ -279,7 +313,9 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         EnsureOnline();
         EnsureReadable();
         PerformanceStateRequestCount++;
-        return PerformanceState;
+        return NextAnswers.TryDequeue(out Func<PerformanceStateDto>? answer)
+            ? answer()
+            : PerformanceState;
     }
 
     public Task<PerformanceStateDto> LookAtPerformanceStateAsync(
@@ -662,6 +698,35 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         }
     }
 
+    public async Task<RecordStatus> SetRecordAsync(bool on, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        EnsureOnline();
+        lock (_sync)
+        {
+            RecordRequests.Add(on);
+        }
+
+        if (RecordGate is { } gate)
+        {
+            await gate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (RefusesRecordWith is { } refusal)
+        {
+            throw new RuntimeUiException(RuntimeUiFailureKind.Rejected, refusal);
+        }
+
+        lock (_sync)
+        {
+            RecordStatus record = on
+                ? RecordWhenOn ?? new RecordStatus(true, true, Now, Now)
+                : new RecordStatus(false, false);
+            Status = Status with { Record = record };
+            return record;
+        }
+    }
+
     /// <summary>
     /// The service ends Dynamic by itself, without a lock and in its own words
     /// (BladeRuntime.EndWithoutLock). Its status names when and why.
@@ -732,21 +797,31 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     {
         lock (_sync)
         {
-            string cause = because switch
-            {
-                FixedProtection.Heat =>
-                    "Fixed ended, because it got too hot three times within 10 minutes.",
-                FixedProtection.Emergency => "The CPU or the GPU got too hot. Fixed ended.",
-                FixedProtection.Pause => $"{Interrupted} Fixed ended.",
-                _ => "The mode or a level was changed outside BladeControl. Fixed ended."
-            };
             _isEndOfFixedOpen = !laptopHasTheFans;
-            _ = End(
-                laptopHasTheFans
-                    ? $"{cause} The laptop has the fans. Nothing is locked."
-                    : $"{cause} It is not confirmed that the laptop has the fans. Stop tries again. " +
-                        "Nothing is locked.",
-                laptopHasTheFans);
+            if (because == FixedProtection.Emergency)
+            {
+                _ = EndWithoutLock(
+                    "The CPU or the GPU got too hot. Fixed ended",
+                    laptopHasTheFans,
+                    HeatThatStays);
+            }
+            else
+            {
+                string cause = because switch
+                {
+                    FixedProtection.Heat =>
+                        "Fixed ended, because it got too hot three times within 10 minutes.",
+                    FixedProtection.Pause => $"{Interrupted} Fixed ended.",
+                    _ => "The mode or a level was changed outside BladeControl. Fixed ended."
+                };
+                _ = End(
+                    laptopHasTheFans
+                        ? $"{cause} The laptop has the fans. Nothing is locked."
+                        : $"{cause} It is not confirmed that the laptop has the fans. Stop tries again. " +
+                            "Nothing is locked.",
+                    laptopHasTheFans);
+            }
+
             Status = Status with
             {
                 FixedProtection = new FixedProtection(
@@ -800,16 +875,22 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     }
 
     /// <summary>
-    /// What the service always says beside the rest: whether Fixed is watched, and while it is, where
-    /// the graphics card is too warm and whether the mode can be changed. What was set about Fixed
-    /// counts only while the rest fits it.
+    /// What the service always says beside the rest: whether it writes its record, whether Fixed is
+    /// watched, and while it is, where the graphics card is too warm and whether the mode can be changed.
+    /// What was set about Fixed counts only while the rest fits it.
     /// </summary>
     public RuntimeStatusDto Complete(RuntimeStatusDto status)
     {
         ArgumentNullException.ThrowIfNull(status);
         if (IsOldService)
         {
-            return status with { FixedProtection = null, DynamicEnding = null };
+            return status with
+            {
+                FixedProtection = null,
+                DynamicEnding = null,
+                FanSpeed = null,
+                Record = null
+            };
         }
 
         bool isFixed = status is { State: "Stopped", CurrentProfile: "Fan/Fixed" };
@@ -823,10 +904,14 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         return status with
         {
             FixedProtection = protection,
-            GpuLimits = protection.IsWatching ? status.GpuLimits ?? Doctor.GpuLimits : status.GpuLimits,
+            Record = status.Record ?? new RecordStatus(false, false),
+            GpuLimits = protection.IsWatching
+                ? status.GpuLimits ?? ForFixed(Doctor.GpuLimits)
+                : status.GpuLimits,
             PerformanceChange = protection.IsWatching && !GivesNoVerdict
                 ? status.PerformanceChange ?? RuntimeUiSampleData.ChangeAllowed
-                : status.PerformanceChange
+                : status.PerformanceChange,
+            FanSpeed = SaysFanSpeed ? RealFans ?? RealSpeed(status, protection) : null
         };
 
         // The status names the higher speed only.
@@ -835,6 +920,50 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
             Math.Max(fans.Fan1Rpm, fans.Fan2Rpm) == target
                 ? new FixedProtection(true, fans.Fan1Rpm, fans.Fan2Rpm)
                 : new FixedProtection(true, target, target);
+
+        // The report names those of Dynamic. A watched Fixed has full fans earlier, by the service's own
+        // number (HandoverLimits.ForFixed).
+        static HandoverLimits? ForFixed(HandoverLimits? ofDynamic) => ofDynamic is null
+            ? null
+            : ofDynamic with
+            {
+                FullFans = ofDynamic.FullFans - GpuThermalLimits.FixedEarlierPolicyMarginCelsius
+            };
+    }
+
+    /// <summary>
+    /// The fans as they turn once they had time: 100 below what was asked for, and in Custom not below
+    /// <see cref="FanWords.CustomFloorRpm"/>. The service reads nothing in an emergency, a fault, a start
+    /// or a stop, so the number is an old one then.
+    /// </summary>
+    private FanSpeed RealSpeed(RuntimeStatusDto status, FixedProtection protection)
+    {
+        const double Lately = 2;
+        const double LongAgo = 60;
+        bool isInCustom = PerformanceState.Mode is
+        {
+            Zone1PerformanceMode: "Custom",
+            Zone2PerformanceMode: "Custom"
+        };
+        (int Fan1, int Fan2)? target = status switch
+        {
+            { State: "Running", CurrentEffectiveFanTargetRpm: { } rpm } => (rpm, rpm),
+            { State: "Stopped", CurrentProfile: "Fan/Fixed" } => protection switch
+            {
+                { RaisedToRpm: { } raised } => (raised, raised),
+                { ChosenFan1Rpm: { } fan1, ChosenFan2Rpm: { } fan2 } => (fan1, fan2),
+                _ => null
+            },
+            _ => null
+        };
+        double age = status.State is "Stopped" or "Running" ? Lately : LongAgo;
+        return target is { } asked
+            ? new FanSpeed(Reached(asked.Fan1), Reached(asked.Fan2), age)
+            : new FanSpeed(2000, 1800, age);
+
+        int Reached(int rpm) => status.State == "Stopped" && isInCustom
+            ? Math.Max(rpm - 100, FanWords.CustomFloorRpm)
+            : rpm - 100;
     }
 
     /// <summary>

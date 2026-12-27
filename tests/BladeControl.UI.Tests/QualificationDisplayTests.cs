@@ -182,7 +182,7 @@ public sealed class QualificationDisplayTests
     /// <remarks>
     /// Connection.Fan is populated independently by GetFanState and has no timestamp. Runtime
     /// state cannot establish its age, so Diagnostics names the source without calling it
-    /// current or historical. It still must not look like a physical tachometer reading.
+    /// current or historical. It still must not look like the real speed.
     /// </remarks>
     [TestMethod]
     public async Task StoppedFirmwareFanValueNamesItsSourceWithoutInventingAge()
@@ -203,7 +203,9 @@ public sealed class QualificationDisplayTests
         StringAssert.Contains(fan.Detail!, "Most recent direct profile-read snapshot");
         StringAssert.Contains(fan.Detail!, "not a watchdog observation");
         StringAssert.Contains(fan.Detail!, "live fan reading");
-        StringAssert.Contains(fan.Detail!, "not proven to be a physical tachometer reading");
+        StringAssert.EndsWith(
+            fan.Detail!,
+            "It is what was last asked of the firmware (Razer 0x0D81), not the real speed.");
         Assert.IsFalse(
             fan.Detail!.Contains("Historical", StringComparison.OrdinalIgnoreCase),
             "Runtime state cannot date an independent profile read that has no timestamp.");

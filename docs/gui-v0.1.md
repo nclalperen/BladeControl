@@ -32,7 +32,9 @@ only when someone presses Start test.
 
 The client uses the typed V1 operations for status, provider-only fast telemetry, full
 diagnostic snapshots, doctor, performance, fan state, cursor-based events, built-in
-curves, performance/fan applies, and thermal-session start/stop. Diagnostics is read-only
+curves, performance/fan applies, thermal-session start/stop, and the switch of the service's own
+record ([Record](#record)). The files of that record are not asked for over the pipe: the app only reads
+their folder. Diagnostics is read-only
 and there is no raw, force, unsafe, or debug-console surface.
 
 The GUI presents two surfaces over one shell. The compact daily-use control panel is the
@@ -69,6 +71,13 @@ The UI is usable when Runtime Core is absent:
   opens, then every ten seconds. A look only reads and is kept out of the event log. It is
   not made for the notification-area icon alone, nor in any other runtime state. After 25
   seconds without an answer the state counts as not known.
+- The laptop sometimes answers a question without values, and that looks like Balanced, Auto or the
+  level Low. So in every reading of mode, levels and fans the first answer counts at once only if it
+  equals the last one that counted. Otherwise the first answer that comes twice counts, among three at
+  most. From the second question on the last one that counted has no say: an odd answer can look just
+  like the state before a change. Three different answers count as no answer. The speeds are not
+  compared. After a command or a reported change nothing counts as known, so the new state is asked for
+  at least twice.
 - The GPU limits while Stopped come from the doctor report and count only when the looks
   before and after it show the same mode and levels. While a Fixed is watched they come from the
   status, as while Dynamic runs.
@@ -338,6 +347,8 @@ level outside the list.
 Overclock is not listed. If Runtime Core reports it, or the two zones disagree, the actual state
 is shown without substituting Balanced and Apply remains blocked until the user deliberately
 chooses a listed mode and levels. Apply is available while Runtime Core is `Stopped` or `Running`.
+While the zones disagree, or the mode is one BladeControl does not know, Runtime Core refuses every
+change of the mode before anything is written, so the sentence beside the choices promises none.
 
 While Dynamic runs, a change leaves it running, and is locked while the service would refuse it (see
 Safety gating). From the request until the app has read the laptop
@@ -360,7 +371,7 @@ The panel separates three cooling concepts:
   increments. **Link fans**, in the full window only, keeps both on one speed or sets them apart;
   both values remain explicit in the typed request. The sliders start from the speeds in force, if
   any. While Custom is in use and the slider, or the lower one of two, is below 3,800 RPM, a sentence
-  under it says "In Custom the laptop can keep the fans faster than you set here." It follows the slider,
+  under it says "In Custom, Fixed may stay near 3,800 RPM. Firmware can be quieter." It follows the slider,
   also before Apply Fixed.
 - **Dynamic** starts and stops Runtime Core's closed-loop controller.
 
@@ -372,9 +383,9 @@ run at full speed and where the laptop takes over, and a dot marks what is asked
 the dot and the sentence come from the service's latest `ThermalDecision` event; without one that is
 less than three seconds old there is no dot. In every other state the lines are thin and the rows are
 gone, but for a watched Fixed, which ends at the same points. With Fixed in use a flat line shows the chosen speed, which holds until the laptop gets too hot, or
-two lines when the fans have two speeds. The sentence above it, the fan target in the panel, the chart of
-the fan target and Diagnostics then name both. While heat holds the fans up, the panel names that one
-speed; the line stays at the chosen one.
+two lines when the fans have two speeds. The sentence above it, the target under the real fan speed in the
+panel, the chart of the fan target and Diagnostics then name both. While heat holds the fans up, the panel
+says "raised to" and that one speed; the line stays at the chosen one.
 
 **Curve points** opens the table, also after an emergency and without the service. The editor in it
 loads Runtime Core's immutable `default` CPU/GPU document as soon as the service answers, whatever
@@ -388,8 +399,9 @@ Runtime Core V1 exposes no user-curve save/apply IPC and rejects every start nam
 sent, and Start Dynamic Cooling always starts the backend's immutable `default` curve.
 See [GUI backend needs](gui-backend-needs.md#2-add-typed-saveselect-support-for-user-thermal-curves).
 
-`0x0D81` is shown only as firmware-reported fan state/value. It is not called Actual RPM,
-Physical fan RPM, or Tachometer. Runtime Core's commanded value is labelled Fan Target.
+The real speed of both fans comes from Razer `0x0D88` through the service. It is only shown: no colour,
+warning, sentence or lock hangs on it. `0x0D81` is what was last asked of the firmware. It is shown only as
+firmware-reported fan state and never as the real speed. Runtime Core's commanded value is called the target.
 
 ### Charts
 
@@ -400,13 +412,13 @@ Charts renders lightweight real-time charts from IPC samples only:
 - CPU package and GPU power when supported;
 - CPU and GPU utilization when supported.
 
-History is an in-memory fixed-capacity ring sized for approximately two samples per
-second and at most 120 seconds. The user can select a 60- or 120-second window and clear
-the history. The compact panel keeps 120 seconds of its own whatever is selected here, and Clear
-empties both. Duplicate or out-of-order timestamps are ignored, unavailable metrics become
-gaps, and a line above the charts says where the latest sample comes from: read by Dynamic, read while
+The app keeps the samples of the charts in an in-memory fixed-capacity ring sized for approximately
+two samples per second and at most 120 seconds, and a line above the charts counts them ("241 samples
+in these charts"). The user can select a 60- or 120-second window. The compact panel keeps 120 seconds
+of its own whatever is selected here, and **Clear charts** empties both. Duplicate or
+out-of-order timestamps are ignored, unavailable metrics become gaps, and a line above the charts says where the latest sample comes from: read by Dynamic, read while
 Fixed is on, read while Dynamic is off, or read for Diagnostics. A line marks the moment of an emergency while it is still on the
-charts. Nothing is written to disk, no history grows without bound,
+charts. The app itself writes none of these samples to disk, its charts do not grow without bound,
 and offline/stale data pauses with an explicit label.
 
 ### Diagnostics
@@ -415,14 +427,15 @@ Diagnostics is a read-only health and provenance surface with these groups:
 
 - **Readings:** temperature, power and utilization of CPU and GPU, how fresh they are, and the
   telemetry health of the thermal session.
-- **Cooling and performance:** thermal session, fan target, the firmware's fan mode and reported fan
-  state, the last watchdog observation, the mode in use with its levels in Custom, and the mode as it
-  was last read.
+- **Cooling and performance:** thermal session, fan target, the real speed of both fans with its age, or
+  why there is none, the firmware's fan mode and reported fan state, the last watchdog observation, the
+  mode in use with its levels in Custom, and the mode as it was last read.
 - **Runtime:** connection, pipe, state, session, active profile, protocol, event count,
   failure, emergency status, the version of this app, from its own file, and the runtime version, as the
-  runtime itself reports it. The latter is yellow when the two differ.
+  runtime itself reports it. The latter is yellow when the two differ. The last row, "Record", says whether
+  the service writes its own record, in the words of the table in [Record](#record).
 - **Razer:** HID availability, watchdog zones, zone agreement, known Auto/Manual state,
-  and explicitly qualified firmware-reported fan values.
+  and the firmware-reported fan values, which are what was last asked for and not the real speed.
 - **Telemetry:** CPU Package health/provenance, GPU/NVML health, deterministic GPU
   selection, selected GPU and PCI ID, LibreHardwareMonitor version, ACPI availability,
   and thermal-ownership readiness.
@@ -434,14 +447,15 @@ Diagnostics is a read-only health and provenance surface with these groups:
   duration.
 
 Runtime events are consumed with a sequence cursor, shown newest first, filterable by
-kind, and bounded to 500 entries in the UI. When the list is full, the oldest event of the kind
-that has the most goes first. So the routine events of Dynamic make room, and a sleep, a fault or a
+kind, and bounded to 500 entries in the UI ("240 events kept in the app (500 at most)"). **Clear all
+events here** empties this list, also of the kinds that the filter hides. When the list is full,
+the oldest event of the kind that has the most goes first. So the routine events of Dynamic make room, and a sleep, a fault or a
 changed mode stays far longer. The last 30 seconds of the routine events are kept whole too, unless
 they alone would fill the list. Each line has its day before its time, because it can stay for days;
 the copied text has the whole date with the year. Both are the local ones. The
 list, and so the copied text, can also say when the laptop slept and when its screen was on or off
-(`PowerNotice`). Cursor gaps and runtime restarts are indicated;
-structured decision, watchdog, exchange, timing, result, and session detail can be
+(`PowerNotice`). After a cursor gap or a restart of the runtime a message above the list says
+"Events are missing from this list, or the service started anew." Structured decision, watchdog, exchange, timing, result, and session detail can be
 expanded. No event has the good color, not even one the service reports as a success: a look that found
 no GPU limits is reported that way too. **Refresh diagnostics** explicitly runs fresh provider qualification and the
 full firmware diagnostic snapshot; ordinary monitoring never runs that heavyweight read.
@@ -450,7 +464,9 @@ of the app, the service and Windows. It is meant for a report on a public page, 
 folder, the computer's name, and the user name in a path (after `\` or `/`) or in `computer\user` are
 replaced by a mark such as `[computer]`. Everything else stays as it is, and so do the three versions at
 the top. If a [stress test](#stress-test) was started since the app was opened, the copy has one line about
-the last one, with the reason of its end or why it did not start. There is no hardware-write console. A number and its unit
+the last one, with the reason of its end or why it did not start. A saved record ([Record](#record)) is
+another file, and the app cleans nothing in it: the service has done that before it wrote a line. There is
+no hardware-write console. A number and its unit
 stay on one line there; the copy has ordinary spaces.
 
 The service's watchdog looks when the service starts and every five seconds while Dynamic runs or a Fixed
@@ -462,7 +478,8 @@ says when that was.
 
 A watched Fixed has the state Stopped, but its rows are those of something that runs: "Fixed, watching the
 temperature", "Live", "Healthy", and "Scheduler" without "Last". While heat holds the fans up, "Fan target"
-names that speed, the chip that caused it and the speed that was chosen. Only the session ID stays "Last
+names that speed, the chip that caused it and the speed that was chosen. "Real fan speed" stands below it
+and is what the fans really do. Only the session ID stays "Last
 session ID", because it is Dynamic's. When the last look at the fans speaks against that Fixed, nobody
 knows who controls them, and none of these rows says "Live" or "Healthy". Readings that are too old are
 called "Stale" in either case, never "Stopped".
@@ -506,8 +523,12 @@ the panel says "Runtime offline" and the full window what was reported last, suc
 after a watched Fixed.
 
 It shows the BladeControl identity, Runtime Online/Offline, temperature, power and load of CPU
-and GPU, and the fan target that was asked for. Readings that are too old are grey, with the time
-they are from; for a missing one it says when the last one was.
+and GPU, and how fast both fans really turn, such as "3,100 / 3,200", with "target 5,000" small under it.
+Without a Fixed or Dynamic "the laptop decides" stands there. A fan speed older than 15 seconds, counted
+from when the app asked, becomes "—", and nothing else changes with it; Diagnostics says why. A service
+that does not read the real speed has the tile from before: "Fan target", the number and "RPM, asked for".
+Readings of the chips that are too old are grey, with the time they are from; for a missing one it says when
+the last one was.
 
 Below them is one line for each chip, from 40 to 100 °C, with a white mark. While Dynamic runs or a watched Fixed is on the
 mark is where the laptop takes over if the chip stays that hot (the CPU for about five seconds, the GPU
@@ -528,7 +549,9 @@ lower then, and stays while both fans have one speed, also when heat has raised 
 fans it is lower still, because the sentence at the top is longer then. It goes with two speeds, because the
 second slider takes the room, and while a sentence under the modes says why they are locked, as on a laptop
 too warm for a change. While Custom is in use and Fixed is open there is no graph in the small panel and none in
-the smallest full window: the line with the levels and the sentence under the slider take the room.
+the smallest full window: the line with the levels and the sentence under the slider take the room. The strip of a
+[stress test](#stress-test) takes room too: while one runs, and while its end still stands there, the graph can
+go with one speed as well.
 
 Only one part is open at a time: the Custom levels, the Fixed speed, or Dynamic. The one asked for
 last opens, and the other becomes one line with a button that opens it. A running [stress test](#stress-test)
@@ -546,15 +569,15 @@ Cooling offers Firmware, Fixed, and Dynamic. Fixed has one slider for both fans,
 2000–5000 RPM in 100-RPM increments, or one for each fan while they have different speeds or are not linked;
 dragging it performs no hardware write and the explicit Apply sends exactly one typed request.
 Beside Apply Fixed stands, in every mode, "The fans need time: from 2,000 to 5,000 RPM can take more than a
-minute.", unless there is a reason why Fixed cannot be applied. In Custom the sentence under the slider says
-that [the laptop can keep the fans faster](#cooling) than a speed below 3,800 RPM; its place stays when the
+minute.", unless there is a reason why Fixed cannot be applied. In Custom, below 3,800 RPM, the
+sentence under the slider says that [Fixed may stay near that speed](#cooling) and that Firmware can be quieter; its place stays when the
 speed is higher, so nothing moves.
 Dynamic exposes readiness-gated Start; Stop is in the first line. The GUI runs no thermal algorithm of its own.
 
 Settings, Diagnostics and Full window at the bottom open the full window there; in the full window the
 last one is Small panel and leads back. The full window
 is created lazily on first request, so there is never a second `MainWindow`, `RuntimeConnection`, or polling loop. While it is hidden, its
-charts stop repainting but telemetry history keeps recording, so switching surfaces loses
+charts stop repainting but the app goes on collecting samples for them, so switching surfaces loses
 no samples. The panel's own graph does not depend on it. Hiding or exiting the GUI never stops Runtime thermal control.
 
 ## Stress test
@@ -656,7 +679,102 @@ not hold back the larger window; everything else in such a file stays.
 Values are sanitized when loaded, and a missing, corrupt, or unwritable preference file
 falls back safely without preventing startup. No performance profile, fan target, thermal
 curve, hardware ownership state, or runtime configuration is duplicated in UI storage. What is chosen for a
-[stress test](#stress-test) and how the last one ended are not saved either.
+[stress test](#stress-test) and how the last one ended are not saved either. The switch of the
+service's record is not in it: the service keeps it.
+
+Beside that file, in `%LocalAppData%\BladeControl\records`, are the records a person has saved. The newest
+five stay.
+
+### Record
+
+The card RECORD of Settings, before ABOUT, has the switch of the service's own record: the tick box
+"Write a record to disk", the state under it, and what a record holds and where it is. The box shows what
+the service reports and never what was pressed. It has a tick only while something is really written, and
+a dash while nobody knows or while the record is wanted and not written. `RecordState` makes the
+words of the card and of the row on Diagnostics. The first line that fits counts:
+
+| When | Box | The card | "Record" on Diagnostics |
+| --- | --- | --- | --- |
+| The app connects, or the laptop has just woken | dash, locked | Not known yet. | Not known yet |
+| No connection, or the last answer is older than 25 seconds | dash, locked | Not known: the service does not answer. | Not known |
+| The service writes no record | empty, locked | This service can't write a record. | Not available |
+| It writes | tick | On since 27 Dec, 00:21. Last written 27 Dec, 00:29. | On |
+| It should write and says why it does not | dash | Not recording: *reason*. | Not recording |
+| It should write, and nothing is on the disk yet | dash | Turning on… | Turning on… |
+| It should not write any more and still does | empty | Turning off… | Turning off… |
+| None of these | empty | Off. | Off |
+
+"Not recording" is yellow. A service of another build that writes no record adds "ABOUT says what to do."
+The reasons are `RecordStatus.WhyNot` in words:
+
+| The service says | Reason |
+| --- | --- |
+| `DiskFull` | less than 500 MB are free on the disk |
+| `ForeignFolder` | the folder C:\ProgramData\BladeControl belongs to somebody else |
+| `Link` | the folder C:\ProgramData\BladeControl is a link to another place |
+| `OthersMayWrite` | others may write in the folder C:\ProgramData\BladeControl |
+| `CannotDelete` | old files of the record can't be deleted |
+| `DiskSilent` | the disk does not answer |
+| `Refused` | Windows refuses it |
+| Any other word | the service names a reason that this app does not know |
+
+Diagnostics also has the type of the error in brackets, and the service's own word where the app has none
+for it.
+
+A press on an empty box turns the record on, and one on a tick or a dash turns it off. While the record is
+wanted and not written, **Try again** turns it on once more. The order locks no other button, also not
+Stop. But the app sends one request at a time: behind an order that hangs a pressed Stop waits, as it does
+behind every other request. While the order is on its way the card says "Turning on…" or "Turning off…". A
+refusal stays under the state in yellow until the next press. Without an answer within 25 seconds it is
+given up.
+
+A screen reader hears how the app's own press ended, once the record is really on or off, and a record
+that was on and fails by itself. A switch pressed by somebody else is only shown.
+
+**Save the record**, under the switch, writes the last trouble and the last ten minutes into one file that
+can be given away. The words beside it come from the names of the files in `C:\ProgramData\BladeControl`,
+never from the pipe, so the button works with the switch off and with a stopped or older service:
+
+| In the folder | Button | Beside it |
+| --- | --- | --- |
+| Not looked yet | locked | Looking for a record… |
+| No folder, or no file with a name of the service | locked | Nothing recorded yet. |
+| Record files, no event file | open | No trouble in the record. The file gets up to the last 10 minutes. |
+| An event file | open | Last trouble: emergency, 27 Dec, 00:17. |
+| The same, less than 5 minutes after that time | open | … The 5 minutes after it are not over yet. |
+| Not readable | locked | The record can't be read: *reason*. |
+| While it saves | locked | Saving… |
+
+An `ended` file says "Fixed or Dynamic ended by itself" instead of "emergency", a `fault` file "a fault", and
+one with a word that the app does not know only the time. The reasons are: the folder does not belong to the
+service (its owner is neither LocalSystem nor Administrators, or it is a link), Windows refuses it, the disk
+does not answer (10 seconds to look, 30 to save), a file of it can't be read, or, only after a press on the
+button, the record is gone: nothing of it was in the folder any more.
+
+The app looks when Settings comes into view in the full window, when that window comes back, after a save,
+and every 10 seconds while both can be seen. A look reads names only. No look and no save runs on the
+window's thread, and while one hangs no second one is started.
+
+The result stands under the button until the next press, and a screen reader hears it: the path, which is
+also on the clipboard, or "Not saved" with the reason in yellow. Within the 5 minutes it says when to save
+again.
+
+The file goes to `%LocalAppData%\BladeControl\records`, for example
+`BladeControl record 2026-12-27 002410.txt`. While it is written it ends in `.part`. The newest five of these
+stay, and no other file is touched. In the service's folder the app writes and deletes nothing. A saved file holds, in
+this order:
+
+1. When it was saved, by which version of the app, and what follows: whether the event file is whole, still
+   growing or cut off, from when to when the last ten minutes are, and the names of older event files.
+2. The newest event file, letter for letter.
+3. From the record files the last ten minutes that were recorded, counted from the last line and not from
+   now, without the lines that stand in 2. If the event file ends before its 5 minutes are over, the lines of
+   those minutes too. Each file has its own header, and a mark stands where lines were left out. With more
+   than 2 MB the oldest lines go.
+4. `########## end ##########`, so that a cut copy can be told.
+
+It is UTF-8 with Windows line ends. The service has cleaned every line before it wrote it, and the app
+changes none.
 
 ### About
 
@@ -677,8 +795,9 @@ no Windows message and nothing in the small panel: this is not an alarm.
 ## Pictures of the interface
 
 `tests/BladeControl.UI.Screenshots` opens the real compact panel and the full window on sample data and
-saves a PNG of each state: every cooling mode, the emergencies, a refused command, no
-connection, and a made-up stress test. Each is drawn as the compact panel and as the full window at 1400 x 940 and at 1000 x 692,
+saves a PNG of each state: every cooling mode, the emergencies, a refused command, the service's
+record on, turning on, failing, refused, not there, saved, not saved and not readable, no connection, and
+a made-up stress test. Each is drawn as the compact panel and as the full window at 1400 x 940 and at 1000 x 692,
 and a few of them at 150 and 200 % scaling as well. It uses the in-memory client, so it needs no service and cannot reach hardware.
 
 CI runs it on every push and keeps the result for 14 days as the `interface-pictures` artifact.
@@ -687,7 +806,7 @@ Nothing compares the pictures. The job fails if a window does not draw, if the s
 that applies something is not whole and in view, also in 13 mixes of choices and refusals. It also fails
 if the panel says anything about a limit that the state does not allow. It fails too
 if an edge of a button or a frame is cut off, which half a pixel can do at 150 %, or if Stop test is not whole,
-open and in view while a stress test runs. In ten states it goes through
+open and in view while a stress test runs. In eleven states it goes through
 both windows with the Tab and arrow keys, and fails if a control is not reached, if the mark around it
 is missing or out of view, or if a key alone sends Runtime Core anything. The same artifact has
 `names.md`, which lists every control a screen reader would announce with no name, a bare symbol,
@@ -711,7 +830,9 @@ hardware host. The wire DTOs did not move: they still live in `BladeControl.Runt
 GUI still references. That reference is hardware-free and asserted to stay so, but the shared
 contract component the constraint asked for exists only for the endpoint, not the contract.
 
-Two remain, and the interface still degrades around them: only the immutable default curve is
-usable, because the runtime serves `GetThermalCurve` but has no typed save or select; and
-firmware fan reports are not proven physical tachometer data. Exact backend requirements and
-current UI behavior are recorded in [GUI backend needs](gui-backend-needs.md).
+A fourth is closed with a service that reads it: the status has the real speed of both fans, with its age.
+The firmware's fan report is still only what was asked for.
+
+One remains, and the interface still degrades around it: only the immutable default curve is
+usable, because the runtime serves `GetThermalCurve` but has no typed save or select. Exact backend
+requirements and current UI behavior are recorded in [GUI backend needs](gui-backend-needs.md).

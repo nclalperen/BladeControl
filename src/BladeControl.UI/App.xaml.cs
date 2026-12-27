@@ -59,6 +59,7 @@ public partial class App : Application
             _loadedSettings,
             selection.IsDesignPreview,
             text => Clipboard.SetText(text),
+            recordFolder: selection.IsDesignPreview ? new SampleRecordFolder() : new RecordFolder(),
             stressTest: stressTest)
         {
             StartupRegistrar = _startupRegistration

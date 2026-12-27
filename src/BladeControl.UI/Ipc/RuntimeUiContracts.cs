@@ -152,4 +152,7 @@ public interface IRuntimeUiClient
         CancellationToken cancellationToken);
 
     Task<StopThermalControlResultDto> StopThermalControlAsync(CancellationToken cancellationToken);
+
+    /// <summary>The service answers at once and does not wait for the disk.</summary>
+    Task<RecordStatus> SetRecordAsync(bool on, CancellationToken cancellationToken);
 }

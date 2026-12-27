@@ -129,6 +129,8 @@ public partial class MainWindow : Window
             _maximized = WindowState == WindowState.Maximized;
         }
 
+        // Minimised it counts as visible, but nobody sees it.
+        _shell.Settings.SetWindowOnScreen(IsVisible && WindowState != WindowState.Minimized);
         base.OnStateChanged(e);
     }
 

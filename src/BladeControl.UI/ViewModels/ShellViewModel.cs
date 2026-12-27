@@ -36,6 +36,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     private WhatToDo? _whatToDo;
 
     /// <param name="appVersion">Null for the version of this app itself.</param>
+    /// <param name="recordFolder">The service's record. Null says that nothing is recorded.</param>
     /// <param name="stressTest">Null for an app without one. The shell ends it when it is disposed.</param>
     public ShellViewModel(
         RuntimeConnection connection,
@@ -43,6 +44,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         bool isDesignPreview,
         Action<string>? copyToClipboard = null,
         AppVersion? appVersion = null,
+        IRecordFolder? recordFolder = null,
         StressTest? stressTest = null)
     {
         appVersion ??= AppVersion.Own;
@@ -76,7 +78,13 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             isChanging: () => IsChanging,
             stressTest: stressTest is null ? null : () => StressTestWords.ForDiagnostics(stressTest));
 
-        Settings = new SettingsViewModel(this, connection, appVersion, _lifetime.Token);
+        Settings = new SettingsViewModel(
+            this,
+            connection,
+            appVersion,
+            _lifetime.Token,
+            recordFolder,
+            copyToClipboard);
 
         Stress = stressTest is null
             ? null
@@ -121,7 +129,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         }
 
         Connection.Updated += OnConnectionUpdated;
-        Connection.TimePassed += EndOldSuccesses;
+        Connection.TimePassed += OnTimePassed;
         Connection.Locked += OnConnectionLocked;
         Connection.PropertyChanged += OnConnectionPropertyChanged;
 
@@ -432,6 +440,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     {
         _advancedVisible = visible;
         FollowWhatIsInView();
+        Settings.SetWindowOnScreen(visible);
         if (visible && Diagnostics.IsInView)
         {
             Diagnostics.Refresh();
@@ -476,7 +485,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
         _disposed = true;
         Connection.Updated -= OnConnectionUpdated;
-        Connection.TimePassed -= EndOldSuccesses;
+        Connection.TimePassed -= OnTimePassed;
         Connection.Locked -= OnConnectionLocked;
         Connection.PropertyChanged -= OnConnectionPropertyChanged;
         _lifetime.Cancel();
@@ -496,7 +505,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
         _disposed = true;
         Connection.Updated -= OnConnectionUpdated;
-        Connection.TimePassed -= EndOldSuccesses;
+        Connection.TimePassed -= OnTimePassed;
         Connection.Locked -= OnConnectionLocked;
         Connection.PropertyChanged -= OnConnectionPropertyChanged;
         _lifetime.Cancel();
@@ -525,6 +534,16 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         // A Stop or a Start that is under way says itself how it went.
         Performance.FollowLock(isOtherCommandRunning: FansThermal.IsCommandRunning);
         FansThermal.FollowLock(isOtherCommandRunning: Performance.IsCommandRunning);
+    }
+
+    /// <summary>Also while a request gets no answer.</summary>
+    private void OnTimePassed()
+    {
+        EndOldSuccesses();
+        if (_advancedVisible && Diagnostics.IsInView)
+        {
+            Diagnostics.RefreshAges();
+        }
     }
 
     private void EndOldSuccesses()
@@ -606,6 +625,11 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             {
                 Diagnostics.RefreshCoolingAndPerformance();
             }
+        }
+        else if (args.PropertyName is nameof(RuntimeConnection.RecordOrder) && Diagnostics.IsInView)
+        {
+            // Settings can be in view with it, and has the new words at once.
+            Diagnostics.Refresh();
         }
 
         Stress?.Refresh();

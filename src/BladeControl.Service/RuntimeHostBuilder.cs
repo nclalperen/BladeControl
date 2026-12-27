@@ -126,7 +126,10 @@ public static class RuntimeHostBuilder
                     token,
                     verbose: false,
                     logger,
-                    notices)),
+                    notices,
+                    WindowsServiceHelpers.IsWindowsService()
+                        ? RuntimeRecord.ForThisService(logger)
+                        : null)),
                 singletonFactory,
                 code =>
                 {

@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using BladeControl.Runtime;
 using BladeControl.UI.Controls;
+using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
 using BladeControl.UI.Stress;
 using BladeControl.UI.ViewModels;
@@ -85,6 +86,7 @@ internal static partial class LayoutCheck
             }
         }
 
+        InspectFanTile(root, place, panel);
         InspectFixedWords(root, place, scenario, panel);
         InspectWhyNot(window, root, place, scenario);
         InspectNoRawReason(window, root, place, panel);
@@ -140,6 +142,44 @@ internal static partial class LayoutCheck
     }
 
     /// <summary>
+    /// The real speed of both fans and the small words under it stand on one line each and are whole. The
+    /// tile of a service that does not read that speed has words on two lines.
+    /// </summary>
+    private static void InspectFanTile(
+        FrameworkElement root,
+        string place,
+        CompactControlViewModel panel)
+    {
+        if (!panel.ShowsRealFans)
+        {
+            return;
+        }
+
+        foreach (string name in new[]
+        {
+            nameof(CompactControlViewModel.FanValue),
+            nameof(CompactControlViewModel.FanCaption)
+        })
+        {
+            TextBlock? text = root.Descendants().OfType<TextBlock>().FirstOrDefault(item =>
+                item.IsVisible && IsBoundTo(item, name));
+            if (text is null)
+            {
+                Found.Add($"{place}: {name} is not shown");
+            }
+            else if (text.ActualHeight >= 2 * text.FontSize)
+            {
+                Found.Add($"{place}: \"{text.Text}\" takes more than one line, " +
+                    $"{text.ActualHeight:0.#} high at size {text.FontSize:0.#}");
+            }
+            else if (CutOff(text) >= SmallestCut)
+            {
+                Found.Add($"{place}: \"{text.Text}\" is cut off by {CutOff(text):0.#}");
+            }
+        }
+    }
+
+    /// <summary>
     /// The sentence under the slider for Fixed is whole and takes the one line that is kept for it, and
     /// the one beside "Apply Fixed" is not higher than the button. More would be taken from the graph.
     /// </summary>
@@ -163,9 +203,12 @@ internal static partial class LayoutCheck
             Found.Add($"{place}: \"{panel.CustomNote}\" is not whole and in view");
         }
 
-        if (note is not null && note.ActualHeight > KeptForOneLine)
+        // With the space above it, which takes from the same place.
+        if (note is not null &&
+            note.ActualHeight + note.Margin.Top + note.Margin.Bottom is var needed &&
+            needed > KeptForOneLine)
         {
-            Found.Add($"{place}: \"{note.Text}\" is {note.ActualHeight:0.#} high, " +
+            Found.Add($"{place}: \"{note.Text}\" needs {needed:0.#}, " +
                 $"more than the {KeptForOneLine} kept for it");
         }
 
@@ -642,6 +685,7 @@ internal static partial class LayoutCheck
     public static void InspectMarks(Window window, string place, ShellViewModel shell)
     {
         InspectLockedButtons(window, place);
+        InspectRecordBox(window, place, shell);
         foreach (Control choice in window.Descendants().OfType<Control>().Where(item => item.IsVisible))
         {
             (string Name, ChoiceMark Mark)? expected = choice switch
@@ -669,6 +713,30 @@ internal static partial class LayoutCheck
                 Found.Add(
                     $"{place}: \"{item.Name}\" is {item.Mark}, but shows " +
                     $"{(ticked ? "a" : "no")} tick and {(dashed ? "a" : "no")} dashed edge");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The box of the record has a tick only while the record is really written, and a dash only while
+    /// the box has no state.
+    /// </summary>
+    private static void InspectRecordBox(Window window, string place, ShellViewModel shell)
+    {
+        RecordKind kind = RecordState.For(
+            shell.Connection,
+            new AppVersion(RuntimeUiSampleData.Build)).Kind;
+        foreach (CheckBox box in window.Descendants().OfType<CheckBox>()
+            .Where(item => item.IsVisible && Equals(item.Content, "Write a record to disk")))
+        {
+            Shape[] shapes = [.. box.Descendants().OfType<Shape>().Where(shape => shape.IsVisible)];
+            bool ticked = shapes.Any(shape => shape.Name == "Tick");
+            bool dashed = shapes.Any(shape => shape.Name == "Dash");
+            if (ticked != (kind == RecordKind.On) || dashed != (shell.Settings.Record.Box is null))
+            {
+                Found.Add(
+                    $"{place}: the record is {kind}, but its box shows " +
+                    $"{(ticked ? "a" : "no")} tick and {(dashed ? "a" : "no")} dash");
             }
         }
     }
@@ -840,10 +908,16 @@ internal static partial class LayoutCheck
             speeds.Fan1 != speeds.Fan2)
         {
             InspectWholeTexts(window, place);
+
+            // Beside the real speed the target stands in the small words.
+            bool hasRealSpeed = connection.SaysFanSpeed;
+            string tile = hasRealSpeed
+                ? nameof(CompactControlViewModel.FanCaption)
+                : nameof(CompactControlViewModel.FanValue);
             foreach (TextBlock text in seen.Where(text =>
                 IsBoundTo(
                     text,
-                    nameof(CompactControlViewModel.FanValue),
+                    tile,
                     nameof(FansThermalViewModel.CurveNote)) ||
                 text.DataContext is DiagnosticItem { Label: "Fan target" } &&
                     IsBoundTo(text, nameof(DiagnosticItem.Value)) ||
@@ -853,9 +927,9 @@ internal static partial class LayoutCheck
                 // Heat holds both fans at one speed then. The tile shows that one, and any other place
                 // may, but for the words about the flat lines.
                 string? raised = connection.FixedRaisedTo?.ToString("N0", CultureInfo.CurrentCulture);
-                if (raised is not null && IsBoundTo(text, nameof(CompactControlViewModel.FanValue)))
+                if (raised is not null && IsBoundTo(text, tile))
                 {
-                    if (text.Text != raised)
+                    if (text.Text != (hasRealSpeed ? $"raised to {raised}" : raised))
                     {
                         Found.Add($"{place}: heat has raised the fans, but \"{text.Text}\" is shown");
                     }
@@ -868,6 +942,12 @@ internal static partial class LayoutCheck
                     text.Text.Contains(raised, StringComparison.Ordinal))
                 {
                     continue;
+                }
+
+                if (hasRealSpeed && IsBoundTo(text, tile) &&
+                    !text.Text.Contains($"{speeds.Fan1:N0} / {speeds.Fan2:N0}", StringComparison.Ordinal))
+                {
+                    Found.Add($"{place}: \"{text.Text}\" does not name both targets in order");
                 }
 
                 if (!text.Text.Contains($"{speeds.Fan1:N0}", StringComparison.Ordinal) ||
@@ -1076,7 +1156,8 @@ internal static partial class LayoutCheck
             "owns cooling", "the laptop controls the fans", "the laptop now controls the fans",
             "holds a", "Dynamic is running", "Dynamic is already running", "Dynamic · ", "Fixed · ",
             "dynamic target", "Fixed is on", "the laptop decides", "RPM, asked for",
-            $"Fixed {3500:N0}", $"{3400:N0} RPM", "raised the fans", "raised to", "raised by heat"
+            $"Fixed {3500:N0}", $"{3400:N0} RPM", $"target {3500:N0}", $"target {3400:N0}",
+            "raised the fans", "raised to", "raised by heat"
         ];
 
         // Where a sample of the past comes from, and when the watchdog looks. They say nothing of now.

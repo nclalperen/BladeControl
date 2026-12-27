@@ -451,18 +451,19 @@ public sealed class CompactControlTests
     // --- The FAN tile is the part most able to lie ----------------------------------------
 
     /// <summary>
-    /// Under firmware Auto the fan tile shows no number and says that the laptop decides.
+    /// With a service that does not read the real speed, the fan tile shows no number under firmware
+    /// Auto and says that the laptop decides.
     /// </summary>
     /// <remarks>
-    /// There is no measured fan speed on this machine — 0x0D81 echoes the commanded target,
-    /// LibreHardwareMonitor reports no fan sensors, NVML reports fan speed unavailable. Under
-    /// Auto there is not even a BladeControl target, so any number here would be a stale one
-    /// from a previous mode dressed as the current state.
+    /// The real speed comes from 0x0D88 through a newer service. 0x0D81 only echoes the commanded
+    /// target, and under Auto there is not even one, so any number here would be a stale one from a
+    /// previous mode dressed as the current state.
     /// </remarks>
     [TestMethod]
     public async Task FirmwareAutoShowsNoFanNumberAndNamesTheOwner()
     {
-        (ShellViewModel shell, _) = await CreateOnlineShellAsync();
+        (ShellViewModel shell, _) = await CreateOnlineShellAsync(
+            configure: client => client.SaysFanSpeed = false);
         using var compact = new CompactControlViewModel(shell);
         try
         {
@@ -482,7 +483,8 @@ public sealed class CompactControlTests
     [TestMethod]
     public async Task AFixedThatIsOnlyChosenDoesNotReachTheFanTile()
     {
-        (ShellViewModel shell, _) = await CreateOnlineShellAsync();
+        (ShellViewModel shell, _) = await CreateOnlineShellAsync(
+            configure: client => client.SaysFanSpeed = false);
         using var compact = new CompactControlViewModel(shell);
         try
         {
@@ -499,7 +501,7 @@ public sealed class CompactControlTests
             Assert.AreEqual(
                 "RPM, asked for",
                 compact.FanCaption,
-                "No measured-speed claim: nothing here is a tachometer reading.");
+                "No measured-speed claim: this service does not read the real speed.");
         }
         finally
         {
@@ -541,7 +543,9 @@ public sealed class CompactControlTests
     [TestMethod]
     public async Task EmergencyHandoffReadsAsTerminalAndSaysWhatToDo()
     {
-        (ShellViewModel shell, _) = await CreateOnlineShellAsync("EmergencyHandoff");
+        (ShellViewModel shell, _) = await CreateOnlineShellAsync(
+            "EmergencyHandoff",
+            client => client.SaysFanSpeed = false);
         using var compact = new CompactControlViewModel(shell);
         try
         {

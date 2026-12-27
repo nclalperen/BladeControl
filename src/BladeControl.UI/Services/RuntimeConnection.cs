@@ -116,6 +116,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// <summary>An answer older than this no longer says how things are.</summary>
     public static readonly TimeSpan OldestKnownAnswer = TimeSpan.FromSeconds(25);
 
+    /// <summary>A real fan speed older than this is not shown.</summary>
+    public static readonly TimeSpan OldestFanSpeed = TimeSpan.FromSeconds(15);
+
     /// <summary>
     /// For how long the service tries by itself to give the fans back after a pause
     /// (StandstillWatch.CountsFor). After that only a press does.
@@ -130,6 +133,14 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     private static readonly TimeSpan DefaultAgeCheckInterval = TimeSpan.FromSeconds(1);
 
+    /// <summary>
+    /// How often one reading asks at most. The laptop sometimes answers without values, and the service
+    /// takes those for a mode or a level that is not on.
+    /// </summary>
+    private const int MaximumQuestions = 3;
+
+    private const string NoTwoAnswersAlike = "The laptop gave a different answer each time.";
+
     private const int EventTickDivisor = 2;
 
     /// <summary>
@@ -139,6 +150,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private const int MaximumAnswersLookedThrough = 8;
 
     private const string Connecting = "Connecting to the BladeControl service.";
+
+    private const string NoAnswer = "The service did not answer.";
 
     internal const string WaitWhileGivingBack =
         "BladeControl is giving the fans back to the laptop. Wait a moment.";
@@ -187,7 +200,17 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// end that came after the question, it is as new as that end.
     /// </summary>
     private long _statusAskedAtTicks;
+
+    /// <summary>
+    /// When that question was asked, whatever the answer names. A fan speed from before a sleep would
+    /// look new if it counted from an end that came after the question.
+    /// </summary>
+    private long _fanSpeedAskedAtTicks;
     private long _commandSentAtTicks;
+
+    /// <summary>The same two moments by <see cref="SteadyNow"/>.</summary>
+    private long _fanSpeedAskedAtSteadyTicks;
+    private long _commandSentAtSteadyTicks;
     private ThermalTelemetrySampleDto? _telemetry;
     private TelemetryOrigin _telemetryOrigin;
     private PerformanceStateDto? _performance;
@@ -207,6 +230,13 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private long _performanceChanges;
     private long _performanceReadAfterChanges = -1;
     private long _performanceNotReadAfterChanges = -1;
+
+    /// <summary>
+    /// The last answer that counted, and how many times mode, levels or fans may have changed: each
+    /// command counts at both of its ends, and every change that is noticed.
+    /// </summary>
+    private volatile CountedAnswer? _lastCounted;
+    private long _possibleChanges;
 
     /// <summary>
     /// The readings of the laptop in the order in which they were asked for: how many there were,
@@ -229,6 +259,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private long _performanceCommandsEnded;
     private long _statusAskedAfterCommands;
     private int _commandInFlight;
+    private bool? _recordOrder;
     private volatile bool _doctorRefreshRequired = true;
     private volatile bool _profilesRefreshRequired = true;
     private volatile bool _statusConnected;
@@ -358,10 +389,70 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             if (Set(ref _status, value))
             {
                 Raise(nameof(RuntimeStateName));
+                Raise(nameof(SaysFanSpeed));
                 RaiseGating();
             }
         }
     }
+
+    /// <summary>
+    /// The service is one that reads the real fan speed, also while it has no number. An older one never
+    /// says so. Before the first answer it is taken for one that does.
+    /// </summary>
+    public bool SaysFanSpeed => _status is null || _status.FanSpeed is not null;
+
+    /// <summary>
+    /// How old the last good reading of the real fan speed is, or null when there is none that may be
+    /// shown: older than <see cref="OldestFanSpeed"/>, or from before the app stood still.
+    /// </summary>
+    /// <remarks>
+    /// The service says how old it was when it answered. The answer can have been on its way for long,
+    /// so the time since the question is added. The longer one of the two clocks counts: when the clock of
+    /// the day was set back meanwhile, it can say less than really passed.
+    /// </remarks>
+    public TimeSpan? FanSpeedAge
+    {
+        get
+        {
+            if (!IsOnline ||
+                IsAfterWaking ||
+                _status?.FanSpeed?.AgeSeconds is not { } seconds ||
+                seconds < 0 ||
+                seconds > OldestFanSpeed.TotalSeconds)
+            {
+                return null;
+            }
+
+            // First by itself: a clock that was set back gives a time that nothing can be added to.
+            TimeSpan sinceAsked = Elapsed(
+                new DateTimeOffset(Interlocked.Read(ref _fanSpeedAskedAtTicks), TimeSpan.Zero),
+                _now());
+            TimeSpan steadily = SteadyNow -
+                TimeSpan.FromTicks(Interlocked.Read(ref _fanSpeedAskedAtSteadyTicks));
+            if (steadily > sinceAsked)
+            {
+                sinceAsked = steadily;
+            }
+
+            if (sinceAsked > OldestFanSpeed)
+            {
+                return null;
+            }
+
+            TimeSpan age = TimeSpan.FromSeconds(seconds) + sinceAsked;
+            return age <= OldestFanSpeed ? age : null;
+        }
+    }
+
+    /// <summary>
+    /// How fast the fans really turn, or null when no number may be shown. One of the two can be missing.
+    /// It is only shown: no colour, warning, sentence or lock hangs on it.
+    /// </summary>
+    public FanSpeed? RealFans =>
+        FanSpeedAge is not null && _status?.FanSpeed is { } speed &&
+        (speed.Fan1Rpm is not null || speed.Fan2Rpm is not null)
+            ? speed
+            : null;
 
     public ThermalTelemetrySampleDto? Telemetry
     {
@@ -665,6 +756,15 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     public bool IsCommandInFlight => Volatile.Read(ref _commandInFlight) != 0;
 
     public bool CanIssueCommand => IsOnline && !IsCommandInFlight;
+
+    /// <summary>
+    /// What the service's record is being switched to while that order is on its way, otherwise null.
+    /// </summary>
+    public bool? RecordOrder
+    {
+        get => _recordOrder;
+        private set => Set(ref _recordOrder, value);
+    }
 
     public string? RuntimeStateName => _status?.State;
 
@@ -1040,7 +1140,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
         Interlocked.Increment(ref _commandsSent);
         Interlocked.Exchange(ref _commandSentAtTicks, _now().UtcTicks);
+        Interlocked.Exchange(ref _commandSentAtSteadyTicks, SteadyNow.Ticks);
         _looks.ForgetState();
+        Interlocked.Increment(ref _possibleChanges);
         _isPerformanceChanging = changesPerformance;
         Publish(NotifyCommandStateChanged);
         try
@@ -1054,8 +1156,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                     await ended.WaitAsync(cancellationToken).ConfigureAwait(true);
                     cancellationToken.ThrowIfCancellationRequested();
 
-                    // The answer counts from when it is asked for, and that is now.
+                    // The answer counts from when it is asked for, and that is now, by both clocks.
                     Interlocked.Exchange(ref _commandSentAtTicks, _now().UtcTicks);
+                    Interlocked.Exchange(ref _commandSentAtSteadyTicks, SteadyNow.Ticks);
                 }
             }
 
@@ -1077,6 +1180,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         finally
         {
             _looks.ForgetState();
+            Interlocked.Increment(ref _possibleChanges);
             if (changesPerformance)
             {
                 NoticePerformanceChange();
@@ -1089,18 +1193,82 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         }
     }
 
+    /// <summary>
+    /// Switches the service's record on or off. The answer only says that the service knows it: whether
+    /// anything is written is in <see cref="RuntimeStatusDto.Record"/>.
+    /// </summary>
+    /// <remarks>
+    /// Not one of the commands of <see cref="ExecuteAsync"/>: the record has nothing to do with the
+    /// fans, so it locks nothing, and nothing that is known of the laptop is forgotten for it.
+    /// </remarks>
+    /// <param name="on">On or off. On while it is on already means to try again now.</param>
+    /// <param name="cancellationToken">The app closes.</param>
+    /// <param name="giveUpAfter">
+    /// How long to wait for the answer. Null for <see cref="OldestKnownAnswer"/>.
+    /// </param>
+    public async Task<RuntimeCommandOutcome> SetRecordAsync(
+        bool on,
+        CancellationToken cancellationToken = default,
+        TimeSpan? giveUpAfter = null)
+    {
+        if (!IsOnline)
+        {
+            return RuntimeCommandOutcome.Fail(NoAnswer);
+        }
+
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(giveUpAfter ?? OldestKnownAnswer);
+        RecordStatus? answer = null;
+        Publish(() => RecordOrder = on);
+        try
+        {
+            answer = await _client.SetRecordAsync(on, limit.Token).ConfigureAwait(false);
+            return RuntimeCommandOutcome.Ok(string.Empty);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return RuntimeCommandOutcome.Fail(NoAnswer);
+        }
+        catch (RuntimeUiException exception)
+        {
+            if (!exception.IsDisconnect)
+            {
+                return RuntimeCommandOutcome.Fail(exception.Message);
+            }
+
+            NoticeDisconnect(exception.Message);
+            return RuntimeCommandOutcome.Fail(NoAnswer);
+        }
+        finally
+        {
+            Publish(() =>
+            {
+                if (answer is not null && Status is { } status)
+                {
+                    Status = status with { Record = answer };
+                }
+
+                RecordOrder = null;
+            });
+        }
+    }
+
     /// <summary>Publishes the authoritative state returned by a successful start/stop command.</summary>
     /// <remarks>It counts from when the command was sent.</remarks>
     public void AcceptCommandStatus(RuntimeStatusDto status)
     {
         ArgumentNullException.ThrowIfNull(status);
         long commands = Interlocked.Read(ref _performanceCommandsEnded);
-        DateTimeOffset askedAt = IsCommandInFlight
+        bool isAnswer = IsCommandInFlight;
+        DateTimeOffset askedAt = isAnswer
             ? new DateTimeOffset(Interlocked.Read(ref _commandSentAtTicks), TimeSpan.Zero)
             : _now();
+        TimeSpan askedAtSteady = isAnswer
+            ? TimeSpan.FromTicks(Interlocked.Read(ref _commandSentAtSteadyTicks))
+            : SteadyNow;
         Publish(() =>
         {
-            ShowStatus(status, commands, askedAt);
+            ShowStatus(status, commands, askedAt, askedAtSteady);
         });
     }
 
@@ -1113,10 +1281,12 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// <param name="askedAt">
     /// When it was asked. The answer counts from then on, or from the end that it names.
     /// </param>
+    /// <param name="askedAtSteady">The same moment by <see cref="SteadyNow"/>.</param>
     private void ShowStatus(
         RuntimeStatusDto status,
         long performanceCommands,
-        DateTimeOffset askedAt)
+        DateTimeOffset askedAt,
+        TimeSpan askedAtSteady)
     {
         bool justLocked = status.State is "Faulted" or "EmergencyHandoff" &&
             RuntimeStateName != status.State;
@@ -1145,6 +1315,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 ? endedAt
                 : askedAt;
         Interlocked.Exchange(ref _statusAskedAtTicks, countsFrom.UtcTicks);
+        Interlocked.Exchange(ref _fanSpeedAskedAtTicks, askedAt.UtcTicks);
+        Interlocked.Exchange(ref _fanSpeedAskedAtSteadyTicks, askedAtSteady.Ticks);
         Interlocked.Exchange(ref _statusAskedAfterCommands, performanceCommands);
         Status = status;
         LastReadError = null;
@@ -1189,8 +1361,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         DateTimeOffset askedAt = _now();
         try
         {
-            PerformanceStateDto performance = await _client
-                .GetPerformanceStateAsync(cancellationToken).ConfigureAwait(false);
+            PerformanceStateDto performance = await AskUntilAlikeAsync(
+                _client.GetPerformanceStateAsync,
+                cancellationToken).ConfigureAwait(false);
             FanStateDto fan = await _client.GetFanStateAsync(cancellationToken)
                 .ConfigureAwait(false);
             Publish(() =>
@@ -1585,13 +1758,16 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// <summary>
     /// A <c>RecoveryResult</c> is how the runtime reports a performance change made during a
     /// session, by a shortcut or other software as much as by the app. It keeps such lines for
-    /// days, and one from before the last reading, or one found already, says nothing new.
+    /// days, and one from before the last reading, or one found already, says nothing new. Nor does
+    /// the one that only confirms the limits. Any other counts, also one the app does not know.
     /// </summary>
     private bool FindChange(ServiceLines lines, IReadOnlyList<RuntimeEventDto> events)
     {
         long knownUpTo = lines.KnownUpTo;
         bool found = events.Any(
-            item => item.Kind is "RecoveryResult" && item.Sequence > knownUpTo);
+            item => item.Kind is "RecoveryResult" &&
+                item.Sequence > knownUpTo &&
+                !item.Message.StartsWith(ServiceSentence.LimitsConfirmed, StringComparison.Ordinal));
         if (found)
         {
             ReadAgainAfterChange();
@@ -1632,7 +1808,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         AskedReading order = AskForReading(isFull: false);
         try
         {
-            PerformanceStateDto state = await ReadLookAsync(cancellationToken)
+            PerformanceStateDto state = await AskUntilAlikeAsync(ReadLookAsync, cancellationToken)
                 .ConfigureAwait(false);
             Publish(() =>
             {
@@ -1682,6 +1858,50 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             return await _client.GetPerformanceStateAsync(cancellationToken)
                 .ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Asks for mode, levels and fans. The first answer counts at once if it equals the last one that
+    /// counted. Otherwise the first answer that comes twice counts, among three at most. From the
+    /// second question on the last one that counted has no say. Three different answers are no answer.
+    /// </summary>
+    /// <remarks>
+    /// <para>Every reading whose mode, fans or levels are shown goes through here. While nothing
+    /// changes it is one question. The speeds differ from one to the next and are not compared.</para>
+    /// <para>The last one that counted has no say later, because an odd answer can look just like the
+    /// state before a change. With one odd answer among three the real state still comes twice.</para>
+    /// <para>After a command or a change that was noticed the last answer vouches for nothing: an
+    /// answer without values can look just like the state from before.</para>
+    /// </remarks>
+    /// <param name="ask">One question to the service.</param>
+    /// <param name="cancellationToken">Gives up waiting for the answers.</param>
+    /// <exception cref="RuntimeUiException">
+    /// A question got no answer, or no two answers were alike.
+    /// </exception>
+    private async Task<PerformanceStateDto> AskUntilAlikeAsync(
+        Func<CancellationToken, Task<PerformanceStateDto>> ask,
+        CancellationToken cancellationToken)
+    {
+        long changes = Interlocked.Read(ref _possibleChanges);
+        var before = new List<PerformanceStateDto>(MaximumQuestions);
+        for (int question = 0; question < MaximumQuestions; question++)
+        {
+            PerformanceStateDto answer = await ask(cancellationToken).ConfigureAwait(false);
+            PerformanceStateDto withoutSpeeds = answer with { Fan1Rpm = 0, Fan2Rpm = 0 };
+            bool isAsLastCounted = question == 0 &&
+                _lastCounted is { } last &&
+                last.PossibleChanges == Interlocked.Read(ref _possibleChanges) &&
+                last.WithoutSpeeds == withoutSpeeds;
+            if (isAsLastCounted || before.Contains(withoutSpeeds))
+            {
+                _lastCounted = new CountedAnswer(withoutSpeeds, changes);
+                return answer;
+            }
+
+            before.Add(withoutSpeeds);
+        }
+
+        throw new RuntimeUiException(RuntimeUiFailureKind.Rejected, NoTwoAnswersAlike);
     }
 
     /// <summary>
@@ -1743,7 +1963,11 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         }
     }
 
-    private void NoticePerformanceChange() => Interlocked.Increment(ref _performanceChanges);
+    private void NoticePerformanceChange()
+    {
+        Interlocked.Increment(ref _performanceChanges);
+        Interlocked.Increment(ref _possibleChanges);
+    }
 
     /// <summary>
     /// A number that went down means that the service has restarted and counts anew. What was read
@@ -1792,6 +2016,12 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         ReadAgainAfterChange();
     }
 
+    /// <summary>
+    /// The time by the clock that nobody can set. It stands still when there is none, and then only the
+    /// clock of the day counts.
+    /// </summary>
+    private TimeSpan SteadyNow => _standstill?.Now ?? TimeSpan.Zero;
+
     private TimeSpan Beat() => _beats && _standstill is { } standstill
         ? standstill.Beat()
         : TimeSpan.Zero;
@@ -1826,6 +2056,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         bool wasWaitingAfterWaking = false;
         bool wasGivingBack = false;
         bool wereLimitsOnTheirWay = false;
+        bool hadRealFans = false;
         while (true)
         {
             try
@@ -1845,9 +2076,11 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             bool isWaitingAfterWaking = IsWaitingAfterWaking;
             bool isGivingBack = IsGivingBack;
             bool areLimitsOnTheirWay = AreGpuLimitsOnTheirWay;
+            bool hasRealFans = RealFans is not null;
             if ((stateWasKnown && !stateIsKnown) ||
                 (serviceAnswered && !serviceAnswers) ||
                 (wereLimitsOnTheirWay && !areLimitsOnTheirWay && GpuLimits is null) ||
+                (hadRealFans && !hasRealFans) ||
                 wasAfterWaking != isAfterWaking ||
 
                 // In an emergency nothing on screen waits for this, but the voice does.
@@ -1882,6 +2115,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             wasWaitingAfterWaking = isWaitingAfterWaking;
             wasGivingBack = isGivingBack;
             wereLimitsOnTheirWay = areLimitsOnTheirWay;
+            hadRealFans = hasRealFans;
         }
     }
 
@@ -1921,6 +2155,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         {
             long performanceCommands = Interlocked.Read(ref _performanceCommandsEnded);
             TimeSpan askedAtBeat = Beat();
+            TimeSpan askedAtSteady = SteadyNow;
             DateTimeOffset askedAt = _now();
             RuntimeStatusDto status = await _client.GetStatusAsync(cancellationToken)
                 .ConfigureAwait(false);
@@ -2015,7 +2250,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
                 }
 
                 TransportError = null;
-                ShowStatus(status, performanceCommands, askedAt);
+                ShowStatus(status, performanceCommands, askedAt, askedAtSteady);
                 _standstill?.Answer(askedAtBeat);
             });
 
@@ -2119,6 +2354,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Raise(nameof(IsGivingBack));
         Raise(nameof(IsNoFaultYet));
         Raise(nameof(IsAfterWaking));
+        Raise(nameof(FanSpeedAge));
+        Raise(nameof(RealFans));
         Raise(nameof(StaticProfileBlockedReason));
     }
 
@@ -2138,6 +2375,11 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Fixed,
         Dynamic
     }
+
+    /// <summary>An answer about mode, levels and fans that counted.</summary>
+    /// <param name="WithoutSpeeds">What it said, with 0 for both speeds.</param>
+    /// <param name="PossibleChanges">How many there had been when it was asked for.</param>
+    private sealed record CountedAnswer(PerformanceStateDto WithoutSpeeds, long PossibleChanges);
 
     /// <summary>A reading of the laptop that was asked for, and what its answer will know of.</summary>
     /// <param name="Number">Counts them in the order in which they were asked for.</param>

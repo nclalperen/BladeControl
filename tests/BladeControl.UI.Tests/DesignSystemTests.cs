@@ -158,6 +158,55 @@ public sealed class DesignSystemTests
     });
 
     /// <summary>
+    /// A box whose state is not known must not look like an empty one, and it is mostly locked then.
+    /// </summary>
+    [TestMethod]
+    public void AnUnknownTickHasADashAlsoWhileItIsLocked() => OnStaThread(() =>
+    {
+        ResourceDictionary theme = LoadTheme();
+        var box = new CheckBox { Style = (Style)theme["SubtleCheckBoxStyle"], Content = "Box" };
+        var window = new Window
+        {
+            Width = 260,
+            Height = 120,
+            Content = box,
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = -10_000,
+            Top = -10_000,
+            ShowInTaskbar = false
+        };
+        window.Resources.MergedDictionaries.Add(theme);
+        try
+        {
+            window.Show();
+            foreach (bool isOpen in new[] { true, false })
+            {
+                box.IsEnabled = isOpen;
+                foreach (bool? state in new bool?[] { null, false, true })
+                {
+                    box.IsChecked = state;
+                    window.UpdateLayout();
+                    string what = $"{(isOpen ? "open" : "locked")}, {state?.ToString() ?? "not known"}";
+                    Assert.AreEqual(state is null, Mark("Dash").IsVisible, $"The dash: {what}");
+                    Assert.AreEqual(state == true, Mark("Tick").IsVisible, $"The tick: {what}");
+                }
+
+                Assert.AreEqual(
+                    ((SolidColorBrush)theme[isOpen ? "AccentBrush" : "TextMutedBrush"]).Color,
+                    ((SolidColorBrush)Mark("Dash").Stroke).Color,
+                    "A locked dash is as quiet as a locked tick.");
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        System.Windows.Shapes.Path Mark(string name) =>
+            (System.Windows.Shapes.Path)box.Template.FindName(name, box);
+    });
+
+    /// <summary>
     /// The DataGrid editor must opt back into the implicit TextBox style because WPF assigns
     /// DataGridTextColumn.DefaultEditingElementStyle directly and otherwise skips it.
     /// </summary>

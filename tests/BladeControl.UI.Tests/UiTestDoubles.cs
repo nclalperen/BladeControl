@@ -144,6 +144,9 @@ internal sealed class ScriptedRuntimeUiClient : IRuntimeUiClient
     public Task<StopThermalControlResultDto> StopThermalControlAsync(
         CancellationToken cancellationToken) => ForbiddenCommand<StopThermalControlResultDto>();
 
+    public Task<RecordStatus> SetRecordAsync(bool on, CancellationToken cancellationToken) =>
+        ForbiddenCommand<RecordStatus>();
+
     private static Task<T> ForbiddenCommand<T>() => Task.FromException<T>(
         new InvalidOperationException("This test double permits read-only operations only."));
 }

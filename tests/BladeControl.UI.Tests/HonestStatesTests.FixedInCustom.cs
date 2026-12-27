@@ -5,13 +5,13 @@ using BladeControl.UI.ViewModels;
 namespace BladeControl.UI.Tests;
 
 /// <summary>
-/// Both windows say that the fans need time, and that in Custom the laptop can keep them faster than a
-/// low Fixed.
+/// Both windows say that the fans need time, and that in Custom a low Fixed may stay faster than it was
+/// set, where Firmware can be quieter.
 /// </summary>
 public sealed partial class HonestStatesTests
 {
-    private const string FasterInCustom =
-        "In Custom the laptop can keep the fans faster than you set here.";
+    private static string FasterInCustom =>
+        $"In Custom, Fixed may stay near {3800:N0} RPM. Firmware can be quieter.";
 
     private static string FansNeedTime =>
         $"The fans need time: from {2000:N0} to {5000:N0} RPM can take more than a minute.";
@@ -235,7 +235,7 @@ public sealed partial class HonestStatesTests
     [TestMethod]
     public async Task TheNumbersFollowTheCountry()
     {
-        using Bench bench = await FixedOpenAsync("firmware", 3500, 3500, isInForce: false);
+        using Bench bench = await FixedOpenAsync("custom", 3500, 3500, isInForce: false);
         CultureInfo before = CultureInfo.CurrentCulture;
         try
         {
@@ -245,6 +245,9 @@ public sealed partial class HonestStatesTests
                 Assert.AreEqual(
                     "The fans need time: from 2.000 to 5.000 RPM can take more than a minute.",
                     window.ApplyNote);
+                Assert.AreEqual(
+                    "In Custom, Fixed may stay near 3.800 RPM. Firmware can be quieter.",
+                    window.CustomNote);
             }
         }
         finally

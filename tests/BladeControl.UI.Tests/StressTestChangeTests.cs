@@ -1,6 +1,7 @@
 using System.Globalization;
 using BladeControl.Runtime;
 using BladeControl.UI.Ipc;
+using BladeControl.UI.Services;
 using BladeControl.UI.Stress;
 using BladeControl.UI.ViewModels;
 
@@ -113,6 +114,38 @@ public sealed class StressTestChangeTests
         Assert.AreEqual(2, bench.Requests);
     }
 
+    /// <summary>
+    /// The wait for the end of the test makes the fan speed in the answer no older, by either clock.
+    /// </summary>
+    [TestMethod]
+    public async Task TheAnswerCountsFromTheEndOfTheWait()
+    {
+        var now = new DateTimeOffset(2026, 12, 27, 12, 0, 0, TimeSpan.Zero);
+        TimeSpan steady = TimeSpan.FromHours(1);
+        var client = new FakeRuntimeUiClient { RealFans = new FanSpeed(3100, 3200, 2) };
+        using var connection = new RuntimeConnection(
+            client,
+            new ImmediateUiDispatcher(),
+            now: () => now,
+            steadyClock: () => steady);
+        await connection.PollOnceAsync(CancellationToken.None);
+        var test = new EndsWhenTold();
+        connection.RunningTest = test;
+
+        Task<RuntimeCommandOutcome> command = connection.ExecuteAsync(async (service, token) =>
+        {
+            connection.AcceptCommandStatus(await service.GetStatusAsync(token));
+            return RuntimeCommandOutcome.Ok(string.Empty);
+        });
+        Assert.IsFalse(command.IsCompleted, "It does not wait for the test.");
+        now += TimeSpan.FromSeconds(2);
+        steady += TimeSpan.FromSeconds(2);
+        test.End.SetResult();
+
+        Assert.IsTrue((await command).Succeeded);
+        Assert.AreEqual(TimeSpan.FromSeconds(2), connection.FanSpeedAge);
+    }
+
     /// <summary>The app closes while a change still waits: it does not go out any more.</summary>
     [TestMethod]
     public async Task AChangeThatWaitsAtTheExitIsNotSent()
@@ -184,6 +217,15 @@ public sealed class StressTestChangeTests
         using StressBench bench = await StressBench.OpenAsync(cooling, hasTest);
         await TooWarmAsync(bench);
         Assert.AreEqual(TooWarm(wayOut), bench.Panel.ModeLockedHelp);
+    }
+
+    private sealed class EndsWhenTold : IEndsBeforeAChange
+    {
+        public bool IsRunning => !End.Task.IsCompleted;
+
+        internal TaskCompletionSource End { get; } = new();
+
+        public Task EndForChangeAsync() => End.Task;
     }
 
     private static Task TooWarmAsync(StressBench bench) =>

@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -52,6 +54,9 @@ public sealed partial class WpfViewSmokeTests
     public void EveryEventShowsItsDayAndTimeOnOneLineAndItsButtonNamesThem() => AssertPassed("Event days");
 
     [TestMethod]
+    public void TheChartsAndTheEventsSayWhatTheAppKeepsAndNoMore() => AssertPassed("Record words");
+
+    [TestMethod]
     public void TheWheelMovesTheSheetOnceTheEventsAreAtTheirEnd() => AssertPassed("Wheel");
 
     [TestMethod]
@@ -62,6 +67,9 @@ public sealed partial class WpfViewSmokeTests
 
     [TestMethod]
     public void SettingsSaysWhatClosingDoesWithAndWithoutTheTick() => AssertPassed("Closing");
+
+    [TestMethod]
+    public void TheRecordCardStandsBeforeAboutAndDoesWhatItSays() => AssertPassed("Record card");
 
     private static void AssertSettingsSaysWhatClosingDoes() => InTheFullWindow(
         new FakeRuntimeUiClient(),
@@ -104,7 +112,7 @@ public sealed partial class WpfViewSmokeTests
             Assert.AreSame(onDiagnostics.Command, button.Command);
 
             // In the order in which a screen reader comes to them.
-            string[] read = [.. Read(UIElementAutomationPeer.CreatePeerForElement(view)!)
+            string[] read = [.. ReadOut(UIElementAutomationPeer.CreatePeerForElement(view)!)
                 .SkipWhile(name => name != "ABOUT")];
             CollectionAssert.AreEqual(new[] { "ABOUT", app, another, "Copy diagnostics" }, read);
             Assert.AreEqual(
@@ -127,24 +135,141 @@ public sealed partial class WpfViewSmokeTests
             TextBlock Text(string words) => AllDescendants(view).OfType<TextBlock>()
                 .Single(text => text.IsVisible && text.Text == words);
         }, Smallest, new AppVersion("0.1.8-test+a"));
+    }
 
-        static IEnumerable<string> Read(AutomationPeer peer)
+    private static void AssertTheRecordCardDoesWhatItSays()
+    {
+        const string refused = "Could not turn the record on. The service is busy.";
+        const string first = "When ticked, the service writes down its readings, the orders it gets and " +
+            "what it sends to the fans, also while BladeControl is closed. The record also shows when the " +
+            "laptop slept and when its screen was on. Every user of this laptop can read it.";
+        const string second = "The record is in C:\\ProgramData\\BladeControl, never takes more than 50 MB, " +
+            "and can be deleted with administrator rights once it is switched off.";
+        var fake = new FakeRuntimeUiClient { RefusesRecordWith = "The service is busy." };
+        fake.Status = fake.Status with
         {
-            if (peer.IsControlElement() && peer.GetName() is { Length: > 0 } name)
-            {
-                yield return name;
-            }
+            Record = new RecordStatus(true, false, WhyNot: RecordStatus.ForeignFolder)
+        };
+        const string path = "C:\\Users\\Somebody\\AppData\\Local\\BladeControl\\records\\" +
+            "BladeControl record 2026-12-27 002410.txt";
+        const string saved =
+            "Saved. The path is on the clipboard. Read the file before you share it.";
+        const string noTrouble = "No trouble in the record. The file gets up to the last 10 minutes.";
+        var folder = new SampleRecordFolder
+        {
+            Look = new RecordLook(true, null, null, null),
+            Saved = new SavedRecord(path, null, null)
+        };
+        InTheFullWindow(fake, (full, _) =>
+        {
+            const string state =
+                "Not recording: the folder C:\\ProgramData\\BladeControl belongs to somebody else.";
+            ScrollViewer sheet = SheetOf(full);
+            sheet.ScrollToEnd();
+            Settle(full);
 
-            // Not into a button: its words are its name.
-            if (peer is ButtonAutomationPeer or ComboBoxAutomationPeer or CheckBoxAutomationPeer)
-            {
-                yield break;
-            }
+            // At this place, and not at the end wherever that will be: WPF would follow it.
+            sheet.ScrollToVerticalOffset(sheet.VerticalOffset);
+            Settle(full);
+            SettingsView view = View<SettingsView>(full);
+            CheckBox box = AllDescendants(view).OfType<CheckBox>()
+                .Single(item => Equals(item.Content, "Write a record to disk"));
+            Button again = AllDescendants(view).OfType<Button>()
+                .Single(item => Equals(item.Content, "Try again"));
+            AssertReads("Write a record to disk", state, "Try again", first, second);
+            Assert.IsNull(box.IsChecked, "It is on and does not write: a dash.");
+            Assert.AreEqual(state, AutomationProperties.GetHelpText(box));
 
-            foreach (string nested in (peer.GetChildren() ?? []).SelectMany(Read))
+            // The refusal comes below the button, so that nothing moves under the finger.
+            double before = TopIn(sheet, again);
+            again.Command.Execute(null);
+            Settle(full);
+            AssertReads("Write a record to disk", state, "Try again", refused, first, second);
+            Assert.AreEqual(before, TopIn(sheet, again), 0.5, "The button moved.");
+            CollectionAssert.AreEqual(new[] { true }, fake.RecordRequests);
+
+            // A press on the dash turns it off, and one on the empty box turns it on.
+            fake.RefusesRecordWith = null;
+            Toggle();
+            CollectionAssert.AreEqual(new[] { true, false }, fake.RecordRequests);
+            Assert.AreEqual(false, box.IsChecked);
+            Assert.IsFalse(again.IsVisible);
+            AssertReads("Write a record to disk", "Off.", first, second);
+
+            // The box follows the service and not the press.
+            fake.RefusesRecordWith = "The service is busy.";
+            Toggle();
+            Assert.AreEqual(false, box.IsChecked, "It was refused.");
+            AssertReads("Write a record to disk", "Off.", refused, first, second);
+            fake.RefusesRecordWith = null;
+            fake.RecordWhenOn = new RecordStatus(true, false);
+            Toggle();
+            CollectionAssert.AreEqual(new[] { true, false, true, true }, fake.RecordRequests);
+            Assert.IsNull(box.IsChecked, "Nothing is on the disk yet.");
+            AssertReads("Write a record to disk", "Turning on…", first, second);
+
+            // The result comes below the button too.
+            Button save = AllDescendants(view).OfType<Button>()
+                .Single(item => Equals(item.Content, "Save the record"));
+            Assert.AreEqual(noTrouble, AutomationProperties.GetHelpText(save));
+            Assert.IsTrue(save.IsEnabled);
+            sheet.ScrollToVerticalOffset(sheet.VerticalOffset);
+            Settle(full);
+            before = TopIn(sheet, save);
+            save.Command.Execute(null);
+            Settle(full);
+            Assert.AreEqual(before, TopIn(sheet, save), 0.5, "The button moved.");
+            AssertReadsAll(
+                "Write a record to disk",
+                "Turning on…",
+                first,
+                second,
+                "Save the record",
+                noTrouble,
+                saved,
+                path);
+            Assert.AreEqual(4, fake.RecordRequests.Count, "Saving asks the service nothing.");
+
+            // A path without a space in reach is broken into lines too, so nothing is cut off.
+            TextBlock where = AllDescendants(view).OfType<TextBlock>().Single(text => text.Text == path);
+            Assert.AreEqual(TextWrapping.Wrap, where.TextWrapping);
+
+            void AssertReads(params string[] names) =>
+                AssertReadsAll([.. names, "Save the record", noTrouble]);
+
+            void AssertReadsAll(params string[] names) => CollectionAssert.AreEqual(
+                names,
+                ReadOut(UIElementAutomationPeer.CreatePeerForElement(view)!)
+                    .SkipWhile(name => name != "RECORD").Skip(1)
+                    .TakeWhile(name => name != "ABOUT")
+                    .ToArray());
+
+            // As a screen reader presses it, which goes the way of a click.
+            void Toggle()
             {
-                yield return nested;
+                ((IToggleProvider)new CheckBoxAutomationPeer(box)).Toggle();
+                Settle(full);
             }
+        }, Smallest, folder: folder);
+    }
+
+    /// <summary>What a screen reader comes to, one after the other.</summary>
+    private static IEnumerable<string> ReadOut(AutomationPeer peer)
+    {
+        if (peer.IsControlElement() && peer.GetName() is { Length: > 0 } name)
+        {
+            yield return name;
+        }
+
+        // Not into a button: its words are its name.
+        if (peer is ButtonAutomationPeer or ComboBoxAutomationPeer or CheckBoxAutomationPeer)
+        {
+            yield break;
+        }
+
+        foreach (string nested in (peer.GetChildren() ?? []).SelectMany(ReadOut))
+        {
+            yield return nested;
         }
     }
 
@@ -526,6 +651,35 @@ public sealed partial class WpfViewSmokeTests
                 // What it asked for: its place is as high as the message beside it.
                 Assert.IsTrue(shown.DesiredSize.Height < shown.FontSize * 2, $"\"{when}\" is broken in two.");
                 Assert.IsNull(LayoutInformation.GetLayoutClip(shown), $"\"{when}\" is cut off.");
+            }
+        }, Smallest);
+
+    /// <summary>What a button says is what it empties: the app's own copy, and nothing of the service.</summary>
+    private static void AssertTheChartsAndTheEventsSayWhatTheAppKeeps() =>
+        InTheFullWindow(new FakeRuntimeUiClient(), (full, shell) =>
+        {
+            shell.SelectedPage = shell.Diagnostics;
+            shell.Diagnostics.AppendEvents([], gapDetected: true);
+            Settle(full);
+
+            AssertSays(shell.Monitoring.ClearCommand, "Clear charts");
+            AssertSays(shell.Diagnostics.ClearEventsCommand, "Clear all events here");
+            string[] shown = [.. AllDescendants(full).OfType<TextBlock>()
+                .Where(item => item.IsVisible)
+                .Select(item => item.Text)];
+            CollectionAssert.Contains(
+                shown,
+                "Events are missing from this list, or the service started anew.");
+            CollectionAssert.Contains(shown, shell.Diagnostics.EventSummary);
+
+            void AssertSays(ICommand command, string words)
+            {
+                Button button = AllDescendants(full).OfType<Button>()
+                    .Single(item => item.Command == command);
+                Assert.IsTrue(button.IsVisible, words);
+                Assert.AreEqual(words, button.Content);
+                Assert.AreEqual(words, NameOf(button));
+                Assert.IsNull(LayoutInformation.GetLayoutClip(button), $"\"{words}\" is cut off.");
             }
         }, Smallest);
 

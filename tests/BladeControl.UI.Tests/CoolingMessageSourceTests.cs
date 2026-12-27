@@ -1,3 +1,4 @@
+using System.IO;
 using BladeControl.Razer;
 using BladeControl.Telemetry;
 using BladeControl.Thermal;
@@ -60,6 +61,36 @@ public sealed class CoolingMessageSourceTests
             UntilEmergency((engine, now) => engine.EvaluateProviderFailure("timed out", now)),
             Blind,
             "BladeControl could not read the temperatures.");
+
+    /// <summary>
+    /// The app takes this one line of the service for no change, by its beginning. A reworded one fails
+    /// here, and so does another line of the service that begins the same way.
+    /// </summary>
+    [TestMethod]
+    public void TheLineAboutConfirmedLimitsBeginsAsTheServiceWritesIt()
+    {
+        string source = File.ReadAllText(
+            Path.Combine(RepositoryRoot(), "src", "BladeControl.Runtime", "BladeRuntime.cs"));
+        StringAssert.Contains(
+            source,
+            $"$\"{ServiceSentence.LimitsConfirmed}{{_sessionPerformanceMode}}: ");
+        Assert.AreEqual(2, source.Split(ServiceSentence.LimitsConfirmed).Length, "One line has it.");
+    }
+
+    private static string RepositoryRoot()
+    {
+        for (DirectoryInfo? directory = new(AppContext.BaseDirectory);
+            directory is not null;
+            directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "BladeControl.sln")))
+            {
+                return directory.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("Could not locate BladeControl.sln.");
+    }
 
     private static string UntilEmergency(
         Func<ThermalDecisionEngine, DateTimeOffset, ThermalDecision> evaluate)
