@@ -395,7 +395,7 @@ public sealed partial class FixedWithHeatTests
             Assert.AreEqual("takes over at 95", window.CpuLine?.Words);
             Assert.AreEqual((95d, 90d), (window.CpuLine?.Mark, window.CpuLine?.FullFans));
             Assert.AreEqual("takes over at 89", window.GpuLine?.Words);
-            Assert.AreEqual((89d, 87d), (window.GpuLine?.Mark, window.GpuLine?.FullFans));
+            Assert.AreEqual((89d, 84d), (window.GpuLine?.Mark, window.GpuLine?.FullFans));
             Assert.IsTrue(window.ShowsTakeoverSentence);
             Assert.AreEqual(
                 "If a chip stays at its white mark, the laptop takes over and Fixed ends.",
@@ -407,7 +407,7 @@ public sealed partial class FixedWithHeatTests
             bench.Shell.FansThermal.CpuRow);
         StringAssert.StartsWith(
             bench.Shell.FansThermal.GpuRow,
-            "GPU: full fans from 87, laptop takes over at 89 if it stays there, at ");
+            "GPU: full fans from 84, laptop takes over at 89 if it stays there, at ");
         Assert.AreEqual(95d, bench.Shell.FansThermal.CpuBar?.Mark);
         Assert.AreEqual(89d, bench.Shell.FansThermal.GpuBar?.Mark);
 

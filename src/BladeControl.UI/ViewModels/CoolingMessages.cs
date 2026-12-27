@@ -343,7 +343,8 @@ public sealed record WhatToDoStep(int Number, string Text)
 /// happened.
 /// </summary>
 /// <remarks>
-/// Whether a restart makes Fixed and Dynamic free again was never tried, so nothing here says it.
+/// A restart was tried once, on 27 December 2026, and it opened the lock. Nothing here says so: once is
+/// too little for a promise.
 /// </remarks>
 /// <param name="Steps">What to do, one after the other.</param>
 /// <param name="Note">What to know beside the steps.</param>
@@ -415,6 +416,12 @@ public static class ServiceSentence
     /// <summary>A Stop in a fault in which nothing was left to stop.</summary>
     public const string NothingToHandOver =
         "Nothing was handed over, because BladeControl had already found both fans in Auto.";
+
+    /// <summary>
+    /// How the line begins that the service writes some seconds after a start or a change of the mode
+    /// (BladeRuntime.ConfirmGpuLimits). It tells of no change: that one had a line of its own before.
+    /// </summary>
+    public const string LimitsConfirmed = "GPU thermal limits confirmed for ";
 }
 
 /// <summary>What a first line, or a box, says about a cooling mode.</summary>

@@ -38,13 +38,13 @@ public sealed class TakeoverTests
         AssertLine(bench.Panel.GpuLine, "takes over at 77", 77, 75);
     }
 
-    /// <summary>The service hands over there too, by the same limits.</summary>
+    /// <summary>The service hands over there too, at the same marks. Only the full fans come earlier.</summary>
     [TestMethod]
     public async Task WhileFixedIsWatchedTheMarksAreWhereTheLaptopTakesOver()
     {
         using Bench bench = await Bench.InAsync("fixed");
         AssertLine(bench.Panel.CpuLine, "takes over at 95", 95, 90);
-        AssertLine(bench.Panel.GpuLine, "takes over at 89", 89, 87);
+        AssertLine(bench.Panel.GpuLine, "takes over at 89", 89, 84);
         Assert.IsTrue(bench.Panel.ShowsTakeoverSentence);
     }
 

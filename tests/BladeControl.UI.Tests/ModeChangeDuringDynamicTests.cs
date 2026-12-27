@@ -19,6 +19,10 @@ public sealed class ModeChangeDuringDynamicTests
         "Performance mode changed from Balanced to Silent, and the new state does not qualify for " +
         "thermal ownership: CPU Package temperature reached 91.0 C.";
 
+    private const string Confirmed =
+        "GPU thermal limits confirmed for Balanced: max operating 87 C, hardware slowdown 89 C, " +
+        "hardware shutdown 92 C.";
+
     /// <summary>Where Dynamic acts on the GPU in Silent and in Custom.</summary>
     private static readonly HandoverLimits Lower = new(75, 77, 79);
 
@@ -193,6 +197,66 @@ public sealed class ModeChangeDuringDynamicTests
         await bench.PollFor(1);
         bench.AssertDynamicRunsIn("Balanced");
         AssertGpu(bench, "takes over at 89", 89, 87);
+    }
+
+    /// <summary>
+    /// The service writes this line some seconds after a start or a change of the mode. Nothing has
+    /// changed then, so the laptop is not read and the mark does not go blank.
+    /// </summary>
+    [TestMethod]
+    public async Task ConfirmedLimitsAreNoChange()
+    {
+        using Bench bench = await Bench.OpenAsync("Balanced");
+        await bench.PollFor(3);
+        int readings = bench.Client.PerformanceStateRequestCount;
+        var blank = new List<string>();
+        foreach (CompactControlViewModel panel in new[] { bench.Small, bench.Full })
+        {
+            panel.PropertyChanged += (_, args) =>
+            {
+                if (panel.BalancedMark != ChoiceMark.InUse)
+                {
+                    blank.Add($"{args.PropertyName}");
+                }
+            };
+        }
+
+        bench.Client.Append("RecoveryResult", Confirmed);
+        await bench.PollFor(3);
+
+        Assert.AreEqual(readings, bench.Client.PerformanceStateRequestCount);
+        Assert.AreEqual(string.Empty, string.Join("; ", blank));
+        bench.AssertDynamicRunsIn("Balanced");
+    }
+
+    /// <summary>Every other line still counts, known to the app or not, also beside that one.</summary>
+    [DataTestMethod]
+    [DataRow("Performance mode changed from Balanced to Silent. The session continues.")]
+    [DataRow("GPU thermal limits could not be established (attempt 1 of 3). The session continues.")]
+    [DataRow("GPU thermal limits were being confirmed. The session continues.")]
+    [DataRow("The driver names other GPU thermal limits in Custom. The session continues.")]
+    [DataRow("Something that no app has heard of yet.")]
+    [DataRow("After a while: GPU thermal limits confirmed for Silent.")]
+    public async Task EveryOtherLineIsStillAChange(string line)
+    {
+        foreach (string[] lines in new[]
+        {
+            new[] { line }, new[] { Confirmed, line }, new[] { line, Confirmed }
+        })
+        {
+            using Bench bench = await Bench.OpenAsync("Balanced");
+            await bench.PollFor(3);
+            int readings = bench.Client.PerformanceStateRequestCount;
+            bench.Client.PerformanceState = Bench.State("Silent");
+            foreach (string message in lines)
+            {
+                bench.Client.Append("RecoveryResult", message);
+            }
+
+            await bench.PollFor(3);
+            bench.AssertDynamicRunsIn("Silent");
+            Assert.AreEqual(readings + 1, bench.Client.PerformanceStateRequestCount);
+        }
     }
 
     [DataTestMethod]

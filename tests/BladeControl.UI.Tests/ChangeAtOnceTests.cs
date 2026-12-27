@@ -71,6 +71,27 @@ public sealed class ChangeAtOnceTests
         Assert.IsFalse(bench.HasEveryLine);
     }
 
+    /// <summary>Some seconds after a change the service confirms its limits. That is no other change.</summary>
+    [TestMethod]
+    public async Task ConfirmedLimitsAreNotReadAsAChange()
+    {
+        using var bench = new Bench(LongDynamic);
+        await bench.PollAsync(4);
+        bench.Service.ConfirmLimits();
+        await bench.PollAsync(4);
+        Assert.AreEqual(1, bench.Service.Readings);
+        Assert.IsFalse(bench.HasEveryLine, "The old ones are still being fetched.");
+
+        bench.Service.ChangeOutside("Silent");
+        bench.Service.ConfirmLimits();
+        await bench.PollAsync(2);
+        Assert.AreEqual("Silent", bench.ModeInUse);
+        Assert.AreEqual(2, bench.Service.Readings);
+
+        await bench.CatchUpAsync();
+        Assert.AreEqual(2, bench.Service.Readings);
+    }
+
     [TestMethod]
     public async Task TheListGetsEveryLineOnceAndInOrder()
     {
@@ -334,6 +355,11 @@ public sealed class ChangeAtOnceTests
             SetMode(mode);
             Write("RecoveryResult");
         }
+
+        public void ConfirmLimits() => _lines.Add(RuntimeUiSampleData.Event(
+            "RecoveryResult",
+            _lines.Count + 1,
+            "GPU thermal limits confirmed for Balanced: max operating 87 C."));
 
         public void Write(int lines)
         {

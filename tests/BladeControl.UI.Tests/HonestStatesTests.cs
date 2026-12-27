@@ -13,8 +13,8 @@ namespace BladeControl.UI.Tests;
 public sealed partial class HonestStatesTests
 {
     private const string Heat =
-        "Emergency firmware handoff required: CPU Package temperature reached 100.0 C, at or above " +
-        "the 100 C immediate limit.";
+        "Emergency firmware handoff required: CPU Package temperature held at or above 95 C for 10 " +
+        "consecutive samples (latest 100.0 C).";
 
     private const string Silence = "The service does not answer.";
 

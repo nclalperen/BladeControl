@@ -13,7 +13,7 @@ namespace BladeControl.UI.Tests;
 public sealed class InUseTests
 {
     private const string Heat =
-        "CPU Package temperature reached 100.0 C, at or above the 100 C immediate limit.";
+        "CPU Package temperature held at or above 95 C for 10 consecutive samples (latest 100.0 C).";
 
     private const string Refusal = "The firmware did not confirm the change.";
 
