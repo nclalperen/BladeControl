@@ -17,7 +17,7 @@ namespace BladeControl.Service.Tests;
 /// and whatever could wait for it for ever has a limit of its own.
 /// </remarks>
 [TestClass]
-public sealed class StuckExchangeTests
+public sealed partial class StuckExchangeTests
 {
     private const int LongestTest = 120_000;
 
@@ -1142,6 +1142,17 @@ public sealed class StuckExchangeTests
         /// <summary>Whether an order that hung is carried out when it comes back.</summary>
         internal bool TakesHungOrders { get; set; } = true;
 
+        /// <summary>
+        /// The next order of each kind in here gets an answer to the request of another program.
+        /// </summary>
+        internal List<string> ForeignAt { get; } = [];
+
+        /// <summary>Whether an order with such an answer is not carried out.</summary>
+        internal bool LosesForeignOrders { get; set; } = true;
+
+        /// <summary>Runs before such an answer is given.</summary>
+        internal Action? AnswersSomebodyElse { get; set; }
+
         /// <summary>Runs when it begins to hang.</summary>
         internal Action? Hangs { get; set; }
 
@@ -1198,7 +1209,9 @@ public sealed class StuckExchangeTests
                     }
                 }
 
-                RazerTransportResponse answer = CarryOut(packet);
+                RazerTransportResponse answer = IsForeignAt(packet)
+                    ? AnswerSomebodyElse(packet)
+                    : CarryOut(packet);
                 return _wasCut ? throw new InvalidOperationException("It was cut.") : answer;
             }
             finally
@@ -1291,6 +1304,16 @@ public sealed class StuckExchangeTests
 
         internal void AssertFansAreInAuto() => Assert.IsTrue(FansAreInAuto);
 
+        internal bool FanIsInAuto(int fan)
+        {
+            lock (_sync)
+            {
+                return _fanModes[fan - 1] == RazerFanMode.Auto.Value;
+            }
+        }
+
+        internal int TimesSent(string what) => Received.Count(packet => IsFor(packet, what));
+
         internal void AssertAutoWasSent(int toFan1, int toFan2) => Assert.AreEqual(
             (toFan1, toFan2),
             (Received.Count(packet => IsFor(packet, Auto1)),
@@ -1304,6 +1327,9 @@ public sealed class StuckExchangeTests
             SpeedReading => packet.CommandId == RazerCommands.GetFanRpmCommandId,
             Manual1 => SetsFan(packet, RazerZone.Zone1, RazerFanMode.Manual),
             Manual2 => SetsFan(packet, RazerZone.Zone2, RazerFanMode.Manual),
+            LookAtFan1 =>
+                packet.CommandId == RazerCommands.GetPerformanceAndFanModeCommandId &&
+                packet.Arguments[1] == (byte)RazerZone.Zone1,
             Auto1 => SetsFan(packet, RazerZone.Zone1, RazerFanMode.Auto),
             Auto2 => SetsFan(packet, RazerZone.Zone2, RazerFanMode.Auto),
             _ => false
@@ -1329,6 +1355,39 @@ public sealed class StuckExchangeTests
                 _ = _isOver.Reset();
                 return true;
             }
+        }
+
+        private bool IsForeignAt(RazerPacket packet)
+        {
+            lock (_sync)
+            {
+                return ForeignAt.Find(what => IsFor(packet, what)) is { } found &&
+                    ForeignAt.Remove(found);
+            }
+        }
+
+        private RazerTransportResponse AnswerSomebodyElse(RazerPacket packet)
+        {
+            AnswersSomebodyElse?.Invoke();
+            if (!LosesForeignOrders)
+            {
+                _ = CarryOut(packet);
+            }
+
+            // No request has the number 0.
+            byte other = packet.TransactionId == 1 ? (byte)2 : (byte)1;
+            return new RazerTransportResponse(RazerPacketCodec.EncodeHidFeatureReport(
+                new RazerPacket(
+                    (byte)RazerResponseStatus.Success,
+                    other,
+                    packet.RemainingPackets,
+                    packet.ProtocolType,
+                    packet.DataSize,
+                    packet.CommandClass,
+                    RazerCommands.GetFanRpmCommandId,
+                    packet.Arguments,
+                    crc: 0,
+                    reserved: 0)));
         }
 
         private void Hang()
