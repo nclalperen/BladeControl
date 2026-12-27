@@ -30,7 +30,9 @@ state-changing request again.
 
 The client uses the typed V1 operations for status, provider-only fast telemetry, full
 diagnostic snapshots, doctor, performance, fan state, cursor-based events, built-in
-curves, performance/fan applies, and thermal-session start/stop. Diagnostics is read-only
+curves, performance/fan applies, thermal-session start/stop, and the switch of the service's own
+record ([Record](#record)). The files of that record are not asked for over the pipe: the app only reads
+their folder. Diagnostics is read-only
 and there is no raw, force, unsafe, or debug-console surface.
 
 The GUI presents two surfaces over one shell. The compact daily-use control panel is the
@@ -427,7 +429,8 @@ Diagnostics is a read-only health and provenance surface with these groups:
   mode in use with its levels in Custom, and the mode as it was last read.
 - **Runtime:** connection, pipe, state, session, active profile, protocol, event count,
   failure, emergency status, the version of this app, from its own file, and the runtime version, as the
-  runtime itself reports it. The latter is yellow when the two differ.
+  runtime itself reports it. The latter is yellow when the two differ. The last row, "Record", says whether
+  the service writes its own record, in the words of the table in [Record](#record).
 - **Razer:** HID availability, watchdog zones, zone agreement, known Auto/Manual state,
   and the firmware-reported fan values, which are what was last asked for and not the real speed.
 - **Telemetry:** CPU Package health/provenance, GPU/NVML health, deterministic GPU
@@ -457,7 +460,8 @@ full firmware diagnostic snapshot; ordinary monitoring never runs that heavyweig
 of the app, the service and Windows. It is meant for a report on a public page, so the path of the user's
 folder, the computer's name, and the user name in a path (after `\` or `/`) or in `computer\user` are
 replaced by a mark such as `[computer]`. Everything else stays as it is, and so do the three versions at
-the top. There is no hardware-write console. A number and its unit
+the top. A saved record ([Record](#record)) is another file, and the app cleans nothing in it: the service
+has done that before it wrote a line. There is no hardware-write console. A number and its unit
 stay on one line there; the copy has ordinary spaces.
 
 The service's watchdog looks when the service starts and every five seconds while Dynamic runs or a Fixed
@@ -639,7 +643,102 @@ enabled, a 120-second graph window, `LaunchMode = Compact`, and
 not hold back the larger window; everything else in such a file stays.
 Values are sanitized when loaded, and a missing, corrupt, or unwritable preference file
 falls back safely without preventing startup. No performance profile, fan target, thermal
-curve, hardware ownership state, or runtime configuration is duplicated in UI storage.
+curve, hardware ownership state, or runtime configuration is duplicated in UI storage. The switch of the
+service's record is not in it either: the service keeps it.
+
+Beside that file, in `%LocalAppData%\BladeControl\records`, are the records a person has saved. The newest
+five stay.
+
+### Record
+
+The card RECORD of Settings, before ABOUT, has the switch of the service's own record: the tick box
+"Write a record to disk", the state under it, and what a record holds and where it is. The box shows what
+the service reports and never what was pressed. It has a tick only while something is really written, and
+a dash while nobody knows or while the record is wanted and not written. `RecordState` makes the
+words of the card and of the row on Diagnostics. The first line that fits counts:
+
+| When | Box | The card | "Record" on Diagnostics |
+| --- | --- | --- | --- |
+| The app connects, or the laptop has just woken | dash, locked | Not known yet. | Not known yet |
+| No connection, or the last answer is older than 25 seconds | dash, locked | Not known: the service does not answer. | Not known |
+| The service writes no record | empty, locked | This service can't write a record. | Not available |
+| It writes | tick | On since 27 Dec, 00:21. Last written 27 Dec, 00:29. | On |
+| It should write and says why it does not | dash | Not recording: *reason*. | Not recording |
+| It should write, and nothing is on the disk yet | dash | Turning on… | Turning on… |
+| It should not write any more and still does | empty | Turning off… | Turning off… |
+| None of these | empty | Off. | Off |
+
+"Not recording" is yellow. A service of another build that writes no record adds "ABOUT says what to do."
+The reasons are `RecordStatus.WhyNot` in words:
+
+| The service says | Reason |
+| --- | --- |
+| `DiskFull` | less than 500 MB are free on the disk |
+| `ForeignFolder` | the folder C:\ProgramData\BladeControl belongs to somebody else |
+| `Link` | the folder C:\ProgramData\BladeControl is a link to another place |
+| `OthersMayWrite` | others may write in the folder C:\ProgramData\BladeControl |
+| `CannotDelete` | old files of the record can't be deleted |
+| `DiskSilent` | the disk does not answer |
+| `Refused` | Windows refuses it |
+| Any other word | the service names a reason that this app does not know |
+
+Diagnostics also has the type of the error in brackets, and the service's own word where the app has none
+for it.
+
+A press on an empty box turns the record on, and one on a tick or a dash turns it off. While the record is
+wanted and not written, **Try again** turns it on once more. The order locks no other button, also not
+Stop. But the app sends one request at a time: behind an order that hangs a pressed Stop waits, as it does
+behind every other request. While the order is on its way the card says "Turning on…" or "Turning off…". A
+refusal stays under the state in yellow until the next press. Without an answer within 25 seconds it is
+given up.
+
+A screen reader hears how the app's own press ended, once the record is really on or off, and a record
+that was on and fails by itself. A switch pressed by somebody else is only shown.
+
+**Save the record**, under the switch, writes the last trouble and the last ten minutes into one file that
+can be given away. The words beside it come from the names of the files in `C:\ProgramData\BladeControl`,
+never from the pipe, so the button works with the switch off and with a stopped or older service:
+
+| In the folder | Button | Beside it |
+| --- | --- | --- |
+| Not looked yet | locked | Looking for a record… |
+| No folder, or no file with a name of the service | locked | Nothing recorded yet. |
+| Record files, no event file | open | No trouble in the record. The file gets up to the last 10 minutes. |
+| An event file | open | Last trouble: emergency, 27 Dec, 00:17. |
+| The same, less than 5 minutes after that time | open | … The 5 minutes after it are not over yet. |
+| Not readable | locked | The record can't be read: *reason*. |
+| While it saves | locked | Saving… |
+
+An `ended` file says "Fixed or Dynamic ended by itself" instead of "emergency", a `fault` file "a fault", and
+one with a word that the app does not know only the time. The reasons are: the folder does not belong to the
+service (its owner is neither LocalSystem nor Administrators, or it is a link), Windows refuses it, the disk
+does not answer (10 seconds to look, 30 to save), a file of it can't be read, or, only after a press on the
+button, the record is gone: nothing of it was in the folder any more.
+
+The app looks when Settings comes into view in the full window, when that window comes back, after a save,
+and every 10 seconds while both can be seen. A look reads names only. No look and no save runs on the
+window's thread, and while one hangs no second one is started.
+
+The result stands under the button until the next press, and a screen reader hears it: the path, which is
+also on the clipboard, or "Not saved" with the reason in yellow. Within the 5 minutes it says when to save
+again.
+
+The file goes to `%LocalAppData%\BladeControl\records`, for example
+`BladeControl record 2026-12-27 002410.txt`. While it is written it ends in `.part`. The newest five of these
+stay, and no other file is touched. In the service's folder the app writes and deletes nothing. A saved file holds, in
+this order:
+
+1. When it was saved, by which version of the app, and what follows: whether the event file is whole, still
+   growing or cut off, from when to when the last ten minutes are, and the names of older event files.
+2. The newest event file, letter for letter.
+3. From the record files the last ten minutes that were recorded, counted from the last line and not from
+   now, without the lines that stand in 2. If the event file ends before its 5 minutes are over, the lines of
+   those minutes too. Each file has its own header, and a mark stands where lines were left out. With more
+   than 2 MB the oldest lines go.
+4. `########## end ##########`, so that a cut copy can be told.
+
+It is UTF-8 with Windows line ends. The service has cleaned every line before it wrote it, and the app
+changes none.
 
 ### About
 
@@ -660,8 +759,8 @@ no Windows message and nothing in the small panel: this is not an alarm.
 ## Pictures of the interface
 
 `tests/BladeControl.UI.Screenshots` opens the real compact panel and the full window on sample data and
-saves a PNG of each state: every cooling mode, the emergencies, a refused command, and no
-connection. Each is drawn as the compact panel and as the full window at 1400 x 940 and at 1000 x 692,
+saves a PNG of each state: every cooling mode, the emergencies, a refused command, the service's
+record on, turning on, failing, refused, not there, saved, not saved and not readable, and no connection. Each is drawn as the compact panel and as the full window at 1400 x 940 and at 1000 x 692,
 and a few of them at 150 and 200 % scaling as well. It uses the in-memory client, so it needs no service and cannot reach hardware.
 
 CI runs it on every push and keeps the result for 14 days as the `interface-pictures` artifact.

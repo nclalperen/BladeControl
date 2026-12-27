@@ -26,7 +26,13 @@ public enum RuntimeIpcOperation
     /// service from before it refuses the name; <see cref="GetPerformanceState"/> then says the
     /// same.
     /// </summary>
-    LookAtPerformanceState
+    LookAtPerformanceState,
+
+    /// <summary>
+    /// Turns the service's record on or off. It answers with the <see cref="RecordStatus"/> and
+    /// does not wait for the disk. On while it is on means: try again now.
+    /// </summary>
+    SetRecord
 }
 
 public sealed record RuntimeIpcRequest(
@@ -56,9 +62,28 @@ public sealed record StartThermalControlRequest(string Curve);
 
 public sealed record GetThermalCurveRequest(string Name);
 
+/// <param name="On">Null, because it was left out, is refused and does not mean off.</param>
+public sealed record SetRecordRequest(bool? On);
+
 public sealed record GetRuntimeEventsRequest(
     long AfterSequence,
     int MaximumEvents = RuntimeIpcDispatcher.MaximumEventBatchSize);
+
+/// <summary>What a performance or fan profile came to.</summary>
+public sealed record ApplyProfileResultDto(bool Succeeded, string Outcome, string Message);
+
+/// <summary>
+/// The service's record, as far as the pipe is concerned. Neither of these may wait for the disk:
+/// the pipe serves one order at a time, so a disk that hangs would hold up Firmware and Stop.
+/// </summary>
+public interface IRuntimeRecord
+{
+    RecordStatus Status { get; }
+
+    /// <summary>Stores the choice and answers with the new status.</summary>
+    /// <exception cref="InvalidOperationException">It could not be stored.</exception>
+    RecordStatus Set(bool on);
+}
 
 public interface IRuntimeIpcClient
 {
@@ -95,14 +120,20 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
     private readonly SemaphoreSlim _loopCommand = new(1, 1);
     private readonly BladeRuntime _runtime;
     private readonly Func<object?> _doctorReport;
+    private readonly IRuntimeRecord? _record;
     private CancellationTokenSource? _thermalCancellation;
     private Task? _thermalTask;
 
     /// <summary>From here on nothing goes on by itself any more.</summary>
     private bool _serviceEnds;
 
-    public RuntimeIpcDispatcher(BladeRuntime runtime, Func<object?>? doctorReport = null)
+    /// <param name="record">Null when this service writes none. The runtime does not know it.</param>
+    public RuntimeIpcDispatcher(
+        BladeRuntime runtime,
+        Func<object?>? doctorReport = null,
+        IRuntimeRecord? record = null)
     {
+        _record = record;
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _doctorReport = doctorReport ?? (() => null);
     }
@@ -155,8 +186,7 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
         {
             object? data = request.Operation switch
             {
-                RuntimeIpcOperation.GetRuntimeStatus =>
-                    RuntimeIpcDtoMapper.ToSummaryDto(_runtime.GetStatus()),
+                RuntimeIpcOperation.GetRuntimeStatus => WithRecord(_runtime.GetStatus()),
                 RuntimeIpcOperation.GetRuntimeDoctor => _doctorReport(),
                 RuntimeIpcOperation.GetTelemetrySnapshot =>
                     RuntimeIpcDtoMapper.ToDto(_runtime.GetDiagnosticSnapshot()),
@@ -178,6 +208,7 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
                 RuntimeIpcOperation.GetRuntimeEvents => GetRuntimeEvents(request),
                 RuntimeIpcOperation.GetThermalCurve => GetThermalCurve(request),
                 RuntimeIpcOperation.ListBuiltInCurves => new[] { "default" },
+                RuntimeIpcOperation.SetRecord => SetRecord(request),
                 _ => throw new NotSupportedException(
                     $"IPC operation '{request.Operation}' is not supported.")
             };
@@ -216,12 +247,10 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
             _ => throw new FormatException("Unsupported performance profile mode.")
         };
         PerformanceApplyResult result = _runtime.ApplyPerformanceProfile(profile);
-        return new
-        {
+        return new ApplyProfileResultDto(
             result.Succeeded,
-            Outcome = result.Outcome.ToString(),
-            result.Verification.Message
-        };
+            result.Outcome.ToString(),
+            result.Verification.Message);
     }
 
     /// <summary>Applies Fixed or Firmware, and sees to it that a watched Fixed has a loop.</summary>
@@ -254,12 +283,10 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
             try
             {
                 FanControlApplyResult result = _runtime.ApplyFanProfile(profile);
-                return new
-                {
+                return new ApplyProfileResultDto(
                     result.Succeeded,
-                    Outcome = result.Outcome.ToString(),
-                    result.Verification.Message
-                };
+                    result.Outcome.ToString(),
+                    result.Verification.Message);
             }
             finally
             {
@@ -314,8 +341,11 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
             _ = _loopCommand.Release();
         }
 
-        return RuntimeIpcDtoMapper.ToSummaryDto(_runtime.GetStatus());
+        return WithRecord(_runtime.GetStatus());
     }
+
+    private RuntimeStatusDto WithRecord(RuntimeStatus status) =>
+        RuntimeIpcDtoMapper.ToSummaryDto(status) with { Record = _record?.Status };
 
     /// <summary>
     /// Ends the control loop, if there is one, and waits for the cycle or the try that is running.
@@ -405,12 +435,12 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
                 false,
                 status.State == RuntimeState.Stopped,
                 "No thermal-control session was active.",
-                RuntimeIpcDtoMapper.ToSummaryDto(status))
+                WithRecord(status))
             : new StopThermalControlResultDto(
                 true,
                 result.Succeeded,
                 result.Message,
-                RuntimeIpcDtoMapper.ToSummaryDto(status));
+                WithRecord(status));
     }
 
     private object GetRuntimeEvents(RuntimeIpcRequest request)
@@ -424,10 +454,11 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
                 $"1..{MaximumEventBatchSize}.");
         }
 
-        return RuntimeIpcDtoMapper.ToEventBatch(
+        RuntimeEventBatchDto batch = RuntimeIpcDtoMapper.ToEventBatch(
             _runtime.GetStatus(),
             payload.AfterSequence,
             payload.MaximumEvents);
+        return batch with { Status = batch.Status with { Record = _record?.Status } };
     }
 
     private static object GetThermalCurve(RuntimeIpcRequest request)
@@ -439,6 +470,14 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
         }
 
         return RuntimeConfigurationStore.BuiltInDefault;
+    }
+
+    private RecordStatus SetRecord(RuntimeIpcRequest request)
+    {
+        bool on = ReadPayload<SetRecordRequest>(request).On ??
+            throw new FormatException("SetRecord needs On, true or false.");
+        return _record?.Set(on) ??
+            throw new NotSupportedException("This service does not write a record.");
     }
 
     private static T ReadPayload<T>(RuntimeIpcRequest request)

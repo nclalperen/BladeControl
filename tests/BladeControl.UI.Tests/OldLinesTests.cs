@@ -371,5 +371,8 @@ public sealed class OldLinesTests
         public Task<StopThermalControlResultDto> StopThermalControlAsync(
             CancellationToken cancellationToken) =>
             Service.StopThermalControlAsync(cancellationToken);
+
+        public Task<RecordStatus> SetRecordAsync(bool on, CancellationToken cancellationToken) =>
+            Service.SetRecordAsync(on, cancellationToken);
     }
 }

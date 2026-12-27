@@ -713,6 +713,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
             _ => "Scheduler"
         };
         bool isAnotherVersion = VersionCheck.IsAnother(_appVersion, status?.RuntimeBuild);
+        RecordState record = RecordState.For(Connection, _appVersion);
         RuntimeDoctorReportDto? doctor = Connection.Doctor;
         RuntimeTelemetryCapabilitiesDto? capabilities = doctor?.Capabilities;
         RuntimePawnIoProvenanceDto? pawnIo = doctor?.PawnIoProvenance;
@@ -820,7 +821,8 @@ public sealed class DiagnosticsViewModel : PageViewModel
                     ? StatusTone.Muted
                     : string.IsNullOrWhiteSpace(status?.EmergencyStatus)
                         ? StatusTone.Neutral
-                        : Display.RuntimeStateTone(status?.State))
+                        : Display.RuntimeStateTone(status?.State)),
+            new DiagnosticItem("Record", record.Row, record.RowDetail, record.Tone)
         ]);
 
         RuntimeRazerModeStateDto? watchdog = status?.LastRazerWatchdogState;

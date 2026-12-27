@@ -102,7 +102,8 @@ internal static class KeyboardCheck
     /// <summary>Everything the app can ask the service to change.</summary>
     private static int Sent(FakeRuntimeUiClient service) =>
         service.PerformanceRequests.Count + service.FanRequests.Count +
-        service.StartThermalRequests.Count + service.StopThermalRequestCount;
+        service.StartThermalRequests.Count + service.StopThermalRequestCount +
+        service.RecordRequests.Count;
 
     /// <summary>The mark is drawn, and the control it is around was brought into view.</summary>
     private static void InspectMark(Window window, FrameworkElement element, string place)

@@ -67,6 +67,7 @@ public sealed partial class SheetTests
                 "Runtime: Total events",
                 "Runtime: Last failure",
                 "Runtime: Emergency status",
+                "Runtime: Record",
                 "Razer: HID available",
                 "Razer: Watchdog zone 1",
                 "Razer: Watchdog zone 2",

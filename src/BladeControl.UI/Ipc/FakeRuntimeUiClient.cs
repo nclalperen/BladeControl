@@ -209,6 +209,18 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
 
     public int StopThermalRequestCount { get; private set; }
 
+    /// <summary>What the record was asked to be, one after the other.</summary>
+    public List<bool> RecordRequests { get; } = [];
+
+    /// <summary>What becomes of the record when it is turned on. Null when it writes at once.</summary>
+    public RecordStatus? RecordWhenOn { get; set; }
+
+    /// <summary>When set, the record is not switched, and the service says this.</summary>
+    public string? RefusesRecordWith { get; set; }
+
+    /// <summary>When set, switching the record awaits this.</summary>
+    public TaskCompletionSource? RecordGate { get; set; }
+
     public async Task<RuntimeStatusDto> GetStatusAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -686,6 +698,35 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         }
     }
 
+    public async Task<RecordStatus> SetRecordAsync(bool on, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        EnsureOnline();
+        lock (_sync)
+        {
+            RecordRequests.Add(on);
+        }
+
+        if (RecordGate is { } gate)
+        {
+            await gate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (RefusesRecordWith is { } refusal)
+        {
+            throw new RuntimeUiException(RuntimeUiFailureKind.Rejected, refusal);
+        }
+
+        lock (_sync)
+        {
+            RecordStatus record = on
+                ? RecordWhenOn ?? new RecordStatus(true, true, Now, Now)
+                : new RecordStatus(false, false);
+            Status = Status with { Record = record };
+            return record;
+        }
+    }
+
     /// <summary>
     /// The service ends Dynamic by itself, without a lock and in its own words
     /// (BladeRuntime.EndWithoutLock). Its status names when and why.
@@ -834,16 +875,22 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     }
 
     /// <summary>
-    /// What the service always says beside the rest: whether Fixed is watched, and while it is, where
-    /// the graphics card is too warm and whether the mode can be changed. What was set about Fixed
-    /// counts only while the rest fits it.
+    /// What the service always says beside the rest: whether it writes its record, whether Fixed is
+    /// watched, and while it is, where the graphics card is too warm and whether the mode can be changed.
+    /// What was set about Fixed counts only while the rest fits it.
     /// </summary>
     public RuntimeStatusDto Complete(RuntimeStatusDto status)
     {
         ArgumentNullException.ThrowIfNull(status);
         if (IsOldService)
         {
-            return status with { FixedProtection = null, DynamicEnding = null, FanSpeed = null };
+            return status with
+            {
+                FixedProtection = null,
+                DynamicEnding = null,
+                FanSpeed = null,
+                Record = null
+            };
         }
 
         bool isFixed = status is { State: "Stopped", CurrentProfile: "Fan/Fixed" };
@@ -857,6 +904,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         return status with
         {
             FixedProtection = protection,
+            Record = status.Record ?? new RecordStatus(false, false),
             GpuLimits = protection.IsWatching
                 ? status.GpuLimits ?? ForFixed(Doctor.GpuLimits)
                 : status.GpuLimits,

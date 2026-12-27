@@ -210,6 +210,12 @@ public sealed record RuntimeStatusDto(
     /// <summary>How fast the fans really turn.</summary>
     /// <remarks>Null from a service that does not read it.</remarks>
     public FanSpeed? FanSpeed { get; init; }
+
+    /// <summary>
+    /// The service's record on the disk. Null from a service that writes none, also from one that is
+    /// too old to say.
+    /// </summary>
+    public RecordStatus? Record { get; init; }
 }
 
 internal static class RuntimeIpcDtoMapper

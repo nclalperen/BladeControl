@@ -482,6 +482,9 @@ public sealed class ChangeAtOnceTests
             CancellationToken cancellationToken) =>
             _inner.StopThermalControlAsync(cancellationToken);
 
+        public Task<RecordStatus> SetRecordAsync(bool on, CancellationToken cancellationToken) =>
+            _inner.SetRecordAsync(on, cancellationToken);
+
         private RuntimeStatusDto Status => _inner.Status with { TotalEventCount = LineCount };
 
         private void Write(string kind) => _lines.Add(

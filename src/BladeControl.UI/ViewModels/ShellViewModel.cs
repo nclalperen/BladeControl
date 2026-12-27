@@ -35,12 +35,14 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     private WhatToDo? _whatToDo;
 
     /// <param name="appVersion">Null for the version of this app itself.</param>
+    /// <param name="recordFolder">The service's record. Null says that nothing is recorded.</param>
     public ShellViewModel(
         RuntimeConnection connection,
         UiSettings settings,
         bool isDesignPreview,
         Action<string>? copyToClipboard = null,
-        AppVersion? appVersion = null)
+        AppVersion? appVersion = null,
+        IRecordFolder? recordFolder = null)
     {
         appVersion ??= AppVersion.Own;
         Connection = connection ?? throw new ArgumentNullException(nameof(connection));
@@ -72,7 +74,13 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             appVersion,
             isChanging: () => IsChanging);
 
-        Settings = new SettingsViewModel(this, connection, appVersion, _lifetime.Token);
+        Settings = new SettingsViewModel(
+            this,
+            connection,
+            appVersion,
+            _lifetime.Token,
+            recordFolder,
+            copyToClipboard);
 
         Pages = [FansThermal, Monitoring, Diagnostics, Settings];
         _speakers = [Performance, .. Pages];
@@ -395,6 +403,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     {
         _advancedVisible = visible;
         FollowWhatIsInView();
+        Settings.SetWindowOnScreen(visible);
         if (visible && Diagnostics.IsInView)
         {
             Diagnostics.Refresh();
@@ -571,6 +580,11 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             {
                 Diagnostics.RefreshCoolingAndPerformance();
             }
+        }
+        else if (args.PropertyName is nameof(RuntimeConnection.RecordOrder) && Diagnostics.IsInView)
+        {
+            // Settings can be in view with it, and has the new words at once.
+            Diagnostics.Refresh();
         }
 
         RaiseConnectionProperties();

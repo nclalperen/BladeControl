@@ -1066,6 +1066,9 @@ public sealed partial class HonestStatesTests
             CancellationToken cancellationToken) =>
             sample.StartThermalControlAsync(curve, cancellationToken);
 
+        public Task<RecordStatus> SetRecordAsync(bool on, CancellationToken cancellationToken) =>
+            sample.SetRecordAsync(on, cancellationToken);
+
         public Task<StopThermalControlResultDto> StopThermalControlAsync(
             CancellationToken cancellationToken)
         {
