@@ -67,6 +67,13 @@ The UI is usable when Runtime Core is absent:
   opens, then every ten seconds. A look only reads and is kept out of the event log. It is
   not made for the notification-area icon alone, nor in any other runtime state. After 25
   seconds without an answer the state counts as not known.
+- The laptop sometimes answers a question without values, and that looks like Balanced, Auto or the
+  level Low. So in every reading of mode, levels and fans the first answer counts at once only if it
+  equals the last one that counted. Otherwise the first answer that comes twice counts, among three at
+  most. From the second question on the last one that counted has no say: an odd answer can look just
+  like the state before a change. Three different answers count as no answer. The speeds are not
+  compared. After a command or a reported change nothing counts as known, so the new state is asked for
+  at least twice.
 - The GPU limits while Stopped come from the doctor report and count only when the looks
   before and after it show the same mode and levels. While a Fixed is watched they come from the
   status, as while Dynamic runs.
@@ -335,6 +342,8 @@ level outside the list.
 Overclock is not listed. If Runtime Core reports it, or the two zones disagree, the actual state
 is shown without substituting Balanced and Apply remains blocked until the user deliberately
 chooses a listed mode and levels. Apply is available while Runtime Core is `Stopped` or `Running`.
+While the zones disagree, or the mode is one BladeControl does not know, Runtime Core refuses every
+change of the mode before anything is written, so the sentence beside the choices promises none.
 
 While Dynamic runs, a change leaves it running, and is locked while the service would refuse it (see
 Safety gating). From the request until the app has read the laptop

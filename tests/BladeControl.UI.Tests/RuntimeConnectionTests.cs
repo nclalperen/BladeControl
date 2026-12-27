@@ -392,7 +392,7 @@ public sealed class RuntimeConnectionTests
         Assert.AreEqual(25, client.FastTelemetryRequestCount);
         Assert.AreEqual(0, client.DiagnosticSnapshotRequestCount);
         Assert.AreEqual(1, client.DoctorRequestCount);
-        Assert.AreEqual(1, client.PerformanceStateRequestCount);
+        Assert.AreEqual(2, client.PerformanceStateRequestCount, "The first answer has to come twice.");
         Assert.AreEqual(1, client.FanStateRequestCount);
         Assert.AreEqual(TelemetryOrigin.ProviderSample, connection.TelemetryOrigin);
         Assert.AreEqual(TimeSpan.FromMilliseconds(500), RuntimeConnection.DefaultPollInterval);
@@ -406,7 +406,7 @@ public sealed class RuntimeConnectionTests
         using var bench = new Bench();
         await bench.PollFor(60);
         Assert.AreEqual(0, bench.Client.LookRequestCount, "Only the icon near the clock.");
-        Assert.AreEqual(1, bench.Client.PerformanceStateRequestCount);
+        Assert.AreEqual(2, bench.Client.PerformanceStateRequestCount);
 
         bench.Connection.SetWindowOnScreen(true);
         await bench.PollFor(0);

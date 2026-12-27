@@ -7,7 +7,8 @@ namespace BladeControl.UI.Tests;
 /// <summary>
 /// The app names the mode that is on also while it still fetches the lines from before, also when
 /// two readings overlap, and also when Dynamic was started elsewhere. And it reads the laptop no
-/// more often than that needs, because each reading holds up Dynamic.
+/// more often than that needs, because each reading holds up Dynamic. What is new has to be answered
+/// twice, so that is two questions.
 /// </summary>
 [TestClass]
 public sealed class ChangeAtOnceTests
@@ -32,7 +33,7 @@ public sealed class ChangeAtOnceTests
         using var bench = new Bench(LongDynamic);
         await bench.PollAsync(polls);
         Assert.AreEqual("Balanced", bench.ModeInUse);
-        Assert.AreEqual(1, bench.Service.Readings);
+        Assert.AreEqual(2, bench.Service.Readings);
 
         bench.Service.Write(linesBefore);
         bench.Service.ChangeOutside("Silent");
@@ -40,12 +41,12 @@ public sealed class ChangeAtOnceTests
         await bench.PollAsync(2);
 
         Assert.AreEqual("Silent", bench.ModeInUse);
-        Assert.AreEqual(2, bench.Service.Readings);
+        Assert.AreEqual(4, bench.Service.Readings);
         Assert.IsFalse(bench.HasEveryLine, "The old ones are still being fetched.");
 
         await bench.CatchUpAsync();
         Assert.AreEqual("Silent", bench.ModeInUse);
-        Assert.AreEqual(2, bench.Service.Readings, "The line's turn in the list says nothing new.");
+        Assert.AreEqual(4, bench.Service.Readings, "The line's turn in the list says nothing new.");
     }
 
     /// <summary>Dynamic goes on writing, so the change is not always among the newest lines.</summary>
@@ -54,7 +55,7 @@ public sealed class ChangeAtOnceTests
     {
         using var bench = new Bench(LongDynamic);
         await bench.PollAsync(4);
-        int readings = 1;
+        int readings = 2;
         foreach (string mode in new[] { "Silent", "Custom", "Balanced" })
         {
             bench.Service.ChangeOutside(mode);
@@ -65,7 +66,8 @@ public sealed class ChangeAtOnceTests
             }
 
             Assert.AreEqual(mode, bench.ModeInUse);
-            Assert.AreEqual(++readings, bench.Service.Readings, mode);
+            readings += 2;
+            Assert.AreEqual(readings, bench.Service.Readings, mode);
         }
 
         Assert.IsFalse(bench.HasEveryLine);
@@ -135,7 +137,7 @@ public sealed class ChangeAtOnceTests
         bench.Service.ChangeOutside("Silent");
         await bench.PollAsync(4);
         Assert.AreEqual("Silent", bench.ModeInUse);
-        Assert.AreEqual(2, bench.Service.Readings);
+        Assert.AreEqual(4, bench.Service.Readings);
         Assert.AreEqual(7, bench.Service.LineRequests - before);
     }
 
@@ -145,14 +147,18 @@ public sealed class ChangeAtOnceTests
     /// </summary>
     /// <param name="laterEndsFirst">In which order the two answers come.</param>
     /// <param name="fails">Which of them is a failure.</param>
-    /// <param name="readings">In all. A failed one is made up for only when nothing later stands.</param>
+    /// <param name="readings">
+    /// Questions in all. A failed one is made up for only when nothing later stands. What was asked
+    /// before the change is answered differently after it, so that reading asks twice more, also when
+    /// the later one has counted by then.
+    /// </param>
     [DataTestMethod]
-    [DataRow(true, "none", 3)]
-    [DataRow(true, "earlier", 3)]
-    [DataRow(true, "later", 4)]
-    [DataRow(false, "none", 3)]
-    [DataRow(false, "earlier", 3)]
-    [DataRow(false, "later", 4)]
+    [DataRow(true, "none", 7)]
+    [DataRow(true, "earlier", 5)]
+    [DataRow(true, "later", 8)]
+    [DataRow(false, "none", 7)]
+    [DataRow(false, "earlier", 5)]
+    [DataRow(false, "later", 8)]
     public async Task OfTwoReadingsTheOneAskedForLaterStands(
         bool laterEndsFirst,
         string fails,
@@ -160,14 +166,14 @@ public sealed class ChangeAtOnceTests
     {
         using var bench = new Bench(lines: 10);
         await bench.PollAsync(4);
-        Assert.AreEqual(1, bench.Service.Readings);
+        Assert.AreEqual(2, bench.Service.Readings);
 
         TaskCompletionSource earlier = bench.Service.HoldNextReading(fails == "earlier");
         Task<bool> refresh = bench.Connection.RefreshProfilesNowAsync(CancellationToken.None);
         bench.Service.ChangeOutside("Silent");
         TaskCompletionSource later = bench.Service.HoldNextReading(fails == "later");
         Task polls = bench.PollAsync(2);
-        await UiTestWait.UntilAsync(() => bench.Service.Readings == 3);
+        await UiTestWait.UntilAsync(() => bench.Service.Readings == 4);
 
         if (laterEndsFirst)
         {
@@ -235,7 +241,7 @@ public sealed class ChangeAtOnceTests
     {
         using var bench = new Bench(lines: 10, state: "Stopped");
         await bench.PollAsync(2);
-        Assert.AreEqual(1, bench.Service.Readings);
+        Assert.AreEqual(2, bench.Service.Readings);
         bench.Advance(TimeSpan.FromMinutes(1));
         await bench.PollAsync(2);
         bench.Service.SetMode("Silent");
@@ -251,7 +257,7 @@ public sealed class ChangeAtOnceTests
 
         await bench.PollAsync(6);
         Assert.AreEqual("Silent", bench.ModeInUse);
-        Assert.AreEqual(2, bench.Service.Readings);
+        Assert.AreEqual(4, bench.Service.Readings);
     }
 
     private sealed class Bench : IDisposable

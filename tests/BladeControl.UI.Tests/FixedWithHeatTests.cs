@@ -1030,7 +1030,7 @@ public sealed partial class FixedWithHeatTests
         }
 
         await bench.PollFor(0.5);
-        Assert.AreEqual(before + 1, bench.Client.PerformanceStateRequestCount);
+        Assert.AreEqual(before + 2, bench.Client.PerformanceStateRequestCount, "Two equal answers.");
         bench.AssertMarks(
             what == "begins" ? ChoiceMark.NotInUse : ChoiceMark.InUse,
             what == "begins" ? ChoiceMark.InUse : ChoiceMark.NotInUse,

@@ -130,6 +130,14 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     private static readonly TimeSpan DefaultAgeCheckInterval = TimeSpan.FromSeconds(1);
 
+    /// <summary>
+    /// How often one reading asks at most. The laptop sometimes answers without values, and the service
+    /// takes those for a mode or a level that is not on.
+    /// </summary>
+    private const int MaximumQuestions = 3;
+
+    private const string NoTwoAnswersAlike = "The laptop gave a different answer each time.";
+
     private const int EventTickDivisor = 2;
 
     /// <summary>
@@ -207,6 +215,13 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private long _performanceChanges;
     private long _performanceReadAfterChanges = -1;
     private long _performanceNotReadAfterChanges = -1;
+
+    /// <summary>
+    /// The last answer that counted, and how many times mode, levels or fans may have changed: each
+    /// command counts at both of its ends, and every change that is noticed.
+    /// </summary>
+    private volatile CountedAnswer? _lastCounted;
+    private long _possibleChanges;
 
     /// <summary>
     /// The readings of the laptop in the order in which they were asked for: how many there were,
@@ -1030,6 +1045,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Interlocked.Increment(ref _commandsSent);
         Interlocked.Exchange(ref _commandSentAtTicks, _now().UtcTicks);
         _looks.ForgetState();
+        Interlocked.Increment(ref _possibleChanges);
         _isPerformanceChanging = changesPerformance;
         Publish(NotifyCommandStateChanged);
         try
@@ -1052,6 +1068,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         finally
         {
             _looks.ForgetState();
+            Interlocked.Increment(ref _possibleChanges);
             if (changesPerformance)
             {
                 NoticePerformanceChange();
@@ -1164,8 +1181,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         DateTimeOffset askedAt = _now();
         try
         {
-            PerformanceStateDto performance = await _client
-                .GetPerformanceStateAsync(cancellationToken).ConfigureAwait(false);
+            PerformanceStateDto performance = await AskUntilAlikeAsync(
+                _client.GetPerformanceStateAsync,
+                cancellationToken).ConfigureAwait(false);
             FanStateDto fan = await _client.GetFanStateAsync(cancellationToken)
                 .ConfigureAwait(false);
             Publish(() =>
@@ -1610,7 +1628,7 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         AskedReading order = AskForReading(isFull: false);
         try
         {
-            PerformanceStateDto state = await ReadLookAsync(cancellationToken)
+            PerformanceStateDto state = await AskUntilAlikeAsync(ReadLookAsync, cancellationToken)
                 .ConfigureAwait(false);
             Publish(() =>
             {
@@ -1660,6 +1678,50 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             return await _client.GetPerformanceStateAsync(cancellationToken)
                 .ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Asks for mode, levels and fans. The first answer counts at once if it equals the last one that
+    /// counted. Otherwise the first answer that comes twice counts, among three at most. From the
+    /// second question on the last one that counted has no say. Three different answers are no answer.
+    /// </summary>
+    /// <remarks>
+    /// <para>Every reading whose mode, fans or levels are shown goes through here. While nothing
+    /// changes it is one question. The speeds differ from one to the next and are not compared.</para>
+    /// <para>The last one that counted has no say later, because an odd answer can look just like the
+    /// state before a change. With one odd answer among three the real state still comes twice.</para>
+    /// <para>After a command or a change that was noticed the last answer vouches for nothing: an
+    /// answer without values can look just like the state from before.</para>
+    /// </remarks>
+    /// <param name="ask">One question to the service.</param>
+    /// <param name="cancellationToken">Gives up waiting for the answers.</param>
+    /// <exception cref="RuntimeUiException">
+    /// A question got no answer, or no two answers were alike.
+    /// </exception>
+    private async Task<PerformanceStateDto> AskUntilAlikeAsync(
+        Func<CancellationToken, Task<PerformanceStateDto>> ask,
+        CancellationToken cancellationToken)
+    {
+        long changes = Interlocked.Read(ref _possibleChanges);
+        var before = new List<PerformanceStateDto>(MaximumQuestions);
+        for (int question = 0; question < MaximumQuestions; question++)
+        {
+            PerformanceStateDto answer = await ask(cancellationToken).ConfigureAwait(false);
+            PerformanceStateDto withoutSpeeds = answer with { Fan1Rpm = 0, Fan2Rpm = 0 };
+            bool isAsLastCounted = question == 0 &&
+                _lastCounted is { } last &&
+                last.PossibleChanges == Interlocked.Read(ref _possibleChanges) &&
+                last.WithoutSpeeds == withoutSpeeds;
+            if (isAsLastCounted || before.Contains(withoutSpeeds))
+            {
+                _lastCounted = new CountedAnswer(withoutSpeeds, changes);
+                return answer;
+            }
+
+            before.Add(withoutSpeeds);
+        }
+
+        throw new RuntimeUiException(RuntimeUiFailureKind.Rejected, NoTwoAnswersAlike);
     }
 
     /// <summary>
@@ -1721,7 +1783,11 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         }
     }
 
-    private void NoticePerformanceChange() => Interlocked.Increment(ref _performanceChanges);
+    private void NoticePerformanceChange()
+    {
+        Interlocked.Increment(ref _performanceChanges);
+        Interlocked.Increment(ref _possibleChanges);
+    }
 
     /// <summary>
     /// A number that went down means that the service has restarted and counts anew. What was read
@@ -2116,6 +2182,11 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Fixed,
         Dynamic
     }
+
+    /// <summary>An answer about mode, levels and fans that counted.</summary>
+    /// <param name="WithoutSpeeds">What it said, with 0 for both speeds.</param>
+    /// <param name="PossibleChanges">How many there had been when it was asked for.</param>
+    private sealed record CountedAnswer(PerformanceStateDto WithoutSpeeds, long PossibleChanges);
 
     /// <summary>A reading of the laptop that was asked for, and what its answer will know of.</summary>
     /// <param name="Number">Counts them in the order in which they were asked for.</param>

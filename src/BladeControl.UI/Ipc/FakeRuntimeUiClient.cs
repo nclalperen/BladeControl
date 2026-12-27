@@ -122,6 +122,12 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
 
     public PerformanceStateDto PerformanceState { get; set; }
 
+    /// <summary>
+    /// What the next readings of mode, levels and fans answer, one each, before
+    /// <see cref="PerformanceState"/> is the answer again. As on a laptop that answers oddly once.
+    /// </summary>
+    public Queue<Func<PerformanceStateDto>> NextAnswers { get; } = new();
+
     public FanStateDto FanState { get; set; }
 
     public StoredThermalCurveDocument Curve { get; set; } = RuntimeUiSampleData.DefaultCurve();
@@ -285,7 +291,9 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
         EnsureOnline();
         EnsureReadable();
         PerformanceStateRequestCount++;
-        return PerformanceState;
+        return NextAnswers.TryDequeue(out Func<PerformanceStateDto>? answer)
+            ? answer()
+            : PerformanceState;
     }
 
     public Task<PerformanceStateDto> LookAtPerformanceStateAsync(

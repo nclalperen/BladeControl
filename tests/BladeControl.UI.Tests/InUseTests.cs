@@ -316,7 +316,7 @@ public sealed class InUseTests
         bench.Client.RejectReadsWith = null;
         await bench.PollFor(2);
         Assert.AreEqual("Silent", bench.ModeInUse());
-        Assert.AreEqual(readings + 1, bench.Client.PerformanceStateRequestCount);
+        Assert.AreEqual(readings + 2, bench.Client.PerformanceStateRequestCount, "Two equal answers.");
     }
 
     [DataTestMethod]
