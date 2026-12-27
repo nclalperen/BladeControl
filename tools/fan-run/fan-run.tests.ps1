@@ -5,7 +5,7 @@
 param([string]$Only = '', [int]$AtOnce = 4, [string]$Folder,
     [string]$StopFile)   # when this file appears, no further case begins and the tests end as wrong
 $ErrorActionPreference = 'Stop'
-$leastCases = 250
+$leastCases = 380
 $engine = Join-Path $PSScriptRoot 'fan-run.ps1'
 $testBuild = '0.2.0-test+made.up'
 if (-not $Folder) { $Folder = Join-Path ([IO.Path]::GetTempPath()) 'fan-run-tests' }
@@ -309,7 +309,7 @@ Case 'from other levels' "$M, $V, Auto, Custom Boost/High" 'old mode is back: Cu
 Case 'from one other level' "$M, $V, Auto, Custom Medium/Medium" 'old mode is back: Custom \(CPU Medium, GPU Medium\)' @{ GpuLevel = 'Medium' } -List $a3 -Code 0
 Case 'the mode is on already: rested all the same' "$L, Auto" "seconds of rest[\s\S]*$done" @{ Mode = 'Silent' }
 Case 'the record holds the list and the sums of list and script; the events hold no user name' $all "ENGINE SHA-256 [0-9A-F]{64}\. LIST curves-e\.txt, SHA-256 [0-9A-F]{64}:\r\n# Do the fans[\s\S]*$done" -Check { param($S, $text, $dir)
-    $e = @(Get-Content "$dir\events.jsonl" | ForEach-Object { ($_ | ConvertFrom-Json).Data.Events.Sequence }); $e[0] -eq 467 -and $e[-1] -eq $S.Total -and $e.Count -eq $S.Total - 466 -and
+    $e = @(Get-Content "$dir\events.jsonl" | ForEach-Object { ($_ | ConvertFrom-Json).Data.Events.Sequence } | Where-Object { $_ }); $e[0] -eq 467 -and $e[-1] -eq $S.Total -and $e.Count -eq $S.Total - 466 -and
         [IO.File]::ReadAllText("$dir\events.jsonl") -match '<user>' -and $text -match (Get-FileHash $engine).Hash -and $text -match (Get-FileHash "$PSScriptRoot\lists\curves-e.txt").Hash }
 
 # The yes, and starts that end before any order.
@@ -378,7 +378,7 @@ $start2 = '$start2 = ${function:Start-Guard}; function Start-Guard($Point) { $r 
 Case 'the guard is killed before the press' $notPressed 'nothing was pressed: the guard was gone' -Hook $start2.Replace('DOIT', '$script:Guard.Kill(); $script:Guard.WaitForExit()') -Code 3
 Case 'the guard does not start' $notPressed 'the guard did not start' -Hook 'if ($script:IsGuard) { [Environment]::Exit(1) }; $script:T.GuardStart = 3' -Code 3
 Case 'the guard refuses a command line it does not understand' $notPressed 'the guard did not start' -Hook 'if ($script:IsGuard) { $GuardOf = $GuardOf -replace "\|Fixed\|", "|Other|" }; $script:T.GuardStart = 4' -Code 3
-Case 'the file of the script was changed' $notPressed 'the file of this script was changed' -Command 'copied' -Hook '$start2 = ${function:Start-Guard}; function Start-Guard($Point) { [IO.File]::AppendAllText($PSCommandPath, "# more"); & $start2 $Point }' -Not 'GUARD PROCESS' -Code 3
+Case 'the file of the script was changed' $notPressed 'the file of this script was changed' -Command 'copied' -Hook '$start2 = ${function:Start-Guard}; function Start-Guard($Point) { [IO.File]::AppendAllText((Join-Path $script:OutFolder "copy.ps1"), "# more"); & $start2 $Point }' -Not 'GUARD PROCESS' -Code 3
 $late = 'if ($op -eq "GetTelemetrySample") { $S.Last = Get-Date } elseif ($S.Last -and -not (Test-On) -and ((Get-Date) - $S.Last).TotalSeconds -gt 1.8) '
 $slowGuard = $start2.Replace('DOIT', 'Start-Sleep 3')
 Case 'a Dynamic appears while the guard starts: no order' 'Silent' 'nothing was pressed: Fixed or Dynamic is on' -Hook $slowGuard -Do ($late + '{ Start-Session "foreign" ([DateTime]::UtcNow) }') -Not 'ORDER ApplyFan' -FanStays -Code 4
@@ -497,7 +497,7 @@ Case 'Faulted and nothing to hand over: three looks, red words, not proven' "Sil
 Case 'Faulted and nothing to hand over: a look without an answer begins the count again' '^Silent, Fixed 2000/2000(, Stop){4,}$' 'VERDICT: not proven' -Do ($deadEnd + '; if ($op -eq "GetRuntimeStatus" -and $S.Orders.Count -eq 4 -and -not $S.Once) { $S.Once = $true; $S.Error = "no" }') -Code 4 -FanStays
 Case 'Faulted, no Stop is answered: goes on' '^Silent, Fixed 2000/2000(, Stop){4,}$' 'proven' -Do 'if ($S.Looks -ge 3 -and $S.Rpm) { $S.Watching = $false; $S.HandOver = $false; $S.Rpm = $null; $S.State = "Faulted" }; if ($what -eq "Stop") { $S.Stops++; if ($S.Stops -le 3) { $S.Outcome = "Failed"; $S.Silent = 2500 } }' -Code 3
 # Rule: a fan left in Manual gets Auto, also after Dynamic. The older script sent Stop for ever.
-Case 'Dynamic: after the Stop one fan stays in Manual: Auto' "Balanced, Start, Silent, Balanced, Stop, Auto, $M" $done @{ KeepsManual = $true; OneFan = $true } -List session-dynamic -Code 0
+Case 'Dynamic: after the Stop one fan stays in Manual: Auto' "Balanced, Start, Silent, Balanced, Stop, Auto, $M" $done @{ KeepsManual = $true } -List session-dynamic -Do 'if ($what -eq "Stop") { $S.OneFan = $true }' -Code 0
 Case 'Dynamic: one single answer with a fan in Manual is enough for Auto' "Balanced, Start, Silent, Balanced, Stop, Auto, $M" $done -List session-dynamic -Do 'if ($op -eq "GetFanState" -and $S.Orders[-1] -eq "Stop" -and -not $S.Once) { $S.Once = $true; $S.FanSays = "Manual" }' -Code 0
 Case 'Dynamic: no answer about the fans after the Stop: Stop, no Auto' "Balanced, Start, Silent, Balanced, Stop, Stop, $M" $done -List session-dynamic -Do 'if ($op -eq "GetFanState" -and $S.Orders[-1] -eq "Stop" -and -not $S.Once) { $S.Once = $true; $S.Error = "no" }' -Code 0
 Case 'Fixed: a fan stays in Manual for long: Auto, never a Stop' '^Silent, Fixed 2000/2000(, Auto){6,}, Custom Medium/Low$' 'NOT CERTAIN[\s\S]*proven' @{ KeepsManual = $true } -Do 'if ($what -eq "Auto") { if (-not $S.First) { $S.First = Get-Date }; if (((Get-Date) - $S.First).TotalSeconds -lt 7) { $what = "nothing"; $op = "none"; Stop-All } }' -Code 0
@@ -552,7 +552,7 @@ Case 'the pipeline is stopped in Dynamic: finally sends Stop' $earlyD 'ENDED: it
 $atCheck = 'if ($op -eq "GetFanState" -and $S.Watching) '
 Case 'check: the answer about the fans does not come: no second speed' $allB1 'the check after Fixed 2000 RPM DIFFERS[\s\S]*the fan state did not come' -List long-look-b -Do "$atCheck { `$S.Silent = 2300 }" -Not 'READER AFTER' -Code 3
 Case 'check: the answer about the fans is refused: no second speed' $allB1 'DIFFERS' -List long-look-b -Do "$atCheck { `$S.Error = 'no' }" -Code 3
-Case 'check: the status does not come: no second speed' $allB1 'the status did not come' -List long-look-b -Hook '$ask = ${function:Ask}; function Ask([string]$Operation, [string]$Payload = "null", [double]$Seconds = 3, [scriptblock]$BeforeSending) { if ($script:Checking) { $script:Checking = $false; return [pscustomobject]@{ Good = $false; Data = $null; Raw = ""; Error = "no answer in time" } }; & $ask $Operation $Payload $Seconds $BeforeSending }; $check = ${function:Add-Check}; function Add-Check($Name, $Wanted, $Status, $Fans) { if ($Name -like "1, *") { $script:Checking = $true }; & $check $Name $Wanted $Status $Fans }' -Code 3
+Case 'check: the status does not come: no second speed' $allB1 'the status did not come' -List long-look-b -Hook '$ask = ${function:Ask}; function Ask([string]$Operation, [string]$Payload = "null", [double]$Seconds = 3, [scriptblock]$BeforeSending) { if ($script:Checking) { $script:Checking = $false; return [pscustomobject]@{ Good = $false; Data = $null; Raw = ""; Error = "no answer in time" } }; & $ask $Operation $Payload $Seconds $BeforeSending }; $check = ${function:Add-Check}; function Add-Check($Name, $Wanted, $Status, $Fans) { if ($Name -like "1, Fixed*") { $script:Checking = $true }; & $check $Name $Wanted $Status $Fans }' -Code 3
 Case 'check: one fan is not in Manual: no change of mode' $earlyF "Fans is 'Auto/Auto', not 'Manual/Manual'" -List session-fixed -Do "$atCheck { `$S.FanSays = 'Auto' }" -Code 3
 Case 'check: one odd answer about the fans: asked once more, goes on' $allB $done -List long-look-b -Do "$atCheck { `$S.Odd++; if (`$S.Odd -eq 1) { `$S.FanSays = 'Auto' } }"
 Case 'check: another mode of one half: ends' $allB1 "Mode is 'Balanced/Silent'" -List long-look-b -Do 'if ($op -eq "GetFanState" -and $S.Watching) { $S.OddZone = "Silent" } else { $S.OddZone = $null }' -Code 3
@@ -618,7 +618,7 @@ Case 'readings: nothing is ordered before the last one has ended' $all $done -Ho
     $from = $S.All.IndexOf('Auto') + 1; $to = $S.All.LastIndexOf('ReadingEnds'); $part = $S.All.GetRange($from, $to - $from + 1)
     @($part | Where-Object { $_ -eq 'ReadingEnds' }).Count -eq 3 -and -not ($part | Where-Object { $_ -notin 'ReadingBegins', 'ReadingEnds', 'GetRuntimeStatus', 'GetFanState' }) -and ($part -join ',') -notmatch 'ReadingBegins,(?!ReadingEnds)' }
 Case 'readings: 0/0 is shown, nothing is concluded' $all "s after Auto +fan 1: 0 +fan 2: 0[\s\S]*$done" -Command 'zero reader'
-Case 'without a reader: complete, without the real speed' $all "The real speed of the fans is not read[\s\S]*Complete, without the real speed: it was not read\.\r\n[^\n]*$done" -NoReader -Not 'READER|3500 RPM'
+Case 'without a reader: complete, without the real speed' $all "The real speed of the fans is not read[\s\S]*Complete, without the real speed: it was not read\.\r\n[^\n]*$done" -NoReader -Not 'READER|Reading'
 
 # More than one point.
 $p1 = 'Fixed 3000/3000, Auto'; $p2 = 'Fixed 4500/4500'
@@ -631,10 +631,10 @@ Case 'points: somebody else''s Fixed between two: no order' $p1 'Point 2: Fixed 
 Case 'points: a failure that the service reports after the first: no second' $p1 'Point 1: BladeControl reports a failure: slow' -List $two -Do 'if ($what -eq "Auto") { $S.Failure = "slow" }' -Code 3 -Not 'POINT 2'
 Case 'points: the first reading after the first point failed: no second' $p1 "Point 1: the first reading after it: 'failed'" -List $two -Hook "`$global:WordsAfter = 'failed', 'good', 'good'" -Code 3 -Not 'POINT 2'
 Case 'points: another count of mode changes after the first: no second' $p1 'another number of mode changes' -List $two -Do 'if ($what -eq "Auto") { $S.Count++ }' -Code 3 -Not 'POINT 2'
-Case 'points: an event is missing after the first: no second' $p1 'Point 1: the events have a gap after number \d+' -List $two -Do 'if ($what -eq "Auto") { $S.LostEvent = $S.Total }' -Code 3 -Not 'POINT 2'
+Case 'points: an event is missing after the first: no second' $p1 'Point 1: the events have a gap after number \d+' -List $two -Do 'if ($what -eq "Auto") { $S.LostEvent = $S.Total - 1 }' -Code 3 -Not 'POINT 2'
 Case 'points: another build after the first: no second' $p1 "Point 1: the service is now build 'x'" -List $two -Do 'if ($what -eq "Auto") { $S.Build = "x" }' -Code 3 -Not 'POINT 2'
 Case 'points: the check after the first way back differs: no second' $p1 'Point 1: check the way back DIFFERS' -List $two -Do 'if ($what -eq "Auto") { $S.OddZone = "Silent" }' -Code 3 -Not 'POINT 2'
-Case 'points: not enough time left for the second' $p1 'Point 2: it could end later than 8\.6\d* minutes after the start, so it was not begun' -List $two -Hook '$script:T.RunMax = 520' -Code 3
+Case 'points: not enough time left for the second' $p1 'Point 2: it could end later than 8\.6\d* minutes after the start, so it was not begun' -List $two -Hook '$script:T.RunMax = 516' -Code 3
 Case 'points: a fault in the second is not covered by the first' $p1 'Point 2: nothing was pressed: fault in this script: broken|Fault in this script: broken' -List $two -Hook '$calm = ${function:Wait-Calm}; function Wait-Calm { if ($script:P.Point.Number -eq 2) { throw "broken" }; & $calm }' -Code 3 -Check { param($S, $text) $text -match 'Point 2: it was interrupted' }
 Case 'points: the second is killed: its own guard sends Auto' "$p1, $p2, Auto" 'POINT 2' -List $two -Hook (& $second '[Diagnostics.Process]::GetCurrentProcess().Kill()') -Guard 'was gone[\s\S]*proven' -Check { param($S, $text, $dir) (Get-ChildItem $dir -Filter guard-*.txt).Count -eq 2 }
 Case 'points: a guard that does not go: no second, and it is not ended' $p1 'Point 1: its guard \(process \d+\) did not end' -List $two -Hook '$work = ${function:Invoke-Guard}; function Invoke-Guard { & $work; Start-Sleep 12 }' -Code 3 -Not 'POINT 2'
@@ -738,7 +738,7 @@ function Complete-Case($r, [bool]$late) {
         if ($c.Say -and $text -notmatch $c.Say) { "not in the file: $($c.Say)" }
         if ($c.Not -and $text -cmatch $c.Not) { "should not be in the file: $($c.Not)" }
         if ($c.Guard -and $guard -notmatch $c.Guard) { "not in the guard's file: $($c.Guard)" }
-        if ($c.Check -and -not (& $c.Check $r.S $text $r.Dir)) { 'its own check' }
+        if ($c.Check -and -not (& $c.Check $r.S $text $r.Dir)) { "its own check. The last lines: $(@($text -split '\r?\n' | Select-Object -Last 9 | ForEach-Object { $_ -replace '^\S+ \S+ +(SCREEN )?' }) -join ' / ')" }
         if ($r.S.Faults.Count) { "the service: $($r.S.Faults[0])" }
         foreach ($file in Get-ChildItem $r.Dir | Where-Object { $_.Name -match '^(fan-run|guard-\d+)\.txt$|^(events\.jsonl|last-status\.json)$' }) { if ((Read-Text $file.FullName) -match "(?i)$([regex]::Escape($env:USERNAME))") { "a user name in $($file.Name)" } }
         if ($r.S.Fan -ne 'Auto' -and -not $c.FanStays -and $c.Name -notmatch 'before the press, a fan|before the press, somebody') { 'a fan is still in Manual' })
