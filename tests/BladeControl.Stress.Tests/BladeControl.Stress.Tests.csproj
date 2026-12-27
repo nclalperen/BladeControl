@@ -10,6 +10,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- The tests start this same program as a child process and as its owner: TestProcess.cs. -->
     <GenerateProgramFile>false</GenerateProgramFile>
+    <RunSettingsFilePath>$(MSBuildProjectDirectory)\stress.runsettings</RunSettingsFilePath>
   </PropertyGroup>
 
   <ItemGroup>

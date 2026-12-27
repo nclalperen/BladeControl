@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Some of these tests wait for real processes and pipes. One that hangs fails and is named. -->
+<RunSettings>
+  <RunConfiguration>
+    <TestSessionTimeout>600000</TestSessionTimeout>
+  </RunConfiguration>
+  <MSTest>
+    <TestTimeout>90000</TestTimeout>
+  </MSTest>
+</RunSettings>

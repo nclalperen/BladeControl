@@ -81,9 +81,16 @@ internal static class TestProcess
     {
         Console.Out.Write(StressLines.Hello(new StressHello(StressVersion.Own, [])) + "\n");
         Console.Out.Flush();
-        while (StressLines.ReadOwner(Console.In.ReadLine() ?? string.Empty) is not OwnerWord.Go)
+        string? line;
+        do
         {
+            line = Console.In.ReadLine();
+            if (line is null)
+            {
+                return;
+            }
         }
+        while (StressLines.ReadOwner(line) is not OwnerWord.Go);
 
         Console.Out.Write(StressLines.State(new StressState(
             StressPhase.Climbing, 0, 0, null, 100, 60, null, 60, 50)) + "\n");
