@@ -473,7 +473,11 @@ cut that one call, every 0.1 seconds for at most 1 second more
   laptop is slow, the questions of that handover leave 4 for its two orders
   (`ASlowLaptopIsNotAskedForSoLongThatNoTimeIsLeftForTheOrders`). A second order after a foreign answer
   and the look before it come out of the same 11 seconds, after the first order to each fan
-  (`AtTheEndAForeignAnswerOfASlowLaptopNeverCostsFan2ItsOrder`). If the look before the
+  (`AtTheEndAForeignAnswerOfASlowLaptopNeverCostsFan2ItsOrder`). Once no fan waits for its first order
+  any more, those 4 seconds are not kept from that look. It may use half of what is left, so that the
+  second order has at least as long (`AtTheEndASlowLaptopGetsASecondOrderWhereThereIsTime`,
+  `ALookUsesNoTimeOfAFanThatWaitsForItsFirstOrder`). If the laptop is too slow for both, that fan is
+  sent no second order. If the look before the
   handover is not completed in time, the fans go back with Balanced instead of the mode that was on,
   until somebody chooses another. If an exchange is out, the handover waits for it with all the time that is left, and is then finished there and then
   (`TheEndOfTheServiceWaitsForAnExchangeThatStillComesBack`). A command that has not had its turn when
@@ -624,8 +628,9 @@ this order may be sent a second time, under narrow rules:
 5. The full read of the laptop decides, as always. If it shows both fans in Auto, they were given back,
    also if an answer was foreign. If no look has shown where a fan is, one empty answer to that read is
    not enough: it is asked about once more (`OneEmptyAnswerDoesNotConfirmAFanThatNobodySaw`). If that
-   read fails, the reason names it beside the foreign answer
-   (`AFullReadThatFailsIsNamedBesideTheForeignAnswer`).
+   read fails, only the ordinary way back names it in the reason, beside the foreign answer
+   (`AFullReadThatFailsIsNamedBesideTheForeignAnswer`). The way back after a failure, and what
+   BladeControl finishes later, do not name it.
 
 This holds for every handover, and for the way back after a failed take or a failed fan write. It
 normally adds at most six exchanges, not counting questions that are repeated because of foreign
@@ -648,24 +653,27 @@ still be on, and Firmware can be chosen again
 
 ### When a fan is sent "Auto" a second time, and when its first one comes later
 
-Without a press, a fan gets a second "Auto" in three cases only:
+Each new handover may send one "Auto" to each fan. It sends a fan a second one only after a foreign
+answer and a look that showed the fan still in Manual, as described above, and never a third one. It
+stays at two also if an exchange holds up that handover: a second order that was refused before it was
+sent may still go out later (`ASecondOrderThatWasNeverSentIsSentLater`, `ThereIsNoThirdOne`,
+`ASecondOrderThatHangsIsTheLastOne`).
 
-- **After a foreign answer and a look that showed the fan still in Manual,** as described above. In one
-  handover that happens once for each fan. It stays at two also if an exchange holds up that handover:
-  a second order that was refused before it was sent may still go out later, and a third one never does
-  (`ASecondOrderThatWasNeverSentIsSentLater`, `ThereIsNoThirdOne`, `ASecondOrderThatHangsIsTheLastOne`).
-- **After a pause of the laptop,** in the tries of rule 5 below.
-- **At the end of the service,** which tries once more if the last handover was not confirmed, and **at
-  its next start,** if a fan is in Manual then (rules 5 and 9). If an exchange holds up a handover until
-  that end, the end sends only what is missing.
+A new handover begins, for example, with a Stop or a Firmware, with an emergency or another end of
+Dynamic or Fixed, with the way back after a take or a fan write that failed, with each try after a pause
+of the laptop (rule 5 below), at the end of the service, and at its next start if a fan is in Manual then
+(rule 9). So a Fixed that stayed on and watched, because **Firmware** left both fans in Manual, sends
+"Auto" again when it ends later, also without a press.
 
-Each try of the last two is a handover of its own, so the first case can happen in it too.
+What finishes a handover that an exchange held up is no new one, whether BladeControl does it by itself
+or at the end of the service: it sends only what is missing. A Stop or a Firmware while that exchange is
+still out begins no new one either.
 
-In every other case an order that may have arrived counts as sent. That is so for one that hung or was
+Within one handover, an order that may have arrived counts as sent. That is so for one that hung or was
 cut. It is also so for one with a foreign answer if nobody could look at the fan, because the look or
 the order for the other fan hung (`ALookThatHangsKeepsNoOrderFromTheOtherFan`,
 `AfterAForeignAnswerForFan1TheOrderForFan2Hangs`). If such an order was lost, the fan stays in Manual
-until a press, the end of the service or its next start.
+until a new handover begins.
 
 A fan gets its **first** "Auto" later if an exchange that was late, cut or did not come back ended the
 handover before that. It goes out once the exchange is back, without a press, and a foreign answer to it
@@ -728,9 +736,10 @@ offers no Stop in `Stopped`.)
    answer belongs to another request has not failed yet: the second fan gets its order, and after a look
    the first one may be sent once more, see "A foreign answer to giving a fan back" above. And after an
    "Auto" for the first fan that was late or was cut, the second fan still gets its own: see *An exchange
-   with the laptop that does not come back*. Another try comes only with a new request such as Stop or
-   Firmware, at the end of the service, or at its next start. The one exception is a pause of the laptop,
-   see rule 5. All of it together is in *When a fan is sent "Auto" a second time* above. After a Stop
+   with the laptop that does not come back*. Another try comes only with a new handover. What
+   begins one is in *When a fan is sent "Auto" a second time* above. After a handover that ended Dynamic
+   or Fixed and was not confirmed, that is a new request such as Stop, the end of the service or its next
+   start, and after a pause of the laptop also BladeControl by itself, see rule 5. After a Stop
    whose handover failed the service is `Faulted`. The new try there is another Stop, which the app
    offers in that state.
    (`EachNewStopTriesAFailedHandoverOnceMore`, `AHandoverThatFailsInTheLoopEndsFaultedAndLocked`,
