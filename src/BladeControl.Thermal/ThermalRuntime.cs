@@ -364,7 +364,8 @@ public sealed class ThermalRuntimeController
     /// distinguish a brief firmware transition from a read sequence that straddled one, and this
     /// code does not claim to. It refuses either way, because either way the captured state is
     /// not something to promise to put back.</para>
-    /// <para>Bounded and unpaced: at most three captures, no sleeps, no retry loop. Start is a
+    /// <para>Bounded and unpaced: at most three captures, one right after the other. Only the client
+    /// itself asks a question again, after a short wait, when its answer is odd. Start is a
     /// one-shot ownership transition, so twelve GETs on the normal path is a cost worth paying
     /// once; the 500 ms telemetry path is untouched by any of this.</para>
     /// </remarks>

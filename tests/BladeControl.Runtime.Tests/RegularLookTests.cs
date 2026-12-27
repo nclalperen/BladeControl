@@ -65,23 +65,140 @@ public sealed class RegularLookTests
         Assert.AreEqual(total + CallsPerRead, rig.Runtime.GetStatus().TotalEventCount);
     }
 
+    [TestMethod]
+    public async Task ALookAlsoReadsTheFans()
+    {
+        await using Rig rig = new();
+        long total = rig.Runtime.GetStatus().TotalEventCount;
+        Assert.AreEqual(new FanSpeed(WhyNot: "NotReadYet"), rig.Runtime.GetStatus().FanSpeed);
+
+        _ = await rig.AskAsync(RuntimeIpcOperation.LookAtPerformanceState);
+        rig.Clock.Advance(TimeSpan.FromSeconds(10));
+
+        CollectionAssert.AreEqual(
+            new[] { 1, 2 },
+            rig.Transport.FanSpeedRequests.Select(request => (int)request.Arguments[1]).ToArray());
+        var status = (RuntimeStatusDto)await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+        Assert.AreEqual(new FanSpeed(3800, 3700, 10), status.FanSpeed);
+        Assert.AreEqual(total, status.TotalEventCount, "The fans leave no line either.");
+        Assert.AreEqual(0, rig.Transport.WriteCount);
+    }
+
+    /// <summary>Only the regular look of the app. Nothing else asks, and no timer.</summary>
+    [TestMethod]
+    public async Task WithoutALookNoFanIsRead()
+    {
+        await using Rig rig = new();
+
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetPerformanceState);
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetFanState);
+        rig.Clock.Advance(TimeSpan.FromMinutes(1));
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+
+        Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
+    }
+
+    [TestMethod]
+    public async Task AFailedFanReadingDoesNotSpoilTheLook()
+    {
+        await using Rig rig = new();
+        rig.Transport.AnswerFanSpeed = _ => throw new IOException("injected");
+
+        var state = (PerformanceStateDto)await rig.AskAsync(
+            RuntimeIpcOperation.LookAtPerformanceState);
+
+        Assert.AreEqual("Silent", state.Mode.Zone1PerformanceMode);
+        Assert.AreEqual(1, rig.Transport.FanSpeedRequests.Count, "Fan 2 is not asked any more.");
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual(new FanSpeed(WhyNot: "ReadFailed"), status.FanSpeed);
+        Assert.AreEqual(RuntimeState.Stopped, status.State);
+        Assert.IsNull(status.LastFailureReason);
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetPerformanceState);
+    }
+
+    /// <summary>Not the exchange fails here, but what stands around it.</summary>
+    [TestMethod]
+    public async Task AnErrorBesideTheFanReadingDoesNotSpoilTheLook()
+    {
+        await using Rig rig = new();
+
+        // A look does not ask for the time of day. The next one who does is the fan reading.
+        rig.Transport.AfterRequest = _ => rig.Clock.FailNextTimeOfDay();
+
+        var state = (PerformanceStateDto)await rig.AskAsync(
+            RuntimeIpcOperation.LookAtPerformanceState);
+
+        Assert.IsNull(rig.Clock.BeforeTimeOfDay, "The error came.");
+        Assert.AreEqual("Silent", state.Mode.Zone1PerformanceMode);
+        Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
+        rig.Transport.AfterRequest = null;
+        _ = await rig.AskAsync(RuntimeIpcOperation.LookAtPerformanceState);
+        Assert.AreEqual(2, rig.Transport.FanSpeedRequests.Count, "The gate is free again.");
+    }
+
+    [TestMethod]
+    public async Task RightAfterWakingALookReadsNoFan()
+    {
+        await using Rig rig = new();
+        rig.Clock.Pause(TimeSpan.FromMinutes(2));
+
+        _ = await rig.AskAsync(RuntimeIpcOperation.LookAtPerformanceState);
+        Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
+
+        rig.Clock.Advance(TimeSpan.FromSeconds(16));
+        _ = await rig.AskAsync(RuntimeIpcOperation.LookAtPerformanceState);
+        Assert.AreEqual(2, rig.Transport.FanSpeedRequests.Count);
+    }
+
+    /// <summary>
+    /// A speed that could not be taken back. The state says Stopped, but the fans still are to be
+    /// given back.
+    /// </summary>
+    [TestMethod]
+    public async Task WhileAFixedMayStillBeOnALookReadsNoFan()
+    {
+        await using Rig rig = new();
+        rig.Transport.FailWriteNumbers.UnionWith([3, 4]);
+        _ = rig.Runtime.ApplyFanProfile(SessionKind.Fixed2000);
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual(RuntimeState.Stopped, status.State);
+        Assert.IsFalse(status.FixedProtection.IsWatching);
+        Assert.IsTrue(status.StopWouldHandOver);
+
+        _ = await rig.AskAsync(RuntimeIpcOperation.LookAtPerformanceState);
+
+        Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
+    }
+
+    [TestMethod]
+    public async Task OnceTheServiceEndsALookReadsNoFan()
+    {
+        await using Rig rig = new();
+        _ = await rig.Runtime.StopForServiceEndAsync();
+
+        _ = rig.Runtime.LookAtPerformanceState();
+
+        Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         private readonly RuntimeIpcDispatcher _dispatcher;
 
         internal Rig()
         {
-            var clock = new VirtualRuntimeClock();
-            var telemetry = new FakeRuntimeTelemetry(clock);
+            var telemetry = new FakeRuntimeTelemetry(Clock);
             Runtime = new BladeRuntime(
                 telemetry,
                 telemetry,
                 new RazerRuntimeHardwareController(new RazerClient(Transport)),
                 new SharedTestOwnershipGate(),
-                clock);
+                Clock);
             Assert.IsTrue(Runtime.InitializeHost());
             _dispatcher = new RuntimeIpcDispatcher(Runtime);
         }
+
+        internal VirtualRuntimeClock Clock { get; } = new();
 
         internal StatefulPerformanceTransport Transport { get; } = new(
             RazerPerformanceMode.Silent,

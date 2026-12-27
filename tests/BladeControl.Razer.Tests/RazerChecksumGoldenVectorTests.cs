@@ -12,6 +12,8 @@ public sealed class RazerChecksumGoldenVectorTests
     [DataRow((byte)0x82, (byte)0x02, (byte)0x04, (byte)0x89)]
     [DataRow((byte)0x87, (byte)0x01, (byte)0x05, (byte)0x88)]
     [DataRow((byte)0x87, (byte)0x02, (byte)0x06, (byte)0x8B)]
+    [DataRow((byte)0x88, (byte)0x01, (byte)0x0B, (byte)0x87)]
+    [DataRow((byte)0x88, (byte)0x02, (byte)0x0C, (byte)0x84)]
     [DataRow((byte)0x02, (byte)0x01, (byte)0x07, (byte)0x0F)]
     [DataRow((byte)0x02, (byte)0x02, (byte)0x08, (byte)0x0C)]
     [DataRow((byte)0x07, (byte)0x01, (byte)0x09, (byte)0x09)]
@@ -42,6 +44,8 @@ public sealed class RazerChecksumGoldenVectorTests
                 RazerCommands.CreateGetPerformanceBoostLevel(
                     transactionId,
                     (RazerPerformanceCluster)selector),
+            RazerCommands.GetMeasuredFanSpeedCommandId =>
+                RazerCommands.CreateGetMeasuredFanSpeed(transactionId, (RazerZone)selector),
             _ => throw new AssertFailedException($"Unexpected command ID 0x{commandId:X2}.")
         };
 
