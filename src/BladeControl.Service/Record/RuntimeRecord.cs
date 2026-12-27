@@ -115,13 +115,19 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
 
     /// <summary>
     /// What the control loop saw last, in the Dynamic or Fixed that is on now. Null until it has
-    /// looked, and once it may have ended.
+    /// looked, once it may have ended, and once the mode may have changed.
     /// </summary>
     /// <remarks>
     /// The status has the last look too, but keeps it after the end, and does not say when a Fixed
     /// began.
     /// </remarks>
     private RuntimeRazerModeState? _look;
+
+    /// <summary>
+    /// Whether the control loop has looked since the mode was last written. Null when it was not
+    /// written since the last order.
+    /// </summary>
+    private bool? _lookedSinceTheWrite;
     private int? _lastTarget;
     private long? _lastHotPress;
     private string _gpu = "not known";
@@ -647,6 +653,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
 
     private void Write(RuntimeEvent item)
     {
+        const ushort writeTheMode = 0x0D02;
         string? trouble = _trouble.In(item);
         switch (item)
         {
@@ -672,8 +679,12 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
                 _pressNow |= target.TargetRpm > (_lastTarget ?? 0);
                 _lastTarget = target.TargetRpm;
                 return;
+            case ProtocolExchangeEvent { Exchange.CombinedCommand: writeTheMode }:
+                _lookedSinceTheWrite = false;
+                break;
             case RazerWatchdogCheckEvent check:
                 _look = check.State;
+                _lookedSinceTheWrite = _lookedSinceTheWrite is null ? null : true;
                 string mode = check.State.ToString();
                 if (mode == _lastMode)
                 {
@@ -683,6 +694,8 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
                 _lastMode = mode;
                 break;
             case PowerNoticeEvent:
+                // The laptop may change its mode around a sleep.
+                _look = null;
                 _pressNow = true;
                 break;
             case SessionStoppedEvent:
@@ -710,6 +723,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     {
         _ = WriteTheAnswerToOff();
         _trouble.Ordered(order.Operation);
+        _lookedSinceTheWrite = null;
 
         // Whether the next speed is a raise is judged from here, not from a raise before it.
         _lastTarget = null;
@@ -757,6 +771,13 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
             else if (answer.Operation == RuntimeIpcOperation.ApplyFanProfile)
             {
                 // Firmware, or a Fixed that failed, ends a Fixed without an event.
+                _look = null;
+            }
+            else if (answer.Operation == RuntimeIpcOperation.ApplyPerformanceProfile &&
+                     _lookedSinceTheWrite is not true)
+            {
+                // Also after one that failed: it may have written something. The loop can look
+                // between the change and this answer, and then that look shows the new mode.
                 _look = null;
             }
 
