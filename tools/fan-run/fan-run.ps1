@@ -402,7 +402,8 @@ function Give-FansBack {
         }
         if ($s.State -ceq 'EmergencyHandoff') {
             $back = Test-BothAuto (Ask 'GetFanState')
-            $r.Words = "$(if ($back) { 'The laptop has the fans back, but BladeControl has locked fan control.' } else { 'BladeControl has locked fan control, and it is NOT CERTAIN that the laptop has the fans.' }) No order is sent any more. Restart Windows to open the lock."
+            $r.Words = "$(if ($back) { 'The laptop has the fans back, but BladeControl has locked fan control.' }
+                else { 'BladeControl has locked fan control, and it is NOT CERTAIN that the laptop has the fans.' }) No order is sent any more. Restart Windows to open the lock."
             return $r
         }
         if ($fixed.IsWatching -and ($script:Dynamic -or $fixed.ChosenFan1Rpm -notin $script:Speeds -or $fixed.ChosenFan2Rpm -ne $fixed.ChosenFan1Rpm)) {
@@ -472,7 +473,9 @@ function Get-StopReason($Status, $Part, $Memory) {
     $weak = $Part.Rpm -and $Part.Rpm -lt $T.RpmWeak
     if ($weak -and $now.Cpu -ge $T.WeakCpuOnce) { return "CPU at $($now.Cpu) degrees" }
     # A raise to the speed that is ordered anyway changes nothing.
-    if ($Part.Rpm -and $fixed.RaisedToRpm -and $fixed.RaisedToRpm -ne $Part.Rpm) { return "BladeControl raised the fans to $($fixed.RaisedToRpm) because of '$($fixed.RaisedBecause)' (CPU $($now.Cpu), GPU $($now.Gpu))" }
+    if ($Part.Rpm -and $fixed.RaisedToRpm -and $fixed.RaisedToRpm -ne $Part.Rpm) {
+        return "BladeControl raised the fans to $($fixed.RaisedToRpm) because of '$($fixed.RaisedBecause)' (CPU $($now.Cpu), GPU $($now.Gpu))"
+    }
     if ($Memory.Weak.Elapsed.TotalSeconds -ge $T.WeakClock) { return "$($T.WeakClock) seconds below $($T.RpmWeak) RPM by the clock" }
     # The service reads the mode itself every 5 seconds, so it may be behind for a while. It names Custom without its
     # levels; those stand only in what Fixed found at its start.
@@ -632,7 +635,8 @@ function Read-RealSpeed([switch]$Before) {
     Say '    #   P R E S S   N O T H I N G   N O W      #' 'Yellow'
     Say '    ############################################' 'Yellow'
     # Only $script: names in the block, because it runs while the reader's own names are in use.
-    $reading = try { & $script:ReadFans -SinceAuto $(if (-not $Before) { $script:P.Back.Since }) -OnLine { param($text) Write-Record "READER $($script:Which): $text" } } catch { [pscustomobject]@{ Word = 'failed'; Reason = $_.Exception.Message; Pairs = @() } }
+    $since = if (-not $Before) { $script:P.Back.Since }
+    $reading = try { & $script:ReadFans -SinceAuto $since -OnLine { param($text) Write-Record "READER $($script:Which): $text" } } catch { [pscustomobject]@{ Word = 'failed'; Reason = $_.Exception.Message; Pairs = @() } }
     foreach ($pair in $reading.Pairs) {
         Say ("  {0,-24} fan 1: {1,-6} fan 2: {2}" -f $(if ($Before) { 'before' } else { "$($pair.SecondsSinceAuto) s after $(if ($script:Dynamic) { 'Stop' } else { 'Auto' })" }), $pair.Fan1, $pair.Fan2) 'White'
         $text = "$($pair.Fan1)/$($pair.Fan2)"; if ($Before) { $script:P.SpeedBefore = $text } else { $script:P.SpeedAfter += "$($pair.SecondsSinceAuto) s: $text" }
@@ -786,11 +790,12 @@ function Show-Table {
             if ($next) { [math]::Round(($d.Clocks[$i].Elapsed - $next.Elapsed).TotalSeconds, 1) } else { '?' }
         }
         $checks = @($d.Checks.Values); $good = @($checks | Where-Object { $_ -ceq $script:Fits }).Count
-        [pscustomobject]@{ Point = $d.Point.Number; Mode = Get-ModeText $d.Point.Mode; Set = ($d.Point.Parts | ForEach-Object { "$($_.Text -replace ' RPM') $($_.Seconds)" }) -join ', '; 'Real s' = $real -join ', '
+        [pscustomobject]@{ Point = $d.Point.Number; Mode = Get-ModeText $d.Point.Mode
+            Set = ($d.Point.Parts | ForEach-Object { "$($_.Text -replace ' RPM') $($_.Seconds)" }) -join ', '; 'Real s' = $real -join ', '
             Checks = "$good of $($d.Point.Parts.Count + 1)"; Before = $d.SpeedBefore; 'First after' = $(if ($d.SpeedAfter) { $d.SpeedAfter[0] }); 'Last after' = $(if ($d.SpeedAfter) { $d.SpeedAfter[-1] })
             Target = $d.Target; CPU = $d.MaxCpu; GPU = $d.MaxGpu; Against = $(if ($d.Against) { $d.Against -join '; ' } else { 'nothing' }) }
     }
-    foreach ($line in ($rows | Format-Table -AutoSize | Out-String -Width 1000) -split '\r?\n') { if ($line.Trim()) { Say $line.TrimEnd() 'White' } }
+    foreach ($line in ($rows | Format-Table -Property * -AutoSize | Out-String -Width 1000) -split '\r?\n') { if ($line.Trim()) { Say $line.TrimEnd() 'White' } }
 }
 # The last line of the file, and the exit code. "complete" only if every one of these agrees.
 function Show-Verdict([string]$Ended) {
