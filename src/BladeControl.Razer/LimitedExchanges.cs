@@ -59,6 +59,11 @@ internal sealed class LimitedExchanges(
     {
         lock (_oneAtATime)
         {
+            if (_transport is not null)
+            {
+                return Send(() => _transport.Exchange(request));
+            }
+
             CallLimit? leftForTheEnd = _leftForTheEnd;
             WaitForTheOneBefore(leftForTheEnd);
             CallLimit limit = Limit(LongestExchange, leftForTheEnd);
