@@ -376,6 +376,10 @@ lock stays until Windows restarts. After a pause of the laptop neither locks, an
 same read shows another mode: see *A pause of the laptop does not lock* and *A change from outside does
 not lock* below.
 
+One odd answer is not enough: if it would end the session, BladeControl asks once more, and only the
+second answer counts. If the second question fails, the fans are handed over, and that normally
+locks.
+
 The mode check is there because the GPU thermal limits are derived from the mode's thermal
 target — 87/89/92 in Balanced, 75/77/80 in Silent, one or the other in Custom. A mode change from
 outside leaves the fan mode untouched, so ownership would look intact while the ladder used limits
@@ -401,7 +405,7 @@ not count, and the observation is discarded every cycle.
 
 ### A new fan target is verified
 
-A fan write of the control loop that succeeds issues exactly eight HID exchanges:
+A fan write of the control loop that succeeds normally issues eight HID exchanges:
 
 ```
 0x0D82 ×2   ownership still Manual, zones agree, mode known
@@ -409,6 +413,9 @@ A fan write of the control loop that succeeds issues exactly eight HID exchanges
 0x0D81 ×2   firmware-reported fan state equals the commanded target
 0x0D82 ×2   ownership still held, zones still agree
 ```
+
+If one of these reads does not fit, that pair is read once more, and only the second answer counts. The
+write itself is never repeated.
 
 If one of these checks fails, BladeControl tries in the same cycle to give the fans back to firmware
 Auto. One case is different: if the first two reads find both fans in Auto, in one known performance
