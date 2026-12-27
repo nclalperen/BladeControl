@@ -28,22 +28,31 @@ public sealed class StuckSensorTests
     /// <summary>How long .NET waits for the end of the service: see RuntimeHostBuilder.</summary>
     private static readonly TimeSpan ShutdownTime = TimeSpan.FromSeconds(25);
 
+    /// <param name="later">
+    /// Whether it hangs only once the limits from the start are confirmed. Before that, each question
+    /// for them comes with a reading of both sensors. Later the driver is asked for them alone.
+    /// </param>
     [DataTestMethod]
     [Timeout(LongestTest)]
     [DataRow("Dynamic", Cpu)]
     [DataRow("Dynamic", Gpu)]
     [DataRow("Dynamic", Limits)]
+    [DataRow("Dynamic", Limits, true)]
     [DataRow("Fixed", Cpu)]
     [DataRow("Fixed", Gpu)]
     [DataRow("Fixed", Limits)]
-    public async Task TheLaptopGetsItsFansBackAndEveryRequestIsAnswered(string session, string what)
+    [DataRow("Fixed", Limits, true)]
+    public async Task TheLaptopGetsItsFansBackAndEveryRequestIsAnswered(
+        string session,
+        string what,
+        bool later = false)
     {
         await using var rig = new Rig();
         await rig.Start(session);
         Task<RuntimeIpcResponse>? askedMeanwhile = null;
         rig.SensorOf(what).Hangs = () =>
             askedMeanwhile = rig.Ask(RuntimeIpcOperation.GetRuntimeStatus);
-        rig.HangInTheLoop(what);
+        rig.HangInTheLoop(what, later ? TimeSpan.FromSeconds(7) : TimeSpan.Zero);
 
         await Until(() => rig.Runtime.State == RuntimeState.EmergencyHandoff);
 
@@ -62,9 +71,8 @@ public sealed class StuckSensorTests
         StringAssert.EndsWith(firmware.Error, "while runtime state is EmergencyHandoff.");
         Assert.IsTrue(rig.SensorOf(what).IsHanging, "All this while the sensor still hangs.");
 
-        string name = what == Limits ? Gpu : what;
-        StringAssert.Contains(status.EmergencyStatus, name);
-        string line = what == Limits
+        StringAssert.Contains(status.EmergencyStatus, what);
+        string line = later
             ? $"The {Gpu} was not started: the {Limits} before it has not come back."
             : $"The {what} did not come back within 2 seconds.";
         Assert.IsTrue(
@@ -332,11 +340,15 @@ public sealed class StuckSensorTests
         /// The sensor hangs the next time the loop asks it for that. The loop runs on meanwhile, as
         /// fast as it can.
         /// </summary>
-        internal void HangInTheLoop(string what) => Clock.BeforeDelay = () =>
-        {
-            Clock.BeforeDelay = null;
-            SensorOf(what).HangIn = what;
-        };
+        internal void HangInTheLoop(string what, TimeSpan notBefore = default) =>
+            Clock.BeforeDelay = () =>
+            {
+                if (Clock.MonotonicNow >= notBefore)
+                {
+                    Clock.BeforeDelay = null;
+                    SensorOf(what).HangIn = what;
+                }
+            };
 
         /// <summary>On a thread of its own, so that a missing limit fails the test only.</summary>
         internal Task Open() => InTime(Task.Run(Create));
