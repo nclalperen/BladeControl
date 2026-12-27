@@ -63,29 +63,140 @@ public abstract class MeasuredFanSpeedDuringControlCases
             "The event list is that of good readings.");
     }
 
-    [TestMethod]
-    public async Task AnAnswerThatComesLateLeavesTheSessionRunningToo()
+    [DataTestMethod]
+    [DataRow(80)]
+    [DataRow(1000)]
+    public async Task AnAnswerThatComesLateLeavesTheSessionRunningToo(int milliseconds)
     {
         await using Rig rig = new(Kind);
-        rig.Transport.AnswerFanSpeed = request =>
-        {
-            rig.Clock.Advance(TimeSpan.FromSeconds(1));
-            return rig.Transport.GoodFanSpeedAnswer(request);
-        };
+        rig.AnswerFansAfter(milliseconds);
 
         await rig.RunCycles(14);
 
         Assert.AreEqual(1, rig.Transport.FanSpeedRequests.Count, "Then the reading pauses.");
+        Assert.AreEqual(new FanSpeed(WhyNot: "TooSlow"), rig.Runtime.GetStatus().FanSpeed);
         rig.AssertRunsUndisturbed();
     }
 
-    /// <summary>The counterpart: the regular check has not become more patient.</summary>
     [TestMethod]
-    public async Task TheSameFailureInTheRegularCheckStillLocks()
+    public async Task AnAnswerThatComesLateLeavesTheOlderNumber()
+    {
+        await using Rig rig = await Rig.WithASpeed(Kind);
+        rig.AnswerFansAfter(80);
+
+        // The last one of these begins 4 s after the start, and asks.
+        await rig.RunCycles(4);
+
+        Assert.AreEqual(
+            new FanSpeed(3800, 3700, 4.08, "TooSlow"),
+            rig.Runtime.GetStatus().FanSpeed);
+    }
+
+    /// <summary>Not the exchange fails here, but what stands around it.</summary>
+    [TestMethod]
+    public async Task AnErrorBesideTheReadingLeavesTheSessionRunning()
+    {
+        await using Rig rig = new(Kind);
+        await rig.RunCycles(3);
+
+        // Nothing later in such a cycle asks for the time of day. The next one is the reading.
+        void BreakTheClock(RuntimeEvent item)
+        {
+            if (item is ThermalDecisionEvent)
+            {
+                rig.Clock.FailNextTimeOfDay();
+            }
+        }
+
+        rig.Runtime.EventPublished += BreakTheClock;
+        await rig.RunCycles(1);
+        rig.Runtime.EventPublished -= BreakTheClock;
+
+        Assert.IsNull(rig.Clock.BeforeTimeOfDay, "The error came.");
+        await rig.RunCycles(10);
+        Assert.IsTrue(rig.Transport.FanSpeedRequests.Count > 1, "The gate is free again.");
+        rig.AssertRunsUndisturbed();
+    }
+
+    /// <summary>The service has ended between the cycle, or the look, and the reading.</summary>
+    [TestMethod]
+    public async Task WhenTheGateIsGoneNothingGetsOut()
+    {
+        await using Rig rig = new(Kind);
+        await rig.Runtime.DisposeAsync();
+
+        rig.Runtime.TryReadFanSpeed(rig.Clock.MonotonicNow + Period);
+        rig.Runtime.TryReadFanSpeed(nextCycle: null);
+
+        Assert.AreEqual(0, rig.Transport.FanSpeedRequests.Count);
+    }
+
+    /// <summary>
+    /// The regular check gets an empty answer and asks once more. A fan reading that fails right
+    /// beside it does not count as one of the two, and is not asked again itself.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true, "an exception", DisplayName = "an exception in the cycle before")]
+    [DataRow(true, "another number", DisplayName = "another number in the cycle before")]
+    [DataRow(false, "an exception", DisplayName = "an exception right after it")]
+    [DataRow(false, "another number", DisplayName = "another number right after it")]
+    public async Task AFailedReadingBesideACheckThatAsksAgainChangesNothing(
+        bool before,
+        string fault)
+    {
+        await using Rig rig = new(Kind);
+
+        // Nine cycles without spare time, so that no fan was asked yet. The check is due at 5 s.
+        rig.Telemetry.WorkDuration = TimeSpan.FromMilliseconds(460);
+        await rig.RunCycles(9);
+        rig.Telemetry.WorkDuration = TimeSpan.Zero;
+        rig.Clock.Advance(TimeSpan.FromMilliseconds(before ? 40 : 540));
+        int calls = rig.Transport.Requests.Count;
+        rig.Transport.EmptyAnswerCallNumbers.UnionWith([calls + 1, calls + 2]);
+        int callsBeforeTheReading = 0;
+        rig.Transport.AnswerFanSpeed = request =>
+        {
+            callsBeforeTheReading = rig.Transport.Requests.Count - calls;
+            return rig.BadAnswer(request, fault);
+        };
+
+        await rig.RunCycles(2);
+
+        Assert.AreEqual(1, rig.Transport.FanSpeedRequests.Count, "It is not asked again.");
+        Assert.AreEqual(before ? 0 : 4, callsBeforeTheReading);
+        Assert.AreEqual(calls + 4, rig.Transport.Requests.Count, "The check asked twice.");
+        StringAssert.Contains(
+            rig.Events.OfType<RazerWatchdogCheckEvent>().Single().Message,
+            "asked again after: ");
+        Assert.AreEqual("ReadFailed", rig.Runtime.GetStatus().FanSpeed?.WhyNot);
+        rig.AssertRunsUndisturbed();
+
+        await rig.RunCycles(12);
+        Assert.AreEqual(2, rig.Events.OfType<RazerWatchdogCheckEvent>().Count());
+        rig.AssertRunsUndisturbed();
+    }
+
+    /// <summary>
+    /// The counterpart: the regular check has not become more patient. A question of it that fails
+    /// ends the session, be it the first one or the second one after an empty answer.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(false, DisplayName = "the first question")]
+    [DataRow(true, DisplayName = "the second question, after an empty answer")]
+    public async Task TheSameFailureInTheRegularCheckStillLocks(bool afterAnEmptyAnswer)
     {
         await using Rig rig = new(Kind);
         await rig.RunCycles(9);
-        rig.Transport.FailCallNumbers.Add(rig.Transport.Requests.Count + 1);
+
+        // A question is two calls.
+        int calls = rig.Transport.Requests.Count;
+        if (afterAnEmptyAnswer)
+        {
+            rig.Transport.EmptyAnswerCallNumbers.UnionWith([calls + 1, calls + 2]);
+            calls += 2;
+        }
+
+        rig.Transport.FailCallNumbers.UnionWith([calls + 1, calls + 2]);
 
         await rig.RunCycles(4);
 
@@ -99,6 +210,10 @@ public abstract class MeasuredFanSpeedDuringControlCases
         rig.Clock.Advance(TimeSpan.FromMinutes(1));
         Assert.ThrowsException<RuntimeOwnershipException>(
             () => rig.Runtime.LookAtPerformanceState());
+
+        // The look came before the lock, and only its reading after it.
+        Assert.IsFalse(status.StopWouldHandOver);
+        rig.Runtime.TryReadFanSpeed(nextCycle: null);
         Assert.AreEqual(asked, rig.Transport.FanSpeedRequests.Count);
     }
 
@@ -248,6 +363,25 @@ public abstract class MeasuredFanSpeedDuringControlCases
         Assert.AreEqual(1, rig.Transport.FanSpeedRequests.Count, "The next cycle asks.");
     }
 
+    /// <summary>
+    /// The cycle was good, but before the reading had its turn a stop had one, and the laptop has
+    /// the fans.
+    /// </summary>
+    [TestMethod]
+    public async Task AfterAStopBetweenTheCycleAndTheReadingNothingIsAsked()
+    {
+        await using Rig rig = new(Kind);
+        rig.Runtime.TryReadFanSpeed(rig.Clock.MonotonicNow + Period);
+        Assert.AreEqual(1, rig.Transport.FanSpeedRequests.Count, "Without a stop it is asked.");
+        rig.Clock.Advance(TimeSpan.FromSeconds(3));
+
+        _ = await rig.Runtime.StopThermalControlAsync();
+        rig.Runtime.TryReadFanSpeed(rig.Clock.MonotonicNow + Period);
+
+        Assert.AreEqual(RuntimeState.Stopped, rig.Runtime.State);
+        Assert.AreEqual(1, rig.Transport.FanSpeedRequests.Count);
+    }
+
     /// <summary>While one of them is on, the loop reads. A look of the app adds nothing.</summary>
     [TestMethod]
     public async Task NothingIsAskedByALookWhileFanControlIsOn()
@@ -353,135 +487,6 @@ public abstract class MeasuredFanSpeedDuringControlCases
         Assert.AreEqual(1, rig.Transport.FanSpeedRequests[^rig.AskedAt.Count].Arguments[1]);
     }
 
-    // --- Probes of the check -------------------------------------------------------------------
-
-    [DataTestMethod]
-    [DataRow(5, true)]
-    [DataRow(5, false)]
-    [DataRow(60, true)]
-    public async Task ProbeAVeryLongExchangeEndsNothing(int seconds, bool fails)
-    {
-        await using Rig rig = new(Kind);
-        List<TimeSpan> starts = [];
-        rig.Telemetry.BeforeRead = _ => starts.Add(rig.Clock.MonotonicNow);
-        rig.Transport.AnswerFanSpeed = request =>
-        {
-            rig.Clock.Advance(TimeSpan.FromSeconds(seconds));
-            return fails
-                ? throw new IOException("injected")
-                : rig.Transport.GoodFanSpeedAnswer(request);
-        };
-
-        await rig.RunCycles(200);
-
-        rig.AssertRunsUndisturbed();
-        Console.WriteLine($"Longest gap {starts.Zip(starts.Skip(1), (a, b) => b - a).Max()}, " +
-            $"asked {rig.Transport.FanSpeedRequests.Count}, {rig.Runtime.GetStatus().FanSpeed}, " +
-            $"{rig.Runtime.GetStatus().SchedulerHealth}");
-    }
-
-    /// <summary>An answer that always takes 80 ms: what does the status say?</summary>
-    [TestMethod]
-    public async Task ProbeAlwaysTooSlowGivesNoReason()
-    {
-        await using Rig rig = await Rig.WithASpeed(Kind);
-        rig.Transport.AnswerFanSpeed = request =>
-        {
-            rig.Clock.Advance(TimeSpan.FromMilliseconds(80));
-            return rig.Transport.GoodFanSpeedAnswer(request);
-        };
-
-        await rig.RunCycles(400);
-
-        FanSpeed? speed = rig.Runtime.GetStatus().FanSpeed;
-        Assert.IsTrue(rig.Transport.FanSpeedRequests.Count >= 6);
-        Assert.IsTrue(speed?.AgeSeconds > 190, $"{speed}");
-        Assert.IsNull(speed.WhyNot, $"{speed}");
-    }
-
-    [TestMethod]
-    public async Task ProbeTooSlowFromTheStartSaysNotReadYet()
-    {
-        await using Rig rig = new(Kind);
-        rig.Transport.AnswerFanSpeed = request =>
-        {
-            rig.Clock.Advance(TimeSpan.FromMilliseconds(80));
-            return rig.Transport.GoodFanSpeedAnswer(request);
-        };
-
-        await rig.RunCycles(400);
-
-        Assert.IsTrue(rig.Transport.FanSpeedRequests.Count >= 6);
-        Assert.AreEqual(Nothing, rig.Runtime.GetStatus().FanSpeed);
-    }
-
-    /// <summary>Many threads ask while the loop runs and every second reading fails.</summary>
-    [TestMethod]
-    public async Task ProbeManyAskersWhileReadingsFail()
-    {
-        await using Rig rig = new(Kind);
-        rig.Telemetry.WorkDuration = TimeSpan.FromMilliseconds(400);
-        int inside = 0;
-        int overlaps = 0;
-        int readings = 0;
-        rig.Transport.AfterRequest = request =>
-        {
-            if (Interlocked.Increment(ref inside) != 1)
-            {
-                _ = Interlocked.Increment(ref overlaps);
-            }
-
-            _ = Thread.Yield();
-            _ = Interlocked.Decrement(ref inside);
-        };
-        rig.Transport.AnswerFanSpeed = request =>
-        {
-            if (Interlocked.Increment(ref inside) != 1)
-            {
-                _ = Interlocked.Increment(ref overlaps);
-            }
-
-            _ = Thread.Yield();
-            _ = Interlocked.Decrement(ref inside);
-            return ++readings % 2 == 0
-                ? throw new IOException("injected")
-                : rig.Transport.GoodFanSpeedAnswer(request);
-        };
-        using var end = new CancellationTokenSource();
-        var failures = new System.Collections.Concurrent.ConcurrentQueue<Exception>();
-        Task[] askers = Enumerable.Range(0, 6).Select(index => Task.Run(() =>
-        {
-            while (!end.IsCancellationRequested)
-            {
-                try
-                {
-                    _ = (index % 3) switch
-                    {
-                        0 => (object)rig.Runtime.GetStatus(),
-                        1 => rig.Runtime.LookAtPerformanceState(),
-                        _ => rig.Runtime.GetFanState()
-                    };
-                }
-                catch (Exception exception)
-                {
-                    failures.Enqueue(exception);
-                }
-
-                Thread.Sleep(20 + (7 * index));
-            }
-        })).ToArray();
-
-        await Task.Run(() => rig.RunCycles(20000)).WaitAsync(TimeSpan.FromMinutes(2));
-        await end.CancelAsync();
-        await Task.WhenAll(askers).WaitAsync(Limit);
-
-        Assert.AreEqual(0, failures.Count, failures.FirstOrDefault()?.ToString());
-        Assert.AreEqual(0, overlaps);
-        Assert.IsTrue(readings > 0);
-        rig.AssertRunsUndisturbed();
-        Console.WriteLine($"{readings} readings.");
-    }
-
     private sealed class Rig : IAsyncDisposable
     {
         private readonly SessionKind _kind;
@@ -537,6 +542,12 @@ public abstract class MeasuredFanSpeedDuringControlCases
 
         internal Task RunCycles(int count) =>
             Runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: count).AsTask();
+
+        internal void AnswerFansAfter(int milliseconds) => Transport.AnswerFanSpeed = request =>
+        {
+            Clock.Advance(TimeSpan.FromMilliseconds(milliseconds));
+            return Transport.GoodFanSpeedAnswer(request);
+        };
 
         internal void RememberWhenAFanIsAsked() => Transport.AnswerFanSpeed = request =>
         {

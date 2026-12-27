@@ -11,9 +11,10 @@ namespace BladeControl.Runtime;
 /// reading that was left out only lets it grow. Null when there is none.
 /// </param>
 /// <param name="WhyNot">
-/// <see cref="NotReadYet"/>, <see cref="ReadFailed"/> or <see cref="OddValue"/>. The numbers and
-/// their age are then still those of the last good one. Null when the last reading was good, also
-/// when a later one was only left out. A client must accept words that it does not know.
+/// <see cref="NotReadYet"/>, <see cref="ReadFailed"/>, <see cref="OddValue"/> or
+/// <see cref="TooSlow"/>. The numbers and their age are then still those of the last good reading.
+/// Null when the last reading was good, also when a later one was only left out. A client must
+/// accept words that it does not know.
 /// </param>
 public sealed record FanSpeed(
     int? Fan1Rpm = null,
@@ -29,4 +30,7 @@ public sealed record FanSpeed(
 
     /// <summary>The laptop answered with speeds that cannot be true.</summary>
     public const string OddValue = "OddValue";
+
+    /// <summary>The last answer took too long, so nothing is asked for a while.</summary>
+    public const string TooSlow = "TooSlow";
 }

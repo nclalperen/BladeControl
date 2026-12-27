@@ -1560,9 +1560,10 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </remarks>
     /// <param name="nextCycle">
     /// When the next control cycle begins, or null after a look of the app. In the loop one fan is
-    /// asked. After a look both are, because no cycle waits then.
+    /// asked. After a look both are, because no cycle waits then. Not private, so that a test can
+    /// let something else have its turn just before.
     /// </param>
-    private void TryReadFanSpeed(TimeSpan? nextCycle)
+    internal void TryReadFanSpeed(TimeSpan? nextCycle)
     {
         try
         {
@@ -1612,10 +1613,12 @@ public sealed class BladeRuntime : IAsyncDisposable
             return false;
         }
 
-        // While Fixed is on the state says Stopped as well. Then the reading is the loop's.
+        // Asked again here, because somebody else may have had the gate since the cycle or the look.
+        // While Fixed is on the state says Stopped as well. Then the reading is the loop's. A stop
+        // would hand over whenever there is a loop, so HasALoop only says it plainly.
         return nextCycle is { } start
             ? start - now >= FanSpeedReader.LongestExchange
-            : !StopWouldHandOver();
+            : !HasALoop && !StopWouldHandOver();
     }
 
     private FanSpeed DescribeFanSpeed()
@@ -2427,10 +2430,15 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <see cref="WatchdogObservationFreshness"/>. The observation carries the timestamp of its
     /// own second 0x0D82 response, so its age is measured, not assumed. Anything that does not
     /// qualify falls through to a normal read.</para>
+    /// <para>The laptop sometimes gives an empty answer. It passes every check and reads as
+    /// Balanced and Auto. So an answer that would end the session is asked for once more, and only
+    /// the second one counts. A read that fails is not repeated. If the second one fails, the fans
+    /// are handed over, and what the first one says about a change from outside still counts.</para>
     /// </remarks>
     private bool RunWatchdog(RazerOwnershipObservation? freshObservation)
     {
         RuntimeRazerModeState mode;
+        RuntimeRazerModeState? doubted = null;
         try
         {
             if (freshObservation is { } observed &&
@@ -2442,6 +2450,11 @@ public sealed class BladeRuntime : IAsyncDisposable
             else
             {
                 mode = _hardware.ReadModeState();
+                if (!mode.IsOwnedManual)
+                {
+                    doubted = mode;
+                    mode = _hardware.ReadModeState();
+                }
             }
 
             _lastWatchdog = mode;
@@ -2449,14 +2462,17 @@ public sealed class BladeRuntime : IAsyncDisposable
             AddEvent((sequence, timestamp) => new RazerWatchdogCheckEvent(
                 sequence,
                 timestamp,
-                mode.ToString(),
+                doubted is null ? mode.ToString() : $"{mode} (asked again after: {doubted})",
                 mode));
         }
         catch (Exception exception)
         {
             return EmergencyHandoff(
                 ThermalTroubleKind.LaptopAnswer,
-                $"Razer watchdog read failed: {exception.Message}");
+                $"Razer watchdog read failed: {exception.Message}" +
+                    (doubted is null ? string.Empty : $" The answer before it was: {doubted}."),
+                comesFromOutsideChange: doubted is not null &&
+                    ShowsAnOutsideChange(ModesOf(doubted)));
         }
 
         // Ownership is the fan mode. The watchdog used to accept only Balanced + Manual, so a

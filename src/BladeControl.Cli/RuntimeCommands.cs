@@ -486,7 +486,8 @@ internal static partial class Program
     /// <summary>How fast the fans really turn, never the speed they were told to have.</summary>
     /// <remarks>
     /// The numbers are those of the last good reading, however old. So their age stands beside
-    /// them, and also that the last try gave no better ones.
+    /// them, and also that the last try gave no better ones. A word that is not known here is
+    /// left out.
     /// </remarks>
     private static string Describe(FanSpeed? speed) => speed switch
     {
@@ -495,11 +496,19 @@ internal static partial class Program
             $"fan 1 {fan1} RPM, fan 2 {fan2} RPM ({FormatAge(TimeSpan.FromSeconds(age))} ago)" +
             speed.WhyNot switch
             {
-                null => "",
+                FanSpeed.ReadFailed => "; the last try failed",
                 FanSpeed.OddValue => "; the last value was refused",
-                _ => "; the last try failed"
+                FanSpeed.TooSlow => "; the last answer took too long",
+                _ => ""
             },
-        _ => "not available"
+        { WhyNot: var whyNot } => "not available" + whyNot switch
+        {
+            FanSpeed.NotReadYet => " (not read yet)",
+            FanSpeed.ReadFailed => " (the last try failed)",
+            FanSpeed.OddValue => " (the last value was refused)",
+            FanSpeed.TooSlow => " (the last answer took too long)",
+            _ => ""
+        }
     };
 
     internal static void PrintRuntimeStatus(

@@ -165,6 +165,11 @@ internal sealed class StatefulPerformanceTransport : IRazerTransport
 
     internal HashSet<int> FailCallNumbers { get; } = [];
 
+    /// <summary>
+    /// Calls whose answer is empty: the question comes back as a success, without values.
+    /// </summary>
+    internal HashSet<int> EmptyAnswerCallNumbers { get; } = [];
+
     internal HashSet<int> CorruptWriteResponseNumbers { get; } = [];
 
     internal HashSet<int> IgnoreWriteNumbers { get; } = [];
@@ -282,7 +287,9 @@ internal sealed class StatefulPerformanceTransport : IRazerTransport
             ApplyWrite(packet);
         }
 
-        byte[] arguments = CreateResponseArguments(packet);
+        byte[] arguments = EmptyAnswerCallNumbers.Contains(Requests.Count)
+            ? packet.Arguments.ToArray()
+            : CreateResponseArguments(packet);
         if (isWrite && WrongEchoWriteNumbers.Contains(_writeCount))
         {
             arguments[2] ^= 0x01;
