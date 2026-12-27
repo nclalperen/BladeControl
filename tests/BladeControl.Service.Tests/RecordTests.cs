@@ -1187,6 +1187,39 @@ public sealed class RecordTests
         StringAssert.EndsWith(rig.Disk.All(onlyPressed: true), "  order   record off, from app\r\n");
     }
 
+    [DataTestMethod]
+    [DataRow("looks", "  looks   app 1\r\n", "  answer  taken, after 3 ms, from app\r\n")]
+    [DataRow("lost", "  lost    lost 236 things between ", "  answer  taken, after 3 ms, from app\r\n")]
+    [DataRow("orders", "  order   3 more orders\r\n", "  order   record off, from app\r\n")]
+    public async Task OffIsTheLastLineAlsoWhenAnotherOneIsDue(string what, string due, string last)
+    {
+        await using var rig = new RecordRig(places: 192);
+        rig.Record.Round();
+        if (what == "looks")
+        {
+            _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+            rig.Clock.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        for (int count = 0; what == "lost" && count < 300; count++)
+        {
+            rig.Record.Take(rig.Exchange());
+        }
+
+        _ = await rig.AskAsync(RuntimeIpcOperation.SetRecord, new SetRecordRequest(false));
+        for (int count = 0; what == "orders" && count < 12; count++)
+        {
+            _ = await rig.AskAsync(RuntimeIpcOperation.SetRecord, new SetRecordRequest(null));
+        }
+
+        rig.Record.Round();
+
+        string text = rig.Disk.All(onlyPressed: true);
+        StringAssert.Contains(text, due);
+        StringAssert.EndsWith(text, last);
+        Assert.AreEqual(1, Count(text, "  answer  taken, after 3 ms, from app\r\n"));
+    }
+
     [TestMethod]
     public async Task OffIsTheLastLineAlsoWhenItFoundNoPlaceInTheQueue()
     {

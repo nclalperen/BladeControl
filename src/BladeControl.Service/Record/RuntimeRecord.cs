@@ -128,7 +128,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     private long? _switchedOffAt;
 
     /// <summary>The answer to "off", once it has come.</summary>
-    private (bool HasALine, PipeSender Sender)? _off;
+    private Off? _off;
 
     /// <param name="about">The build, Windows, and since when both run.</param>
     /// <param name="store">Keeps the choice of the switch.</param>
@@ -439,6 +439,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         WorkThroughTheQueue();
         if (_wanted)
         {
+            _ = WriteTheAnswerToOff();
             _switchedOffAt = null;
             _off = null;
         }
@@ -450,13 +451,13 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     });
 
     /// <summary>
-    /// Too many orders in one second, or a full queue, can have left "off" without a line. Without
-    /// one the record would end as after a crash.
+    /// The last line. Too many orders in one second, or a full queue, can have left "off" without
+    /// one, and then the record would end as after a crash.
     /// </summary>
     private void SayWhoSwitchedItOff()
     {
         SayHowManyMoreOrders();
-        if (_off?.HasALine != true)
+        if (!WriteTheAnswerToOff())
         {
             Add(
                 _time.GetUtcNow(),
@@ -465,11 +466,29 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         }
     }
 
+    /// <summary>
+    /// The answer to "off" waits until everything else has its line, because it has to be the last
+    /// one. When another order comes after it, it gets its place before that order.
+    /// </summary>
+    /// <returns>False when nothing was waiting.</returns>
+    private bool WriteTheAnswerToOff()
+    {
+        if (_off is not { Answer: { } answer } off)
+        {
+            return false;
+        }
+
+        _off = off with { Answer = null };
+        Add(off.At, "answer", answer);
+        return true;
+    }
+
     private void LastRound() => Guarded(() =>
     {
         if (_recording || _wanted)
         {
             WorkThroughTheQueue();
+            _ = WriteTheAnswerToOff();
             Add(_time.GetUtcNow(), "host", "service ended");
             StopRecording("The service ended.");
         }
@@ -608,6 +627,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
 
     private void Write(Order order)
     {
+        _ = WriteTheAnswerToOff();
         _trouble.Ordered(order.Operation);
 
         // Whether the next speed is a raise is judged from here, not from a raise before it.
@@ -653,21 +673,27 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
                 _trouble.Began();
             }
 
+            // Only when the order to this answer was lost: otherwise it has its line already.
+            _ = WriteTheAnswerToOff();
+            string? line = null;
             if (_order.HasALine)
             {
                 // A refusal repeats what was sent, so its words only get in for a valid order.
-                Add(
-                    answer.At,
-                    "answer",
+                line =
                     Invariant($"{(taken ? "taken" : "not taken")}, after {answer.Duration.TotalMilliseconds:F0} ms, ") +
-                        $"from {Name(answer.Sender)}" +
-                        (taken || _order.Text is null ? string.Empty : $": {reason}"));
-                _pressNow = true;
+                    $"from {Name(answer.Sender)}" +
+                    (taken || _order.Text is null ? string.Empty : $": {reason}");
             }
 
             if (answer.Data is RecordStatus choice)
             {
-                _off = choice.Wanted ? null : (_order.HasALine, answer.Sender);
+                _off = choice.Wanted ? null : new Off(answer.At, answer.Sender, line);
+            }
+
+            if (line is not null && answer.Data is not RecordStatus { Wanted: false })
+            {
+                Add(answer.At, "answer", line);
+                _pressNow = true;
             }
 
             // The next answer may be to an order that found no place in the queue.
@@ -1333,6 +1359,9 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     // --- What goes through the queue, besides the runtime's events -------------------------------
 
     private sealed record Order(DateTimeOffset At, RuntimeIpcOperation Operation, string? Text);
+
+    /// <param name="Answer">The line that waits, or null when it has none or is written.</param>
+    private sealed record Off(DateTimeOffset At, PipeSender Sender, string? Answer);
 
     private sealed record Answer(
         DateTimeOffset At,
