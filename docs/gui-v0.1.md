@@ -589,9 +589,11 @@ because the program first asks the service and the graphics card. In the design 
 and nothing puts a load on the laptop.
 
 Its place on the sheet, between Charts and Diagnostics, has the choice of CPU, GPU or both, of 2, 5 or 10
-minutes, and Start test. While it cannot start, one sentence above the button says why. What this laptop can never
-run is known after the first press; from then on it is grey until the app closes, and says why too. Below them
-stands how the last test ended.
+minutes, and Start test. While it cannot start, one sentence above the button says why. All choices are locked while a
+test runs. Beyond that only two things turn one grey: that BladeControl is not sure that Windows would free the graphics card if it hangs, and a processor that
+does not suit. Both are known after the first press; from then on the choice is grey until the app closes, and
+says why too. A graphics card that does not suit, or answered too slowly, is refused after the press, and the
+next press asks it again. Below them stands how the last test ended.
 
 While a test runs, a strip in the panel of both windows says how much time is left, how strong the load is,
 and what holds it back, with Stop test beside it. Start test takes an older message out of the panel, as any
