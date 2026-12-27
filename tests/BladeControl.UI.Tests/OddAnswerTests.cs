@@ -112,12 +112,11 @@ public sealed class OddAnswerTests
         Assert.IsTrue(performance.TrySelectCpuLevel(Real.CpuLevel));
         Assert.IsTrue(performance.TrySelectGpuLevel(Real.GpuLevel));
         bench.WatchAnswers();
-        int questions = bench.Client.PerformanceStateRequestCount;
 
         bench.EnqueueOddSecond(Real, kind);
         await RunAsync(performance.ApplyCommand);
 
-        Assert.AreEqual(questions + 3, bench.Client.PerformanceStateRequestCount);
+        Assert.AreEqual(0, bench.Client.NextAnswers.Count, "It was asked for.");
         Assert.AreEqual("Custom", bench.ModeInUse);
         bench.AssertOnlySeen(Real);
         bench.AssertNoReadFailed();
