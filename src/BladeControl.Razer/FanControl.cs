@@ -69,7 +69,7 @@ public sealed partial class RazerClient
             // Recover into the mode the plan was operating in, so a failed write in Silent
             // hands the fans back to firmware without also moving the machine to Balanced.
             autoRecovery = profile.IsFixed
-                ? AttemptEmergencyAuto(initialState.OwnershipPerformanceMode)
+                ? HandOver(() => AttemptEmergencyAuto(initialState.OwnershipPerformanceMode))
                 : AssessFailedAutoTransition(attempt);
         }
 
@@ -260,10 +260,12 @@ public sealed partial class RazerClient
                 manualMayHaveBeenEntered);
         }
 
-        FanObservationResult observation = ObserveFixedFanTargets(
-            postState,
-            profile.Fan1Rpm!.Value,
-            profile.Fan2Rpm!.Value);
+        FanObservationResult observation = WithAtMost(
+            MoreTriesInOneLook,
+            () => ObserveFixedFanTargets(
+                postState,
+                profile.Fan1Rpm!.Value,
+                profile.Fan2Rpm!.Value));
         return new FanApplyAttempt(
             plan,
             operations,

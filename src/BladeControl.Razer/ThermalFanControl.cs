@@ -91,13 +91,15 @@ public sealed record ThermalFanTargetResult(
 
 public sealed partial class RazerClient
 {
+    private const string SecondQuestionFailed = " The second question failed.";
+
     /// <summary>
     /// Reads both zones' performance and fan mode: two GET 0x0D82 exchanges.
     /// </summary>
     internal RazerOwnershipObservation ReadOwnershipObservation()
     {
-        RazerModeReading zone1 = GetPerformanceAndFanMode(RazerZone.Zone1);
-        RazerModeReading zone2 = GetPerformanceAndFanMode(RazerZone.Zone2);
+        RazerModeReading zone1 = GetPerformanceAndFanMode(RazerZone.Zone1, believeEmpty: true);
+        RazerModeReading zone2 = GetPerformanceAndFanMode(RazerZone.Zone2, believeEmpty: true);
 
         // Stamped here, between the second response and anything else, so the age this
         // observation reports is the age of the read rather than of the operation.
@@ -151,9 +153,12 @@ public sealed partial class RazerClient
     /// operation.</para>
     /// <para>A pair of reads that would stop or fail the operation is asked for once more, and only
     /// the second answer counts: the laptop sometimes gives an empty one, which reads as Balanced
-    /// and Auto or as 0 RPM. A read that fails is not repeated, and a write never is. If the second
-    /// question fails, the first answer counts, except that it never says who else has the fans.
-    /// </para>
+    /// and Auto or as 0 RPM. A read that fails is not repeated here, and a write never is. If the
+    /// second question fails, the first answer counts, except that it never says who else has the
+    /// fans. The reason then says so.</para>
+    /// <para>A single question whose answer belongs to another request is asked again by
+    /// <see cref="Ask"/>, at most <see cref="MoreTriesInOneFanWrite"/> times in one write. The
+    /// handover after a failed one has its own limit.</para>
     /// </remarks>
     internal ThermalFanTargetResult ApplyThermalFanTarget(FanRpm target)
     {
@@ -187,7 +192,12 @@ public sealed partial class RazerClient
         return WriteHeldFans(fan1, fan2, keepMode: true);
     }
 
-    private ThermalFanTargetResult WriteHeldFans(FanRpm fan1, FanRpm fan2, bool keepMode)
+    private ThermalFanTargetResult WriteHeldFans(FanRpm fan1, FanRpm fan2, bool keepMode) =>
+        WithAtMost(
+            MoreTriesInOneFanWrite,
+            () => WriteHeldFansOnce(fan1, fan2, keepMode));
+
+    private ThermalFanTargetResult WriteHeldFansOnce(FanRpm fan1, FanRpm fan2, bool keepMode)
     {
         var exchanges = new List<RazerExchangeTrace>(8);
 
@@ -258,26 +268,39 @@ public sealed partial class RazerClient
         // --- Verification: fan state, then ownership last -------------------------------------
         RazerFanStateObservation fanState;
         RazerOwnershipObservation after;
+        string secondQuestion = string.Empty;
         try
         {
             fanState = ReadFanStateObservation();
             exchanges.AddRange(fanState.Exchanges);
-            if ((fanState.Zone1FirmwareReportedRpm != fan1.Value ||
-                 fanState.Zone2FirmwareReportedRpm != fan2.Value) &&
-                TryRead(ReadFanStateObservation) is { } secondFanState)
+            if (fanState.Zone1FirmwareReportedRpm != fan1.Value ||
+                fanState.Zone2FirmwareReportedRpm != fan2.Value)
             {
-                fanState = secondFanState;
-                exchanges.AddRange(fanState.Exchanges);
+                if (TryRead(ReadFanStateObservation) is { } secondFanState)
+                {
+                    fanState = secondFanState;
+                    exchanges.AddRange(fanState.Exchanges);
+                }
+                else
+                {
+                    secondQuestion = SecondQuestionFailed;
+                }
             }
 
             after = ReadOwnershipObservation();
             exchanges.AddRange(after.Exchanges);
-            if ((!after.IsOwnedManual ||
-                 after.Zone1PerformanceMode != before.Zone1PerformanceMode) &&
-                TryRead(ReadOwnershipObservation) is { } secondAfter)
+            if (!after.IsOwnedManual ||
+                after.Zone1PerformanceMode != before.Zone1PerformanceMode)
             {
-                after = secondAfter;
-                exchanges.AddRange(after.Exchanges);
+                if (TryRead(ReadOwnershipObservation) is { } secondAfter)
+                {
+                    after = secondAfter;
+                    exchanges.AddRange(after.Exchanges);
+                }
+                else
+                {
+                    secondQuestion = SecondQuestionFailed;
+                }
             }
         }
         catch (Exception exception) when (IsOperationalFailure(exception))
@@ -285,7 +308,7 @@ public sealed partial class RazerClient
             return Recover(
                 exchanges,
                 recoveryMode,
-                $"Thermal target readback failed: {exception.Message}");
+                $"Thermal target readback failed: {exception.Message}{secondQuestion}");
         }
 
         if (!after.IsOwnedManual)
@@ -294,7 +317,7 @@ public sealed partial class RazerClient
                 exchanges,
                 recoveryMode,
                 "Fan ownership was lost during the target write; firmware reported " +
-                $"{after.Describe()}.") with
+                $"{after.Describe()}.{secondQuestion}") with
             {
                 ModesAroundTheFailure = Modes(before, after)
             };
@@ -311,7 +334,7 @@ public sealed partial class RazerClient
                 exchanges,
                 recoveryMode,
                 "The performance mode changed during the target write; firmware reported " +
-                $"{before.Describe()} before and {after.Describe()} after.") with
+                $"{before.Describe()} before and {after.Describe()} after.{secondQuestion}") with
             {
                 ModesAroundTheFailure = Modes(before, after)
             };
@@ -325,7 +348,7 @@ public sealed partial class RazerClient
                 recoveryMode,
                 $"Exact thermal target validation failed: expected {fan1.Value}/{fan2.Value}, " +
                 $"received {fanState.Zone1FirmwareReportedRpm}/" +
-                $"{fanState.Zone2FirmwareReportedRpm}.") with
+                $"{fanState.Zone2FirmwareReportedRpm}.{secondQuestion}") with
             {
                 ModesAroundTheFailure = Modes(before, after)
             };
@@ -375,7 +398,7 @@ public sealed partial class RazerClient
         RazerPerformanceMode? mode,
         string message)
     {
-        FanAutoRecoveryResult recovery = AttemptEmergencyAuto(mode);
+        FanAutoRecoveryResult recovery = HandOver(() => AttemptEmergencyAuto(mode));
         exchanges.AddRange(recovery.Operations
             .Where(operation => operation.Exchange is not null)
             .Select(operation => operation.Exchange!));

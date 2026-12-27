@@ -314,7 +314,7 @@ internal static partial class Program
         catch (RazerProtocolException exception)
         {
             Console.Error.WriteLine($"Razer response validation error: {exception.Message}");
-            Console.Error.WriteLine("No further command, retry, or rollback was attempted.");
+            Console.Error.WriteLine("No further command or rollback was attempted.");
             if (verbose)
             {
                 PrintExchanges(exception.Exchanges, Console.Error, "FAILED");
@@ -394,7 +394,7 @@ internal static partial class Program
         catch (RazerProtocolException exception)
         {
             Console.Error.WriteLine($"Razer response validation error: {exception.Message}");
-            Console.Error.WriteLine("No further command, retry, or rollback was attempted.");
+            Console.Error.WriteLine("No further command or rollback was attempted.");
             if (verbose)
             {
                 PrintExchanges(exception.Exchanges, Console.Error, "FAILED");
@@ -947,7 +947,7 @@ internal static partial class Program
                 return false;
         }
 
-        Console.Error.WriteLine("No automatic retry was attempted.");
+        Console.Error.WriteLine("No order was sent again.");
         return true;
     }
 

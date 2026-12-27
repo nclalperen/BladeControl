@@ -51,6 +51,11 @@ public interface IRuntimeHardwareController : IFixedFanControlDevice
 {
     event Action<RazerExchangeTrace>? ExchangeCompleted;
 
+    /// <summary>Reads who has the fans, in both zones.</summary>
+    /// <remarks>
+    /// An answer without values comes back as Balanced and Auto. Whoever would act on that has to ask
+    /// once more. All the other reads here do so themselves.
+    /// </remarks>
     RuntimeRazerModeState ReadModeState();
 
     PerformanceState GetPerformanceState();
@@ -81,8 +86,10 @@ public sealed class RazerRuntimeHardwareController : IRuntimeHardwareController
 
     public RuntimeRazerModeState ReadModeState()
     {
-        RazerModeReading zone1 = _client.GetPerformanceAndFanMode(RazerZone.Zone1);
-        RazerModeReading zone2 = _client.GetPerformanceAndFanMode(RazerZone.Zone2);
+        RazerModeReading zone1 =
+            _client.GetPerformanceAndFanMode(RazerZone.Zone1, believeEmpty: true);
+        RazerModeReading zone2 =
+            _client.GetPerformanceAndFanMode(RazerZone.Zone2, believeEmpty: true);
         return new RuntimeRazerModeState(
             zone1.PerformanceMode,
             zone1.FanMode,
@@ -105,10 +112,10 @@ public sealed class RazerRuntimeHardwareController : IRuntimeHardwareController
     public ThermalControlOperationResult SetFans(FanSpeeds speeds) => _thermal.SetFans(speeds);
 
     public ThermalControlOperationResult ReturnToFirmwareAuto() =>
-        _thermal.ReturnToFirmwareAuto();
+        _client.HandOver(_thermal.ReturnToFirmwareAuto);
 
     public ThermalControlOperationResult RestorePerformance(ThermalMachineState originalState) =>
-        _thermal.RestorePerformance(originalState);
+        _client.PutBack(() => _thermal.RestorePerformance(originalState));
 
     public PerformanceState GetPerformanceState() => _client.GetPerformanceState();
 
@@ -118,5 +125,7 @@ public sealed class RazerRuntimeHardwareController : IRuntimeHardwareController
     public FanControlState GetFanState() => _client.GetFanControlState();
 
     public FanControlApplyResult ApplyFanProfile(FanControlProfile profile) =>
-        _client.ApplyFanControlProfile(profile);
+        profile.IsFixed
+            ? _client.ApplyFanControlProfile(profile)
+            : _client.HandOver(() => _client.ApplyFanControlProfile(profile));
 }

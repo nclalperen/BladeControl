@@ -521,6 +521,11 @@ public sealed class BladeRuntime : IAsyncDisposable
     }
 
     /// <summary>Reads the laptop at the start of the service, and gives it its fans back.</summary>
+    /// <remarks>
+    /// The laptop is asked twice, because an answer without values reads as Auto and would leave a
+    /// fan in Manual, with nobody watching the heat. A fan in Manual in one of the two is enough.
+    /// Otherwise one of them has to show both fans in Auto.
+    /// </remarks>
     /// <returns>True if both fans were read in Auto. Otherwise the runtime is faulted.</returns>
     private bool GiveBackFansLeftInManual()
     {
@@ -528,6 +533,15 @@ public sealed class BladeRuntime : IAsyncDisposable
         try
         {
             startupState = _hardware.ReadModeState();
+            if (!startupState.HasFanLeftInManual)
+            {
+                RuntimeRazerModeState second = _hardware.ReadModeState();
+                if (second.HasFanLeftInManual || !startupState.IsKnownAuto)
+                {
+                    startupState = second;
+                }
+            }
+
             _lastWatchdog = startupState;
             _lastWatchdogAt = _clock.UtcNow;
         }
@@ -2294,8 +2308,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// qualify falls through to a normal read.</para>
     /// <para>The laptop sometimes gives an empty answer. It passes every check and reads as
     /// Balanced and Auto. So an answer that would end the session is asked for once more, and only
-    /// the second one counts. A read that fails is not repeated. If the second one fails, the fans
-    /// are handed over, and what the first one says about a change from outside still counts.</para>
+    /// the second one counts. A read that fails is not repeated here; the client itself asks again
+    /// when an answer belongs to another request. If the second one fails, the fans are handed over,
+    /// and what the first one says about a change from outside still counts.</para>
     /// </remarks>
     private bool RunWatchdog(RazerOwnershipObservation? freshObservation)
     {
@@ -2332,7 +2347,9 @@ public sealed class BladeRuntime : IAsyncDisposable
             return EmergencyHandoff(
                 ThermalTroubleKind.LaptopAnswer,
                 $"Razer watchdog read failed: {exception.Message}" +
-                    (doubted is null ? string.Empty : $" The answer before it was: {doubted}."),
+                    (doubted is null
+                        ? string.Empty
+                        : $" It was the second question. The answer before it was: {doubted}."),
                 comesFromOutsideChange: doubted is not null &&
                     ShowsAnOutsideChange(ModesOf(doubted)));
         }
@@ -3773,7 +3790,10 @@ public sealed class BladeRuntime : IAsyncDisposable
         AddEvent((sequence, timestamp) => new ProtocolExchangeEvent(
             sequence,
             timestamp,
-            $"Razer command 0x{exchange.CombinedCommand:X4}, Tx 0x{exchange.TransactionId:X2}.",
+            $"Razer command 0x{exchange.CombinedCommand:X4}, Tx 0x{exchange.TransactionId:X2}." +
+                (exchange.AnswersAnotherRequest
+                    ? $" The answer belongs to another request, Tx 0x{exchange.ResponsePacket.Span[1]:X2}."
+                    : string.Empty),
             exchange));
     }
 
