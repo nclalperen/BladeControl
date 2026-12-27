@@ -1,0 +1,4 @@
+# Does Fixed keep its speed while the mode changes to Silent and back?
+# About 4 minutes.
+mode Balanced
+fixed 3500 for 60 then mode Silent for 10 then mode Balanced for 10

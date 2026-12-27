@@ -87,8 +87,9 @@ The UI is usable when Runtime Core is absent:
   read, without yellow. An emergency or a fault keeps its words, but if the service was still giving the fans back before the
   pause, that was no fault yet, and does not become one before the service has answered. After the ten seconds it is as at any other time: offline,
   or not known, and in an emergency a screen reader says so then, once. With a service that sends no `FixedProtection` none of this applies.
-- Until the service has answered for the first time, and for at most 90 seconds, it counts as starting: every
-  text says so, and none says offline.
+- Until the service has answered for the first time, it counts as starting: every text says so, and none says
+  offline. That holds until 90 seconds after the start of the app or 4 minutes after the start of Windows,
+  whichever is later, because Windows starts the service late.
 - Offline mode performs one conservative read-only reconnect probe every five seconds.
   Reconnect also permits an immediate manual probe. The single poll gate prevents
   duplicate loops and overlapping status requests.
@@ -120,9 +121,10 @@ Runtime Core rejects fan-profile applies unless its state is `Stopped`, and perf
 unless it is `Stopped` or `Running`. The UI offers each in the same states, so the mode and the
 levels can be changed while Dynamic runs, and the fans only once it is stopped.
 
-While Dynamic runs or a watched Fixed is on, a change of the mode can end it and lock fan control. So Runtime Core refuses one
-when the laptop is too warm for it, and says in every status (`PerformanceChange`) whether it would.
-The UI follows that answer and has no limit of its own:
+While Dynamic runs or a watched Fixed is on, a change of the mode can leave the laptop too hot for it and
+end it, and with Dynamic that normally locks fan control. So Runtime Core refuses one when the laptop is
+too warm for it, and says in every status (`PerformanceChange`) whether it would. The UI follows that
+answer and has no limit of its own:
 
 - **Too warm:** the three modes and Apply are locked, and a sentence names the chip, its temperature,
   from when on it works, and the way out: Stop for Dynamic, Firmware for Fixed. It stands under the modes, or beside Apply while the levels
@@ -186,24 +188,30 @@ visible rather than being hidden.
 - **Fixed keeps one speed until the laptop gets too hot.** Runtime Core checks the temperatures
   while a Fixed holds the fans, speeds both up when it gets too hot, and goes back to the chosen speeds
   once it is cooler. While Fixed is chosen, the panel says that both speed up if it gets too hot; while
-  it is on, the first line says so. That they go back, it says only once heat has raised them. While
+  it is on, the first line says so. With both fans at 5000 RPM nothing can speed up: both places then say that
+  this is the highest speed, and that the laptop takes over and Fixed ends if it gets too hot and stays so. That they go back, it says only once heat has raised them. While
   heat holds the fans up, the first line, the header and the fan tile are yellow and name the higher
   speed; the sliders and the flat line keep the chosen ones. At 5000 RPM on both fans nothing can speed
   up, so the header and the tile name the chosen speed, in yellow, and the first line says that the
-  laptop takes over if it gets hotter.
-- **Fan control "normally" locks when the laptop takes over.** The exceptions are a pause and a change of the
-  mode or a level outside BladeControl (see [safety-model.md](safety-model.md)).
+  laptop takes over and Fixed ends if it gets hotter and stays so.
+- **Only after Dynamic does heat lock fan control, and there "normally".** The one exception is heat that
+  comes from a change of the mode or a level outside BladeControl, as long as it is not real heat; a
+  pause such as a sleep is none (see [safety-model.md](safety-model.md)). While a Fixed is watched, the
+  sentence under the white marks says that Fixed ends. Missing readings, lost fans and BladeControl's own
+  errors still lock after a Fixed too.
 - **When Dynamic or Fixed ended by itself without a lock, the first line says when and why,** and what
   to do, until the next Dynamic, Fixed or Firmware that worked: an interruption such as a sleep, a
-  change of the mode or a level outside BladeControl, or for Fixed too hot again and again. It does so
-  only once the fans were read in Auto. For any other reason it points to the event list. The time is
+  change of the mode or a level outside BladeControl, or for Fixed heat that lasted, or too hot again and
+  again. After heat that lasted it says that nothing is locked and to choose Fixed again once it is cooler.
+  The service calls that `Emergency`; for the UI it is none: no message of Windows, no mark on the charts,
+  no advice to restart. It does so only once the fans were read in Auto. For any other reason it points to the event list. The time is
   when the service noticed it, which after a sleep is about when the laptop woke. No text says that the
   laptop slept: a very busy moment looks the same to the service.
 - **While the service still gives the fans back by itself, that is no fault yet.** After an
   interruption it tries for about 15 seconds. As long as it certainly does, the first line, the header
   and the fan tile are yellow and say so, the choices wait, and there is no "What to do", no message of Windows and
   nothing spoken by itself. Stop stays. If the laptop has not confirmed it after that, the fault comes with everything that belongs
-  to it. After a changed clock or a change from outside it is a fault at once, and after a press that
+  to it. After a changed clock, a change from outside or heat that ended a Fixed it is a fault at once, and after a press that
   was cut it can be one at once. A new speed for a watched Fixed that a pause cut shows yellow first.
 - **A protection that nobody confirms is not promised.** When the service falls silent or is lost while
   a Fixed was on, the first line says that it is not known if anything watches the temperature. In a
@@ -229,7 +237,7 @@ visible rather than being hidden.
 - **A fault that Stop can end is not called a lock.** A fault without an emergency lasts until a Stop
   that works or a new start of the service. While the service would try the handover again, both
   windows say "Press Stop Dynamic first", or "Press Stop Fixed first" after Fixed, and "Thermal ownership ready" on Diagnostics says "Not now",
-  in red. Once the service falls silent in such a fault, both windows say "Not known" and that the
+  in red. While the service still gives the fans back by itself, it says "Not now" in yellow, and to wait a moment. Once the service falls silent in such a fault, both windows say "Not known" and that the
   service does not answer right now. The first line then advises to restart Windows. Every other fault,
   and every emergency, is called "Locked", also while the service is silent.
 - **While the service does not answer, or nobody knows who controls the fans, nothing looks calm.** The
@@ -244,6 +252,8 @@ visible rather than being hidden.
   already ended. Nothing was changed.", and when the laptop takes the fans after a fault it says that.
   Such news is neither a success nor an error, and goes away like a success. In a fault in which
   BladeControl had found the fans in Auto there is nothing to stop: it says "Nothing was changed." and why.
+  If Dynamic or Fixed was over before the press, and the UI had not heard of it yet, it says "Dynamic had
+  already ended. Nothing was changed.", or the same with "Fixed".
 - **A new speed for a Fixed that heat holds up counts later.** The message says "Fixed was applied. The
   new speed counts as soon as the laptop is cooler.", and is no success either.
 - **A failed command says what did not happen, what the laptop is on, and the runtime's reason word
@@ -494,7 +504,8 @@ and GPU, and the fan target that was asked for. Readings that are too old are gr
 they are from; for a missing one it says when the last one was.
 
 Below them is one line for each chip, from 40 to 100 °C, with a white mark. While Dynamic runs or a watched Fixed is on the
-mark is where the laptop takes over if the chip stays that hot, and the line is yellow from where
+mark is where the laptop takes over if the chip stays that hot (the CPU for about five seconds, the GPU
+for about one; a second, higher limit of the GPU counts at once), and the line is yellow from where
 the fans run at full speed. In every other state it is where the chip slows itself down, and nothing
 is yellow. The numbers are the ones Runtime Core reports as in force; the app has none of its own.
 Without a number there is no mark but "not known", and without the service no line at all. While
@@ -507,10 +518,10 @@ The last two minutes of both temperatures fill what room is left. When it gets t
 first, then the lines, for which one row of words stands in, and then the space around the dividing
 lines. The graph is never lower than 56 units, and a message takes its place only if there is no room for
 both. While a watched Fixed is on, the sentence about the white marks stands there too. The graph is a little
-lower then, and stays while both fans have one speed below 5,000 RPM, also when heat has raised them. It goes
-with two speeds, because the second slider takes the room; with 5,000 RPM on both fans, because the sentence
-at the top is longer then; and while a sentence under the modes says why they are locked, as on a laptop too
-warm for a change.
+lower then, and stays while both fans have one speed, also when heat has raised them. With 5,000 RPM on both
+fans it is lower still, because the sentence at the top is longer then. It goes with two speeds, because the
+second slider takes the room, and while a sentence under the modes says why they are locked, as on a laptop
+too warm for a change.
 
 Only one part is open at a time: the Custom levels, the Fixed speed, or Dynamic. The one asked for
 last opens, and the other becomes one line with a button that opens it. The newest result, the

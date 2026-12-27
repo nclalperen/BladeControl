@@ -379,14 +379,14 @@ public sealed class BladeRuntime : IAsyncDisposable
     private bool _sessionIsOver;
 
     /// <summary>
-    /// When BladeControl ended the last Fixed by itself and without an emergency, until the next
-    /// Fixed, Firmware or Dynamic.
+    /// When BladeControl ended the last Fixed by itself and without a lock, until the next Fixed,
+    /// Firmware or Dynamic.
     /// </summary>
     private DateTimeOffset? _fixedEndedAt;
 
     /// <summary>
-    /// Why: <see cref="FixedProtection.Heat"/>, <see cref="FixedProtection.Pause"/> or
-    /// <see cref="FixedProtection.OutsideChange"/>.
+    /// Why: <see cref="FixedProtection.Heat"/>, <see cref="FixedProtection.Emergency"/>,
+    /// <see cref="FixedProtection.Pause"/> or <see cref="FixedProtection.OutsideChange"/>.
     /// </summary>
     private string? _fixedEndedBecause;
 
@@ -912,7 +912,11 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </remarks>
     private void JudgeHeatAgainAfterTheHandover()
     {
-        if (_found is { Excuse: null, Trouble: { Kind: ThermalTroubleKind.Heat } trouble } &&
+        if (_found is
+            {
+                Excuse: null or { IsHeatInFixed: true },
+                Trouble: { Kind: ThermalTroubleKind.Heat } trouble
+            } &&
             _controller!.ReadBeforeTheHandover is { } read &&
             ShowsAnOutsideChange(read))
         {
@@ -1368,9 +1372,11 @@ public sealed class BladeRuntime : IAsyncDisposable
                         ? _controller?.FinalState
                         : null,
                     CpuLimits = HandoverLimits.Cpu,
-                    GpuLimits = HasALoop
-                        ? HandoverLimits.From(_sessionGpuLimits)
-                        : null,
+                    GpuLimits = WatchedFixed is not null
+                        ? HandoverLimits.ForFixed(_sessionGpuLimits)
+                        : HasALoop
+                            ? HandoverLimits.From(_sessionGpuLimits)
+                            : null,
                     PerformanceChange = JudgePerformanceChange(),
                     StopWouldHandOver = StopWouldHandOver(),
                     FixedProtection = DescribeFixedProtection(),
@@ -1591,9 +1597,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// session holds the fans and every change is taken.
     /// </summary>
     /// <remarks>
-    /// The GPU number is where full fans begin with the lowest limits known for the part. They
-    /// are what a change can lead to, and what counts after any change for as long as the driver
-    /// still names them.
+    /// The GPU number is where full fans begin in Dynamic with the lowest limits known for the
+    /// part, also while Fixed is watched. Those limits are what a change can lead to, and what
+    /// counts after any change for as long as the driver still names them.
     /// </remarks>
     private PerformanceChangeVerdict? JudgePerformanceChange() =>
         SessionHoldsFans && _sessionGpuLimits is { } inForce
@@ -2286,10 +2292,15 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <see cref="WatchdogObservationFreshness"/>. The observation carries the timestamp of its
     /// own second 0x0D82 response, so its age is measured, not assumed. Anything that does not
     /// qualify falls through to a normal read.</para>
+    /// <para>The laptop sometimes gives an empty answer. It passes every check and reads as
+    /// Balanced and Auto. So an answer that would end the session is asked for once more, and only
+    /// the second one counts. A read that fails is not repeated. If the second one fails, the fans
+    /// are handed over, and what the first one says about a change from outside still counts.</para>
     /// </remarks>
     private bool RunWatchdog(RazerOwnershipObservation? freshObservation)
     {
         RuntimeRazerModeState mode;
+        RuntimeRazerModeState? doubted = null;
         try
         {
             if (freshObservation is { } observed &&
@@ -2301,6 +2312,11 @@ public sealed class BladeRuntime : IAsyncDisposable
             else
             {
                 mode = _hardware.ReadModeState();
+                if (!mode.IsOwnedManual)
+                {
+                    doubted = mode;
+                    mode = _hardware.ReadModeState();
+                }
             }
 
             _lastWatchdog = mode;
@@ -2308,14 +2324,17 @@ public sealed class BladeRuntime : IAsyncDisposable
             AddEvent((sequence, timestamp) => new RazerWatchdogCheckEvent(
                 sequence,
                 timestamp,
-                mode.ToString(),
+                doubted is null ? mode.ToString() : $"{mode} (asked again after: {doubted})",
                 mode));
         }
         catch (Exception exception)
         {
             return EmergencyHandoff(
                 ThermalTroubleKind.LaptopAnswer,
-                $"Razer watchdog read failed: {exception.Message}");
+                $"Razer watchdog read failed: {exception.Message}" +
+                    (doubted is null ? string.Empty : $" The answer before it was: {doubted}."),
+                comesFromOutsideChange: doubted is not null &&
+                    ShowsAnOutsideChange(ModesOf(doubted)));
         }
 
         // Ownership is the fan mode. The watchdog used to accept only Balanced + Manual, so a
@@ -2722,7 +2741,10 @@ public sealed class BladeRuntime : IAsyncDisposable
                 IsOnlyTooOld(look) ? ThermalTroubleKind.OldReading : ThermalTroubleKind.Reading,
                 $"{change}, and the new state does not qualify for thermal ownership: " +
                 string.Join(" ", look.Reasons),
-                comesFromOutsideChange: _outsideChangeIsOpen && OnlyReadingsFail(look));
+                comesFromOutsideChange: _outsideChangeIsOpen && OnlyReadingsFail(look),
+                isOnlyHeat: look.GpuThermalLimits is not null &&
+                    OnlyReadingsFail(look) &&
+                    HasSoundTemperatures(look));
         }
 
         if (limitsCountAtOnce)
@@ -3308,9 +3330,11 @@ public sealed class BladeRuntime : IAsyncDisposable
     private bool EmergencyHandoff(
         ThermalTroubleKind kind,
         string reason,
-        bool comesFromOutsideChange = false)
+        bool comesFromOutsideChange = false,
+        bool isOnlyHeat = false)
     {
-        LockExcuse? excuse = ExcuseFor(kind, foundByALook: true, comesFromOutsideChange);
+        LockExcuse? excuse =
+            ExcuseFor(kind, foundByALook: true, comesFromOutsideChange, isOnlyHeat);
         _controller!.EmergencyHandoff(reason);
         if (excuse is not null)
         {
@@ -3362,10 +3386,15 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// Whether the mode or a level was changed outside BladeControl, and this comes from it. The
     /// presses of a user never say so. A pause is asked about first.
     /// </param>
+    /// <param name="isOnlyHeat">
+    /// Whether a look at the GPU limits failed only because the laptop is too hot. In the control
+    /// loop <paramref name="kind"/> says so.
+    /// </param>
     private LockExcuse? ExcuseFor(
         ThermalTroubleKind kind,
         bool foundByALook = false,
-        bool comesFromOutsideChange = false)
+        bool comesFromOutsideChange = false,
+        bool isOnlyHeat = false)
     {
         // When a reading fails several times in a row, the trouble began with the first one.
         TimeSpan began = _workBegan;
@@ -3378,18 +3407,26 @@ public sealed class BladeRuntime : IAsyncDisposable
             }
         }
 
+        // Also a Fixed that only may be on, which no controller watches.
+        bool isFixed = _controller?.Fixed is not null || _standaloneManualOriginal is not null;
         LockExcuse? excuse = _lockJudge.Excuse(
             kind,
             began,
             _clock.MonotonicNow,
             _clock.UtcNow,
-            _sessionGpuLimits?.SustainedEmergencyCelsius ?? double.PositiveInfinity);
-        return excuse is null && comesFromOutsideChange
-            ? _lockJudge.ExcuseAfterAnOutsideChange(
+            _sessionGpuLimits?.SustainedEmergencyCelsius ?? double.PositiveInfinity,
+            heatLocks: !isFixed);
+        if (excuse is null && comesFromOutsideChange)
+        {
+            excuse = _lockJudge.ExcuseAfterAnOutsideChange(
                 kind,
                 (HighestKnownGpuLimits ?? _sessionGpuLimits)?.SustainedEmergencyCelsius ??
-                    double.NegativeInfinity)
-            : excuse;
+                    double.NegativeInfinity);
+        }
+
+        // Asked last, because the other two say more about what happened.
+        bool isHeatInFixed = (kind == ThermalTroubleKind.Heat || isOnlyHeat) && isFixed;
+        return excuse ?? (isHeatInFixed ? LockExcuse.HeatInFixed : null);
 
         static TimeSpan Earlier(TimeSpan began, TimeSpan? since) =>
             since is { } first && first < began ? first : began;
@@ -3406,8 +3443,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <remarks>
     /// Stopped if the laptop has the fans. Otherwise Faulted, and then the caller has to see to it
     /// that every new stop tries once more. After a pause BladeControl then also tries by itself.
-    /// Only here that is allowed, and not after a change of the clock or a change from outside,
-    /// because the laptop did not sleep then.
+    /// Only here that is allowed, and not after a change of the clock, a change from outside or
+    /// heat, because the laptop did not sleep then.
     /// </remarks>
     private string EndWithoutLock(
         LockExcuse excuse,
@@ -3415,7 +3452,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         bool laptopHasTheFans,
         string reason)
     {
-        if (excuse.IsOutsideChange)
+        if (excuse.IsOutsideChange || excuse.IsHeatInFixed)
         {
             // Many reasons are worded for a refused start. Here the laptop was written to.
             reason = WithoutNothingWasSent(reason);

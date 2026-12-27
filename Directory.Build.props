@@ -17,7 +17,7 @@
     release that is out.
   -->
   <PropertyGroup>
-    <BladeControlVersionPrefix>0.1.8</BladeControlVersionPrefix>
+    <BladeControlVersionPrefix>0.2.1</BladeControlVersionPrefix>
     <BladeControlVersionSuffix>test</BladeControlVersionSuffix>
   </PropertyGroup>
 

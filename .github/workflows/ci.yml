@@ -68,7 +68,7 @@ jobs:
   screenshots:
     name: Interface pictures
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
 
     steps:
       - name: Check out
@@ -97,6 +97,30 @@ jobs:
           path: artifacts/interface-pictures
           retention-days: 14
           if-no-files-found: error
+
+  # Runs the fan script against a made-up service, in the PowerShell that every Windows brings. No
+  # BladeControl, no laptop and no fans are involved.
+  fan-run:
+    name: Fan script tests
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      # A step that runs out of time counts as failed, so the files are still uploaded.
+      - name: Test
+        shell: powershell
+        timeout-minutes: 17
+        run: ./tools/fan-run/fan-run.tests.ps1 -Folder artifacts/fan-run-tests
+
+      - name: Upload the files of the runs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fan-run-tests
+          path: artifacts/fan-run-tests
 
   package:
     name: Installer build (verification only)

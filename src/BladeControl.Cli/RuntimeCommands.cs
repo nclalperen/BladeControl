@@ -659,6 +659,8 @@ internal static partial class Program
             because switch
             {
                 FixedProtection.Heat => "it got too hot three times within 10 minutes",
+                FixedProtection.Emergency =>
+                    "the CPU or the GPU got so hot that the laptop had to take over",
                 FixedProtection.OutsideChange =>
                     "the mode or a level was changed outside BladeControl",
                 _ => "BladeControl was interrupted"

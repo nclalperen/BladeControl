@@ -17,15 +17,16 @@ There are three ways to run the fans, and three performance modes:
 
 - **Firmware**: the laptop decides, as it does without BladeControl.
 - **Fixed**: one speed that you choose, from 2,000 to 5,000 RPM. If the laptop gets too hot, both
-  fans go to 5,000 RPM until it is cooler. If heat that lasts does that again and again, Fixed ends
-  and BladeControl gives the fans back to the laptop.
-- **Dynamic**: the speed follows the temperature. If the laptop gets too hot, or the temperatures
-  stay missing, BladeControl tries to hand the fans back to it and normally locks fan control. The
-  same goes for Fixed if the laptop gets hotter still or the temperatures stay missing.
+  fans go to 5,000 RPM until it is cooler. If heat that lasts does that again and again, or if the
+  laptop gets hotter still and stays so, Fixed ends and BladeControl gives the fans back to the
+  laptop. Nothing is locked then.
+- **Dynamic**: the speed follows the temperature. If the laptop gets too hot and stays so, or the
+  temperatures stay missing, BladeControl tries to hand the fans back to it and normally locks fan
+  control. The same goes for Fixed if the temperatures stay missing.
 - **Performance profiles** — Balanced, Silent, and Custom with a CPU level of Low, Medium, High
   or Boost and a GPU level of Low, Medium or High. Applied through the firmware, one typed request
   at a time, never retried automatically. The higher levels
-  [have not been tried under load or with Dynamic](#performance-levels).
+  [have not been tried under load, and only in part with Dynamic](#performance-levels).
 
 ## Is it for my laptop?
 
@@ -80,8 +81,12 @@ you choose something.
 
 - **Back to the laptop's own control:** choose **Firmware**. While Dynamic runs, press **Stop**
   in the box at the top instead.
-- **Update:** run the newer `.msi`. Your settings stay. BladeControl never goes online, so it does
-  not tell you about new versions.
+- **Update:** If version 0.1.7 or older has reported an emergency since Windows last started, restart
+  Windows before you update. Run the newer `.msi`. Your settings stay. An update ends Dynamic and
+  Fixed, and BladeControl tries to give the fans back to the laptop. Afterwards, if BladeControl is
+  still open, right-click its icon by the clock and choose Exit. Open it from the Start menu, check
+  that it says "The laptop controls the fans.", then choose Dynamic or Fixed again. BladeControl
+  never goes online, so it does not tell you about new versions.
 - **Back to an older version:** uninstall first, because the installer refuses to replace a newer
   version with an older one. Afterwards BladeControl opens with Windows again, even if you had
   switched that off.
@@ -132,14 +137,13 @@ with `Escape`.
 
 It is always 692 px high; on a screen with less room its middle part scrolls. The white mark on each
 line is where the chip slows itself down or, while Dynamic runs or Fixed is on, where the laptop takes
-the fans over. The numbers come from the service, and without one the panel can say "not known" or,
-for the GPU and the fan target, "reading" while the answer is on its way. The fan target
-is the column worth explaining. **There is no measured fan speed on this
-machine** — the controller's fan register echoes the last commanded target, LibreHardwareMonitor
-exposes no fan sensors, NVML reports fan speed unavailable, and `Win32_Fan` leaves its speed
-fields empty. So the panel shows the *target* under Fixed and Dynamic, labelled as a target, and
-under firmware Auto it shows no number: there is no BladeControl target then, and the last one is a
-leftover from a mode you have already left.
+the fans over if the chip stays there. The numbers come from the service, and without one the panel can
+say "not known" or, for the GPU and the fan target, "reading" while the answer is on its way. The fan
+target is the column worth explaining. **BladeControl has no measured fan speed** — the controller's
+fan register echoes the last commanded target, LibreHardwareMonitor exposes no fan sensors, NVML
+reports fan speed unavailable, and `Win32_Fan` leaves its speed fields empty. So the panel shows the
+*target* under Fixed and Dynamic, labelled as a target, and under firmware Auto it shows no number:
+there is no BladeControl target then, and the last one is a leftover from a mode you have already left.
 
 One fan control is offered, not two, unless the fans were given different speeds. Only the full
 window has **Link fans** to set them apart. The machine has
@@ -154,11 +158,13 @@ Both share one runtime connection and one polling loop.
 
 Choosing Custom shows a row of CPU levels (Low, Medium, High, Boost) and one of GPU levels (Low,
 Medium, High). All of them can be applied: every pair was set and read back on one laptop, with its
-GPU limits, on a cool GPU and with Dynamic off. **Dynamic with CPU High or Boost or GPU Medium or
-High, and these levels under load, have not been tried on a laptop.** If the GPU's thermal limits at
-a level are not recognised, Dynamic and Fixed refuse to start there. A running session asks again;
-after the third time in a row it tries to hand the fans back to firmware. That normally locks fan
-control; right after a change made outside BladeControl it normally does not.
+GPU limits, on a cool GPU and with Dynamic off. A test version also ran Dynamic on a cool laptop, for
+about 30 seconds each at CPU Medium with GPU Low, CPU Low with GPU Medium, and CPU High with GPU High.
+**Not tried on a laptop: Dynamic at the other pairs with CPU High or Boost or GPU Medium or High, and
+any pair with one of these levels under load.** If the GPU's thermal limits at a level are not
+recognised, Dynamic and Fixed refuse to start there. A running session asks again; after the third
+time in a row it tries to hand the fans back to firmware. That normally locks fan control; right
+after a change made outside BladeControl it normally does not.
 
 While Dynamic runs or Fixed is on, BladeControl refuses a change of the mode or the levels when the
 laptop is too warm for it: with the CPU at 90 °C or more or the GPU at 75 °C or more.

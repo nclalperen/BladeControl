@@ -56,13 +56,13 @@ public sealed record TakeoverLine(
     {
         ArgumentNullException.ThrowIfNull(connection);
 
-        // Without Dynamic or a watched Fixed nobody hands over. The chip slows itself down at the last number.
+        // Without Dynamic or a watched Fixed nobody hands over. The chip slows itself down.
         return For(
             connection,
             ChartLine.Cpu,
             connection.Telemetry?.CpuPackageTemperatureCelsius,
             connection.CpuLimits,
-            limits => limits.HandsOverAtOnce,
+            limits => limits.SlowsDownAt ?? limits.HandsOverIfItStays,
             isBeingRead: false);
     }
 

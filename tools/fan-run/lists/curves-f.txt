@@ -1,0 +1,10 @@
+# Do the levels of Custom change what the lowest Fixed speed does?
+# About 15 minutes.
+mode Custom Medium Medium
+fixed 2000 for 90
+mode Custom Medium High
+fixed 2000 for 90
+mode Custom Low Low
+fixed 2000 for 90
+mode Custom High Low
+fixed 2000 for 90

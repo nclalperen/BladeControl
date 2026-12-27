@@ -28,8 +28,7 @@ public sealed class TakeoverTests
         Assert.IsTrue(bench.Panel.ShowsLimits);
         Assert.IsTrue(bench.Panel.ShowsTakeoverSentence);
         Assert.AreEqual(
-            "If a chip stays at its white mark for about a second, the laptop takes over and fan " +
-                "control normally locks.",
+            "If a chip stays at its white mark, the laptop takes over and fan control normally locks.",
             bench.Panel.TakeoverSentence);
 
         // Other limits in the service, as in Silent, and the marks follow at once.

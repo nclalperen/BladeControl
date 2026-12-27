@@ -186,6 +186,22 @@ internal sealed record Scenario(
             AlsoKeyboard = true,
             Focused = [("Fans", "Fixed"), ("Fans", "Fan target in RPM"), ("Fans", "Link fans")]
         },
+
+        // The longest words of the box: at the highest speed heat has nothing to speed up.
+        new(
+            "fixed-chosen-5000",
+            null,
+            (_, shell) =>
+            {
+                shell.FansThermal.Mode = CoolingMode.Fixed;
+                shell.FansThermal.Fan1Target = 5000;
+            },
+            ["Fans"])
+        {
+            Applies = "Apply Fixed",
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
         new("fixed", SetFixed, null, AllPages) { AlsoSmallest = true, HasGraph = true },
         new("fixed-two-speeds", SetTwoSpeeds, null, ["Fans"]) { AlsoScaled = true },
         new("fixed-5000", SetFixedAtMost, null, ["Fans"]),
@@ -218,6 +234,11 @@ internal sealed record Scenario(
             HasMessage = true
         },
         new("fixed-ended-heat", SetFixed, EndFixed(FixedProtection.Heat), ["Fans"]) { AlsoScaled = true },
+        new("fixed-ended-emergency", SetFixed, EndFixed(FixedProtection.Emergency), ["Fans", "Diagnostics"])
+        {
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
         new("fixed-ended-pause", SetFixed, EndFixed(FixedProtection.Pause), ["Fans"]),
         new("fixed-ended-outside", SetFixed, EndFixed("OutsideChange"), ["Fans"]) { AlsoScaled = true },
         new("fixed-ended-unknown", SetFixed, EndFixed("SomethingNew"), ["Fans"]),
@@ -464,11 +485,7 @@ internal sealed record Scenario(
             SetDynamic,
             (fake, _) =>
             {
-                SetEmergency(
-                    fake,
-                    "EmergencyHandoff",
-                    "Emergency firmware handoff required: CPU Package temperature reached 100.0 C, " +
-                        "at or above the 100 C immediate limit.");
+                SetEmergency(fake, "EmergencyHandoff", Heat);
                 fake.Status = fake.Status with { PerformanceAfterEmergency = fake.PerformanceState };
             },
             AllPages)
@@ -1005,11 +1022,7 @@ internal sealed record Scenario(
             SetDynamic,
             (fake, shell) =>
             {
-                SetEmergency(
-                    fake,
-                    "EmergencyHandoff",
-                    "Emergency firmware handoff required: CPU Package temperature reached 100.0 C, " +
-                        "at or above the 100 C immediate limit.");
+                SetEmergency(fake, "EmergencyHandoff", Heat);
                 Pump.Wait(shell.Connection.PollOnceAsync(CancellationToken.None));
                 fake.IsOnline = false;
             },
@@ -1433,8 +1446,8 @@ internal sealed record Scenario(
     private const string Unread = "Both fans were read in Auto, but a later read did not confirm it.";
 
     private const string Heat =
-        "Emergency firmware handoff required: CPU Package temperature reached 100.0 C, at or above " +
-            "the 100 C immediate limit.";
+        "Emergency firmware handoff required: CPU Package temperature held at or above 95 C for 10 " +
+            "consecutive samples (latest 100.0 C).";
 
     /// <summary>Not about a temperature.</summary>
     private const string WatchdogFailed =

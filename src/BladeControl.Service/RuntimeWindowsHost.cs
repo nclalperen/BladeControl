@@ -167,6 +167,7 @@ public static class RuntimeWindowsHost
             qualification.RazerHidAvailable,
             qualification.GpuThermalLimitsKnown,
             qualification.GpuThermalLimitDiagnostic,
+            // Dynamic's numbers on purpose; full fans begin a little earlier in a watched Fixed.
             GpuLimits = HandoverLimits.From(qualification.GpuThermalLimits),
             qualification.ThermalOwnershipReady,
             qualification.Reasons,

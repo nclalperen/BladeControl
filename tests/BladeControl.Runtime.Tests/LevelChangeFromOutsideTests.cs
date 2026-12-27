@@ -356,7 +356,7 @@ public abstract class LevelChangeFromOutsideCases
         rig.Telemetry.FixedGpuTemperature = 80;
         await rig.Cycles(60);
         Assert.AreEqual(
-            high ? RuntimeState.Running : RuntimeState.EmergencyHandoff,
+            high ? RuntimeState.Running : Kind.StateAfterHeat,
             rig.State);
     }
 
@@ -436,8 +436,8 @@ public abstract class LevelChangeFromOutsideCases
 
         if (emergency)
         {
-            rig.Telemetry.FixedCpuTemperature = 100;
-            await rig.Cycles(1);
+            rig.Telemetry.MissingCpu = true;
+            await rig.Cycles(2);
             Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
             rig.AssertLaptopHasTheFansAt(Low, RazerCpuPerformanceLevel.Medium);
             return;
@@ -688,7 +688,7 @@ public abstract class LevelChangeFromOutsideCases
 
         /// <summary>What a client is told about the limits that count.</summary>
         internal void AssertStatusNames(HandoverLimits expected) => Assert.AreEqual(
-            expected,
+            Kind.GpuLimits(expected),
             RuntimeIpcDtoMapper.ToSummaryDto(Runtime.GetStatus()).GpuLimits);
 
         internal void AssertFansAreAt(int rpm)

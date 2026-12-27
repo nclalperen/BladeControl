@@ -127,6 +127,25 @@ public sealed class SettingsAndArchitectureTests
         }
     }
 
+    /// <summary>RuntimePipeSecurity lets in everyone who is signed in at this computer.</summary>
+    [TestMethod]
+    public void DiagnosticsSaysWhoMayUseThePipe()
+    {
+        RuntimeClientSelection production = RuntimeClientFactory.Create([]);
+        try
+        {
+            using var connection = new RuntimeConnection(production.Client, new ImmediateUiDispatcher());
+            DiagnosticItem pipe = connection.Row("Pipe");
+            Assert.AreEqual(NamedPipeRuntimeUiClient.PipeName, pipe.Value);
+            Assert.AreEqual("Local named pipe, for users signed in on this PC.", pipe.Detail);
+            Assert.AreEqual(StatusTone.Neutral, pipe.Tone);
+        }
+        finally
+        {
+            (production.Client as IDisposable)?.Dispose();
+        }
+    }
+
     [TestMethod]
     public void FakeClientRequiresExplicitDesignSwitch()
     {

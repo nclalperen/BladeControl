@@ -271,10 +271,16 @@ public sealed class FixedLoopTests
             rig.Transport.Zone2FanMode = RazerFanMode.Auto;
         }
 
-        rig.Cpu = state == "Faulted" ? 91 : 100;
+        // The second reading without a value is an emergency.
+        rig.Cpu = state == "Faulted" ? 91 : null;
+        if (state != "Faulted")
+        {
+            await rig.Cycle();
+        }
+
         int writes = rig.Transport.WriteCount;
 
-        // Cool again by the time the press gets its turn, so heat is not what refuses it.
+        // All is well again by the time the press gets its turn, so no reading refuses it.
         RuntimeIpcResponse response = await rig.PressDuringACycle(press, then: () => rig.Cpu = 50);
 
         const string FansAreTaken = "External ownership change detected: ";

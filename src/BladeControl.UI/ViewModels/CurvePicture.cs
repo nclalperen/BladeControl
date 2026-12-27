@@ -177,8 +177,8 @@ public sealed record CurvePicture(
         string name = chip == ChartLine.Cpu ? "CPU" : "GPU";
         return (chip == ChartLine.Cpu ? connection.CpuLimits : connection.GpuLimits) is { } limits
             ? $"{name}: full fans from {Number(limits.FullFans)}, laptop takes over at " +
-                $"{Number(limits.HandsOverIfItStays)} if it stays there, at " +
-                $"{Number(limits.HandsOverAtOnce)} at once"
+                $"{Number(limits.HandsOverIfItStays)} if it stays there" +
+                (limits.HandsOverAtOnce is { } atOnce ? $", at {Number(atOnce)} at once" : string.Empty)
             : $"{name}: not known";
     }
 

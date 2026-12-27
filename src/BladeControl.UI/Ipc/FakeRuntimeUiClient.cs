@@ -208,7 +208,8 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                     State = "EmergencyHandoff",
                     CurrentProfile = null,
                     EmergencyStatus = "Emergency handoff to Balanced + Auto completed: CPU " +
-                        "Package temperature reached 100.0 C, at or above the 100 C immediate limit.",
+                        "Package temperature held at or above 95 C for 10 consecutive samples " +
+                        "(latest 100.0 C).",
                     PerformanceChange = null,
                     TelemetryHealth = RuntimeUiSampleData.StaleTelemetry
                 };
@@ -641,7 +642,8 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 RejectReadsWith = null;
             }
 
-            bool hadSession = !endsFixed &&
+            // A session that is over keeps its name, but there is nothing left to stop.
+            bool hadSession = !endsFixed && before.State != "Stopped" &&
                 (before.SessionId.HasValue || before.State is "Running" or "EmergencyHandoff");
             bool hadFixed = endsFixed || before.State == "Faulted";
             string message = hadSession
@@ -734,6 +736,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
             {
                 FixedProtection.Heat =>
                     "Fixed ended, because it got too hot three times within 10 minutes.",
+                FixedProtection.Emergency => "The CPU or the GPU got too hot. Fixed ended.",
                 FixedProtection.Pause => $"{Interrupted} Fixed ended.",
                 _ => "The mode or a level was changed outside BladeControl. Fixed ended."
             };

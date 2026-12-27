@@ -191,13 +191,15 @@ public abstract class FailedHandoverCases
     [DataTestMethod]
     [DataRow(false, DisplayName = "found by the watchdog")]
     [DataRow(true, DisplayName = "found by the controller")]
-    public async Task AStopThatWorksAfterAnEmergencyKeepsTheLock(bool tooHot)
+    public async Task AStopThatWorksAfterAnEmergencyKeepsTheLock(bool noTemperature)
     {
         await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
         await rig.RunFor(4);
-        if (tooHot)
+        if (noTemperature)
         {
-            rig.Telemetry.FixedCpuTemperature = 100;
+            // The second reading without a value hands the fans over.
+            rig.Telemetry.MissingCpu = true;
+            await rig.RunFor(0.5);
         }
 
         rig.FailEveryCall();
@@ -243,7 +245,7 @@ public abstract class FailedHandoverCases
         await using Rig rig = Rig.Running(Kind, RazerPerformanceMode.Balanced, Balanced);
         await using var service = new RuntimeIpcDispatcher(rig.Runtime);
         await rig.RunFor(4);
-        rig.Telemetry.FixedCpuTemperature = 100;
+        rig.Telemetry.MissingCpu = true;
         await rig.RunFor(2);
         Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
         rig.LeaveBehind(RazerPerformanceMode.Balanced, fan1, RazerPerformanceMode.Balanced, fan2);
@@ -583,7 +585,7 @@ public abstract class FailedHandoverCases
                 case "emergency, laptop has the fans":
                     rig = Holding(dynamic: true);
                     rig.Telemetry.FixedCpuTemperature = 100;
-                    await rig.RunFor(1);
+                    await rig.RunFor(5);
                     return rig;
 
                 case "Fixed failed and could not be taken back":

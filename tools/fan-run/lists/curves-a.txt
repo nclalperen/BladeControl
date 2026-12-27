@@ -1,0 +1,8 @@
+# Which real speed belongs to each Fixed speed?
+# About 19 minutes.
+mode Custom Medium Low
+fixed 3000 for 90
+fixed 4500 for 90
+fixed 2500 for 90
+fixed 3500 for 90
+fixed 4000 for 90

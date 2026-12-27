@@ -9,8 +9,11 @@ Auto after uninstall, and user settings survived it. Results are recorded in
 [engineering-log.md](engineering-log.md).
 
 Cold-boot autostart has been run there too. All of these runs were made with earlier versions. The
-second start in step 5 is new and has not been tried on a laptop, and neither has a run on a clean
-machine that has never had BladeControl installed.
+second start in step 5 is new. It was tried there with a test version: each time only one app was open
+and its window came to the front. The icons in the notification area were not counted. A run on a
+clean machine that has never had BladeControl installed has not been tried. All of this is as of
+26 December 2026, before the finished installer of 0.2.0 was tried on that laptop. The release page of
+0.2.0 says what that try showed.
 
 ## Where to run this
 
@@ -111,7 +114,7 @@ sc.exe qfailureflag BladeControl.Runtime
 
 - [ ] If the panel opens before the service is ready it shows
       **Connecting to the BladeControl service.** in its first line — not a red failure.
-- [ ] It connects on its own within ~90 s, with no user action and no aggressive spinning.
+- [ ] It connects on its own within ~4 min, with no user action and no aggressive spinning.
 - [ ] The bottom line of the panel shows **Online**; CPU and GPU temperatures populate.
 - [ ] Diagnostics reports the runtime as reachable and shows the PawnIO provenance report.
 - [ ] Start `BladeControl.UI.exe` again while the panel is open, and once more while it is hidden:
@@ -148,6 +151,8 @@ This step needs the real controller; nothing can stand in for it.
       service stop runs the same safe shutdown. Note that reinstalling the *identical* package is
       a repair rather than an upgrade: MSI leaves the service alone, the session keeps running,
       and the fans stay in Manual. That is correct, and it looks like the upgrade case failing.
+- [ ] The same upgrade while Fixed is on, with a package of another commit and on a cool laptop:
+      afterwards `Diagnostics\BladeControl.Cli.exe status` reports fan mode **Auto**.
 
 ### The shipped CLI must refuse hardware writes while the service owns them
 

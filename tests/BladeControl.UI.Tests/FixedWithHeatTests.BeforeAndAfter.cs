@@ -16,9 +16,9 @@ public sealed partial class FixedWithHeatTests
     private const string CpuWarm = "CPU Package temperature reached 92.3 C.";
     private const string GpuWarm = "GPU core temperature reached 83.0 C.";
 
-    private const string ReachedHeat =
-        "Emergency handoff to Balanced + Auto completed: CPU Package temperature reached 100.0 C, at " +
-        "or above the 100 C immediate limit.";
+    private const string LostReading =
+        "Emergency handoff to Balanced + Auto completed: CPU Package temperature is stale (age 3.2 s, " +
+        "limit 3.0 s).";
 
     private const string NoReadingOfTheFans =
         "Emergency handoff to Balanced + Auto completed: Razer watchdog read failed: timeout.";
@@ -350,7 +350,7 @@ public sealed partial class FixedWithHeatTests
             await bench.PollFor(1);
         }
 
-        SetEmergency(bench.Client, ReachedHeat);
+        SetEmergency(bench.Client, LostReading);
         await bench.PollFor(1);
         bench.Client.RejectCommandsWith = "No answer.";
         await Press(bench.Small.StopDynamicCommand);
@@ -362,7 +362,7 @@ public sealed partial class FixedWithHeatTests
     [DataRow("nobody")]
     public async Task AfterAnEmergencyInFixedNoTextSaysThatDynamicRan(string seen)
     {
-        foreach (string reason in new[] { ReachedHeat, NoReadingOfTheFans })
+        foreach (string reason in new[] { LostReading, NoReadingOfTheFans })
         {
             using var bench = new Bench();
             if (seen == "Fixed")
@@ -398,13 +398,12 @@ public sealed partial class FixedWithHeatTests
             Assert.AreEqual((89d, 87d), (window.GpuLine?.Mark, window.GpuLine?.FullFans));
             Assert.IsTrue(window.ShowsTakeoverSentence);
             Assert.AreEqual(
-                "If a chip stays at its white mark for about a second, the laptop takes over and fan " +
-                    "control normally locks.",
+                "If a chip stays at its white mark, the laptop takes over and Fixed ends.",
                 window.TakeoverSentence);
         }
 
         Assert.AreEqual(
-            "CPU: full fans from 90, laptop takes over at 95 if it stays there, at 100 at once",
+            "CPU: full fans from 90, laptop takes over at 95 if it stays there",
             bench.Shell.FansThermal.CpuRow);
         StringAssert.StartsWith(
             bench.Shell.FansThermal.GpuRow,

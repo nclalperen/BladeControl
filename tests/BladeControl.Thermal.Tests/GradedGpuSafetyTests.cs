@@ -799,15 +799,20 @@ public sealed class GradedGpuSafetyTests
     public void EitherSensorReachingItsEmergencyHandsOff()
     {
         ThermalDecisionEngine cpu = NewEngine();
-        Assert.IsTrue(cpu.Evaluate(At(100, 50, 0), Moment(0)).EmergencyAuto, "CPU Tjunction.");
+        for (int index = 0; index < 9; index++)
+        {
+            Assert.IsFalse(cpu.Evaluate(At(100, 50, index), Moment(index)).EmergencyAuto);
+        }
+
+        Assert.IsTrue(cpu.Evaluate(At(100, 50, 9), Moment(9)).EmergencyAuto, "CPU, lasting.");
 
         ThermalDecisionEngine gpu = NewEngine();
         Assert.IsTrue(gpu.Evaluate(At(50, 79, 0), Moment(0)).EmergencyAuto, "GPU pre-shutdown.");
     }
 
-    /// <summary>The CPU ladder validated in the field run is untouched by the GPU work.</summary>
+    /// <summary>The CPU has its own thresholds and its own count, whatever the GPU's are.</summary>
     [TestMethod]
-    public void CpuLadderThresholdsAreUnchanged()
+    public void TheCpuLadderHasItsOwnNumbers()
     {
         ThermalDecisionEngine engine = NewEngine();
         Assert.IsFalse(engine.Evaluate(At(89, 50, 0), Moment(0)).EmergencyAuto);
@@ -819,12 +824,12 @@ public sealed class GradedGpuSafetyTests
             critical.Evaluate(At(90, 50, 0), Moment(0)).EffectiveTarget.Value);
 
         ThermalDecisionEngine sustained = NewEngine();
-        Assert.IsFalse(sustained.Evaluate(At(95, 50, 0), Moment(0)).EmergencyAuto);
-        Assert.IsFalse(sustained.Evaluate(At(95, 50, 1), Moment(1)).EmergencyAuto);
-        Assert.IsTrue(sustained.Evaluate(At(95, 50, 2), Moment(2)).EmergencyAuto);
+        for (int index = 0; index < 9; index++)
+        {
+            Assert.IsFalse(sustained.Evaluate(At(95, 50, index), Moment(index)).EmergencyAuto);
+        }
 
-        ThermalDecisionEngine immediate = NewEngine();
-        Assert.IsTrue(immediate.Evaluate(At(100, 50, 0), Moment(0)).EmergencyAuto);
+        Assert.IsTrue(sustained.Evaluate(At(95, 50, 9), Moment(9)).EmergencyAuto);
     }
 
     // --- No limits, no ladder -------------------------------------------------------------------

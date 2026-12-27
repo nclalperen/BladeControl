@@ -31,10 +31,11 @@ public abstract class PerformanceChangeRefusalCases
         "The temperatures cannot be read right now, so it is not known whether this change is " +
         "safe. Nothing was changed.";
 
-    private static readonly HandoverLimits LowLimits = new(75, 77, 79);
-    private static readonly HandoverLimits HighLimits = new(87, 89, 91);
-
     private protected abstract SessionKind Kind { get; }
+
+    private HandoverLimits LowLimits => Kind.GpuLimits(new(75, 77, 79));
+
+    private HandoverLimits HighLimits => Kind.GpuLimits(new(87, 89, 91));
 
     // --- Too warm ------------------------------------------------------------------------------
 
@@ -403,8 +404,8 @@ public abstract class PerformanceChangeRefusalCases
         Assert.IsNull((await rig.Status()).PerformanceChange, "Stopped.");
 
         rig.Start();
-        rig.Cpu = 100;
-        await rig.RunFor(0.5);
+        rig.Cpu = null;
+        await rig.RunFor(1);
         Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State);
         Assert.IsNull((await rig.Status()).PerformanceChange, "After an emergency.");
     }
@@ -440,10 +441,10 @@ public abstract class PerformanceChangeRefusalCases
         Assert.AreEqual("Applied", (await rig.Ask("Silent")).Outcome);
 
         rig.Cpu = 95;
-        await rig.RunFor(1);
-        Assert.AreEqual(RuntimeState.Running, rig.State, "Two readings.");
+        await rig.RunFor(4.5);
+        Assert.AreEqual(RuntimeState.Running, rig.State, "Nine readings.");
         await rig.RunFor(0.5);
-        Assert.AreEqual(RuntimeState.EmergencyHandoff, rig.State, "Three.");
+        Assert.AreEqual(Kind.StateAfterHeat, rig.State, "Ten.");
     }
 
     /// <summary>Only temperatures are let off once, not the way to give the fans back.</summary>

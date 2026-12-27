@@ -88,6 +88,18 @@ public sealed record GpuThermalLimits
     /// </summary>
     public const double CriticalRecoveryPolicyMarginCelsius = 3;
 
+    /// <summary>
+    /// How much earlier than Dynamic the GPU's heat raises a Fixed speed, and how much cooler it
+    /// has to be before the fans go back to that speed.
+    /// </summary>
+    /// <remarks>
+    /// <b>BladeControl policy, not a number of the device.</b> Dynamic's curve has the fans fast
+    /// before the maximum operating temperature. A Fixed may stand at 2000 RPM there, and
+    /// hardware slowdown, where control is handed off, is only 2 C above it on the known parts.
+    /// These degrees give slow fans the time to speed up.
+    /// </remarks>
+    public const double FixedEarlierPolicyMarginCelsius = 3;
+
     /// <summary>Lowest max-operating temperature treated as plausible for a discrete GPU.</summary>
     private const double MinimumPlausibleMaxOperatingCelsius = 40;
 

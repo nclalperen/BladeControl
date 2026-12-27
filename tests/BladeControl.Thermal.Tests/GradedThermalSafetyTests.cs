@@ -12,8 +12,8 @@ namespace BladeControl.Thermal.Tests;
 /// produced 65, 64, 65, 77, 86, 65, 70, 90 C. The single 90 C boost spike handed control back
 /// to firmware and left the runtime reporting a fault, even though nothing was wrong — the
 /// machine was idle and the GPU was at 53 C.</para>
-/// <para>The ladder is now: maximum cooling at 90 C, handoff only if heat persists at 95 C or
-/// reaches Tjunction at 100 C. Everything here runs on synthetic telemetry; no hardware and
+/// <para>The ladder is now: maximum cooling at 90 C, handoff only if heat persists at 95 C for ten
+/// samples in a row. Tjunction at 100 C is no reason of its own. Everything here runs on synthetic telemetry; no hardware and
 /// no protocol traffic.</para>
 /// </remarks>
 [TestClass]
@@ -236,17 +236,22 @@ public sealed class GradedThermalSafetyTests
     }
 
     [TestMethod]
-    public void ThreeConsecutiveSamplesAt95HandOff()
+    public void TenConsecutiveSamplesFrom95HandOff()
     {
         ThermalDecisionEngine engine = NewEngine();
+        double[] hot = [95, 96, 100, 95, 99.9, 101, 95, 97, 100];
+        for (int index = 0; index < hot.Length; index++)
+        {
+            Assert.IsFalse(
+                engine.Evaluate(At(hot[index], index), Moment(index)).EmergencyAuto,
+                $"Sample {index + 1}.");
+        }
 
-        Assert.IsFalse(engine.Evaluate(At(95, 0), Moment(0)).EmergencyAuto);
-        Assert.IsFalse(engine.Evaluate(At(96, 1), Moment(1)).EmergencyAuto);
-        ThermalDecision third = engine.Evaluate(At(95, 2), Moment(2));
+        ThermalDecision tenth = engine.Evaluate(At(95, 9), Moment(9));
 
-        Assert.IsTrue(third.EmergencyAuto, "Heat that persists near Tjunction must hand off.");
+        Assert.IsTrue(tenth.EmergencyAuto, "Heat that persists near Tjunction must hand off.");
         Assert.IsTrue(engine.IsEmergencyStopped);
-        StringAssert.Contains(third.Reason, "consecutive samples");
+        StringAssert.Contains(tenth.Reason, "10 consecutive samples");
     }
 
     [TestMethod]
@@ -254,31 +259,37 @@ public sealed class GradedThermalSafetyTests
     {
         ThermalDecisionEngine engine = NewEngine();
 
-        engine.Evaluate(At(95, 0), Moment(0));
-        engine.Evaluate(At(96, 1), Moment(1));
+        for (int index = 0; index < 9; index++)
+        {
+            engine.Evaluate(At(96, index), Moment(index));
+        }
 
         // Below the sustained threshold: the heat did not persist.
-        engine.Evaluate(At(88, 2), Moment(2));
+        engine.Evaluate(At(94.9, 9), Moment(9));
 
-        Assert.IsFalse(engine.Evaluate(At(95, 3), Moment(3)).EmergencyAuto);
-        Assert.IsFalse(engine.Evaluate(At(95, 4), Moment(4)).EmergencyAuto);
+        for (int index = 10; index < 19; index++)
+        {
+            Assert.IsFalse(engine.Evaluate(At(95, index), Moment(index)).EmergencyAuto);
+        }
+
         Assert.IsFalse(
             engine.IsEmergencyStopped,
             "Qualification restarts from zero rather than accumulating across a cool spell.");
     }
 
-    // --- Tjunction hands off from one sample -----------------------------------------------
+    // --- Tjunction is no reason of its own -------------------------------------------------
 
     [TestMethod]
-    public void OneSampleAt100HandsOffImmediately()
+    public void OneSampleAt100OnlyRaisesTheFans()
     {
         ThermalDecisionEngine engine = NewEngine();
 
         ThermalDecision decision = engine.Evaluate(At(100, 0), Moment(0));
 
-        Assert.IsTrue(decision.EmergencyAuto);
-        Assert.IsTrue(engine.IsEmergencyStopped);
-        StringAssert.Contains(decision.Reason, "immediate limit");
+        Assert.IsFalse(decision.EmergencyAuto);
+        Assert.IsFalse(engine.IsEmergencyStopped);
+        Assert.IsTrue(decision.ShouldWrite);
+        Assert.AreEqual(FanRpm.MaximumValue, decision.EffectiveTarget.Value);
     }
 
     // --- Threshold classification ----------------------------------------------------------
@@ -290,8 +301,8 @@ public sealed class GradedThermalSafetyTests
     [DataRow(94.9, CpuThermalSeverity.CriticalCooling)]
     [DataRow(95.0, CpuThermalSeverity.SustainedEmergency)]
     [DataRow(99.9, CpuThermalSeverity.SustainedEmergency)]
-    [DataRow(100.0, CpuThermalSeverity.ImmediateEmergency)]
-    [DataRow(110.0, CpuThermalSeverity.ImmediateEmergency)]
+    [DataRow(100.0, CpuThermalSeverity.SustainedEmergency)]
+    [DataRow(110.0, CpuThermalSeverity.SustainedEmergency)]
     public void SeverityLadderClassifiesEachBand(double celsius, CpuThermalSeverity expected) =>
         Assert.AreEqual(expected, TelemetryHealthEvaluator.ClassifyCpuThermalSeverity(celsius));
 

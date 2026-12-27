@@ -218,15 +218,18 @@ public sealed class RuntimeLifecycleTests
     }
 
     [TestMethod]
-    public async Task TjunctionTemperatureCausesImmediateEmergencyHandoff()
+    public async Task LastingHeatAtTjunctionCausesAnEmergencyHandoff()
     {
         RuntimeRig rig = new();
         await using BladeRuntime runtime = rig.CreateRuntime();
         runtime.StartThermalControl();
 
-        // 100 C is Tjunction for the reference i9-13950HX: one authoritative sample is enough.
+        // 100 C is Tjunction for the reference i9-13950HX. It gets there in short jumps too, so
+        // only ten samples in a row are an emergency.
         rig.Telemetry.FixedCpuTemperature = 100;
 
+        await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 9);
+        Assert.AreEqual(RuntimeState.Running, runtime.State);
         await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 5);
 
         Assert.AreEqual(1, rig.Hardware.AutoAttempts);

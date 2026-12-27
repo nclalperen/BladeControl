@@ -22,6 +22,9 @@ public sealed partial class FixedWithHeatTests
     private const string CannotRead = "BladeControl can't read them right now.";
     private const string PressFirmware = "Press Firmware to give them back to the laptop.";
     private const string SpeedsUp = "If the laptop gets too hot, both fans speed up.";
+    private const string Highest =
+        "This is the highest speed. If the laptop gets too hot and stays so, it takes over and Fixed " +
+        "ends.";
     private const string NobodyKnows =
         "A Fixed speed may still be on. Not known if anything watches the temperature.";
     private const string IgnoresHeat =
@@ -260,8 +263,10 @@ public sealed partial class FixedWithHeatTests
     [DataRow(null, false)]
     [DataRow(FixedProtection.Pause, false)]
     [DataRow(FixedProtection.Heat, false)]
+    [DataRow(FixedProtection.Emergency, false)]
     [DataRow(null, true)]
     [DataRow(FixedProtection.Pause, true)]
+    [DataRow(FixedProtection.Emergency, true)]
     public async Task AFaultAfterFixedKeepsItsWords(string? because, bool afterDynamic)
     {
         using Bench bench = await Bench.InFixedAsync(afterDynamic);
@@ -321,16 +326,15 @@ public sealed partial class FixedWithHeatTests
             State = "EmergencyHandoff",
             CurrentProfile = null,
             CurrentEffectiveFanTargetRpm = null,
-            EmergencyStatus = "Emergency handoff to Balanced + Auto completed: CPU Package temperature " +
-                "reached 100.0 C, at or above the 100 C immediate limit.",
+            EmergencyStatus = LostReading,
             StopWouldHandOver = false
         };
         await bench.PollFor(1);
 
         bench.AssertLine(
             StatusTone.Warning,
-            "Too hot. The laptop now controls the fans.",
-            "CPU reached 100 °C.",
+            "Temperature readings stopped. The laptop now controls the fans.",
+            "CPU temperature was missing or out of date.",
             "Fan control is locked until you restart Windows. Choose Restart, not Shut down.");
         Assert.AreEqual("Emergency", bench.Shell.FirstLine.Sign);
     }
@@ -361,14 +365,90 @@ public sealed partial class FixedWithHeatTests
         Assert.IsFalse(bench.Full.Fans.HasFixedNotice);
     }
 
+    /// <summary>At the highest speed on both fans, heat has nothing to speed up.</summary>
+    [TestMethod]
+    public async Task AFixedThatIsOnlyChosenPromisesNoMoreThanTheHighestSpeed()
+    {
+        using var bench = new Bench();
+        await bench.PollFor(1);
+        bench.Small.SelectFixedCommand.Execute(null);
+        FansThermalViewModel fans = bench.Shell.FansThermal;
+        int told = 0;
+        fans.PropertyChanged += (_, args) =>
+            told += args.PropertyName == nameof(FansThermalViewModel.FixedNoticeDetail) ? 1 : 0;
+
+        // Linked, so one slider moves both.
+        fans.Fan1Target = 4900;
+        bench.AssertNotice("Fixed keeps one speed.", SpeedsUp);
+        told = 0;
+        fans.Fan1Target = 5000;
+        Assert.AreNotEqual(0, told, "The box follows the slider at once.");
+        bench.AssertNotice("Fixed keeps one speed.", Highest);
+        Assert.AreEqual(StatusTone.Neutral, fans.FixedNoticeTone);
+
+        told = 0;
+        fans.Fan2Target = 3500;
+        Assert.AreNotEqual(0, told);
+        bench.AssertNotice("Fixed keeps one speed.", SpeedsUp);
+
+        // Only one of them at the highest speed: the other can still speed up.
+        fans.LinkFans = false;
+        fans.Fan1Target = 5000;
+        bench.AssertNotice("Fixed keeps one speed.", SpeedsUp);
+        fans.Fan1Target = 3500;
+        fans.Fan2Target = 5000;
+        bench.AssertNotice("Fixed keeps one speed.", SpeedsUp);
+        fans.Fan1Target = 5000;
+        bench.AssertNotice("Fixed keeps one speed.", Highest);
+
+        // Once it is on, the first line says the same.
+        await Press(bench.Small.ApplyFixedCommand);
+        await bench.PollFor(1);
+        Assert.IsFalse(fans.HasFixedNotice);
+        bench.AssertLine(StatusTone.Neutral, "Fixed 5,000 RPM.", Highest);
+    }
+
+    [TestMethod]
+    public async Task ASilentServiceChangesNothingInTheBoxAndALostOneClosesIt()
+    {
+        using var bench = new Bench();
+        await bench.PollFor(1);
+        bench.Small.SelectFixedCommand.Execute(null);
+        bench.Shell.FansThermal.Fan1Target = 5000;
+        bench.FallSilent();
+        bench.AssertNotice("Fixed keeps one speed.", Highest);
+        await bench.LoseServiceAsync();
+        Assert.IsFalse(bench.Shell.FansThermal.HasFixedNotice);
+    }
+
+    /// <summary>The service gave the fans back by itself, just before the press.</summary>
+    [DataTestMethod]
+    [DataRow(true, "Fixed had already ended. Nothing was changed.")]
+    [DataRow(false, "The laptop has taken the fans.")]
+    public async Task AStopOfAFixedThatWasOverSaysSo(bool wasOver, string words)
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        bench.Client.EndFixedBecause(FixedProtection.Pause, laptopHasTheFans: false);
+        await bench.PollFor(1);
+        Assert.AreEqual("Stop Fixed", bench.Shell.FirstLine.StopName);
+        if (wasOver)
+        {
+            bench.Client.GiveBackByItself();
+        }
+
+        await Press(bench.Small.StopDynamicCommand);
+        await bench.PollFor(1);
+        bench.AssertMessage(words, StatusTone.Neutral);
+        Assert.AreEqual("Stopped", bench.Shell.Connection.RuntimeStateName);
+    }
+
     [DataTestMethod]
     [DataRow(3500, 3500, "Fixed 3,500 RPM.", SpeedsUp)]
     [DataRow(3500, 4200, "Fixed 3,500 RPM and 4,200 RPM.", SpeedsUp)]
     [DataRow(3500, 5000, "Fixed 3,500 RPM and 5,000 RPM.", SpeedsUp)]
     [DataRow(
         5000, 5000, "Fixed 5,000 RPM.",
-        "This is the highest speed. If the laptop still gets too hot, it takes over and fan control " +
-            "normally locks.")]
+        Highest)]
     public async Task AFixedThatIsOnIsCalm(int fan1, int fan2, string title, string detail)
     {
         using Bench bench = await Bench.InFixedAsync(fan1: fan1, fan2: fan2);
@@ -400,8 +480,8 @@ public sealed partial class FixedWithHeatTests
         "They go back to 3,500 and 5,000 RPM once the laptop is cooler.")]
     [DataRow(
         5000, 5000, FixedProtection.Cpu, "Fixed 5,000 RPM. The laptop got too hot.",
-        "The fans can't run faster. If it gets hotter, the laptop takes over and fan control normally " +
-            "locks.")]
+        "The fans can't run faster. If it gets hotter and stays so, the laptop takes over and Fixed " +
+            "ends.")]
     public async Task ARaisedFixedIsYellowAndKeepsTheChosenSpeeds(
         int fan1,
         int fan2,
@@ -453,6 +533,10 @@ public sealed partial class FixedWithHeatTests
         FixedProtection.Heat,
         "It got too hot for this speed again and again. Choose a higher speed or Dynamic once it is " +
             "cooler.",
+        StatusTone.Warning)]
+    [DataRow(
+        FixedProtection.Emergency,
+        "The laptop got too hot. Nothing is locked. Choose Fixed again once it is cooler.",
         StatusTone.Warning)]
     [DataRow(
         FixedProtection.Pause,
@@ -656,6 +740,170 @@ public sealed partial class FixedWithHeatTests
                 bench.AssertNoTextMatches(RaisedCalledChosen());
             }
         }
+    }
+
+    // --- Heat that ends it locks nothing ------------------------------------------------------
+
+    /// <summary>Also in an app that was opened after it had ended.</summary>
+    [DataTestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task HeatThatEndsFixedLocksNothing(bool hasSeenIt)
+    {
+        using Bench bench = hasSeenIt ? await Bench.InFixedAsync() : new Bench();
+        if (!hasSeenIt)
+        {
+            SetFixed(bench.Client, 3500, 3500);
+        }
+
+        string at = bench.Clock();
+        bench.Client.EndFixedBecause(FixedProtection.Emergency);
+        await bench.PollFor(1);
+
+        bench.AssertLine(
+            StatusTone.Warning,
+            $"Fixed ended at {at}. {Laptop}",
+            "The laptop got too hot. Nothing is locked. Choose Fixed again once it is cooler.");
+        Assert.IsNull(bench.Shell.FirstLine.Sign);
+        Assert.IsNull(WhatToDo.For(bench.Shell.Connection));
+        Assert.IsNull(TroubleNotice.For(bench.Shell.Connection), "Windows says nothing of it.");
+        Assert.IsTrue(bench.Shell.Connection.CanApplyStaticProfile);
+        bench.AssertNoTextMatches(LocksOrRestarts());
+    }
+
+    /// <summary>The laptop did not confirm that it has the fans, and a Stop asks it once more.</summary>
+    [TestMethod]
+    public async Task StopEndsAFixedThatHeatEndedUnconfirmed()
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        string at = bench.Clock();
+        bench.Client.EndFixedBecause(FixedProtection.Emergency, laptopHasTheFans: false);
+        await bench.PollFor(1);
+        Assert.AreEqual("Fault", bench.Shell.FirstLine.Sign);
+        Assert.AreEqual("Stop Fixed", bench.Shell.FirstLine.StopName);
+
+        await Press(bench.Small.StopDynamicCommand);
+        await bench.PollFor(1);
+        bench.AssertMessage("The laptop has taken the fans.", StatusTone.Neutral);
+        Assert.AreEqual("Stopped", bench.Shell.Connection.RuntimeStateName);
+        bench.AssertLine(
+            StatusTone.Warning,
+            $"Fixed ended at {at}. {Laptop}",
+            "The laptop got too hot. Nothing is locked. Choose Fixed again once it is cooler.");
+        bench.AssertNoTextMatches(LocksOrRestarts());
+    }
+
+    [DataTestMethod]
+    [DataRow("chosen at 5,000")]
+    [DataRow("on")]
+    [DataRow("on at 5,000")]
+    [DataRow("raised")]
+    [DataRow("too hot at 5,000")]
+    public async Task NoTextOfAFixedPromisesALock(string state)
+    {
+        using var bench = new Bench();
+        if (state == "chosen at 5,000")
+        {
+            await bench.PollFor(1);
+            bench.Small.SelectFixedCommand.Execute(null);
+            bench.Shell.FansThermal.Fan1Target = 5000;
+            bench.AssertNotice("Fixed keeps one speed.", Highest);
+        }
+        else
+        {
+            int speed = state is "on" or "raised" ? 3500 : 5000;
+            SetFixed(bench.Client, speed, speed);
+            await bench.PollFor(1);
+            if (state is "raised" or "too hot at 5,000")
+            {
+                bench.Client.RaiseFixed();
+                await bench.PollFor(1);
+            }
+        }
+
+        bench.AssertNoTextMatches(LocksOrRestarts());
+    }
+
+    /// <summary>Dynamic locks after heat and Fixed does not, and the windows are told when it changes.</summary>
+    [TestMethod]
+    public async Task TheSentenceUnderTheMarksFollowsWhatIsOn()
+    {
+        const string ofDynamic =
+            "If a chip stays at its white mark, the laptop takes over and fan control normally locks.";
+        const string ofFixed = "If a chip stays at its white mark, the laptop takes over and Fixed ends.";
+        using var bench = new Bench();
+        CompactControlViewModel[] windows = [bench.Small, bench.Full];
+        string?[] told = new string?[windows.Length];
+        for (int index = 0; index < windows.Length; index++)
+        {
+            int place = index;
+            windows[place].PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(CompactControlViewModel.TakeoverSentence))
+                {
+                    told[place] = windows[place].TakeoverSentence;
+                }
+            };
+        }
+
+        await bench.PollFor(12);
+        await Press(bench.Shell.FansThermal.StartDynamicCommand);
+        await bench.PollFor(1);
+        AssertSentence(ofDynamic);
+
+        await Press(bench.Small.StopDynamicCommand);
+        SetFixed(bench.Client, 3500, 3500);
+        await bench.PollFor(1);
+        AssertSentence(ofFixed);
+
+        void AssertSentence(string sentence)
+        {
+            for (int index = 0; index < windows.Length; index++)
+            {
+                Assert.IsTrue(windows[index].ShowsTakeoverSentence);
+                Assert.AreEqual(sentence, windows[index].TakeoverSentence);
+                Assert.AreEqual(sentence, told[index], "What the window was told last.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Until 0.2.0 one reading of 100 °C was enough, and a second at the mark. No sentence of the app,
+    /// of its samples or of its pictures says so any more.
+    /// </summary>
+    [TestMethod]
+    public void TheOldRuleOfHeatIsNowhere()
+    {
+        string root = RepositoryRoot();
+        string[] folders =
+        [
+            Path.Combine(root, "src", "BladeControl.UI"),
+            Path.Combine(root, "tests", "BladeControl.UI.Screenshots")
+        ];
+        string[] files =
+        [
+            .. folders.SelectMany(folder => Directory
+                .EnumerateFiles(folder, "*.*", SearchOption.AllDirectories)
+                .Where(file => Path.GetExtension(file) is ".cs" or ".xaml" &&
+                    Path.GetRelativePath(folder, file).Split(Path.DirectorySeparatorChar)[0]
+                        is not ("bin" or "obj"))),
+            Path.Combine(root, "docs", "gui-v0.1.md")
+        ];
+        Assert.IsTrue(files.Length > 50, $"Only {files.Length} files were read.");
+
+        string[] found =
+        [
+            .. files.SelectMany(file => OldRuleOfHeat()
+                .Matches(InOneLine(File.ReadAllText(file)))
+                .Select(match => $"{Path.GetRelativePath(root, file)}: {match.Value}"))
+        ];
+        Assert.AreEqual(0, found.Length, string.Join(Environment.NewLine, found));
+
+        // A sentence can go on in the next line, in code and in a text.
+        static string InOneLine(string source) => string.Join(
+            ' ',
+            BrokenLiteral().Replace(source, string.Empty)
+                .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
 
     // --- When something changes ---------------------------------------------------------------
@@ -950,6 +1198,8 @@ public sealed partial class FixedWithHeatTests
                 Assert.IsTrue(bench.Small.Fans.HasFixedNotice);
                 Assert.AreEqual("Fixed does not watch temperature.", bench.Small.Fans.FixedNoticeTitle);
                 Assert.AreEqual(IgnoresHeat, bench.Full.Fans.FixedNoticeDetail);
+                bench.Shell.FansThermal.Fan1Target = 5000;
+                Assert.AreEqual(IgnoresHeat, bench.Full.Fans.FixedNoticeDetail);
                 bench.AssertLine(
                     StatusTone.Neutral,
                     Laptop,
@@ -1051,6 +1301,13 @@ public sealed partial class FixedWithHeatTests
 
     [GeneratedRegex(@"Fixed ended[^.]*\. The laptop controls the fans")]
     private static partial Regex EndedAndSoOn();
+
+    [GeneratedRegex("normally locks|locked until|[Rr]estart Windows")]
+    private static partial Regex LocksOrRestarts();
+
+    [GeneratedRegex(
+        "for about a second|100 C immediate limit|CPU Package temperature reached 100")]
+    private static partial Regex OldRuleOfHeat();
 
     /// <summary>Where one sentence of the service goes on in the next line of its source.</summary>
     [GeneratedRegex("\"\\s*\\+\\s*\\$?\"")]

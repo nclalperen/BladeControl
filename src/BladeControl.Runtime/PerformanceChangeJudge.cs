@@ -47,7 +47,7 @@ internal sealed class PerformanceChangeJudge
     }
 
     /// <param name="gpuWorksBelow">
-    /// Where full fans begin with the lowest GPU limits a change could lead to.
+    /// Where full fans begin in Dynamic with the lowest GPU limits a change could lead to.
     /// </param>
     /// <param name="utcNow">For the age of the latest reading, like the control loop.</param>
     /// <param name="now">For the seconds a warm reading counts: a clock that cannot jump.</param>

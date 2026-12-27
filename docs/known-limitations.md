@@ -2,6 +2,9 @@
 
 Stated plainly, because a limitation you find in the code is worse than one you were told.
 
+What this page says about tries on a real laptop is as of 27 December 2026, before the finished
+installer of 0.2.0 was tried there. The release page of 0.2.0 says what that try showed.
+
 ---
 
 ## Hardware scope
@@ -81,39 +84,41 @@ Consequences, measured rather than assumed:
   prove a sleep. Tested against a simulated clock only; not yet observed
   across a real sleep.
 - **Dynamic or Fixed may be off after a sleep.** If the sleep cut a reading or a command in two, it
-  ends and nothing is locked, unless the laptop is too hot. If the laptop does not answer at that
-  moment, BladeControl tries for about 15 seconds by itself to give the fans back. During these
-  tries it may write over a fan mode that other software has set, and it puts back the performance
-  mode from before, over a change made in those seconds. Tries that have run out do not begin again
-  after a later sleep. The fans may then stay at their last speed, and BladeControl does not react
-  to heat until a Stop has worked or the service has started anew: press Stop, and if that does not
-  help, restart the service. A driver that hangs across the sleep while BladeControl itself runs on
-  still locks. Tested with a simulated laptop only.
+  ends and nothing is locked, unless Dynamic was on and the laptop is too hot and stays so. If the
+  laptop does not answer at that moment, BladeControl tries for about 15 seconds by itself to give the
+  fans back. During these tries it may write over a fan mode that other software has set, and it puts
+  back the performance mode from before, over a change made in those seconds. Tries that have run out
+  do not begin again after a later sleep. The fans may then stay at their last speed, and BladeControl
+  does not react to heat until a Stop has worked or the service has started anew: press Stop, and if
+  that does not help, restart the service. A driver that hangs across the sleep while BladeControl
+  itself runs on still locks. Tested with a simulated laptop only.
 - **Worst-case detection delay for a newly critical temperature is roughly one control period
   plus one cycle execution.** With the numbers above that is about 1.1 s, and it can be longer: in
-  later sessions on the same laptop one reading alone took up to 773 ms, and once two readings lay
-  1.4 s apart, around a mode change while Dynamic ran. For the three-sample
-  emergency ladders (1.5 s minimum by construction) this is comfortable. For the single-sample
-  immediate handoffs — CPU 100 °C, and the GPU's own hardware-shutdown-minus-one-degree point,
-  which is 79 °C in Silent and in Custom with the GPU on Low, and 91 °C in Balanced and in Custom with
-  the GPU on Medium or High (see
-  [mode-dependent GPU limits](#thermal-control-runs-in-the-mode-you-chose-and-follows-it)
-  below) — it can mean more than a second of delay against 1 °C of margin below the hardware
-  shutdown point, in whichever mode the session is running.
+  later sessions on the same laptop one reading alone took up to 909 ms, and once two readings lay
+  1.4 s apart, around a mode change while Dynamic ran. For the steps that need several readings in a
+  row this is comfortable: three for the GPU, and ten of 95 °C or more for the CPU, which is about
+  five seconds. No single CPU reading is an emergency any more; the CPU slows itself down at 100 °C.
+  Apart from a change of the mode or a level made outside BladeControl, only one step hands the fans
+  back after a single reading: the GPU's own hardware-shutdown-minus-one-degree point, which is 79 °C
+  in Silent and in Custom with the GPU on Low, and 91 °C in Balanced and in Custom with the GPU on
+  Medium or High (see [mode-dependent GPU
+  limits](#thermal-control-runs-in-the-mode-you-chose-and-follows-it) below). There it can mean more
+  than a second of delay against 1 °C of margin below the hardware shutdown point, in whichever mode
+  the session is running.
 - **A question to the service can delay the next reading**, of Dynamic or of a watched Fixed, by as
   long as its answer takes. The service answers one at a time, so a reading that is due waits for
   one at most. Since a waiting question no longer has to let a late loop catch up first, this can
-  happen before every cycle. What needs three hot readings can then come later by up to three
-  questions, one before each of the three readings, and what needs one reading by one question. If
-  the loop falls more than two seconds behind this way, one more period is added. A reading does not
-  get older by waiting: it is taken after the answer. The turn between two cycles was tested with a
-  simulated laptop only, and the added delays are worked out from the code, not measured on a
-  laptop.
+  happen before every cycle. What needs several hot readings can then come later by as many
+  questions, one before each reading: up to three for the GPU and up to ten for the CPU. What needs
+  one reading can come later by one question. If the loop falls more than two seconds behind this way,
+  one more period is added. A reading does not get older by waiting: it is taken after the answer. The
+  turn between two cycles was tested with a simulated laptop only, and the added delays are worked out
+  from the code, not measured on a laptop.
 - The GPU's own slowdown and shutdown (77 °C and 80 °C, or 89 °C and 92 °C where the higher limits
   apply) remain in force throughout and are not BladeControl's to defeat. They are the backstop; the ladder above is the first line, not the
   only one.
 
-**This is accepted for v0.1.7 and documented rather than fixed.** What follows is the
+**This is accepted for v0.2.0 and documented rather than fixed.** What follows is the
 distribution data this paragraph used to promise and could not deliver: the per-provider split
 was measured inside the Windows session from the start and discarded every cycle, so only the
 aggregate was ever visible. It is now recorded and surfaced. Over 86 consecutive control cycles
@@ -155,10 +160,11 @@ one write: 407 + 239 ≈ **650 ms** on this hardware. Going below it means a che
 CPU temperature or fewer than eight HID exchanges per write, and eight is already the minimum
 that can be verified.
 
-Telemetry acquisition is **variable, not constant**: observed between roughly 160 ms and 773 ms
+Telemetry acquisition is **variable, not constant**: observed between roughly 160 ms and 909 ms
 across sessions on the same machine. The sums above use 407 ms, so they are not an upper limit: with
-773 ms the first one is about 1.5 s. Any future redesign should rest on a distribution, not on a
-single snapshot.
+909 ms the first one is about 1.6 s. In that slowest reading more than half of the time went to the
+GPU read, not to the CPU read as in the table above. Any future redesign should rest on a
+distribution, not on a single snapshot.
 
 ---
 
@@ -167,12 +173,13 @@ single snapshot.
 **Tested with a simulated laptop only, not across a real sleep.** The service does not hand the fans
 back before the laptop sleeps. BladeControl's last command is then the speed that was set, or
 5,000 RPM if heat held the fans up. Whether the laptop keeps to it during the sleep is not known; it
-may take the fans itself. BladeControl only notices afterwards that it did not run for a
-while. A reading or a command that the sleep cut then ends Dynamic or Fixed without a lock; *Dynamic
-or Fixed may be off after a sleep* above says what can go wrong. Too much heat right after waking
-normally still locks fan control until Windows restarts; the exception is under *A change of the
-mode or a level made outside BladeControl* below. If you want to be sure who controls the fans
-during a sleep, stop Dynamic or Fixed first, for example before closing the lid.
+may take the fans itself. BladeControl only notices afterwards that it did not run for a while. A
+reading or a command that the sleep cut then ends Dynamic or Fixed without a lock; *Dynamic or Fixed
+may be off after a sleep* above says what can go wrong. In Dynamic, real heat after waking (the CPU at
+95 °C or more for 10 readings in a row, or the GPU at its limit) normally still locks fan control until
+Windows restarts; in Fixed it does not. The exception is under *A change of the mode or a level made
+outside BladeControl* below. If you want to be sure who controls the fans during a sleep, stop Dynamic
+or Fixed first, for example before closing the lid.
 
 The event list writes down what Windows tells the service about sleep and the screen, and when the
 service did not run for two seconds or more. Nothing acts on these lines. The routine lines of Dynamic
@@ -291,16 +298,18 @@ describes the rules. What it does not cover:
   ladder still holds 87-based thresholds against a real target of 75.
 - **A change of the levels inside Custom, made outside BladeControl, is noticed only when it changes
   the GPU limits,** so from or to GPU Low, and normally within about five seconds; right after a
-  start or another change it can take longer. After a change to Low the fans go to full from 75 °C
-  at once. The points at which the session ends follow about five seconds later, so for that time
-  they can be 12 °C too high. A change of the CPU level alone, or between GPU Medium and High, is
-  not noticed: the app shows the old level while Dynamic runs, and Stop puts it back. Tested with a
-  simulated laptop only.
+  start or another change it can take longer. After a change to Low the fans go to full at once,
+  with Dynamic from 75 °C and with Fixed from 72 °C. The points at which the session ends follow
+  about five seconds later, so for that time they can be 12 °C too high. A change of the CPU level
+  alone, or between GPU Medium and High, is not noticed: the app shows the old level while Dynamic
+  runs, and Stop puts it back. Tested with a simulated laptop only.
 - **How long the driver takes to move its thermal target is measured only on a cool laptop:** at most
-  0.2 seconds in four mode changes with no session running. In the five changes tried during a session
-  the first look already found the new limits. If it ever took longer than the five
-  seconds between the two discoveries, both would report the old limits and the session would settle
-  on them. The same applies to a session started immediately after a mode change.
+  0.2 seconds in four mode changes with no session running. In five changes tried during a session
+  the first look already found the new limits. In another one, to Silent, it found limits one degree
+  beside them, which do not count, and about seven seconds later the new ones were confirmed. If it
+  ever took longer than the five seconds between the two discoveries, both would report the old limits
+  and the session would settle on them. The same applies to a session started immediately after a mode
+  change.
 - **On a warm laptop a change through BladeControl is refused while Dynamic runs or Fixed is on:**
   from CPU 90 °C or GPU 75 °C, in every mode and for every target, so also for changes that would
   probably be safe. In a game that can be most of the time. Pause the game, or stop Dynamic (for
@@ -312,9 +321,10 @@ describes the rules. What it does not cover:
   about 6 to 12 seconds after the change, or later if that one brings no answer or still the old
   limits. After a change made outside BladeControl the driver has to name them twice, which takes
   about 5 to 15 seconds and sometimes longer. Until then the session ends at 77 °C for three
-  readings or 79 °C for one. After a change made in BladeControl that locks fan control. After a
-  change from outside it does not, as long as the GPU stays below 89 °C and nothing else fails. That
-  the driver reports the higher limits on a GPU of 75 °C or more has not been tried on the laptop.
+  readings or 79 °C for one. After a change made in BladeControl that locks fan control if
+  Dynamic ran; with Fixed nothing is locked. After a change from outside Dynamic does not lock either,
+  as long as the GPU stays below 89 °C and nothing else fails. That the driver reports the higher
+  limits on a GPU of 75 °C or more has not been tried on the laptop.
 - **A change of the mode or a level made outside BladeControl cannot be refused, and can end Dynamic
   or Fixed.** The new mode has to qualify as soon as the change is noticed, which includes the CPU
   being below 90 °C and the GPU below 80 °C. A change to lower limits can end the session by itself:
@@ -322,15 +332,16 @@ describes the rules. What it does not cover:
   then tries to hand the fans to the laptop, says why, and locks nothing; it can be started again
   once the laptop is cool enough. If the laptop does not confirm it, that is a fault, and every Stop
   tries again. If BladeControl had not yet taken the change in, the mode or level from before it
-  comes back; the event list names the mode. It still locks at real heat (CPU 100 °C, or 95 °C or
-  more three times in a row, or GPU 89 °C or more), if a sensor fails as well, if the driver or the
-  connection to the laptop is not as it should be, if a check or a fan write gets no answer, and if
-  the first read of the handover fails before anything has shown the change. A change that is taken
-  back before the next check, up to five seconds later, cannot be seen, and heat from it can lock.
+  comes back; the event list names the mode. Dynamic still locks at real heat (CPU 95 °C or more for
+  10 readings in a row, or GPU 89 °C or more), and if the first read of the handover fails before
+  anything has shown the change. Dynamic and Fixed still lock if a sensor fails as well, if the driver
+  or the connection to the laptop is not as it should be, and if a check or a fan write gets no answer.
+  A change that is taken back before the next check, up to five seconds later, cannot be seen, and heat
+  from it can lock in Dynamic.
   The same goes for a change to higher limits in the half second before a start of Dynamic or Fixed
   reads the mode: the old limits can then count for about ten seconds, and a GPU that reaches 77 °C
-  in that time can lock. With good temperatures but no usable GPU limits the session goes on and
-  asks again, as above. Tested with a simulated laptop only.
+  in that time ends Dynamic or Fixed, and with Dynamic it can lock. With good temperatures but no
+  usable GPU limits the session goes on and asks again, as above. Tested with a simulated laptop only.
 
 ### An unrecognised anchor fails closed
 
@@ -343,37 +354,51 @@ has been checked, which may mean a legitimate configuration is turned away.
 
 **A start of Dynamic or Fixed can be refused once although nothing is wrong.** For Fixed the message
 says that the graphics card did not name its temperature limits just now. For Dynamic it names a
-thermal anchor one degree beside the known ones, for example 74 °C instead of 75 °C. The anchor is
-worked out from two readings, and they can be one degree apart. This was seen once on the validated
-laptop, on 23 December 2026 in Silent, with the CPU at 43 °C and the GPU at 33 °C. Nothing is
-written to the laptop when a start is refused this way. Start again; that worked there. How long
-such a slip lasts has not been measured. What happens when one comes while one of them is on is in
-the [safety model](safety-model.md).
+thermal anchor one degree beside the known ones, for example 74 °C instead of 75 °C. If the app meets
+it before the press, it says that BladeControl does not know the card's heat limits, and looks again
+after about ten seconds. The anchor is worked out from two readings, and they can be one degree
+apart. Such a refusal was seen once on the validated laptop, on 23 December 2026 in Silent, with the
+CPU at 43 °C and the GPU at 33 °C. Nothing is written to the laptop when a start is refused this way.
+Start again; that worked there. How long such a slip lasts has not been measured. What happens when one
+comes while one of them is on is in the [safety model](safety-model.md).
 
 ---
 
 ## Fixed watches the temperatures, within limits
 
-Fixed reads the same temperatures as Dynamic and has the same limits. It was tested with a simulated
-laptop only.
+Fixed reads the same temperatures as Dynamic and hands the fans back at the same ones. The graphics
+card raises a Fixed speed 3 °C earlier than Dynamic goes to full fans, so that slow fans have more
+time, and it has to be 3 °C cooler than in Dynamic before they go back. On a real Razer Blade 16 a
+test version held 3,500 RPM for about 5 minutes with the heat protection on; in the first three
+minutes the CPU reached at most about 60 °C and the GPU about 35 °C. A later test version held it for
+about 4 minutes, with a change to Silent and back. On 27 December 2026 a test version raised a Fixed
+speed of 2,000 RPM to 5,000 because of heat, on a real laptop. About 20 seconds later one single CPU
+reading of 100 °C ended Fixed and locked fan control. Since then such a moment no longer counts as an
+emergency. The new rule itself was tested with a simulated laptop only.
 
 - **Fixed needs trustworthy temperatures.** Without PawnIO, or with a graphics card whose limits
   BladeControl does not know, Fixed is refused. Firmware and the performance modes still work.
-- **A low Fixed speed can end in an emergency.** Heat raises both fans to 5,000 RPM first, but for
-  the graphics card only 2 °C lie between that and the emergency, and for the processor one reading
-  of 100 °C is enough. How fast the fans follow from a low speed has not been measured. After an
-  emergency fan control stays locked until Windows restarts.
+- **A low Fixed speed can end by heat.** Heat raises both fans to 5,000 RPM first, but for the
+  graphics card only 5 °C lie between that and the temperature that ends Fixed, and for the processor
+  10 readings in a row of 95 °C or more, about five seconds, are enough. BladeControl does not measure
+  how fast the fans really turn. It asks for 5,000 RPM at once, but the fans need time to get there,
+  and a sudden load can heat a chip faster than any fan speeds up. Nothing is locked then, and Fixed
+  can be chosen again once the laptop is cool enough.
 - **Right after Fixed is chosen in Custom with the GPU on Medium or High, the lowest graphics limits
   count,** normally for about five seconds, until the driver has named the higher ones a second
-  time. Until then the fans go to 5,000 RPM at GPU 75 °C, and three readings of 77 °C or one of
-  79 °C are an emergency that locks fan control, although these temperatures are ordinary there.
+  time. Until then the fans go to 5,000 RPM at GPU 72 °C, and three readings of 77 °C or one of
+  79 °C end Fixed, although these temperatures are ordinary there. Nothing is locked then.
   Choose Fixed before a game starts, not in the middle of it.
+- In Silent, and in Custom with the GPU on Low, a Fixed speed goes to 5,000 RPM from GPU 72 °C and
+  comes back only when the GPU is at 69 °C or less and the CPU is cool too. In a game it may stay at
+  5,000 RPM most of the time.
 - **Fixed can end by itself.** If heat that lasts about five seconds or more has to raise the fans
-  for the third time within 10 minutes, or if a sleep or another interruption cuts a reading or a
-  command, BladeControl gives the fans back to the laptop. Nothing is locked then, unless the laptop
-  is too hot, and Fixed has to be chosen again. If the laptop does not confirm that it has the fans,
-  the app shows a fault and Stop tries again. After a sleep or another interruption BladeControl first
-  tries by itself for about 15 seconds, and the app normally shows the fault only after that.
+  for the third time within 10 minutes, if the laptop reaches the temperatures at which Dynamic ends,
+  or if a sleep or another interruption cuts a reading or a command, BladeControl gives the fans back
+  to the laptop. Nothing is locked then, and Fixed has to be chosen again. If the laptop does not
+  confirm that it has the fans, the app shows a fault and Stop tries again. After a sleep or another
+  interruption BladeControl first tries by itself for about 15 seconds, and the app normally shows the
+  fault only after that.
 - **Nobody watches fans of which the laptop did not confirm the last command.** BladeControl does
   not know then who has them. After a sleep or another interruption it tries for about 15 seconds by
   itself to give them back; otherwise it writes nothing until somebody asks. The status says so, and
@@ -423,10 +448,10 @@ the machine to firmware Auto before the service exited.
 **An upgrade takes that same path, and a repair deliberately does not.** Verified on v0.1.5 with
 a session running and the fans in Manual: installing a package with a new ProductCode performed
 a major upgrade, which stopped the service, ended the session and left the machine in firmware
-Auto. Reinstalling the *identical* package is a repair rather than an upgrade — MSI does not
-stop the service, the session keeps running, and the fans stay in Manual because a session still
-owns them. That is correct in both cases, and the distinction is worth stating because the
-second one looks like the first failing.
+Auto. That was Dynamic; with Fixed on it has not been tried. Reinstalling the *identical* package is
+a repair rather than an upgrade — MSI does not stop the service, the session keeps running, and the
+fans stay in Manual because a session still owns them. That is correct in both cases, and the
+distinction is worth stating because the second one looks like the first failing.
 
 So the exposure is roughly **20–25 seconds during which BladeControl does not own cooling**.
 The direction of that failure matters: the fans are stuck at a *commanded* speed, which under
@@ -535,17 +560,24 @@ release cycle for a layering improvement with no safety consequence.
   and Fixed; Firmware and the performance modes still work.
 - **Elevation is required** for service control and installation, as for any Windows service.
 - **An emergency handoff locks fan control and performance changes until Windows restarts.** This is
-  intentional — an automatic retry after a thermal emergency is how you get a loop. Restarting the
-  service or updating BladeControl does not end the lock, and neither does "Shut down" while
-  Windows' fast startup is on. The exception: if the lock could not be saved or read, which the
-  event list then says, or if the service dies before saving it, a new start of the service may be
-  open. Neither Dynamic nor Fixed resumes on its own; someone has to start it. That "Restart" ends
-  the lock and "Shut down" keeps it follows from how Windows treats such a registry key; it has not
-  been tried here.
+  intentional — an automatic retry after a thermal emergency is how you get a loop. Heat that ends
+  Fixed is no such emergency and locks nothing. Restarting the service or updating BladeControl does
+  not end the lock, and neither does "Shut down" while Windows' fast startup is on. The exception: if
+  the lock could not be saved or read, which the event list then says, or if the service dies before
+  saving it, a new start of the service may be open. Version 0.1.7 and older did not save this lock. If
+  one of them reported an emergency, restart Windows before you update. Neither Dynamic nor Fixed
+  resumes on its own; someone has to start it. "Restart" ended the lock of a real emergency on the
+  reference laptop on 27 December 2026, in a test version. That "Shut down", an update and a restart of
+  only the service keep it follows from how Windows treats such a registry key; that has not been tried
+  here.
 - The MSI installs the service, GUI and diagnostic CLI. The portable archive also carries the
   CLI under `Diagnostics\`; neither package adds it to the machine-wide `PATH`. The shipped
   command surface is not read-only: it includes direct hardware writes and self-tests as well
   as status and diagnostic commands.
+- **This version still contains .NET 8, which Microsoft stopped supporting on 10 November 2026.**
+  BladeControl brings its own copy, 8.0.34, the last one there is. Faults that Microsoft finds in
+  .NET after that day are not repaired in it, and updating .NET on your computer does not change it.
+  BladeControl itself never goes online. A later version is planned with .NET 10.
 
 ---
 
@@ -555,20 +587,27 @@ release cycle for a layering improvement with no safety consequence.
   reference machine, with Dynamic off and the GPU below 50 °C: all twelve pairs of Custom levels
   were written and read back, and ten seconds later the GPU reported 75 / 77 / 80 with the GPU on
   Low and 87 / 89 / 92 on Medium and High, at any CPU level. Both sets are validated for this GPU.
-  Not tried: Dynamic or a watched Fixed at one of these levels, any of them under load, and what a
-  hot GPU reports there. If the GPU reports other limits, Dynamic and Fixed refuse to start. A
+  A test version ran Dynamic for about 30 seconds each at CPU Medium with GPU Low, CPU Low with GPU
+  Medium, and CPU High with GPU High (at most about 71 °C CPU and 39 °C GPU). Not tried: Dynamic at the
+  other pairs with one of these levels, a watched Fixed at any of them, any of them under load, and
+  what a hot GPU reports there. If the GPU reports other limits, Dynamic and Fixed refuse to start. A
   running session asks again after a start or a change; the third time in a row it tries to hand the
   fans back to firmware. After a start or a change made in BladeControl that normally locks fan
   control; after a change from outside it normally does not.
-- The GPU thermal ladders have never been exercised live. The GPU stayed at or below 48 °C
+- The GPU thermal ladders have never been exercised live. The GPU stayed at or below 59 °C
   throughout every session run here, and manufacturing a thermal emergency to reach them is
-  deliberately out of scope. The CPU ladders have been exercised; the GPU ones are tested only
+  deliberately out of scope. The CPU ladder has been exercised with its old last step, one reading of
+  100 °C. The new last step, 10 readings in a row of 95 °C or more, and the GPU ladders are tested only
   against synthetic samples.
 - **Deriving the GPU limits again during a session has been seen only on a cool laptop**, with the GPU
-  at 45 °C or less, in earlier builds, and only for changes made through BladeControl: Balanced to Silent
-  three times and Silent to Balanced twice. The session went on each time. A change from outside, a hot GPU, a
-  discovery without usable limits during a session, and higher limits that count at once are tested
-  only against a simulated controller and simulated limits.
+  at 57 °C or less, in earlier builds and test versions of this one, and only for changes made through
+  BladeControl: with Dynamic, Balanced to Silent five times and Silent to Balanced three times, and
+  with Fixed once each. The session went on each time. With Fixed also once from Custom to Balanced, on
+  27 December 2026: the new limits were there at once, and three seconds later the CPU ended that
+  Fixed, under the old rule for heat. At one of these changes to Silent the first discovery had no
+  usable limits; about seven seconds later the limits were confirmed. A change from outside, a hot GPU,
+  and several discoveries in a row without usable limits are tested only against a simulated controller
+  and simulated limits.
 - The portable zip's UI and runtime executables have been launched, but only on a machine that
   already had the MSI installed. The newly added CLI has had its `--help` path exercised from
   the publish tree, not from an unpacked archive on a clean machine. Nothing here proves any of
