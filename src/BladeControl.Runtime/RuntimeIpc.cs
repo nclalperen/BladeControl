@@ -26,7 +26,13 @@ public enum RuntimeIpcOperation
     /// service from before it refuses the name; <see cref="GetPerformanceState"/> then says the
     /// same.
     /// </summary>
-    LookAtPerformanceState
+    LookAtPerformanceState,
+
+    /// <summary>
+    /// Turns the service's record on or off. It answers with the <see cref="RecordStatus"/> and
+    /// does not wait for the disk. On while it is on means: try again now.
+    /// </summary>
+    SetRecord
 }
 
 public sealed record RuntimeIpcRequest(
@@ -55,6 +61,9 @@ public sealed record ApplyFanProfileRequest(
 public sealed record StartThermalControlRequest(string Curve);
 
 public sealed record GetThermalCurveRequest(string Name);
+
+/// <param name="On">Null, because it was left out, is refused and does not mean off.</param>
+public sealed record SetRecordRequest(bool? On);
 
 public sealed record GetRuntimeEventsRequest(
     long AfterSequence,
@@ -178,6 +187,7 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
                 RuntimeIpcOperation.GetRuntimeEvents => GetRuntimeEvents(request),
                 RuntimeIpcOperation.GetThermalCurve => GetThermalCurve(request),
                 RuntimeIpcOperation.ListBuiltInCurves => new[] { "default" },
+                RuntimeIpcOperation.SetRecord => SetRecord(request),
                 _ => throw new NotSupportedException(
                     $"IPC operation '{request.Operation}' is not supported.")
             };
@@ -439,6 +449,13 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
         }
 
         return RuntimeConfigurationStore.BuiltInDefault;
+    }
+
+    private static RecordStatus SetRecord(RuntimeIpcRequest request)
+    {
+        _ = ReadPayload<SetRecordRequest>(request).On ??
+            throw new FormatException("SetRecord needs On, true or false.");
+        throw new NotSupportedException("This service does not write a record.");
     }
 
     private static T ReadPayload<T>(RuntimeIpcRequest request)

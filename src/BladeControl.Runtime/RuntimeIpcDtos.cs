@@ -206,6 +206,12 @@ public sealed record RuntimeStatusDto(
     /// <inheritdoc cref="RuntimeStatus.DynamicEnding"/>
     /// <remarks>Also null from a service that is too old to say.</remarks>
     public DynamicEnding? DynamicEnding { get; init; }
+
+    /// <summary>
+    /// The service's record on the disk. Null from a service that writes none, also from one that is
+    /// too old to say.
+    /// </summary>
+    public RecordStatus? Record { get; init; }
 }
 
 internal static class RuntimeIpcDtoMapper
