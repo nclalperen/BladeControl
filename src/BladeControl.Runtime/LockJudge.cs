@@ -7,7 +7,7 @@ namespace BladeControl.Runtime;
 /// <summary>Why trouble does not lock fan control.</summary>
 /// <param name="Interruption">
 /// How long BladeControl stood still, or null when the computer's clock was changed or the reason
-/// is one of the two below.
+/// is one of the three below.
 /// </param>
 internal sealed record LockExcuse(TimeSpan? Interruption)
 {
@@ -16,19 +16,29 @@ internal sealed record LockExcuse(TimeSpan? Interruption)
         new(Interruption: null) { IsOutsideChange = true };
 
     /// <summary>
-    /// The CPU or the GPU got too hot while Fixed was on. A fixed speed can simply be too low for
-    /// the work, and that says nothing against a new one once the laptop is cooler.
+    /// The CPU or the GPU got too hot where heat does not lock. That is so in Fixed: its speed can
+    /// simply be too low for the work, and that says nothing against a new one once the laptop is
+    /// cooler. For Dynamic <see cref="BladeRuntime.HeatLocksDynamicByDefault"/> decides.
     /// </summary>
-    internal static LockExcuse HeatInFixed { get; } =
-        new(Interruption: null) { IsHeatInFixed = true };
+    internal static LockExcuse Heat { get; } =
+        new(Interruption: null) { IsHeat = true };
+
+    /// <summary>
+    /// The service ends, and the laptop was not asked any more. The word in the status is that for an
+    /// interruption: nobody can read it for longer than the end takes.
+    /// </summary>
+    internal static LockExcuse NoTimeLeft { get; } =
+        new(Interruption: null) { IsNoTimeLeft = true };
 
     internal bool IsOutsideChange { get; private init; }
 
-    internal bool IsHeatInFixed { get; private init; }
+    internal bool IsHeat { get; private init; }
+
+    private bool IsNoTimeLeft { get; init; }
 
     /// <summary>The word for it in the status.</summary>
     internal string EndedBecause =>
-        IsHeatInFixed ? FixedProtection.Emergency
+        IsHeat ? FixedProtection.Emergency
         : IsOutsideChange ? FixedProtection.OutsideChange
         : FixedProtection.Pause;
 
@@ -40,9 +50,11 @@ internal sealed record LockExcuse(TimeSpan? Interruption)
         ? $"BladeControl was interrupted for {InWords(duration)}."
         : IsOutsideChange
             ? "The mode or a level was changed outside BladeControl."
-            : IsHeatInFixed
+            : IsHeat
                 ? "The CPU or the GPU got too hot."
-                : "The computer's clock was changed.";
+                : IsNoTimeLeft
+                    ? "The service is ending, and there was no time left for the laptop."
+                    : "The computer's clock was changed.";
 
     internal static string InWords(TimeSpan duration)
     {
@@ -75,12 +87,14 @@ internal sealed record LockExcuse(TimeSpan? Interruption)
 /// made. Neither of the first two excuses an emergency for heat, and the third does not excuse real
 /// heat: see <see cref="ExcuseAfterAnOutsideChange"/>. Nothing excuses an error of BladeControl's
 /// own.</para>
+/// <para>That the service ends and had no time left to ask the laptop does not lock either, unless the
+/// readings of that cycle were hot or not good.</para>
 /// <para>It is to be asked when the cause is found and before the fans are handed over: a
 /// standstill during the handover says nothing about the cause. Only for heat the first read of
 /// the handover can still show a change from outside.</para>
 /// <para>It knows nothing about who holds the fans or why, so that whatever watches temperatures
-/// can use it. That heat does not lock in Fixed is therefore for the caller to say, when it asks
-/// and with <see cref="LockExcuse.HeatInFixed"/>. This judge is asked first.</para>
+/// can use it. Where heat does not lock is therefore for the caller to say, when it asks and with
+/// <see cref="LockExcuse.Heat"/>. This judge is asked first.</para>
 /// </remarks>
 internal sealed class LockJudge
 {
@@ -195,13 +209,17 @@ internal sealed class LockJudge
         ThermalTroubleKind kind,
         double gpuRealHeatCelsius)
     {
-        bool isRealHeat =
-            _hotCpuReadings >= HotCpuReadingsThatAreRealHeat ||
-            _highestGpu >= gpuRealHeatCelsius;
-        return kind == ThermalTroubleKind.OwnError || !_readingWasGood || isRealHeat
+        return kind == ThermalTroubleKind.OwnError ||
+            !_readingWasGood ||
+            WasRealHeat(gpuRealHeatCelsius)
             ? null
             : LockExcuse.OutsideChange;
     }
+
+    /// <summary>However old the readings are by now: a slow laptop makes them old.</summary>
+    private bool WasRealHeat(double gpuRealHeatCelsius) =>
+        _hotCpuReadings >= HotCpuReadingsThatAreRealHeat ||
+        _highestGpu >= gpuRealHeatCelsius;
 
     /// <summary>Why this trouble does not lock, or null when it does.</summary>
     /// <param name="began">When the cycle, the command or the start began that it fell into.</param>
@@ -227,6 +245,13 @@ internal sealed class LockJudge
         if (_standstills.Find(began, now) is { } standstill)
         {
             return new LockExcuse(standstill.Duration);
+        }
+
+        if (kind == ThermalTroubleKind.NoTimeLeft)
+        {
+            return _readingWasGood && !WasRealHeat(gpuEmergencyCelsius)
+                ? LockExcuse.NoTimeLeft
+                : null;
         }
 
         return kind == ThermalTroubleKind.OldReading && OnlyTheClockMadeItOld(now, timeOfDay)

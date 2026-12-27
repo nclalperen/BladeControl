@@ -152,6 +152,9 @@ public sealed record ThermalControlOperationResult(
     /// </summary>
     public IReadOnlyList<RazerPerformanceReading> ModesAroundTheFailure { get; init; } = [];
 
+    /// <inheritdoc cref="ThermalFanTargetResult.FailedForLackOfTime"/>
+    public bool FailedForLackOfTime { get; init; }
+
     /// <summary>
     /// What a handover read before its first write, or null when that read failed. What is read
     /// afterwards shows only what the handover itself has written.
@@ -186,6 +189,24 @@ public interface IThermalControlDevice
     /// null when that could not be read afterwards.
     /// </remarks>
     ThermalControlOperationResult ReturnToFirmwareAuto();
+
+    /// <summary>
+    /// Whether an exchange with the laptop has not come back. Nothing is sent before it does.
+    /// </summary>
+    bool AnExchangeIsOut => false;
+
+    /// <summary>
+    /// Whether an exchange of the last handover came back too late or not at all, so that something of
+    /// it may never have been sent.
+    /// </summary>
+    bool HandoverIsHeldUp => false;
+
+    /// <summary>Sends what was never sent of a handover that was held up.</summary>
+    /// <remarks>
+    /// It looks who has the fans first. An "Auto" that was sent since the handover began is not sent
+    /// again, with or without an answer. The rest is as in <see cref="ReturnToFirmwareAuto"/>.
+    /// </remarks>
+    ThermalControlOperationResult FinishHandover() => ReturnToFirmwareAuto();
 
     ThermalControlOperationResult RestorePerformance(ThermalMachineState originalState);
 }
@@ -282,7 +303,8 @@ public sealed class RazerThermalControlDevice : IFixedFanControlDevice
             result.OwnershipAfterWrite)
         {
             FansWereInAuto = result.FansWereInAuto,
-            ModesAroundTheFailure = result.ModesAroundTheFailure
+            ModesAroundTheFailure = result.ModesAroundTheFailure,
+            FailedForLackOfTime = result.FailedForLackOfTime
         };
     }
 
@@ -344,6 +366,29 @@ public sealed class RazerThermalControlDevice : IFixedFanControlDevice
         {
             BeforeTheFirstWrite = refused
         };
+    }
+
+    public bool AnExchangeIsOut => _client.AnExchangeIsOut;
+
+    public bool HandoverIsHeldUp => _client.HandoverIsHeldUp;
+
+    /// <inheritdoc/>
+    public ThermalControlOperationResult FinishHandover()
+    {
+        FanAutoRecoveryResult finished = _client.FinishHandOver();
+        var exchanges = new List<RazerExchangeTrace>();
+        exchanges.AddRange(finished.Operations
+            .Where(operation => operation.Exchange is not null)
+            .Select(operation => operation.Exchange!));
+        exchanges.AddRange(finished.FinalState?.InitialExchanges ?? []);
+        return new ThermalControlOperationResult(
+            finished.Succeeded,
+            finished.Operations.Count > 0,
+            true,
+            finished.FinalState?.IsKnownAuto == true,
+            finished.Message,
+            finished.FinalState is null ? null : Convert(finished.FinalState),
+            exchanges);
     }
 
     public ThermalControlOperationResult RestorePerformance(ThermalMachineState originalState)

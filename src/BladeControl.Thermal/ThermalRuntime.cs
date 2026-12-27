@@ -60,6 +60,11 @@ public enum ThermalTroubleKind
     /// <summary>The laptop did not answer, or not as it should.</summary>
     LaptopAnswer,
 
+    /// <summary>
+    /// The laptop was not asked, because the service ends and the time for that was used up.
+    /// </summary>
+    NoTimeLeft,
+
     /// <summary>Both fans were found in Auto, so something else has them.</summary>
     FansInAuto,
 
@@ -78,6 +83,12 @@ public sealed record ThermalTrouble(
     /// changed the mode. Empty when there was none.
     /// </summary>
     public IReadOnlyList<RazerPerformanceReading> Reads { get; init; } = [];
+
+    /// <summary>The kind of an exchange with the laptop that failed.</summary>
+    public static ThermalTroubleKind KindOf(Exception exception) =>
+        exception is CallNotBackException { IsForLackOfTime: true }
+            ? ThermalTroubleKind.NoTimeLeft
+            : ThermalTroubleKind.LaptopAnswer;
 }
 
 public sealed class ThermalPreflightException : Exception
@@ -364,7 +375,8 @@ public sealed class ThermalRuntimeController
     /// distinguish a brief firmware transition from a read sequence that straddled one, and this
     /// code does not claim to. It refuses either way, because either way the captured state is
     /// not something to promise to put back.</para>
-    /// <para>Bounded and unpaced: at most three captures, no sleeps, no retry loop. Start is a
+    /// <para>Bounded and unpaced: at most three captures, one right after the other. Only the client
+    /// itself asks a question again, after a short wait, when its answer is odd. Start is a
     /// one-shot ownership transition, so twelve GETs on the normal path is a cost worth paying
     /// once; the 500 ms telemetry path is untouched by any of this.</para>
     /// </remarks>
@@ -649,7 +661,7 @@ public sealed class ThermalRuntimeController
         {
             string threw = $"Fan target operation threw: {exception.Message}";
             Found(
-                ThermalTroubleKind.LaptopAnswer,
+                ThermalTrouble.KindOf(exception),
                 threw,
                 reads: exception is FanControlStateException state ? [state.Observed] : []);
             EmergencyAutoAndRestore(threw);
@@ -675,7 +687,12 @@ public sealed class ThermalRuntimeController
         if (!apply.Succeeded)
         {
             string failed = $"Fan target operation failed: {apply.Message}";
-            Found(ThermalTroubleKind.LaptopAnswer, failed, reads: apply.ModesAroundTheFailure);
+            Found(
+                apply.FailedForLackOfTime
+                    ? ThermalTroubleKind.NoTimeLeft
+                    : ThermalTroubleKind.LaptopAnswer,
+                failed,
+                reads: apply.ModesAroundTheFailure);
             _autoAttempted |= apply.AutoRecoveryAttempted;
             if (apply.AutoActive)
             {
@@ -725,18 +742,25 @@ public sealed class ThermalRuntimeController
     /// Whether an earlier handover that was not confirmed is tried once more. Only for a new
     /// request from outside. The controller never tries again by itself.
     /// </param>
-    public ThermalSessionResult Stop(bool handOverAgain = false)
+    /// <param name="onlyWhatWasNotSent">
+    /// Whether that is only to send what an exchange that did not come back had held up: see
+    /// <see cref="IThermalControlDevice.FinishHandover"/>. The performance state is left as it is then,
+    /// because nobody asked for this, and somebody may have chosen another one meanwhile.
+    /// </param>
+    public ThermalSessionResult Stop(bool handOverAgain = false, bool onlyWhatWasNotSent = false)
     {
         bool holdsFans = State == ThermalControllerStateKind.Manual;
         bool handsOver = WouldHandOver(handOverAgain);
         if (handsOver)
         {
             _autoAttempted = false;
-            _restoreAttempted &= !TriesUntilTheLaptopHasTheFans;
-            ReturnToAutoOnce(holdsFans
-                ? "Normal stop: firmware handoff before performance restoration."
-                : "New stop: another firmware handoff after one that was not confirmed.");
-            if (FinalState?.IsKnownAuto == true)
+            _restoreAttempted &= onlyWhatWasNotSent || !TriesUntilTheLaptopHasTheFans;
+            ReturnToAutoOnce(
+                holdsFans
+                    ? "Normal stop: firmware handoff before performance restoration."
+                    : "New stop: another firmware handoff after one that was not confirmed.",
+                onlyWhatWasNotSent);
+            if (!onlyWhatWasNotSent && FinalState?.IsKnownAuto == true)
             {
                 RestoreOriginalPerformanceOnce();
             }
@@ -881,7 +905,7 @@ public sealed class ThermalRuntimeController
         }
     }
 
-    private void ReturnToAutoOnce(string reason)
+    private void ReturnToAutoOnce(string reason, bool onlyWhatWasNotSent = false)
     {
         if (_autoAttempted)
         {
@@ -890,7 +914,9 @@ public sealed class ThermalRuntimeController
 
         _autoAttempted = true;
         HandoverUnconfirmed = true;
-        ThermalControlOperationResult auto = _control.ReturnToFirmwareAuto();
+        ThermalControlOperationResult auto = onlyWhatWasNotSent
+            ? _control.FinishHandover()
+            : _control.ReturnToFirmwareAuto();
         AddProtocolTrace(auto.Exchanges, reason);
         ReadBeforeTheHandover = auto.BeforeTheFirstWrite;
         FinalState = auto.FinalState;

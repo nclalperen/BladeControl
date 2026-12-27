@@ -38,10 +38,8 @@ public sealed partial class RazerClient
 
     public RazerFanReading GetFanRpm(RazerZone zone)
     {
-        byte transactionId = _transactionIds.NextTransactionId();
-        RazerPacket request = RazerCommands.CreateGetFanRpm(transactionId, zone);
-        (RazerPacket response, RazerExchangeTrace exchange) = ExchangeAndValidate(
-            request,
+        (RazerPacket response, RazerExchangeTrace exchange) = Ask(
+            transactionId => RazerCommands.CreateGetFanRpm(transactionId, zone),
             expectedSelector: (byte)zone,
             selectorName: "zone",
             minimumResponseDataSize: 3);
@@ -50,17 +48,18 @@ public sealed partial class RazerClient
         return new RazerFanReading(zone, rpm, exchange);
     }
 
-    public RazerModeReading GetPerformanceAndFanMode(RazerZone zone)
+    /// <param name="believeEmpty">
+    /// Whether an answer without values is given back as Balanced and Auto at once. For a caller
+    /// that itself asks again before it acts on that.
+    /// </param>
+    public RazerModeReading GetPerformanceAndFanMode(RazerZone zone, bool believeEmpty = false)
     {
-        byte transactionId = _transactionIds.NextTransactionId();
-        RazerPacket request = RazerCommands.CreateGetPerformanceAndFanMode(
-            transactionId,
-            zone);
-        (RazerPacket response, RazerExchangeTrace exchange) = ExchangeAndValidate(
-            request,
-            expectedSelector: (byte)zone,
+        (RazerPacket response, RazerExchangeTrace exchange) = AskForValues(
+            transactionId => RazerCommands.CreateGetPerformanceAndFanMode(transactionId, zone),
+            selector: (byte)zone,
             selectorName: "zone",
-            minimumResponseDataSize: 4);
+            minimumResponseDataSize: 4,
+            believeEmpty);
 
         return new RazerModeReading(
             zone,
@@ -168,7 +167,10 @@ public sealed partial class RazerClient
             postWriteState);
     }
 
-    private RazerStatusSnapshot ReadCompleteStatus(bool requireZoneAgreement)
+    private RazerStatusSnapshot ReadCompleteStatus(bool requireZoneAgreement) =>
+        WithAtMost(MoreTriesInOneLook, () => ReadEachValue(requireZoneAgreement));
+
+    private RazerStatusSnapshot ReadEachValue(bool requireZoneAgreement)
     {
         RazerFanReading fan1 = GetFanRpm(RazerZone.Zone1);
         RazerFanReading fan2 = GetFanRpm(RazerZone.Zone2);
@@ -355,24 +357,40 @@ public sealed partial class RazerClient
     private (byte Level, RazerExchangeTrace Exchange) GetPerformanceBoostLevel(
         RazerPerformanceCluster cluster)
     {
-        byte transactionId = _transactionIds.NextTransactionId();
-        RazerPacket request = RazerCommands.CreateGetPerformanceBoostLevel(
-            transactionId,
-            cluster);
-        (RazerPacket response, RazerExchangeTrace exchange) = ExchangeAndValidate(
-            request,
-            expectedSelector: (byte)cluster,
+        (RazerPacket response, RazerExchangeTrace exchange) = AskForValues(
+            transactionId => RazerCommands.CreateGetPerformanceBoostLevel(transactionId, cluster),
+            selector: (byte)cluster,
             selectorName: "cluster",
-            minimumResponseDataSize: 3);
+            minimumResponseDataSize: 3,
+            believeEmpty: false);
 
         return (response.Arguments[2], exchange);
     }
 
+    /// <summary>Sends one request, once. For orders; a question goes through <see cref="Ask"/>.</summary>
     private (RazerPacket Response, RazerExchangeTrace Exchange) ExchangeAndValidate(
         RazerPacket request,
         byte expectedSelector,
         string selectorName,
         byte minimumResponseDataSize)
+    {
+        (RazerPacket response, RazerExchangeTrace exchange) =
+            Exchange(request, expectedSelector, selectorName);
+        ValidateResponse(
+            request,
+            response,
+            expectedSelector,
+            selectorName,
+            minimumResponseDataSize,
+            exchange);
+        return (response, exchange);
+    }
+
+    /// <summary>Sends one request, once, and reads the answer without judging it.</summary>
+    private (RazerPacket Response, RazerExchangeTrace Exchange) Exchange(
+        RazerPacket request,
+        byte expectedSelector,
+        string selectorName)
     {
         RazerCommands.EnsureAllowed(request);
         var transportRequest = new RazerTransportRequest(request);
@@ -382,7 +400,13 @@ public sealed partial class RazerClient
         {
             transportResponse = _transport.Exchange(transportRequest);
         }
-        catch
+        catch (CallNotBackException exception) when (!exception.WasStarted)
+        {
+            // Not told as an exchange, because there was none.
+            _handoverIsHeldUp = true;
+            throw;
+        }
+        catch (Exception exception)
         {
             PublishExchange(new RazerExchangeTrace(
                 request.TransactionId,
@@ -390,6 +414,12 @@ public sealed partial class RazerClient
                 request.CommandId,
                 requestReport,
                 []));
+            if (exception is CallNotBackException)
+            {
+                _exchangesNotBack++;
+                _handoverIsHeldUp = true;
+            }
+
             throw;
         }
 
@@ -402,10 +432,9 @@ public sealed partial class RazerClient
             responseReport);
         PublishExchange(exchange);
 
-        RazerPacket response;
         try
         {
-            response = RazerPacketCodec.DecodeHidFeatureReport(responseReport);
+            return (RazerPacketCodec.DecodeHidFeatureReport(responseReport), exchange);
         }
         catch (ArgumentException exception)
         {
@@ -415,15 +444,6 @@ public sealed partial class RazerClient
                 [exchange],
                 exception);
         }
-
-        ValidateResponse(
-            request,
-            response,
-            expectedSelector,
-            selectorName,
-            minimumResponseDataSize,
-            exchange);
-        return (response, exchange);
     }
 
     private void PublishExchange(RazerExchangeTrace exchange)
@@ -534,9 +554,15 @@ public sealed partial class RazerClient
         string expected,
         string actual)
     {
+        // Only an order is certain to be sent once. A question may have been asked before.
+        bool isOrder = request.CommandId is
+            RazerCommands.SetFanRpmCommandId or
+            RazerCommands.WriteBackPerformanceAndFanModeCommandId or
+            RazerCommands.WriteBackPerformanceLevelCommandId;
         return new RazerProtocolException(
             $"Response validation failed for command 0x{request.CombinedCommand:X4}: " +
-            $"{field} expected {expected}, received {actual}. No retry was attempted.",
+            $"{field} expected {expected}, received {actual}." +
+            (isOrder ? " No retry was attempted." : string.Empty),
             [exchange]);
     }
 }

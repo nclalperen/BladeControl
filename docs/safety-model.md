@@ -5,7 +5,8 @@ What BladeControl will and will not do to your machine's cooling, and why each r
 The rules with a test beside them are the promise. If the code and one of them disagree, that is a
 bug in one of the two. The rest explains the reasons and the usual course. The names in brackets are
 tests in the folder `tests`. Many of them run twice, once for Dynamic and once for Fixed, in a class
-whose name begins with `Fixed`.
+whose name begins with `Fixed`. Some run a third time with the switch from *Emergency handoff* off, in
+a class whose name begins with `SwitchedOff`.
 
 ---
 
@@ -78,8 +79,8 @@ while the driver still reports the lower limits.
 ### Restoration state must be stable before ownership
 
 The state a session promises to put back is read until the machine reports the same one **twice
-consecutively**, symmetric across both zones, with at most three reads. No sleeps, no retry
-loop.
+consecutively**, symmetric across both zones, with at most three reads of the whole state, one right
+after the other.
 
 A capture is six sequential HID GETs with no atomic firmware snapshot behind it, so it can
 observe a state the machine was only passing through. Two differing captures establish that the
@@ -290,7 +291,9 @@ different:
   (`HeatBringsBothFansToFullSpeedWithThatReading`). On the reference part that is a GPU of 84 °C in
   Balanced and in Custom with the GPU on Medium or High, and of 72 °C in Silent and in Custom with the
   GPU on Low. The 3 °C are BladeControl policy, not a number of the device: a Fixed speed can be low,
-  and slow fans need time before the temperatures that hand the fans back. Those are the same as for
+  and slow fans need time before the temperatures that hand the fans back. In one run in Balanced, 30
+  seconds after 5,000 RPM was asked for, fans that had been set to 2,000 RPM were at about 3,100 and
+  3,200 RPM. The temperatures that hand the fans back are the same as for
   Dynamic (`TheGraphicsCardMovesFixedThreeDegreesEarlierThanDynamic`), and so is the start. In Silent
   and Custom a Fixed can therefore start with the GPU at 72 to 74 °C, and its first cycle then raises
   the fans (`AWarmLaptopStillStartsFixed`). In Balanced a start is refused from 80 °C, so that cannot
@@ -318,7 +321,8 @@ different:
   says nothing against a new one. If the laptop did not confirm that it has the fans, the state is
   `Faulted`, and Stop tries again (`HeatWithoutAConfirmedHandoverIsAFaultUntilAStopWorks`). Missing
   readings, a laptop that does not answer and BladeControl's own errors lock Fixed like Dynamic. So
-  wherever this document says that heat alone locks, it means Dynamic.
+  wherever this document says that heat alone locks, it means Dynamic, with the switch from *Emergency
+  handoff* as it is.
 - **A new speed** starts that count anew. While heat holds the fans up nothing is written for it; it
   counts as soon as the laptop is cooler (`ANewSpeedStartsTheCountAnew`,
   `ANewSpeedWhileTheFansAreRaisedCountsLater`).
@@ -366,6 +370,145 @@ heat (`WithDynamicOffAWarmLaptopTakesEveryChange`).
 This does not cover everything: see *Changing performance mode during a session* in
 [known limitations](known-limitations.md).
 
+### A sensor that does not answer
+
+A driver can hang and never come back. So BladeControl waits for one sample of the temperatures, CPU
+and GPU together, for at most **2 seconds**. After that the reading has failed, like any other failed
+reading: the second one in a row, or a CPU temperature that is older than two seconds by then, hands
+the fans back. That locks as any other loss of the temperatures does
+(`TheLaptopGetsItsFansBackAndEveryRequestIsAnswered`). The question for the GPU limits has **3 seconds**
+of its own. A Stop, a status question or a press of Firmware that waits meanwhile gets its turn after
+the reading, and after the question if there is one.
+
+From the moment a call hangs until the fans are back, on the pretend clock:
+
+| What hangs | Fans back after about |
+| --- | --- |
+| The CPU reading | 3 seconds |
+| The GPU reading | 2 seconds, because the CPU reading before it is too old by then |
+| The question for the GPU limits, right after a start or a change of the mode | 3 seconds, because both readings before it are too old by then |
+| The same question in a regular check in Custom | 6 to 7 seconds: the question itself ends nothing, but two readings of the GPU then fail, and on a real laptop the CPU reading takes about 0.4 seconds in each of these two cycles |
+
+- While a call is still out, nothing more is asked of that sensor. A new reading or question waits up to
+  1 second for the old call, out of its own limit, and then fails
+  (`WhileACallIsOutANewOneIsRefusedAfterASecondAndNotStarted`). If the old call comes back in that time,
+  the new one starts with what is left (`ANewCallWaitsForAnOlderOneAndStartsWithWhatIsLeft`). A late
+  answer is thrown away.
+- Slow is not stuck. One answer after 2.3 seconds ends nothing (`OneSlowAnswerDoesNotLock`), with two
+  exceptions that are older than this limit. One is a GPU reading in an ordinary cycle, because the CPU
+  reading before it is too old by then (`OneSlowGpuReadingInAnOrdinaryCycleStillLocks`). The other is
+  the look after a change of the mode that was made outside BladeControl: the new state has to qualify
+  fully there, so such an answer ends the session, normally without a lock. A single CPU reading in an
+  ordinary cycle that takes a little over 2 seconds ended the session before; now it is one failed
+  reading.
+- A question for the limits that takes longer than 3 seconds counts as one without an answer. Right after
+  a start or a change of the mode that ends the session and normally locks.
+- An answer after 1.9 seconds counts (`AReadingThatComesBackInTimeCounts`). Only time in which
+  BladeControl itself ran counts, so a sleep in the middle of a call uses up nothing
+  (`ASleepInTheMiddleOfACallUsesUpNoLimit`).
+- At its start the service opens the sensors before it gives back fans that were left in Manual. The
+  check of the PawnIO driver and the CPU sensor have 15 seconds for that, both together. The GPU sensor
+  has 15 seconds too, or at least 5 after a CPU sensor that used up its own. The service then starts
+  without the sensor that did not open, and Dynamic and Fixed are refused until it starts anew
+  (`ASensorThatHangsWhenItIsOpenedDoesNotKeepTheFansInManual`). The refusal of Dynamic says which sensor
+  did not open, and so does one warning in the event log.
+- The end of the service waits for the reading or question that is running, but closing a sensor has only
+  2 seconds for both and does not wait for an older call
+  (`TheEndOfTheServiceInTheMiddleOfAStuckReadingIsInTime`,
+  `ASensorThatHangsWhenItIsClosedDoesNotHoldUpTheEnd`).
+
+The event list says which reading did not come back, and so does the reason of the emergency. A call
+that hangs cannot be ended: its thread stays until the driver answers or the process ends.
+
+### An exchange with the laptop that does not come back
+
+Every exchange with the laptop has **2 seconds**, normally about 65 times what it takes. After that it
+has failed like any other one that got no answer, and what follows is the same: in the regular check or
+a fan write the fans go back to the laptop, and normally that locks. BladeControl also asks Windows to
+cut that one call, every 0.1 seconds for at most 1 second more
+(`AfterTwoSecondsItIsCutEvery100MillisecondsForASecond`).
+
+- **If it comes back then,** by the cut or by itself, the handover goes its usual way with new exchanges
+  (`OneThatIsCutIsAFailedExchangeLikeAnyOther`). Whether the laptop took an order that was cut, nobody
+  knows. So it counts as sent and is not sent again; the laptop is asked who has the fans
+  (`AnAutoForFan1ThatIsCutIsNotSentAgain`).
+- **If it does not come back,** nothing more is sent, because two exchanges at once could mix up the
+  answers and an old order could arrive after a new one. The first exchange after it waits up to 1 second
+  more; it and all further ones then fail with "Not sent: the exchange before it has not come back."
+  (`WhileOneIsOutNothingIsSentAndOnlyTheFirstWaits`). About 4 seconds after it began the service is
+  `Faulted`. Status, Stop and Firmware are answered, but a Stop cannot reach the fans.
+- **Once it is back,** also much later, BladeControl finishes the handover by itself. It looks every 2
+  seconds whether that is so, then asks who has the fans, and sends "Auto" to each fan that is not in
+  Auto and was not sent one since the handover began. The exchange that hung counts as sent. So no order
+  goes out twice without a press there, and a lock stays. Two things that are older than this do
+  repeat an "Auto" without a press: the tries after a pause (rule 5 of *The rules*) and the
+  one new try at the end of the service (rule 4). After a handover that an exchange held up, that end
+  sends only what was never sent
+  (`NothingMoreIsSentUntilItIsBackAndThenTheLaptopGetsItsFans`,
+  `AnAutoThatHungIsNotSentAgainWithoutAPress`, `FansThatAreInAutoByThenAreSentNothing`). If the fans are
+  still not confirmed in Auto after that, it is up to a new Stop. The performance mode and the levels
+  are not put back then, because somebody may have chosen others meanwhile, and the event list says so
+  (`ByItselfItPutsNoModeBack`).
+- **The same after an "Auto" that was only late or was cut.** The handover ends there, as after any
+  failed order for the first fan, but the second fan gets its own "Auto" without a press
+  (`ASlowExchangeStaysOneFailure`, `ASlowAutoInTheWayBackLeavesNoFanInManual`).
+- **Slow is not stuck.** An answer after 1.9 seconds counts
+  (`AnAnswerAfter1900MillisecondsCounts`, `APressWithAnAnswerAfter1900MillisecondsWorks`). One that comes
+  after more than 2 and up to about 4 seconds is one failure, and nothing after it is refused
+  (`ASlowExchangeStaysOneFailure`). A sleep in the middle of an exchange uses up nothing
+  (`ASleepInTheMiddleUsesUpNoLimit`).
+- **At the start of the service** a first look that takes longer than 2 seconds ends the service with an
+  error, before it gives back fans that a crash left in Manual
+  (`AStartThatHangsEndsTheServiceInsteadOfHoldingItUp`). Windows starts the service again 20 seconds
+  after the first and the second failure, and not after a third one. The count begins anew after a day.
+  If the laptop is that slow each time, those fans stay in Manual until the service or Windows is
+  started anew.
+- **At the end of the service** all exchanges together have 11 seconds from the moment the end is asked
+  for, with the waiting and the cutting. They run only while an exchange is waited for, not while the
+  sensors are read. A check or a command that is still going on has to leave 5 of them for giving the
+  fans back, and is refused an exchange that could not have its 2 seconds
+  (`AtTheEndOfTheServiceAllExchangesShareOneLimit`). If nothing had gone wrong in that cycle before, such
+  a refusal ends Dynamic or Fixed without a lock, and the event list names the end of the service as the
+  reason (`TheEndOfTheServiceLocksNothingOnlyBecauseItsTimeIsOver`). Heat, a lost reading and an exchange
+  that hung lock as ever (`TheEndOfTheServiceStillLocksWhenItWasTooHot`,
+  `TheEndOfTheServiceStillLocksWhenAnExchangeHungFirst`). While the
+  laptop is slow, the questions of that handover leave 4 for its two orders
+  (`ASlowLaptopIsNotAskedForSoLongThatNoTimeIsLeftForTheOrders`). If that look is not completed in time,
+  the fans go back with Balanced instead of the mode that was on, until somebody chooses another. If an
+  exchange is out, the handover
+  waits for it with all the time that is left, and is then finished there and then
+  (`TheEndOfTheServiceWaitsForAnExchangeThatStillComesBack`). A command that has not had its turn when
+  the end begins is refused, and so is the look at whether Dynamic could start, which reads the sensors
+  for up to 5 seconds (`OnceTheServiceEndsNoCommandGetsItsTurn`). The handle to the laptop is never closed under an
+  exchange that is out. The thread of that exchange closes it when it is back, or Windows does at the end
+  of the process (`TheLaptopIsNotClosedUnderAnExchangeButRightAfterIt`).
+
+The most that the end of the service can take, against its 25 seconds. The slowest order of events is an
+end that is asked for at the beginning of a cycle that also has to look at the GPU limits, while the app
+waits for a reading:
+
+| Part | Seconds |
+| --- | --- |
+| The temperatures of that cycle | 2 |
+| Its look at the GPU limits: the temperatures again, and the question for the limits | 2 + 3 |
+| The reading that the app waits for | 2 |
+| All exchanges with the laptop, with the waiting and the cutting | 11 |
+| The last cut, which can begin when the 11 are over | 0.1 |
+| Closing the sensors, and the handle to the laptop | 2 + 1 |
+| Together | 23.1 |
+
+An exchange that was already going on is not part of the 11 and takes up to 3 seconds. But the
+temperatures of that cycle were read before it then, and after one that failed there is no look at the
+limits, so that comes to 23.1 at most as well. A start of Dynamic that is going on reads the
+temperatures twice and asks for the limits once, 7 seconds, and leaves room for no reading of the app:
+less again. What is left of the 25 is for ordinary work such as the short waits before a question is
+asked again. (`TheEndOfTheServiceIsInTimeWithSlowSensorsAndSlowExchanges`,
+`TheEndOfTheServiceIsInTimeWithEveryExchangeHanging`)
+
+If Windows has no thread for an exchange, it is made without a limit, because the fans matter more
+(`WithoutAThreadTheExchangeIsMadeAllTheSame`). The cutting itself was only read and never tried on a
+laptop.
+
 ### The watchdog
 
 Every five seconds BladeControl re-reads both zones and confirms two things: that it still holds
@@ -376,9 +519,7 @@ lock stays until Windows restarts. After a pause of the laptop neither locks, an
 same read shows another mode: see *A pause of the laptop does not lock* and *A change from outside does
 not lock* below.
 
-One odd answer is not enough: if it would end the session, BladeControl asks once more, and only the
-second answer counts. If the second question fails, the fans are handed over, and that normally
-locks.
+What happens after an odd answer stands in *One odd answer is not enough* below.
 
 The mode check is there because the GPU thermal limits are derived from the mode's thermal
 target — 87/89/92 in Balanced, 75/77/80 in Silent, one or the other in Custom. A mode change from
@@ -414,8 +555,7 @@ A fan write of the control loop that succeeds normally issues eight HID exchange
 0x0D82 ×2   ownership still held, zones still agree
 ```
 
-If one of these reads does not fit, that pair is read once more, and only the second answer counts. The
-write itself is never repeated.
+What happens after an odd answer to one of these reads stands in *One odd answer is not enough* below.
 
 If one of these checks fails, BladeControl tries in the same cycle to give the fans back to firmware
 Auto. One case is different: if the first two reads find both fans in Auto, in one known performance
@@ -426,6 +566,39 @@ A new speed that the user chooses while Fixed is on is not such a write. BladeCo
 state of the laptop before and after it, which takes more exchanges. If it finds both fans in Auto, it
 takes them again, because that is what was asked for, and goes on watching
 (`ANewSpeedTakesFansBackThatOtherSoftwareHasTaken`). While heat holds the fans up it only reads.
+
+### One odd answer is not enough
+
+The laptop answers one question at a time, for every program. Two kinds of answer say nothing about the
+fans, so BladeControl asks again before it acts on them. An order is never sent twice, whatever its
+answer is (`AForeignAnswerToAnOrderIsRefusedAtOnce`).
+
+- **A foreign answer** belongs to another request, normally of another program: its checksum is right,
+  but it carries another transaction ID. The question is asked again after 10 ms and then after 40 ms,
+  each time with a new number. The third foreign answer counts as a failed read. There are limits for the extra questions
+  of one operation: 4 in a fan write, 4 in one reading of the whole state, and 12 in a handover together
+  with the performance state that is put back. Every other fault, such as *busy* with our own number, a
+  wrong checksum or an error of Windows, is a failed read at once
+  (`AForeignAnswerIsAskedAboutAgain`, `EveryOtherFaultIsRefusedAfterOneRequest`,
+  `AFanWriteAsksAgainFourTimesInAll`, `AHandoverAsksAgainTwelveTimesInAll`).
+- **An empty answer** is our own question, marked as a success, without values. It passes every check
+  and reads as Balanced and Auto, as the level Low or as 0 RPM. In the regular check and in a fan write,
+  a pair of answers that would end the session is asked for once more. Everywhere else, an empty answer
+  about a mode or a level is asked about once more if BladeControl last knew something else there. The
+  second answer counts. If the second question fails, the read has failed; in the regular check the
+  fans are then handed over, and that normally locks. After a fan write the first answer counts then.
+
+So one odd answer to a question normally ends nothing, refuses nothing and locks nothing
+(`OneOddAnswerAnywhereChangesNothing`). Two things stay:
+
+- A foreign answer to an order counts as a failed order. In a fan write that ends the session, and that
+  normally locks.
+- An empty answer is believed where Balanced and Auto, or Low, was what BladeControl last knew. If the
+  laptop has moved on since, a change of the mode can be refused because of it; nothing is written then
+  (`AnEmptyAnswerIsBelievedWhereItFitsWhatWasKnown`).
+
+The event list has a line for every question, and it says when an answer was foreign. Questions of the
+app's regular look have no lines.
 
 ---
 
@@ -481,7 +654,9 @@ offers no Stop in `Stopped`.)
 4. **One request is one try.** A failed write that was to give a fan back is not repeated in it. If
    that was the write for the first fan, the second fan is not tried. Another try comes only with a
    new request such as Stop or Firmware, at the end of the service, or at its next start. The one
-   exception is a pause of the laptop, see rule 5. After a Stop
+   exception is a pause of the laptop, see rule 5. And after an "Auto" for the first fan that was late or
+   was cut, the second fan still gets its own: see *An exchange with the laptop that does not come back*.
+   After a Stop
    whose handover failed the service is `Faulted`. The new try there is another Stop, which the app
    offers in that state.
    (`EachNewStopTriesAFailedHandoverOnceMore`, `AHandoverThatFailsInTheLoopEndsFaultedAndLocked`,
@@ -491,7 +666,8 @@ offers no Stop in `Stopped`.)
    app: `EveryNonStoppedStateGatesStaticWrites`. Read in the code, not shown by a test: in `Faulted` the
    app does not offer Firmware, and the service refuses it.)
 5. **A new Stop is a new try.** After a handover of Fixed or Dynamic that was not confirmed, each new
-   Stop tries once more, and so does an orderly end of the service, once in all. If a Stop of Fixed got
+   Stop tries once more, and so does an orderly end of the service, once in all. After a handover that an
+   exchange held up, that end sends only what was never sent. If a Stop of Fixed got
    Auto confirmed and only restoring the performance state failed, a new Stop writes nothing. A Stop of
    a session that has nothing to hand over keeps the reason that the status already gives, and does not
    report a failed handover. One exception: if the performance state from before was not put back and a
@@ -544,11 +720,12 @@ offers no Stop in `Stopped`.)
    `FirmwareDoesNotEndAFixedWhenAFanIsFoundInManualAgain`,
    `ALaterAnswerThatTakesTheConfirmationBackLetsStopTryAgain`)
 9. **The start of the service clears up.** A service that finds a fan in Manual at its start tries once
-   to give both back. The performance mode is normally kept, or becomes Balanced if the two zones report
+   to give both back. It looks twice before it believes that there is none. If one of these looks fails,
+   it does not start. The performance mode is normally kept, or becomes Balanced if the two zones report
    different ones. If it finds an unknown performance mode there, it writes nothing and does not start.
    (`AStartGivesBackASingleFanAndKeepsTheMode`, `AStartGivesFansBackInBalancedWhenTheModesDiffer`,
    `AStartThatCannotGiveASingleFanBackEndsFaulted`,
-   `AStartInAnyOtherStateIsRefusedWithoutAWrite`)
+   `AStartInAnyOtherStateIsRefusedWithoutAWrite`, `AnUnknownModeInOneOfTwoLooksRefusesTheStart`)
 
 ### The usual course
 
@@ -610,6 +787,24 @@ it: nothing is saved, and a new start is open (`ANewStartAfterAnythingElseIsOpen
 lock stays until Windows restarts, if one of the two finds only one fan in Auto, or if the fans are
 taken in the middle of such a write, so that the check after it fails. If the same read shows another
 mode, it is neither a fault nor an emergency: see *A change from outside does not lock*.
+
+Whether heat locks Dynamic is one switch in the code: the constant `HeatLocksDynamicByDefault` in
+`BladeRuntime`. It is on, so heat locks Dynamic, and this document describes that
+(`WithoutTheParameterHeatLocksDynamic`). There is no setting for it, and only tests turn it off. With the
+switch off:
+
+- Heat ends Dynamic in the same cycle and with the same writes
+  (`HeatHandsOverWithTheSameCallsAsWithTheLock`), but nothing is locked and nothing is saved. The state
+  is `Stopped`, and `DynamicEnding` says `Emergency`. Dynamic, Fixed and Firmware can be chosen again
+  (`HeatLocksDynamicAndNotFixed`), and a start still needs a laptop that is cool enough
+  (`ALaptopThatIsStillHotRefusesTheNextStart`).
+- If the laptop did not confirm that it has the fans, the state is `Faulted`, and each new Stop tries
+  again (`HeatWithoutAConfirmedHandoverIsAFaultUntilAStopWorks`).
+- Heat no longer stands in the way when a pause or a change of the clock excuses something else, as in
+  Fixed (`HeatRightAfterAPauseIsNotExcused`, `AClockThatWasChangedExcusesNothingElse`).
+- Missing readings, a laptop that does not answer, a single fan in Auto and BladeControl's own errors
+  lock as before, and a lock that was saved still locks the next start
+  (`ASavedLockStillLocksTheNextStart`).
 
 ### A pause of the laptop does not lock
 

@@ -10,6 +10,9 @@ internal static class NativeMethods
     internal const uint FileShareRead = 0x00000001;
     internal const uint FileShareWrite = 0x00000002;
     internal const uint OpenExisting = 3;
+
+    /// <summary>The right that <see cref="CancelSynchronousIo"/> asks for. No thread is ended.</summary>
+    internal const uint ThreadTerminate = 0x0001;
     internal const int ErrorInsufficientBuffer = 122;
     internal const int ErrorNoMoreItems = 259;
     internal const int HidpStatusSuccess = 0x00110000;
@@ -85,6 +88,23 @@ internal static class NativeMethods
         uint creationDisposition,
         uint flagsAndAttributes,
         IntPtr templateFile);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    internal static extern uint GetCurrentThreadId();
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    internal static extern SafeThreadHandle OpenThread(
+        uint desiredAccess,
+        [MarshalAs(UnmanagedType.Bool)] bool inheritHandle,
+        uint threadId);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool CancelSynchronousIo(SafeThreadHandle thread);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool CloseHandle(IntPtr handle);
 
     [DllImport("hid.dll", ExactSpelling = true, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.U1)]

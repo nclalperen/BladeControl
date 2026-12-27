@@ -198,6 +198,15 @@ public sealed class BladeRuntime : IAsyncDisposable
     private readonly StandstillWatch _standstills = new();
     private readonly StandstillReport _standstillReport = new();
     private readonly LockJudge _lockJudge;
+
+    /// <summary>
+    /// Whether heat that hands the fans to the laptop also locks fan control when Dynamic was on.
+    /// This is the one place to change that. It never locks after Fixed.
+    /// </summary>
+    internal const bool HeatLocksDynamicByDefault = true;
+
+    /// <summary><see cref="HeatLocksDynamicByDefault"/>, unless a test asks for the other way.</summary>
+    private readonly bool _heatLocksDynamic;
     private IDisposable? _beat;
     private IRuntimeOwnershipLease? _hostLease;
     private ThermalRuntimeController? _controller;
@@ -426,6 +435,12 @@ public sealed class BladeRuntime : IAsyncDisposable
 
     /// <summary>The end of the service has already asked for its stop.</summary>
     private bool _serviceEndStopRequested;
+
+    /// <summary>Set while something else may be going on. Never taken back.</summary>
+    private volatile bool _theEndHasBegun;
+
+    /// <summary>The service found fans in Manual at its start and could not give them back.</summary>
+    private bool _startHandoverFailed;
     private bool _initialized;
     private bool _emergencyLatched;
 
@@ -446,7 +461,8 @@ public sealed class BladeRuntime : IAsyncDisposable
         TimeSpan? controlPeriod = null,
         TimeSpan? watchdogInterval = null,
         int eventCapacity = 2048,
-        IEmergencyLock? emergencyLock = null)
+        IEmergencyLock? emergencyLock = null,
+        bool heatLocksDynamic = HeatLocksDynamicByDefault)
     {
         _controlTelemetry = controlTelemetry ??
             throw new ArgumentNullException(nameof(controlTelemetry));
@@ -455,6 +471,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         _hardware = hardware ?? throw new ArgumentNullException(nameof(hardware));
         _ownershipGate = ownershipGate ?? throw new ArgumentNullException(nameof(ownershipGate));
         _emergencyLock = emergencyLock;
+        _heatLocksDynamic = heatLocksDynamic;
         _clock = clock ?? new SystemRuntimeClock();
         _profile = profile ?? BuiltInThermalProfiles.Default;
         _watchdogInterval = watchdogInterval ?? DefaultWatchdogInterval;
@@ -521,6 +538,12 @@ public sealed class BladeRuntime : IAsyncDisposable
     }
 
     /// <summary>Reads the laptop at the start of the service, and gives it its fans back.</summary>
+    /// <remarks>
+    /// The laptop is asked twice, because an answer without values reads as Auto and would leave a
+    /// fan in Manual, with nobody watching the heat. A fan in Manual in one of the two is enough.
+    /// Otherwise one of them has to show both fans in Auto, and none a mode that is not known: only
+    /// the laptop itself can have said that.
+    /// </remarks>
     /// <returns>True if both fans were read in Auto. Otherwise the runtime is faulted.</returns>
     private bool GiveBackFansLeftInManual()
     {
@@ -528,6 +551,17 @@ public sealed class BladeRuntime : IAsyncDisposable
         try
         {
             startupState = _hardware.ReadModeState();
+            if (!startupState.HasFanLeftInManual && !startupState.HasUnknownMode)
+            {
+                RuntimeRazerModeState second = _hardware.ReadModeState();
+                if (second.HasFanLeftInManual ||
+                    second.HasUnknownMode ||
+                    !startupState.IsKnownAuto)
+                {
+                    startupState = second;
+                }
+            }
+
             _lastWatchdog = startupState;
             _lastWatchdogAt = _clock.UtcNow;
         }
@@ -578,7 +612,15 @@ public sealed class BladeRuntime : IAsyncDisposable
                 []);
         }
 
+        if (recovery.FinalState?.IsKnownAuto != true && _hardware.HandoverIsHeldUp)
+        {
+            // An exchange came back too late, so a fan may not have got its Auto. Without it the service
+            // would end now.
+            recovery = _hardware.FinishHandover();
+        }
+
         bool succeeded = recovery.Succeeded && recovery.FinalState?.IsKnownAuto == true;
+        _startHandoverFailed = !succeeded;
 
         // Adopt the recovery's own readback as the watchdog observation. Until this was
         // added, _lastWatchdog kept the pre-recovery Balanced + Manual reading taken a few
@@ -696,6 +738,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         _workBegan = _clock.MonotonicNow;
         try
         {
+            RefuseOnceTheEndHasBegun();
             lock (_sync)
             {
                 if (_state != RuntimeState.Stopped)
@@ -914,7 +957,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     {
         if (_found is
             {
-                Excuse: null or { IsHeatInFixed: true },
+                Excuse: null or { IsHeat: true },
                 Trouble: { Kind: ThermalTroubleKind.Heat } trouble
             } &&
             _controller!.ReadBeforeTheHandover is { } read &&
@@ -995,6 +1038,8 @@ public sealed class BladeRuntime : IAsyncDisposable
         WaitForTurn();
         try
         {
+            // It takes up to 5 seconds, and the end has none for it.
+            RefuseOnceTheEndHasBegun();
             return _controlTelemetry.QualifyThermalOwnership();
         }
         finally
@@ -1036,7 +1081,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <summary>Gives the fans back to the laptop, whoever took them last.</summary>
     /// <remarks>
     /// A handover is one try. If it was not confirmed, each new call here is a new request and
-    /// tries once more. The runtime does so by itself only for a short time after a pause: see
+    /// tries once more. The runtime does so by itself only for a short time after a pause, and to
+    /// send what an exchange that did not come back had held up: see
     /// <see cref="HandOverByItselfAsync"/>. After an emergency a try that works gives the fans
     /// back but does not open the lock.
     /// </remarks>
@@ -1048,11 +1094,69 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// The dispatcher and then the runtime itself ask for it. Both are the same request, so only
     /// the first may try an unconfirmed handover again.
     /// </remarks>
-    internal ValueTask<ThermalSessionResult?> StopForServiceEndAsync()
+    internal async ValueTask<ThermalSessionResult?> StopForServiceEndAsync()
     {
         bool first = !_serviceEndStopRequested;
         _serviceEndStopRequested = true;
-        return StopAsync(handOverAgain: first);
+        if (!first)
+        {
+            return await StopAsync(handOverAgain: false).ConfigureAwait(false);
+        }
+
+        await FinishTheHandoverOfTheStartAsync().ConfigureAwait(false);
+        ThermalSessionResult? result = HasAHandoverToFinish
+            ? null
+            : await StopAsync(handOverAgain: true).ConfigureAwait(false);
+
+        // No loop runs any more that would do it later. Also when that stop itself was held up.
+        return HasAHandoverToFinish
+            ? await StopAsync(handOverAgain: true, byItself: true).ConfigureAwait(false) ?? result
+            : result;
+    }
+
+    /// <summary>
+    /// The same for fans that a crash had left in Manual, if the handover at the start was held up. No
+    /// session knows of those.
+    /// </summary>
+    private async ValueTask FinishTheHandoverOfTheStartAsync()
+    {
+        await _operationGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_startHandoverFailed && _hardware.HandoverIsHeldUp)
+            {
+                ThermalControlOperationResult finished = _hardware.FinishHandover();
+                AddEvent((sequence, timestamp) => new RecoveryResultEvent(
+                    sequence,
+                    timestamp,
+                    DescribeTry(finished.Message, byItself: true),
+                    finished.Succeeded));
+            }
+        }
+        finally
+        {
+            _operationGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// The end of the service was asked for. What is going on with the laptop is not cut, but from now
+    /// on it has only a short time in all. A command that has not had its turn yet is refused, because
+    /// the end gives the fans back itself.
+    /// </summary>
+    public void BeginTheEnd()
+    {
+        _theEndHasBegun = true;
+        _hardware.BeginTheEnd();
+    }
+
+    private void RefuseOnceTheEndHasBegun()
+    {
+        if (_theEndHasBegun)
+        {
+            throw new RuntimeOwnershipException(
+                "BladeControl's service is ending, so this was not done. Nothing was changed.");
+        }
     }
 
     /// <summary>
@@ -1093,8 +1197,28 @@ public sealed class BladeRuntime : IAsyncDisposable
     }
 
     /// <summary>
+    /// Whether an exchange that did not come back in time has held up a handover, so that an "Auto" may
+    /// never have been sent. BladeControl then sends it by itself once the exchange is back, however
+    /// long that takes. A lock is no reason against it: it stays. The performance state is not put back.
+    /// </summary>
+    internal bool HasAHandoverToFinish
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return !_disposed &&
+                    _state == RuntimeState.Faulted &&
+                    _hardware.HandoverIsHeldUp &&
+                    StopWouldHandOver();
+            }
+        }
+    }
+
+    /// <summary>
     /// Repeats a handover that the laptop did not confirm after a pause, until it does or
-    /// <see cref="TriesByItself"/> ends. Returns at once when there is nothing of that kind.
+    /// <see cref="TriesByItself"/> ends, and finishes one that was held up:
+    /// <see cref="HasAHandoverToFinish"/>. Returns at once when there is nothing of that kind.
     /// </summary>
     /// <remarks>
     /// A laptop that has just woken may take some seconds to answer. Each try is the stop that a
@@ -1104,10 +1228,19 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <param name="cancellationToken">Ends the waiting. A try that has begun is finished.</param>
     internal async Task HandOverByItselfAsync(CancellationToken cancellationToken)
     {
-        while (TriesByItself && !cancellationToken.IsCancellationRequested)
+        while ((TriesByItself || HasAHandoverToFinish) &&
+            !cancellationToken.IsCancellationRequested)
         {
             try
             {
+                if (_hardware.AnExchangeIsOut)
+                {
+                    // Nothing would be sent, so this is no try.
+                    await _clock.DelayAsync(TimeBetweenOwnTries, cancellationToken)
+                        .ConfigureAwait(false);
+                    continue;
+                }
+
                 TimeSpan wait = _lastTryAt + TimeBetweenOwnTries - _clock.MonotonicNow;
                 await _clock.DelayAsync(wait, cancellationToken).ConfigureAwait(false);
                 _ = await StopAsync(
@@ -1151,7 +1284,9 @@ public sealed class BladeRuntime : IAsyncDisposable
         await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (byItself && !TriesByItself)
+            // Nobody asked for this, so no order may go out twice.
+            bool onlyWhatWasNotSent = byItself && HasAHandoverToFinish;
+            if (byItself && !onlyWhatWasNotSent && !TriesByItself)
             {
                 return null;
             }
@@ -1165,12 +1300,16 @@ public sealed class BladeRuntime : IAsyncDisposable
             {
                 return _sessionIsOver && _standaloneManualOriginal is null
                     ? null
-                    : StopStandaloneManual(handOverAgain, byItself);
+                    : StopStandaloneManual(handOverAgain, byItself, onlyWhatWasNotSent);
             }
 
             if (controller.TriesUntilTheLaptopHasTheFans)
             {
-                return StopAfterAnEndWithoutLock(controller, handOverAgain, byItself);
+                return StopAfterAnEndWithoutLock(
+                    controller,
+                    handOverAgain,
+                    byItself,
+                    onlyWhatWasNotSent);
             }
 
             RuntimeState stateBeforeStop;
@@ -1184,7 +1323,20 @@ public sealed class BladeRuntime : IAsyncDisposable
             }
 
             bool wasUnconfirmed = controller.HandoverUnconfirmed;
-            ThermalSessionResult result = controller.Stop(handOverAgain);
+            ThermalSessionResult result = controller.Stop(handOverAgain, onlyWhatWasNotSent);
+            if (onlyWhatWasNotSent)
+            {
+                // Only the fans count here. The performance state was left as it is.
+                bool over = controller.LaptopHasTheFans;
+                result = result with
+                {
+                    Succeeded = over,
+                    Message = Join(
+                        result.Message,
+                        over ? DescribeStateNotPutBack(controller) : null)
+                };
+            }
+
             if ((!result.Succeeded || !controller.LaptopHasTheFans) &&
                 stateBeforeStop == RuntimeState.Running &&
                 ExcuseFor(ThermalTroubleKind.LaptopAnswer) is { } excuse)
@@ -1228,14 +1380,14 @@ public sealed class BladeRuntime : IAsyncDisposable
 
                 if (!result.Succeeded && !result.NothingToHandOver)
                 {
-                    _lastFailure = result.Message;
+                    SetFailureAfterAStop(result.Message, byItself);
                 }
             }
 
             AddEvent((sequence, timestamp) => new SessionStoppedEvent(
                 sequence,
                 timestamp,
-                result.Message,
+                DescribeTry(result.Message, byItself),
                 _sessionId));
             if (confirmedNow && _emergencyLatched)
             {
@@ -1269,9 +1421,10 @@ public sealed class BladeRuntime : IAsyncDisposable
     private ThermalSessionResult StopAfterAnEndWithoutLock(
         ThermalRuntimeController controller,
         bool handOverAgain,
-        bool byItself)
+        bool byItself,
+        bool onlyWhatWasNotSent)
     {
-        ThermalSessionResult result = controller.Stop(handOverAgain);
+        ThermalSessionResult result = controller.Stop(handOverAgain, onlyWhatWasNotSent);
         bool over = controller.LaptopHasTheFans;
         string message = DescribeStateNotPutBack(controller) is { } notPutBack && over
             ? $"{result.Message} {notPutBack}"
@@ -1531,6 +1684,8 @@ public sealed class BladeRuntime : IAsyncDisposable
         _workBegan = _clock.MonotonicNow;
         try
         {
+            RefuseOnceTheEndHasBegun();
+
             // Again, now that it is this change's turn: what it waited for may have been a
             // handover that ended in an emergency or a fault.
             EnsurePerformanceOperationAllowed();
@@ -1686,6 +1841,8 @@ public sealed class BladeRuntime : IAsyncDisposable
         _workBegan = _clock.MonotonicNow;
         try
         {
+            RefuseOnceTheEndHasBegun();
+
             // Again, now that it is this profile's turn: what it waited for may have been a start
             // of Dynamic, or a handover that ended in an emergency or a fault.
             EnsureStaticOperationAllowed();
@@ -1837,6 +1994,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             }
 
             EndFixedThatAPauseLeftUnwatched(result, wasWatched: watched is not null);
+            FaultIfTheWayBackIsHeldUp(result);
             return result;
         }
         finally
@@ -1871,6 +2029,35 @@ public sealed class BladeRuntime : IAsyncDisposable
             // The user asked for another speed and not for the end.
             NoteThatFixedEnded(FixedProtection.Pause);
         }
+    }
+
+    /// <summary>
+    /// Says that nobody can reach the fans just now, because an exchange of the profile that was just
+    /// written did not come back. Nothing is locked, and a stop tries again.
+    /// </summary>
+    private void FaultIfTheWayBackIsHeldUp(FanControlApplyResult result)
+    {
+        if (result.Outcome != FanControlApplyOutcome.AutoRestorationFailed ||
+            WatchedFixed is not null ||
+            State == RuntimeState.Faulted ||
+            !_hardware.HandoverIsHeldUp)
+        {
+            return;
+        }
+
+        // Also after Firmware for fans that BladeControl did not take: a stop has to know of them.
+        _standaloneManualOriginal ??= Convert(result.InitialState);
+        _standaloneShutdownAttempted = true;
+        _standaloneHandoverUnconfirmed = true;
+        _currentTarget = null;
+        string message = "It is not confirmed that the laptop has the fans. Stop tries again. " +
+            $"Nothing is locked. {result.Verification.Message}";
+        Fault(message);
+        AddEvent((sequence, timestamp) => new RecoveryResultEvent(
+            sequence,
+            timestamp,
+            message,
+            false));
     }
 
     private static FanSpeeds SpeedsOf(FanControlProfile profile) =>
@@ -2150,9 +2337,18 @@ public sealed class BladeRuntime : IAsyncDisposable
                 // like a broken runtime. Faulted is reserved for a handoff that could not be
                 // established.
                 bool auto = _controller.FinalState?.IsAuto == true;
+
+                // When the laptop did not answer as it should, the decision only says why a write
+                // was due, and not what went wrong with it.
+                string reason = _found is
+                {
+                    Trouble.Kind: ThermalTroubleKind.LaptopAnswer or ThermalTroubleKind.NoTimeLeft
+                } failed
+                    ? $"{decision.Reason} {failed.Trouble.Reason}"
+                    : decision.Reason;
                 _emergencyLatched = true;
-                _emergencyStatus = decision.Reason;
-                _emergencyReason = decision.Reason;
+                _emergencyStatus = reason;
+                _emergencyReason = reason;
                 lock (_sync)
                 {
                     _state = auto ? RuntimeState.EmergencyHandoff : RuntimeState.Faulted;
@@ -2162,14 +2358,14 @@ public sealed class BladeRuntime : IAsyncDisposable
 
                 if (!auto)
                 {
-                    _lastFailure = decision.Reason;
+                    _lastFailure = reason;
                 }
 
                 ForgetFixedAfterItsController();
                 AddEvent((sequence, timestamp) => new EmergencyHandoffEvent(
                     sequence,
                     timestamp,
-                    decision.Reason,
+                    reason,
                     auto));
                 SaveEmergencyLock();
                 return false;
@@ -2294,8 +2490,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// qualify falls through to a normal read.</para>
     /// <para>The laptop sometimes gives an empty answer. It passes every check and reads as
     /// Balanced and Auto. So an answer that would end the session is asked for once more, and only
-    /// the second one counts. A read that fails is not repeated. If the second one fails, the fans
-    /// are handed over, and what the first one says about a change from outside still counts.</para>
+    /// the second one counts. A read that fails is not repeated here; the client itself asks again
+    /// when an answer belongs to another request. If the second one fails, the fans are handed over,
+    /// and what the first one says about a change from outside still counts.</para>
     /// </remarks>
     private bool RunWatchdog(RazerOwnershipObservation? freshObservation)
     {
@@ -2329,10 +2526,15 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
         catch (Exception exception)
         {
+            // An odd answer before it is trouble of its own.
             return EmergencyHandoff(
-                ThermalTroubleKind.LaptopAnswer,
+                doubted is null
+                    ? ThermalTrouble.KindOf(exception)
+                    : ThermalTroubleKind.LaptopAnswer,
                 $"Razer watchdog read failed: {exception.Message}" +
-                    (doubted is null ? string.Empty : $" The answer before it was: {doubted}."),
+                    (doubted is null
+                        ? string.Empty
+                        : $" It was the second question. The answer before it was: {doubted}."),
                 comesFromOutsideChange: doubted is not null &&
                     ShowsAnOutsideChange(ModesOf(doubted)));
         }
@@ -2603,7 +2805,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         catch (Exception exception)
         {
             return EmergencyHandoff(
-                ThermalTroubleKind.LaptopAnswer,
+                ThermalTrouble.KindOf(exception),
                 $"Performance state could not be read after a change: {exception.Message}",
                 comesFromOutsideChange: _outsideChangeIsOpen);
         }
@@ -3409,13 +3611,14 @@ public sealed class BladeRuntime : IAsyncDisposable
 
         // Also a Fixed that only may be on, which no controller watches.
         bool isFixed = _controller?.Fixed is not null || _standaloneManualOriginal is not null;
+        bool heatLocksHere = _heatLocksDynamic && !isFixed;
         LockExcuse? excuse = _lockJudge.Excuse(
             kind,
             began,
             _clock.MonotonicNow,
             _clock.UtcNow,
             _sessionGpuLimits?.SustainedEmergencyCelsius ?? double.PositiveInfinity,
-            heatLocks: !isFixed);
+            heatLocks: heatLocksHere);
         if (excuse is null && comesFromOutsideChange)
         {
             excuse = _lockJudge.ExcuseAfterAnOutsideChange(
@@ -3425,8 +3628,8 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
 
         // Asked last, because the other two say more about what happened.
-        bool isHeatInFixed = (kind == ThermalTroubleKind.Heat || isOnlyHeat) && isFixed;
-        return excuse ?? (isHeatInFixed ? LockExcuse.HeatInFixed : null);
+        bool isHeat = kind == ThermalTroubleKind.Heat || isOnlyHeat;
+        return excuse ?? (isHeat && !heatLocksHere ? LockExcuse.Heat : null);
 
         static TimeSpan Earlier(TimeSpan began, TimeSpan? since) =>
             since is { } first && first < began ? first : began;
@@ -3452,7 +3655,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         bool laptopHasTheFans,
         string reason)
     {
-        if (excuse.IsOutsideChange || excuse.IsHeatInFixed)
+        if (excuse.IsOutsideChange || excuse.IsHeat)
         {
             // Many reasons are worded for a refused start. Here the laptop was written to.
             reason = WithoutNothingWasSent(reason);
@@ -3773,7 +3976,10 @@ public sealed class BladeRuntime : IAsyncDisposable
         AddEvent((sequence, timestamp) => new ProtocolExchangeEvent(
             sequence,
             timestamp,
-            $"Razer command 0x{exchange.CombinedCommand:X4}, Tx 0x{exchange.TransactionId:X2}.",
+            $"Razer command 0x{exchange.CombinedCommand:X4}, Tx 0x{exchange.TransactionId:X2}." +
+                (exchange.AnswersAnotherRequest
+                    ? $" The answer belongs to another request, Tx 0x{exchange.ResponsePacket.Span[1]:X2}."
+                    : string.Empty),
             exchange));
     }
 
@@ -4048,7 +4254,10 @@ public sealed class BladeRuntime : IAsyncDisposable
         _standaloneShutdownAttempted &&
         !(handOverAgain && _standaloneHandoverUnconfirmed);
 
-    private ThermalSessionResult? StopStandaloneManual(bool handOverAgain, bool byItself)
+    private ThermalSessionResult? StopStandaloneManual(
+        bool handOverAgain,
+        bool byItself,
+        bool onlyWhatWasNotSent)
     {
         if (StandaloneStopIsOver(handOverAgain))
         {
@@ -4079,6 +4288,11 @@ public sealed class BladeRuntime : IAsyncDisposable
             {
                 _state = RuntimeState.Stopping;
             }
+        }
+
+        if (onlyWhatWasNotSent)
+        {
+            return FinishStandaloneHandover(original);
         }
 
         ThermalControlOperationResult auto = _hardware.ReturnToFirmwareAuto();
@@ -4155,6 +4369,39 @@ public sealed class BladeRuntime : IAsyncDisposable
             DescribeTry(message, byItself),
             _sessionId));
         return _standaloneStopResult = FixedStopResult(succeeded, message, original, last);
+    }
+
+    /// <summary>
+    /// Sends what was never sent of a handover of Fixed. Nobody asked for it, so the performance state
+    /// is left as it is: somebody may have chosen another one meanwhile.
+    /// </summary>
+    private ThermalSessionResult FinishStandaloneHandover(ThermalMachineState original)
+    {
+        ThermalMachineState? last = _hardware.FinishHandover().FinalState;
+        bool laptopHasTheFans = last?.IsAuto == true;
+        _standaloneHandoverUnconfirmed = !laptopHasTheFans;
+        string message = laptopHasTheFans
+            ? Join(
+                "Standalone Manual fan profile stopped, and both fans were read in Auto.",
+                DescribeStateNotPutBack(original, last!))
+            : "FAN AUTO RESTORATION FAILED";
+        lock (_sync)
+        {
+            _state = laptopHasTheFans ? RuntimeState.Stopped : RuntimeState.Faulted;
+            SetFailureAfterAStop(laptopHasTheFans ? null : message, byItself: true);
+        }
+
+        if (laptopHasTheFans)
+        {
+            ForgetStandaloneManual();
+        }
+
+        AddEvent((sequence, timestamp) => new SessionStoppedEvent(
+            sequence,
+            timestamp,
+            DescribeTry(message, byItself: true),
+            _sessionId));
+        return _standaloneStopResult = FixedStopResult(laptopHasTheFans, message, original, last);
     }
 
     private static ThermalSessionResult FixedStopResult(

@@ -34,6 +34,7 @@ public static class RuntimeWindowsHost
         {
             razer = WindowsRazerClientSession.Open();
             telemetry = WindowsTelemetrySession.Open(razer.Client);
+            WarnOfSensorsNotOpened(telemetry.SensorsNotOpened, logger);
             var runtime = new BladeRuntime(
                 telemetry,
                 telemetry,
@@ -82,6 +83,10 @@ public static class RuntimeWindowsHost
     {
         notices ??= new PowerNotices();
         PowerCallbacks? callbacks = null;
+
+        // At once, and not only when the end below begins: a command of the app that is going on is
+        // finished before that.
+        using CancellationTokenRegistration end = cancellationToken.Register(runtime.BeginTheEnd);
         try
         {
             if (!runtime.InitializeHost())
@@ -146,10 +151,40 @@ public static class RuntimeWindowsHost
         return RuntimeHostExitCode.HostFailure;
     }
 
-    private static object CreateDoctorReport(
+    /// <summary>One line for the event log, also when both are missing.</summary>
+    /// <remarks>
+    /// Never throws. The log can be full or stopped, and fans that a crash left in Manual are given
+    /// back only after this. The refusal says the same anyway.
+    /// </remarks>
+    internal static void WarnOfSensorsNotOpened(IReadOnlyList<string> sensors, ILogger? logger)
+    {
+        if (sensors.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            logger?.LogWarning(
+                "Dynamic and Fixed will be refused: {Reasons}",
+                string.Join(" ", sensors));
+        }
+        catch (Exception)
+        {
+            // The start of the service matters more than this line.
+        }
+    }
+
+    /// <summary>
+    /// Without the PawnIO details when nobody could check it. The app would call it not installed
+    /// and send the user to its maker.
+    /// </summary>
+    internal static object CreateDoctorReport(
         WindowsTelemetrySession telemetry,
         BladeRuntime runtime) =>
-        DescribeQualification(runtime.QualifyThermalOwnership(), telemetry.PawnIoProvenance);
+        DescribeQualification(
+            runtime.QualifyThermalOwnership(),
+            telemetry.PawnIoWasChecked ? telemetry.PawnIoProvenance : null);
 
     /// <summary>The report itself, separate from the hardware so that a test can read it.</summary>
     internal static object DescribeQualification(

@@ -168,6 +168,65 @@ distribution, not on a single snapshot.
 
 ---
 
+## A sensor that hangs is given up after two seconds
+
+If the driver of the CPU or GPU temperature does not come back, BladeControl gives up after 2 seconds
+and normally hands the fans to the laptop within about 3 seconds. If it is the question for the GPU
+limits that does not come back, it gives up after 3 seconds and hands over within 6 to 7 seconds. Fan
+control is then locked until Windows restarts, as after any other loss of the temperatures. What this
+does not cover:
+
+- **Until then nobody reacts to heat,** and a Stop or a status question waits up to about 2 seconds,
+  right after a change of the mode or with the question for the limits up to about 5.
+  The laptop's own slowdown and shutdown stay in force.
+- **The driver itself stays stuck.** BladeControl cannot end the call. The sensor is read again only if
+  the driver comes back; otherwise restart Windows.
+- **A sensor that takes longer to open at the start of the service is missing until the next start:**
+  15 seconds for the check of the PawnIO driver and the CPU sensor together, and 5 to 15 for the GPU
+  sensor. Dynamic and Fixed are refused then. How long the sensors take to open at most has not been
+  measured.
+
+Tested with pretend drivers and a pretend clock only. A sensor that hangs has never been seen on the
+laptop.
+
+---
+
+## An exchange with the laptop that hangs is given up after two seconds
+
+If Windows does not come back from an exchange with the laptop, BladeControl gives it up after 2 seconds
+and asks Windows to cut it. If that works, the fans go back to the laptop as after any other missing
+answer, and normally fan control is then locked until Windows restarts. What this cannot promise:
+
+- **Windows may not be able to cut it.** Then nothing reaches the fans, neither from BladeControl nor by
+  a Stop, and they keep the speed they last had. BladeControl says that the handover is not confirmed.
+  It gives the fans back by itself once the exchange comes back. If it never does, restart Windows. The
+  laptop's own slowdown and shutdown stay in force.
+- **The laptop may have taken an order that was cut.** BladeControl does not send it again by itself. If
+  it was the way back to Auto and the laptop did not take it, that fan stays as it is until you press
+  Stop. The other fan is given back without that.
+- **The performance mode may stay another one.** When BladeControl finishes such a handover by itself, it
+  gives back only the fans. The event list says if the mode from before was not put back.
+- **An answer that takes longer than 2 seconds counts as none,** also when it would have come. Before,
+  BladeControl waited for it.
+- **A press waits up to about 4 seconds** while an exchange hangs, and longer if several are slow.
+- **The end of the service has only 25 seconds.** By the sum of all limits it takes 23.1 at most: 9 for the
+  sensors, 11.1 for the laptop and 3 for closing both. If an exchange does not come back within those 11,
+  the fans stay as they are until the service starts again. If the look before the handover is not
+  completed in time, the fans go back with Balanced instead of the mode that was on, until somebody
+  chooses another.
+- **Fans that a crash left in Manual can stay there.** If the first look at the start of the service takes
+  longer than 2 seconds, the service ends before it gives them back. Windows starts it again after the
+  first and the second failure of a day, 20 seconds later each time, and not after a third one.
+- **The process may not end** while Windows holds on to an exchange. The service then cannot start anew
+  before a restart of Windows.
+- **Finding the laptop and opening the connection to it have no limit.** That happens once, when the
+  service starts.
+
+Tested with a pretend laptop and a pretend clock only. An exchange that hangs has never been seen on the
+laptop, and cutting one was never tried there.
+
+---
+
 ## BladeControl does nothing before a sleep
 
 **Tested with a simulated laptop only, not across a real sleep.** The service does not hand the fans

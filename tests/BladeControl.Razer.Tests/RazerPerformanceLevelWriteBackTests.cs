@@ -247,7 +247,7 @@ public sealed class RazerPerformanceLevelWriteBackTests
             call == 6
                 ? ScriptedRazerTransport.CreateResponse(
                     request,
-                    transactionId: unchecked((byte)(request.TransactionId + 1)))
+                    transactionId: 0x00)
                 : CreateExpectedStateResponse(call, request));
         RazerClient client = CreateClient(transport);
 
@@ -518,7 +518,7 @@ public sealed class RazerPerformanceLevelWriteBackTests
             transport,
             new SequenceTransactionIdSource(
                 1, 2, 3, 4, 5, 6, 7,
-                8, 9, 10, 11, 12, 13, 14));
+                8, 9, 10, 11, 12, 13, 14, 15, 16));
     }
 
     private static void AssertWriteValidationFailure(
