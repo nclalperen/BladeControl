@@ -101,6 +101,9 @@ you choose something.
 - **Fan control is locked:** restart Windows. Choose Restart, not Shut down.
 - **The app says "Press Stop Dynamic" or "Press Stop Fixed":** press that button. It asks the laptop once
   more to take the fans. If the red stays, restart Windows.
+- **To see later what happened:** tick **Write a record to disk** in the full window, under Settings,
+  RECORD. The service then writes down what it does.
+  [The record](docs/runtime-core-v1.md#the-record) says what.
 - **A bug:** [fill in the form](https://github.com/nclalperen/BladeControl/issues/new/choose).
 - **A security problem:** report it privately, as [SECURITY.md](SECURITY.md) says, never as a public
   issue.

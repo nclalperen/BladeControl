@@ -143,8 +143,9 @@ changes of its state, each order with its result (of very many in one second onl
 whether it came from the app, the command line or another program. Also how often each of these three
 asked the service, the start and end of the service, and when Windows told it about sleep and the
 screen. The files also name the versions of BladeControl and Windows, when Windows and the service
-started, the time zone and the graphics card. So the record shows when the laptop was in use. While
-neither Dynamic nor Fixed is on and the app is closed, there is hardly more than that.
+started, and the time zone. A start of the service with the record on also names the graphics card. So
+the record shows when the laptop was in use. While neither Dynamic nor Fixed is on and the app is closed,
+there is hardly more than that.
 
 **Not written:** the real speed of the fans, because nothing reads it, and which programs were running.
 The service leaves out the names of the computer and of the asking program, folder paths, the numbers by
@@ -164,7 +165,9 @@ Together that is never more than 50 MB. The oldest files go first. With less tha
 disk nothing is written.
 
 **Save the record**, on the same card of the app, copies the last trouble and the last ten minutes into
-one file that can be given away. [The app's own document](gui-v0.1.md#record) says what is in it.
+one file that can be given away. The app keeps the newest five of these files in
+`%LocalAppData%\BladeControl\records`; move one elsewhere to keep it longer.
+[The app's own document](gui-v0.1.md#record) says what is in it.
 
 **Deleting it** needs administrator rights. An update and an uninstall leave the folder where it is.
 Untick **Write a record to disk** or uninstall BladeControl first, because the service would otherwise go
