@@ -90,7 +90,6 @@ public sealed class StuckExchangeTests
 
         Task<RuntimeIpcResponse>? press = rig.Do(trigger);
         await Until(() => rig.Laptop.IsHanging);
-        TimeSpan began = rig.Laptop.HangsSince!.Value;
         int received = rig.Laptop.Received.Count;
         await Until(() => rig.Runtime.State == RuntimeState.Faulted);
         if (press is not null)
@@ -109,7 +108,9 @@ public sealed class StuckExchangeTests
         Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State);
         Assert.IsTrue(rig.Laptop.IsHanging, "All this while it is still out.");
         Assert.AreEqual(received, rig.Laptop.Received.Count, "Nothing more was sent.");
-        Assert.IsTrue(rig.FaultedAt - began <= TimeSpan.FromSeconds(4.5), $"{rig.FaultedAt - began}");
+        Assert.IsTrue(
+            rig.Laptop.WaitedFor <= TimeSpan.FromSeconds(4.5),
+            $"All of that waited {rig.Laptop.WaitedFor} for the laptop.");
 
         rig.Laptop.LetGo();
 
@@ -119,7 +120,9 @@ public sealed class StuckExchangeTests
             locks ? RuntimeState.EmergencyHandoff : RuntimeState.Stopped,
             rig.Runtime.State);
         rig.Laptop.AssertFansAreInAuto();
-        rig.Laptop.AssertAutoWasSent(1, 1);
+
+        // Where the order for the first fan hung, the second one was never taken from Auto.
+        rig.Laptop.AssertAutoWasSent(1, what == Manual1 ? 0 : 1);
         Assert.IsFalse(rig.Laptop.Overlapped);
 
         RuntimeIpcResponse start = await rig.Ask(
@@ -510,14 +513,9 @@ public sealed class StuckExchangeTests
                 Clock);
             Runtime.EventPublished += item =>
             {
-                bool isFaulted = Runtime.State == RuntimeState.Faulted;
                 lock (_events)
                 {
                     _events.Add(item.Message);
-                    if (isFaulted)
-                    {
-                        FaultedAt ??= Clock.MonotonicNow;
-                    }
                 }
             };
             _dispatcher = new RuntimeIpcDispatcher(Runtime);
@@ -544,9 +542,6 @@ public sealed class StuckExchangeTests
         internal FakeRuntimeTelemetry Sensors { get; }
 
         internal BladeRuntime Runtime { get; }
-
-        /// <summary>When the first event after a fault came.</summary>
-        internal TimeSpan? FaultedAt { get; private set; }
 
         internal IReadOnlyList<string> Events
         {

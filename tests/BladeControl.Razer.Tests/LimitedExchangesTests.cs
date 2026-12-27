@@ -88,6 +88,7 @@ public sealed class LimitedExchangesTests
         }
 
         Assert.AreEqual(1, laptop.Received);
+        laptop.Hangs = false;
         laptop.LetGo();
         Assert.IsTrue(SpinWait.SpinUntil(() => !exchanges.HasOneOut, LongestRealWait));
         _ = exchanges.Exchange(Question());
