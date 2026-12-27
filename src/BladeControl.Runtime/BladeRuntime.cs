@@ -1530,18 +1530,30 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Reads the performance state, and then the real fan speed as after
+    /// <see cref="LookAtPerformanceState"/>.
+    /// </summary>
+    /// <remarks>
+    /// The app asks for it after a command. Without the second reading it would have no fan speed
+    /// until its next look.
+    /// </remarks>
     public PerformanceState GetPerformanceState()
     {
         EnsureReadOperationAllowed();
         WaitForTurn();
+        PerformanceState state;
         try
         {
-            return _hardware.GetPerformanceState();
+            state = _hardware.GetPerformanceState();
         }
         finally
         {
             _operationGate.Release();
         }
+
+        _ = TryReadFanSpeed(nextCycle: null);
+        return state;
     }
 
     /// <summary>
@@ -1550,7 +1562,8 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <remarks>
     /// For the app, which looks every few seconds while one of its windows is open. Six lines
     /// each time would push everything else out of the log. While neither Dynamic nor Fixed is on,
-    /// the real fan speed is read right after it: with no window open nobody would see it.
+    /// the real fan speed is read only right after one of these two: with no window open nobody
+    /// would see it.
     /// </remarks>
     public PerformanceState LookAtPerformanceState()
     {
@@ -1568,7 +1581,7 @@ public sealed class BladeRuntime : IAsyncDisposable
             _operationGate.Release();
         }
 
-        TryReadFanSpeed(nextCycle: null);
+        _ = TryReadFanSpeed(nextCycle: null);
         return state;
     }
 
@@ -1581,10 +1594,53 @@ public sealed class BladeRuntime : IAsyncDisposable
             .ConfigureAwait(false);
         if (goesOn && !cancellationToken.IsCancellationRequested)
         {
-            TryReadFanSpeed(nextCycle: cycle.Deadline + _controlPeriod);
+            await ReadFanSpeedAfterCycleAsync(
+                nextCycle: cycle.Deadline + _controlPeriod,
+                cancellationToken).ConfigureAwait(false);
         }
 
         return goesOn;
+    }
+
+    /// <summary>
+    /// Tries to read the real speed of one fan, and a little later again if somebody else has the
+    /// gate.
+    /// </summary>
+    /// <remarks>
+    /// <para>Whoever asks for the status in step with the cycles gets the gate the moment the cycle
+    /// gives it back. With one try only, that pushed the reading out for half a minute.</para>
+    /// <para>There is no try and no wait unless a reading is due when the cycle ends. So after one
+    /// that came a little later than its cycle, the next one comes after 2.5 seconds and not
+    /// 2.</para>
+    /// <para>Nothing gets out of here, a cancelled wait included.</para>
+    /// </remarks>
+    private async ValueTask ReadFanSpeedAfterCycleAsync(
+        TimeSpan nextCycle,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (!_fanSpeed.IsDue(_clock.MonotonicNow))
+            {
+                return;
+            }
+
+            int moreTries = FanSpeedReader.MoreTries;
+            while (!_serviceEndStopRequested &&
+                   !TryReadFanSpeed(nextCycle) &&
+                   moreTries-- > 0 &&
+                   nextCycle - _clock.MonotonicNow >=
+                       FanSpeedReader.BetweenTries + FanSpeedReader.LongestExchange)
+            {
+                await _clock.DelayAsync(FanSpeedReader.BetweenTries, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (Exception)
+        {
+            // The loop sees a cancellation by itself. Any other error here would end the session
+            // and lock.
+        }
     }
 
     /// <summary>
@@ -1592,23 +1648,24 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// failure, only the number is missing.
     /// </summary>
     /// <remarks>
-    /// <para>It has a turn of its own at the gate and never waits for it, so whoever does goes
-    /// first. It is no part of the cycle, of the regular check or of a command.</para>
+    /// <para>It has a turn of its own at the gate and never stands in line for it, so whoever does
+    /// goes first. It is no part of the cycle, of the regular check or of a command.</para>
     /// <para>Nothing gets out of here. An exception that reached the loop would count as an error
     /// of BladeControl's own, which ends the session and locks.</para>
     /// </remarks>
     /// <param name="nextCycle">
-    /// When the next control cycle begins, or null after a look of the app. In the loop one fan is
-    /// asked. After a look both are, because no cycle waits then. Not private, so that a test can
+    /// When the next control cycle begins, or null after the performance state was read. In the loop
+    /// one fan is asked. Otherwise both are, because no cycle waits then. Not private, so that a test can
     /// let something else have its turn just before.
     /// </param>
-    internal void TryReadFanSpeed(TimeSpan? nextCycle)
+    /// <returns>False only when somebody else has the gate, so that another try may help.</returns>
+    internal bool TryReadFanSpeed(TimeSpan? nextCycle)
     {
         try
         {
             if (!_operationGate.Wait(0))
             {
-                return;
+                return false;
             }
 
             try
@@ -1616,7 +1673,7 @@ public sealed class BladeRuntime : IAsyncDisposable
                 DropFanSpeedFromBeforeAPause();
                 if (!MayReadFanSpeed(nextCycle))
                 {
-                    return;
+                    return true;
                 }
 
                 _lookInProgress = true;
@@ -1636,6 +1693,8 @@ public sealed class BladeRuntime : IAsyncDisposable
         {
             // The gate is gone when the service ends in this moment.
         }
+
+        return true;
     }
 
     /// <summary>
