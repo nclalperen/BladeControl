@@ -573,6 +573,13 @@ public sealed partial class WpfViewSmokeTests
                 Try("Hint hidden", AssertAnOpenHintGoesWhenItsElementIsHidden);
                 Try("Hint taken", AssertAnOpenHintGoesWhenItsElementIsTakenAway);
                 Try("Hints", AssertEveryHintShowsItsText);
+                Try("Stress none", AssertWithoutATestNothingIsThere);
+                Try("Stress words", AssertFiveWordsSwitchFivePlaces);
+                Try("Stress state", AssertTheStateStaysOnOneLineWithFiveWords);
+                Try("Stress both", AssertBothWindowsShowTheSameTest);
+                Try("Stress focus", AssertStopTestTakesTheFocusAndGivesItBack);
+                Try("Stress keys", AssertArrowsAndTabStartNothing);
+                Try("Stress grey", AssertTheGreyChoicesSayWhy);
             }
             catch (Exception exception)
             {

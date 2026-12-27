@@ -1,0 +1,101 @@
+<UserControl x:Class="BladeControl.UI.Views.StressTestView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:BladeControl.UI.Controls"
+             AutomationProperties.Name="{Binding Title}"
+             Background="Transparent">
+    <UserControl.Resources>
+        <!-- A sentence that is not always there. It takes no room without words. -->
+        <Style x:Key="SometimesTextStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextStyle}">
+            <Setter Property="Margin" Value="0,8,0,0" />
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+    <StackPanel>
+        <TextBlock Text="{Binding Title}" Style="{StaticResource SectionTitleTextStyle}" />
+        <TextBlock Text="Makes the laptop work hard, so you can see how warm it gets and hear what the fans do."
+                   Margin="{StaticResource LabelValueMargin}"
+                   Style="{StaticResource CaptionTextStyle}" />
+
+        <!-- Next to each other, or below each other in a narrow window. -->
+        <WrapPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,10,18,0">
+                <TextBlock Text="Load on:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <Border Style="{StaticResource SegmentGroupStyle}">
+                    <StackPanel Orientation="Horizontal">
+                        <controls:ChoiceButton Content="CPU" IsChecked="{Binding IsCpu}" IsEnabled="{Binding CanChooseCpu}"
+                                               controls:Choice.LockedHelp="{Binding CpuHelp}"
+                                               ToolTip="{Binding CpuHelp}" ToolTipService.ShowOnDisabled="True"
+                                               Style="{StaticResource SegmentToggleStyle}" GroupName="StressLoad" />
+                        <controls:ChoiceButton Content="GPU" IsChecked="{Binding IsGpu}" IsEnabled="{Binding CanChooseGpu}"
+                                               controls:Choice.LockedHelp="{Binding GpuHelp}"
+                                               ToolTip="{Binding GpuHelp}" ToolTipService.ShowOnDisabled="True"
+                                               Style="{StaticResource SegmentToggleStyle}" GroupName="StressLoad" />
+                        <controls:ChoiceButton Content="CPU and GPU" IsChecked="{Binding IsBoth}" IsEnabled="{Binding CanChooseBoth}"
+                                               controls:Choice.LockedHelp="{Binding BothHelp}"
+                                               ToolTip="{Binding BothHelp}" ToolTipService.ShowOnDisabled="True"
+                                               Style="{StaticResource SegmentToggleStyle}" GroupName="StressLoad" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                <TextBlock Text="For:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <Border Style="{StaticResource SegmentGroupStyle}">
+                    <StackPanel Orientation="Horizontal">
+                        <controls:ChoiceButton Content="2 min" IsChecked="{Binding Is2Minutes}" IsEnabled="{Binding CanChooseMinutes}"
+                                               controls:Choice.LockedHelp="{Binding WhileItRuns}"
+                                               ToolTip="{Binding WhileItRuns}" ToolTipService.ShowOnDisabled="True"
+                                               Style="{StaticResource SegmentToggleStyle}" GroupName="StressTime" />
+                        <controls:ChoiceButton Content="5 min" IsChecked="{Binding Is5Minutes}" IsEnabled="{Binding CanChooseMinutes}"
+                                               controls:Choice.LockedHelp="{Binding WhileItRuns}"
+                                               ToolTip="{Binding WhileItRuns}" ToolTipService.ShowOnDisabled="True"
+                                               Style="{StaticResource SegmentToggleStyle}" GroupName="StressTime" />
+                        <controls:ChoiceButton Content="10 min" IsChecked="{Binding Is10Minutes}" IsEnabled="{Binding CanChooseMinutes}"
+                                               controls:Choice.LockedHelp="{Binding WhileItRuns}"
+                                               ToolTip="{Binding WhileItRuns}" ToolTipService.ShowOnDisabled="True"
+                                               Style="{StaticResource SegmentToggleStyle}" GroupName="StressTime" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </WrapPanel>
+        <TextBlock Text="{Binding NeverHereNote}" Style="{StaticResource SometimesTextStyle}" />
+
+        <TextBlock Text="It starts gently, holds back when the laptop gets hot, and stops when the time is over. It also stops when you change the performance or the cooling, hide BladeControl, lock Windows or unplug the laptop. The laptop gets warm and loud."
+                   Margin="0,10,0,0"
+                   Style="{StaticResource CaptionTextStyle}" />
+
+        <TextBlock Text="{Binding Reason}" Style="{StaticResource SometimesTextStyle}" />
+
+        <!-- There is no second "Stop test" here. It is in the panel, which never scrolls away. -->
+        <Button x:Name="Start"
+                Content="Start test"
+                Margin="0,10,0,0"
+                HorizontalAlignment="Left"
+                Command="{Binding StartCommand}"
+                AutomationProperties.HelpText="{Binding LockReason, TargetNullValue=''}"
+                ToolTip="{Binding LockReason}"
+                ToolTipService.ShowOnDisabled="True"
+                Style="{StaticResource PrimaryButtonStyle}" />
+
+        <TextBlock Text="{Binding LastTitle}" Style="{StaticResource SometimesTextStyle}" />
+        <TextBlock Text="{Binding LastSentence}"
+                   Margin="{StaticResource ValueCaptionMargin}"
+                   TextWrapping="Wrap"
+                   Foreground="{Binding LastTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding LastSentence}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+    </StackPanel>
+</UserControl>

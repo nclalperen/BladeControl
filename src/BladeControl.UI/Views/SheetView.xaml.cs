@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -10,7 +11,7 @@ using BladeControl.UI.ViewModels;
 namespace BladeControl.UI.Views;
 
 /// <summary>
-/// The four places of the full window under each other, in one part that scrolls. It brings a place
+/// The places of the full window under each other, in one part that scrolls. It brings a place
 /// into view, says which one has been scrolled to, and lets drawings out of view rest.
 /// </summary>
 public partial class SheetView : UserControl
@@ -66,19 +67,32 @@ public partial class SheetView : UserControl
         }
 
         _shell = shell;
+        bool hasTest = shell?.Stress is not null;
+        StressPlace.Visibility = hasTest ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetName(
+            this,
+            hasTest
+                ? "Curve, charts, stress test, diagnostics and settings"
+                : "Curve, charts, diagnostics and settings");
         if (shell is null)
         {
             _places = [];
             return;
         }
 
-        _places =
+        List<(PageViewModel Page, Border Place)> places =
         [
             (shell.FansThermal, CurvePlace),
             (shell.Monitoring, ChartsPlace),
             (shell.Diagnostics, DiagnosticsPlace),
             (shell.Settings, SettingsPlace)
         ];
+        if (shell.Stress is { } stress)
+        {
+            places.Add((stress, StressPlace));
+        }
+
+        _places = places;
         shell.PlaceRequested += GoTo;
         shell.PropertyChanged += OnShellChanged;
     }

@@ -22,6 +22,10 @@ public static class StressTestWords
 
     private const string TestRuns = "The test is running. Stop it with Stop test in the panel.";
 
+    private const string StillEnding = "The last test is still ending.";
+
+    private const string NothingStarted = "The test did not start";
+
     private const string Connecting = "Connecting to the BladeControl service.";
 
     private const string NotConnected =
@@ -212,7 +216,14 @@ public static class StressTestWords
     // --- Why it does not start ----------------------------------------------------------------
 
     /// <summary>What a screen reader says of a press after which nothing started.</summary>
-    public static string DidNotStart(string sentence) => $"The test did not start. {sentence}";
+    /// <remarks>Some sentences begin with these words themselves.</remarks>
+    public static string DidNotStart(string sentence)
+    {
+        ArgumentNullException.ThrowIfNull(sentence);
+        return sentence.StartsWith(NothingStarted, StringComparison.Ordinal)
+            ? sentence
+            : $"{NothingStarted}. {sentence}";
+    }
 
     /// <summary>The sentence for what the child, or the app in its place, said after the press.</summary>
     /// <param name="refused">What was said.</param>
@@ -260,7 +271,7 @@ public static class StressTestWords
         ArgumentNullException.ThrowIfNull(test);
         ArgumentNullException.ThrowIfNull(connection);
         return test.CannotConfirm ? CannotConfirm
-            : test.IsRunning ? TestRuns
+            : test.IsRunning ? test.End is null && test.Refusal is null ? TestRuns : StillEnding
             : !connection.IsOnline
                 ? connection.IsStillConnecting || connection.IsAwaitingRuntimeStartup
                     ? Connecting

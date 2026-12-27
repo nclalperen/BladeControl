@@ -125,7 +125,10 @@
             <views:SheetView x:Name="Sheet" Grid.Row="3" KeyboardNavigation.TabIndex="3" />
         </Grid>
 
-        <!-- The same panel as in the small window: beside every place, and the only one to change something. -->
+        <!--
+            The same panel as in the small window, beside every place. It alone changes a fan, a mode or a
+            level. "Start test" on the sheet changes none of them.
+        -->
         <Border Grid.Column="1"
                 Grid.RowSpan="2"
                 BorderBrush="{StaticResource BorderBrush}"

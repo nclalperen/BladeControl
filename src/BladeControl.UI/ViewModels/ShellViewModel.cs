@@ -77,7 +77,12 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
         Settings = new SettingsViewModel(this, connection, appVersion, _lifetime.Token);
 
-        Pages = [FansThermal, Monitoring, Diagnostics, Settings];
+        Stress = stressTest is null
+            ? null
+            : new StressTestViewModel(stressTest, connection, _lifetime.Token);
+        Pages = Stress is null
+            ? [FansThermal, Monitoring, Diagnostics, Settings]
+            : [FansThermal, Monitoring, Stress, Diagnostics, Settings];
         _speakers = [Performance, .. Pages];
         foreach (PageViewModel speaker in _speakers)
         {
@@ -136,6 +141,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     public FansThermalViewModel FansThermal { get; }
 
     public MonitoringViewModel Monitoring { get; }
+
+    /// <summary>The place of <see cref="StressTest"/> on the sheet, or null without one.</summary>
+    public StressTestViewModel? Stress { get; }
 
     public DiagnosticsViewModel Diagnostics { get; }
 
@@ -471,6 +479,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         Connection.Locked -= OnConnectionLocked;
         Connection.PropertyChanged -= OnConnectionPropertyChanged;
         _lifetime.Cancel();
+        Stress?.Dispose();
         StressStrip?.Dispose();
         StressTest?.Dispose();
         Connection.Dispose();
@@ -490,6 +499,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         Connection.Locked -= OnConnectionLocked;
         Connection.PropertyChanged -= OnConnectionPropertyChanged;
         _lifetime.Cancel();
+        Stress?.Dispose();
         StressStrip?.Dispose();
         StressTest?.Dispose();
         await Connection.StopAsync().ConfigureAwait(false);
@@ -538,6 +548,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         EndOldSuccesses();
         Performance.Refresh();
         FansThermal.Refresh();
+        Stress?.Refresh();
         if (_advancedVisible && Monitoring.IsInView)
         {
             Monitoring.Refresh();
@@ -596,6 +607,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             }
         }
 
+        Stress?.Refresh();
         RaiseConnectionProperties();
     }
 

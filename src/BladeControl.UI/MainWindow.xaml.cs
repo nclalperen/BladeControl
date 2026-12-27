@@ -58,6 +58,7 @@ public partial class MainWindow : Window
         // As in the small window: Stop is in the first line, what started it is below.
         FocusKeeper.SetHome(FirstLine, Panel.DynamicChoice);
         FocusKeeper.SetCounterpart(Panel.StartDynamic, FirstLine.Stop);
+        FocusKeeper.SetCounterpart(Sheet.StressTest.Start, Panel.StressStrip.Stop);
         Width = settings.WindowWidth;
         Height = settings.WindowHeight;
         _maximized = settings.WindowMaximized;

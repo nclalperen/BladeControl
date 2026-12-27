@@ -1,0 +1,68 @@
+<UserControl x:Class="BladeControl.UI.Views.StressStripView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:BladeControl.UI.Controls"
+             AutomationProperties.Name="Stress test"
+             Background="Transparent">
+    <UserControl.Style>
+        <Style TargetType="UserControl">
+            <Style.Triggers>
+                <!-- An app without a test. -->
+                <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Style>
+    <Grid>
+        <!-- Outside the border: it speaks only while it is visible, and an end can have no strip. -->
+        <controls:Announcer Text="{Binding Announcement}" />
+        <Border Margin="0,6,0,0"
+                Padding="11,5,5,5"
+                CornerRadius="{StaticResource ControlCornerRadius}"
+                Background="{Binding Tone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Background}"
+                Visibility="{Binding IsShown, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed, TargetNullValue=Collapsed}">
+            <Grid MinHeight="28">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Title}"
+                               TextWrapping="Wrap"
+                               Foreground="{Binding Tone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                <Style.Triggers>
+                                    <!-- How it ended is one sentence, and no heading. -->
+                                    <DataTrigger Binding="{Binding ShowsStop}" Value="True">
+                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <TextBlock Text="{Binding Detail}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource CompactCaptionTextStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Detail}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+                <Button x:Name="Stop"
+                        Grid.Column="1"
+                        Content="Stop test"
+                        Margin="8,0,0,0"
+                        VerticalAlignment="Center"
+                        Command="{Binding StopCommand}"
+                        Style="{StaticResource CompactSecondaryButtonStyle}"
+                        Visibility="{Binding ShowsStop, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>
