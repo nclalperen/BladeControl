@@ -466,7 +466,7 @@ cut that one call, every 0.1 seconds for at most 1 second more
 - **At the end of the service** all exchanges together have 11 seconds from the moment the end is asked
   for, with the waiting and the cutting. They run only while an exchange is waited for, not while the
   sensors are read. A check or a command that is still going on has to leave 5 of them for giving the
-  fans back
+  fans back, and is refused an exchange that could not have its 2 seconds
   (`AtTheEndOfTheServiceAllExchangesShareOneLimit`). If nothing had gone wrong in that cycle before, such
   a refusal ends Dynamic or Fixed without a lock, and the event list names the end of the service as the
   reason (`TheEndOfTheServiceLocksNothingOnlyBecauseItsTimeIsOver`). Heat, a lost reading and an exchange

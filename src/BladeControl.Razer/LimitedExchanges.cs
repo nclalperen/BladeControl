@@ -85,7 +85,11 @@ internal sealed class LimitedExchanges(
             WaitForTheOneBefore(leftForTheEnd);
             TimeSpan leftBefore = leftForTheEnd?.Left ?? TimeSpan.Zero;
             CallLimit limit = Limit(LongestExchange, leftForTheEnd, request.IsAQuestion);
-            if (limit.Left <= TimeSpan.Zero)
+
+            // A check or a command begins none that would be given up early: that would look like a laptop
+            // that hangs, and would lock.
+            if (limit.Left <= TimeSpan.Zero ||
+                (leftForTheEnd is not null && !IsForAHandover && limit.Left < LongestExchange))
             {
                 throw new CallNotBackException(
                     "Not sent: the service ends, and there is no time left for this.",
