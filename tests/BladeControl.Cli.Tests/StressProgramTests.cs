@@ -56,16 +56,22 @@ public sealed class StressProgramTests
         Assert.IsTrue(possible.Any(sentence => error.StartsWith(sentence, StringComparison.Ordinal)), error);
     }
 
+    /// <summary>Only ever as a dry run: this program is the one that may open a real card.</summary>
     [TestMethod]
-    public void LoadOnTheGraphicsCardIsRefusedUntilItsLoadJoins()
+    public void ADryRunSaysThatThereIsNoGraphicsCardForARealTest()
     {
         foreach (string load in new[] { "gpu", "both" })
         {
-            (int exitCode, _, string error) = Run("stress", load, "--dry-run");
+            (int exitCode, string output, string error) = Run("stress", load, "--dry-run");
 
+            TestContext.WriteLine(output);
+            TestContext.WriteLine(error);
             Assert.AreEqual(1, exitCode);
-            StringAssert.StartsWith(
-                error, StressTexts.Describe(new StressRefused(StressRefusal.NoSuitableGraphicsCard)));
+            StringAssert.Contains(
+                output,
+                "A real test would be refused: " +
+                "BladeControl can't put load on this graphics card.");
+            Assert.IsFalse(error.Contains("graphics card", StringComparison.Ordinal), error);
         }
     }
 

@@ -42,13 +42,14 @@ public sealed class StressChild
     /// <param name="client">The way to the service.</param>
     public static void RunInThisProcess(IRuntimeIpcClient client)
     {
+        var graphics = new GraphicsJoin();
         using WindowsMachineSignals machine =
-            WindowsMachineSignals.Start(GraphicsJoin.IsRescueOff());
+            WindowsMachineSignals.Start(GraphicsJoin.IsOff(graphics.Rescue));
         var child = new StressChild(
             new StressService(client, TimeProvider.System),
             machine,
             new OneStressTest(),
-            new StressLoads(),
+            new StressLoads(graphics),
             EndThisProcess);
         child.Run(Console.OpenStandardInput(), Console.OpenStandardOutput());
     }
@@ -91,7 +92,11 @@ public sealed class StressChild
         StressRequest request = order.Request;
         foreach (StressLoadKind part in Parts)
         {
-            bool isAskedFor = part == StressLoadKind.Cpu ? request.IncludesCpu : request.IncludesGpu;
+            // A dry run never touches the graphics card, so nothing about the card speaks against
+            // it. The owner has heard above what would speak against a real test.
+            bool isAskedFor = part == StressLoadKind.Cpu
+                ? request.IncludesCpu
+                : request.IncludesGpu && !order.DryRun;
             if (isAskedFor && never.TryGetValue(part, out StressRefused? refused))
             {
                 owner.Finish(StressLines.Refused(refused), LastWordWithin);
@@ -111,9 +116,15 @@ public sealed class StressChild
             _endProcess();
         });
         var guard = new StressGuard(new StressSurroundings(
-            service, owner, _machine, _oneTest, process, TimeProvider.System, Thread.Sleep)
+            service,
+            owner,
+            dryRun ? new WithoutTheRescue(_machine) : _machine,
+            _oneTest,
+            process,
+            TimeProvider.System,
+            Thread.Sleep)
         {
-            GpuThermometer = request.IncludesGpu ? _loads.CreateGpuThermometer() : null
+            GpuThermometer = request.IncludesGpu && !dryRun ? _loads.CreateGpuThermometer() : null
         });
         StressResult result = guard.Run(
             request,
@@ -129,6 +140,14 @@ public sealed class StressChild
     private sealed class ThisProcess(Action<StressEnded> end) : IStressProcess
     {
         public void EndNow(StressEnded ended) => end(ended);
+    }
+
+    /// <summary>
+    /// For a dry run only: without load no graphics card can hang, so its rescue is not needed.
+    /// </summary>
+    private sealed class WithoutTheRescue(IMachineSignals machine) : IMachineSignals
+    {
+        public MachineSignals Read() => machine.Read() with { GraphicsRescueOff = false };
     }
 
     /// <summary>

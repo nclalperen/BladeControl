@@ -1,4 +1,5 @@
 using BladeControl.Stress.Cpu;
+using BladeControl.Stress.Gpu;
 
 namespace BladeControl.Stress;
 
@@ -20,7 +21,7 @@ internal interface IStressLoads
 }
 
 /// <summary>The real loads.</summary>
-internal sealed class StressLoads : IStressLoads
+internal sealed class StressLoads(IGraphicsPart graphics) : IStressLoads
 {
     public StressRefused? WhyNever(StressLoadKind part)
     {
@@ -32,13 +33,15 @@ internal sealed class StressLoads : IStressLoads
                 : null;
         }
 
-        if (GraphicsJoin.WhyNoCard() is { } noCard)
+        // First, and without a look at the card. What is not known counts like off.
+        if (graphics.Rescue != GraphicsRescueState.On)
         {
-            return new StressRefused(StressRefusal.NoSuitableGraphicsCard, noCard);
+            return new StressRefused(
+                StressRefusal.GraphicsRescueOff, WindowsGraphicsRescue.Describe(graphics.Rescue));
         }
 
-        return GraphicsJoin.IsRescueOff() != false
-            ? new StressRefused(StressRefusal.GraphicsRescueOff)
+        return graphics.WhyNoCard() is { } noCard
+            ? new StressRefused(StressRefusal.NoSuitableGraphicsCard, noCard)
             : null;
     }
 
@@ -49,8 +52,8 @@ internal sealed class StressLoads : IStressLoads
             return new PretendLoad(TimeProvider.System);
         }
 
-        return part == StressLoadKind.Cpu ? new CpuStressLoad() : GraphicsJoin.CreateLoad();
+        return part == StressLoadKind.Cpu ? new CpuStressLoad() : graphics.CreateLoad();
     }
 
-    public IGpuThermometer? CreateGpuThermometer() => GraphicsJoin.CreateThermometer();
+    public IGpuThermometer? CreateGpuThermometer() => graphics.CreateThermometer();
 }

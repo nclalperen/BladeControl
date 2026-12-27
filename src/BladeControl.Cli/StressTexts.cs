@@ -42,6 +42,15 @@ internal static class StressTexts
         };
     }
 
+    /// <summary>
+    /// For a dry run with the graphics card: why the same test with load would not start, or null.
+    /// </summary>
+    internal static string? WhyNotForReal(StressRequest request, StressHello hello) =>
+        request.Load != StressLoadKind.Cpu &&
+        hello.NeverHere.FirstOrDefault(never => never.Load == StressLoadKind.Gpu) is { } gpu
+            ? $"A real test would be refused: {Describe(new StressRefused(gpu.Reason))}"
+            : null;
+
     /// <summary>Why it did not start, and what to do about it.</summary>
     internal static string Describe(StressRefused refused) => refused.Reason switch
     {

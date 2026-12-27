@@ -110,6 +110,10 @@ internal sealed class StressCommand(
                 beatAt = orderedAt.Value;
                 run.Go(request, dryRun);
                 run.Beat();
+                if (dryRun && StressTexts.WhyNotForReal(request, run.Hello.Result) is { } whyNot)
+                {
+                    output.WriteLine(whyNot);
+                }
             }
 
             if (clock.GetElapsedTime(beatAt) >= BetweenBeats)

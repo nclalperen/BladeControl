@@ -98,6 +98,31 @@ public sealed class StressCommandTests
         Assert.AreEqual(string.Empty, desk.Error.ToString());
     }
 
+    [TestMethod]
+    public void ADryRunSaysInOneLineWhyARealTestWouldBeRefused()
+    {
+        foreach (string load in new[] { "gpu", "both", "cpu" })
+        {
+            foreach (string dryRun in new[] { " --dry-run", string.Empty })
+            {
+                var desk = new Desk();
+                desk.Child.NeverHere =
+                    [new StressNever(StressLoadKind.Gpu, StressRefusal.GraphicsRescueOff)];
+                desk.Child.EndsAt(1, Ended(StressEndReason.TimeOver));
+
+                Assert.AreEqual(0, desk.Run(load + dryRun));
+
+                string[] said = Lines(desk.Output)
+                    .Where(line => line.StartsWith(
+                        "A real test would be refused: BladeControl puts no load on the graphics " +
+                        "card here, because",
+                        StringComparison.Ordinal))
+                    .ToArray();
+                Assert.AreEqual(load != "cpu" && dryRun.Length > 0 ? 1 : 0, said.Length);
+            }
+        }
+    }
+
     /// <summary>The owner's sign of life, from the thread that the user sees working.</summary>
     [TestMethod]
     public void ItBeatsTwiceASecond()
@@ -319,7 +344,7 @@ public sealed class StressCommandTests
         private StressOutcome? _outcome;
 
         public Task<StressHello?> Hello => SaysHello
-            ? Task.FromResult<StressHello?>(new StressHello("test", []))
+            ? Task.FromResult<StressHello?>(new StressHello("test", NeverHere))
             : new TaskCompletionSource<StressHello?>().Task;
 
         public StressState? Latest { get; set; }
@@ -327,6 +352,8 @@ public sealed class StressCommandTests
         public Task<StressOutcome> Result => _result.Task;
 
         internal bool SaysHello { get; set; } = true;
+
+        internal StressNever[] NeverHere { get; set; } = [];
 
         internal bool AnswersAStop { get; set; }
 
