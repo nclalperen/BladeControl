@@ -204,7 +204,8 @@ public interface IThermalControlDevice
     /// <summary>Sends what was never sent of a handover that was held up.</summary>
     /// <remarks>
     /// It looks who has the fans first. An "Auto" that was sent since the handover began is not sent
-    /// again, with or without an answer. The rest is as in <see cref="ReturnToFirmwareAuto"/>.
+    /// again, with or without an answer, unless its answer was foreign and a look shows that it did not
+    /// arrive. That happens once for each fan. The rest is as in <see cref="ReturnToFirmwareAuto"/>.
     /// </remarks>
     ThermalControlOperationResult FinishHandover() => ReturnToFirmwareAuto();
 

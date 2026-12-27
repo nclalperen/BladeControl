@@ -1284,7 +1284,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // Nobody asked for this, so no order may go out twice.
+            // Nobody asked for this, so no order that may have arrived goes out again.
             bool onlyWhatWasNotSent = byItself && HasAHandoverToFinish;
             if (byItself && !onlyWhatWasNotSent && !TriesByItself)
             {
