@@ -375,23 +375,42 @@ This does not cover everything: see *Changing performance mode during a session*
 A driver can hang and never come back. So BladeControl waits for one sample of the temperatures, CPU
 and GPU together, for at most **2 seconds**. After that the reading has failed, like any other failed
 reading: the second one in a row, or a CPU temperature that is older than two seconds by then, hands
-the fans back, and that normally locks as before
-(`TheLaptopGetsItsFansBackAndEveryRequestIsAnswered`). A Stop, a status question or a press of Firmware
-that waits meanwhile gets its turn after these 2 seconds. The question for the GPU limits has 2 seconds
-of its own.
+the fans back. That locks as any other loss of the temperatures does
+(`TheLaptopGetsItsFansBackAndEveryRequestIsAnswered`). The question for the GPU limits has **3 seconds**
+of its own. A Stop, a status question or a press of Firmware that waits meanwhile gets its turn after
+the reading, and after the question if there is one.
 
-- While a call is still out, nothing more is asked of that sensor, and each new reading fails at once
-  (`WhileACallIsOutANewOneIsRefusedAtOnceAndNotStarted`). A late answer is thrown away. Once the old
-  call is back, the sensor is read again (`ASensorThatComesBackLaterIsReadAgain`).
+From the moment a call hangs until the fans are back, on the pretend clock:
+
+| What hangs | Fans back after about |
+| --- | --- |
+| The CPU reading | 3 seconds |
+| The GPU reading | 2 seconds, because the CPU reading before it is too old by then |
+| The question for the GPU limits, right after a start or a change of the mode | 3 seconds, because both readings before it are too old by then |
+| The same question in a regular check in Custom | 6 seconds: the question itself ends nothing, but two readings of the GPU then fail |
+
+- While a call is still out, nothing more is asked of that sensor. A new reading or question waits up to
+  1 second for the old call, out of its own limit, and then fails
+  (`WhileACallIsOutANewOneIsRefusedAfterASecondAndNotStarted`). If the old call comes back in that time,
+  the new one starts with what is left (`ANewCallWaitsForAnOlderOneAndStartsWithWhatIsLeft`). A late
+  answer is thrown away.
+- Slow is not stuck. One answer after 2.3 seconds ends nothing (`OneSlowAnswerDoesNotLock`), with one
+  exception that is older than this limit: a GPU reading in an ordinary cycle, because the CPU reading
+  before it is too old by then (`OneSlowGpuReadingInAnOrdinaryCycleStillLocks`). A single CPU reading
+  that takes a little over 2 seconds ended the session before; now it is one failed reading.
+- A question for the limits that takes longer than 3 seconds counts as one without an answer. Right after
+  a start or a change of the mode that ends the session and normally locks.
 - An answer after 1.9 seconds counts (`AReadingThatComesBackInTimeCounts`). Only time in which
   BladeControl itself ran counts, so a sleep in the middle of a call uses up nothing
   (`ASleepInTheMiddleOfACallUsesUpNoLimit`).
 - At its start the service opens the sensors before it gives back fans that were left in Manual. The
-  CPU sensor has 15 seconds for that. The GPU sensor has 15 seconds too, or at least 5 after a CPU
-  sensor that used up its own. The service then starts without the sensor that did not open, and
-  Dynamic and Fixed are refused until it starts anew
-  (`ASensorThatHangsWhenItIsOpenedDoesNotKeepTheFansInManual`).
-- The end of the service does not wait for a sensor either
+  check of the PawnIO driver and the CPU sensor have 15 seconds for that, both together. The GPU sensor
+  has 15 seconds too, or at least 5 after a CPU sensor that used up its own. The service then starts
+  without the sensor that did not open, and Dynamic and Fixed are refused until it starts anew
+  (`ASensorThatHangsWhenItIsOpenedDoesNotKeepTheFansInManual`). The refusal of Dynamic says which sensor
+  did not open, and so does one warning in the event log.
+- The end of the service waits for the reading or question that is running, but closing a sensor has only
+  2 seconds for both and does not wait for an older call
   (`TheEndOfTheServiceInTheMiddleOfAStuckReadingIsInTime`,
   `ASensorThatHangsWhenItIsClosedDoesNotHoldUpTheEnd`).
 

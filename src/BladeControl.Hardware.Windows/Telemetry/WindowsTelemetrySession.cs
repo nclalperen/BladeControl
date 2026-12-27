@@ -15,7 +15,13 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
         TelemetryHealthEvaluator.MaximumRequiredSampleAge;
 
     /// <summary>
-    /// How long the CPU sensor may take to open. Long, because one that is given up is missing
+    /// How long the question for the GPU limits may take. Longer than a sample, because an answer
+    /// that comes a little late is still used, and without one a change of the mode can lock.
+    /// </summary>
+    internal static readonly TimeSpan LimitsQuestionLimit = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// How long the CPU sensor may take to open, with the check of the PawnIO driver before it. Long, because one that is given up is missing
     /// until the service starts anew. While this waits, fans that a crash left in Manual stay
     /// there, and an end of the service has to wait as well.
     /// </summary>
@@ -89,8 +95,9 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
 
         // Recorded, not fatal here: closed-loop thermal control refuses to qualify without
         // limits, while every other feature is unaffected. This first discovery only lets the
-        // capabilities describe the machine before anything has asked to qualify.
-        DiscoverGpuThermalLimits();
+        // capabilities describe the machine before anything has asked to qualify. So it gets no
+        // more time than a sample: an end of the service has to wait for the whole opening.
+        DiscoverGpuThermalLimits(SampleLimit);
         Capabilities = CreateCapabilities();
     }
 
@@ -99,6 +106,20 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
     public TelemetryCapabilities Capabilities { get; private set; }
 
     public PawnIoProvenance PawnIoProvenance { get; }
+
+    /// <summary>
+    /// False when nobody could check the PawnIO driver in time. It is not trusted then, but nothing
+    /// is known against it either.
+    /// </summary>
+    public bool PawnIoWasChecked { get; private init; } = true;
+
+    /// <summary>A sentence for each sensor that did not open in time. Normally there is none.</summary>
+    public IReadOnlyList<string> SensorsNotOpened =>
+        new[] { CpuNotOpened, GpuNotOpened }.OfType<string>().ToArray();
+
+    private string? CpuNotOpened { get; init; }
+
+    private string? GpuNotOpened { get; init; }
 
     /// <summary>The time of day that readings are stamped with. Another one is for tests.</summary>
     internal Func<DateTimeOffset> UtcNow { get; init; } = () => DateTimeOffset.UtcNow;
@@ -140,6 +161,9 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
         var diagnostics = new List<string>();
         var cpuLimit = new CallLimit(OpeningLimit);
         PawnIoProvenance pawnIoProvenance;
+        bool pawnIoWasChecked = true;
+        string? cpuNotOpened = null;
+        string? gpuNotOpened = null;
         try
         {
             pawnIoProvenance = cpuCalls.Run("check of the PawnIO driver", readProvenance, cpuLimit);
@@ -147,6 +171,8 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
         catch (CallNotBackException exception)
         {
             pawnIoProvenance = UnknownProvenance(exception.Message);
+            pawnIoWasChecked = false;
+            cpuNotOpened = NotInTime("check of the PawnIO driver did not finish", cpuLimit);
         }
 
         diagnostics.AddRange(pawnIoProvenance.Diagnostics);
@@ -177,21 +203,27 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
         catch (Exception exception)
         {
             diagnostics.Add($"LibreHardwareMonitor CPU provider failed to open: {exception.Message}");
+            if (exception is CallNotBackException)
+            {
+                cpuNotOpened = NotInTime("CPU sensor did not open", cpuLimit);
+            }
         }
 
         TimeSpan leftForGpu = LeastGpuOpeningLimit + cpuLimit.Left;
+        var gpuLimit = new CallLimit(leftForGpu < OpeningLimit ? leftForGpu : OpeningLimit);
         GpuOpening gpu;
         try
         {
             gpu = gpuCalls.Run(
                 "opening of the GPU sensor",
                 openGpu,
-                new CallLimit(leftForGpu < OpeningLimit ? leftForGpu : OpeningLimit),
+                gpuLimit,
                 late: opened => opened.Provider?.Dispose());
         }
         catch (CallNotBackException exception)
         {
             gpu = new GpuOpening(null, false, [], $"NVML is unavailable: {exception.Message}");
+            gpuNotOpened = NotInTime("GPU sensor did not open", gpuLimit);
         }
 
         diagnostics.Add(gpu.Diagnostic);
@@ -206,9 +238,16 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
             cpuCalls,
             gpuCalls)
         {
-            UtcNow = utcNow ?? (() => DateTimeOffset.UtcNow)
+            UtcNow = utcNow ?? (() => DateTimeOffset.UtcNow),
+            PawnIoWasChecked = pawnIoWasChecked,
+            CpuNotOpened = cpuNotOpened,
+            GpuNotOpened = gpuNotOpened
         };
     }
+
+    /// <summary>For the person whose Dynamic is refused because of it.</summary>
+    private static string NotInTime(string what, CallLimit limit) =>
+        $"The {what} within {limit} when the service started. Restart Windows.";
 
     private static GpuOpening OpenGpu(string? preferredPciBusId)
     {
@@ -323,7 +362,9 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
         {
             return CpuTelemetryReading.ProviderFailure(
                 timestamp,
-                "The CPU telemetry provider did not initialize.");
+                CpuNotOpened is { } reason
+                    ? WithoutPeriod(reason)
+                    : "The CPU telemetry provider did not initialize.");
         }
 
         try
@@ -332,7 +373,7 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
         }
         catch (CallNotBackException exception)
         {
-            return CpuTelemetryReading.ProviderFailure(timestamp, ReasonOf(exception));
+            return CpuTelemetryReading.ProviderFailure(timestamp, WithoutPeriod(exception.Message));
         }
     }
 
@@ -341,7 +382,11 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
     {
         if (_gpu is not { } gpu)
         {
-            return UnavailableGpuReading(timestamp);
+            return UnavailableGpuReading(
+                timestamp,
+                GpuNotOpened is { } reason
+                    ? WithoutPeriod(reason)
+                    : "NVML did not initialize or GPU selection was ambiguous.");
         }
 
         try
@@ -350,13 +395,12 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
         }
         catch (CallNotBackException exception)
         {
-            return FailedGpuReading(timestamp, ReasonOf(exception));
+            return FailedGpuReading(timestamp, WithoutPeriod(exception.Message));
         }
     }
 
     /// <summary>What says why a temperature is missing ends its sentence itself.</summary>
-    private static string ReasonOf(CallNotBackException exception) =>
-        exception.Message.TrimEnd('.');
+    private static string WithoutPeriod(string reason) => reason.TrimEnd('.');
 
     /// <summary>
     /// Judges whether thermal ownership may be taken, from readings and GPU limits taken now.
@@ -370,13 +414,14 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ThermalTelemetrySample sample = GetControlSample();
-        DiscoverGpuThermalLimits();
+        DiscoverGpuThermalLimits(LimitsQuestionLimit);
         Capabilities = CreateCapabilities();
         return ThermalOwnershipQualifier.Evaluate(
             UtcNow(),
             PawnIoProvenance.IsSafeForThermalOwnership,
             Capabilities,
-            sample);
+            sample,
+            PawnIoWasChecked);
     }
 
     /// <inheritdoc/>
@@ -389,7 +434,7 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
         ObjectDisposedException.ThrowIf(_disposed, this);
         try
         {
-            return _gpu is null ? null : AskForGpuThermalLimits(_gpu).Limits;
+            return _gpu is null ? null : AskForGpuThermalLimits(_gpu, LimitsQuestionLimit).Limits;
         }
         catch (Exception exception) when (exception is
             CallNotBackException or
@@ -416,7 +461,8 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
 
     /// <summary>
     /// Closes a sensor, except one whose call is still out. That call holds the driver, and its
-    /// sensor is gone with the process.
+    /// sensor is gone with the process. It is not waited for, because the service has only 25
+    /// seconds for its end and the readings before may have used some.
     /// </summary>
     private static void Close(
         LimitedCall calls,
@@ -438,7 +484,8 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
                     sensor.Dispose();
                     return true;
                 },
-                limit);
+                limit,
+                waitsForAnOlderCall: false);
         }
         catch (CallNotBackException)
         {
@@ -451,7 +498,8 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
     /// after nobody waits for it any more.
     /// </summary>
     private (GpuThermalLimits? Limits, string Diagnostic) AskForGpuThermalLimits(
-        NvmlTelemetryProvider gpu) => _gpuCalls.Run(
+        NvmlTelemetryProvider gpu,
+        TimeSpan limit) => _gpuCalls.Run(
             "question for the GPU limits",
             () =>
             {
@@ -460,7 +508,7 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
                     out string diagnostic);
                 return (limits, diagnostic);
             },
-            new CallLimit(SampleLimit));
+            new CallLimit(limit));
 
     /// <summary>
     /// Replaces the known GPU limits with what the driver reports now, or with nothing.
@@ -471,7 +519,7 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
     /// whether it still is. A driver without one of the entry points throws instead of
     /// returning a status, and that is a failed discovery too.
     /// </remarks>
-    private void DiscoverGpuThermalLimits()
+    private void DiscoverGpuThermalLimits(TimeSpan limit)
     {
         _gpuThermalLimits = null;
         string summary;
@@ -485,7 +533,9 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
         {
             try
             {
-                (_gpuThermalLimits, _gpuThermalLimitDiagnostic) = AskForGpuThermalLimits(_gpu);
+                (_gpuThermalLimits, _gpuThermalLimitDiagnostic) = AskForGpuThermalLimits(
+                    _gpu,
+                    limit);
             }
             catch (Exception exception) when (exception is
                 CallNotBackException or
@@ -534,13 +584,13 @@ public sealed class WindowsTelemetrySession : ITelemetryProvider, IControlTeleme
         Diagnostics = _diagnostics
     };
 
-    private static NvmlGpuReading UnavailableGpuReading(DateTimeOffset timestamp)
+    private static NvmlGpuReading UnavailableGpuReading(DateTimeOffset timestamp, string reason)
     {
         TelemetryMetric<double> temperature = TelemetryMetric<double>.Invalid(
             null,
             timestamp,
             TelemetrySources.GpuTemperature,
-            "NVML did not initialize or GPU selection was ambiguous.");
+            reason);
         TelemetryMetric<double> optional = TelemetryMetric<double>.Unsupported(
             TelemetrySources.GpuOptional,
             "NVML unavailable.");

@@ -34,6 +34,7 @@ public static class RuntimeWindowsHost
         {
             razer = WindowsRazerClientSession.Open();
             telemetry = WindowsTelemetrySession.Open(razer.Client);
+            WarnOfSensorsNotOpened(telemetry.SensorsNotOpened, logger);
             var runtime = new BladeRuntime(
                 telemetry,
                 telemetry,
@@ -146,10 +147,27 @@ public static class RuntimeWindowsHost
         return RuntimeHostExitCode.HostFailure;
     }
 
-    private static object CreateDoctorReport(
+    /// <summary>One line for the event log, also when both are missing.</summary>
+    internal static void WarnOfSensorsNotOpened(IReadOnlyList<string> sensors, ILogger? logger)
+    {
+        if (sensors.Count > 0)
+        {
+            logger?.LogWarning(
+                "Dynamic and Fixed will be refused: {Reasons}",
+                string.Join(" ", sensors));
+        }
+    }
+
+    /// <summary>
+    /// Without the PawnIO details when nobody could check it. The app would call it not installed
+    /// and send the user to its maker.
+    /// </summary>
+    internal static object CreateDoctorReport(
         WindowsTelemetrySession telemetry,
         BladeRuntime runtime) =>
-        DescribeQualification(runtime.QualifyThermalOwnership(), telemetry.PawnIoProvenance);
+        DescribeQualification(
+            runtime.QualifyThermalOwnership(),
+            telemetry.PawnIoWasChecked ? telemetry.PawnIoProvenance : null);
 
     /// <summary>The report itself, separate from the hardware so that a test can read it.</summary>
     internal static object DescribeQualification(

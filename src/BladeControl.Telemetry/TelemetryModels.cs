@@ -364,11 +364,16 @@ public sealed record ThermalOwnershipQualification(
 
 public static class ThermalOwnershipQualifier
 {
+    /// <param name="cpuProviderWasChecked">
+    /// False when its provenance could not be looked at. It is unsafe all the same, but it broke no
+    /// policy: the reason for the missing CPU temperature says what happened.
+    /// </param>
     public static ThermalOwnershipQualification Evaluate(
         DateTimeOffset now,
         bool cpuProviderProvenanceSafe,
         TelemetryCapabilities capabilities,
-        ThermalTelemetrySample sample)
+        ThermalTelemetrySample sample,
+        bool cpuProviderWasChecked = true)
     {
         ArgumentNullException.ThrowIfNull(capabilities);
         ArgumentNullException.ThrowIfNull(sample);
@@ -389,7 +394,7 @@ public static class ThermalOwnershipQualifier
             !capabilities.GpuSelectionAmbiguous;
         bool razerAvailable = capabilities.RazerHidAvailable;
         var reasons = new List<string>();
-        if (!cpuProviderProvenanceSafe)
+        if (!cpuProviderProvenanceSafe && cpuProviderWasChecked)
         {
             reasons.Add("PawnIO/CPU provider provenance policy did not pass.");
         }
@@ -427,7 +432,12 @@ public static class ThermalOwnershipQualifier
         {
             // Carry the concrete discovery outcome into the refusal. A bare "limits
             // unavailable" forces whoever reads it to go and reproduce the discovery by hand.
-            reasons.Add(
+            // One that did not answer for a long time also makes both temperatures too old. Then it
+            // comes first, because it is the cause.
+            bool madeReadingsOld = cpuHealth.Kind == TelemetryHealthKind.Stale &&
+                gpuHealth.Kind == TelemetryHealthKind.Stale;
+            reasons.Insert(
+                madeReadingsOld ? 0 : reasons.Count,
                 "GPU thermal limits could not be established, so no GPU safety thresholds " +
                 $"exist: {capabilities.GpuThermalLimitDiagnostic}");
         }

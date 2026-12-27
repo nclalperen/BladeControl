@@ -5,6 +5,7 @@ using BladeControl.Razer;
 using BladeControl.Runtime;
 using BladeControl.Runtime.Tests;
 using BladeControl.Telemetry;
+using Microsoft.Extensions.Logging;
 
 namespace BladeControl.Service.Tests;
 
@@ -57,7 +58,8 @@ public sealed class StuckSensorTests
         await Until(() => rig.Runtime.State == RuntimeState.EmergencyHandoff);
 
         TimeSpan took = rig.Clock.MonotonicNow - rig.SensorOf(what).HangsSince!.Value;
-        Assert.IsTrue(took <= TimeSpan.FromSeconds(4), $"It took {took}.");
+        var atMost = TimeSpan.FromSeconds(later ? 6 : what == Gpu ? 2.5 : 3.5);
+        Assert.IsTrue(took <= atMost, $"It took {took}.");
         Assert.IsTrue(rig.Hardware.ModeState.IsKnownAuto, rig.Hardware.ModeState.ToString());
         Assert.AreEqual(1, rig.Hardware.AutoAttempts, "An order is sent once.");
 
@@ -74,7 +76,7 @@ public sealed class StuckSensorTests
         StringAssert.Contains(status.EmergencyStatus, what);
         string line = later
             ? $"The {Gpu} was not started: the {Limits} before it has not come back."
-            : $"The {what} did not come back within 2 seconds.";
+            : $"The {what} did not come back within {(what == Limits ? 3 : 2)} seconds.";
         Assert.IsTrue(
             rig.Runtime.GetStatus().RecentEvents.Any(item =>
                 item.Message.Contains(line, StringComparison.Ordinal)),
@@ -98,6 +100,121 @@ public sealed class StuckSensorTests
             rig.Runtime.GetStatus().EmergencyStatus,
             "Emergency firmware handoff required: GPU core temperature is unavailable: " +
             "The GPU reading did not come back within 2 seconds. CPU Package temperature is stale");
+    }
+
+    /// <summary>The question makes both temperatures of the same look too old.</summary>
+    [TestMethod]
+    [Timeout(LongestTest)]
+    public async Task TheReasonNamesTheQuestionForTheLimitsBeforeTheTemperatures()
+    {
+        await using var rig = new Rig();
+        await rig.Start("Dynamic");
+        rig.HangInTheLoop(Limits);
+
+        await Until(() => rig.Runtime.State == RuntimeState.EmergencyHandoff);
+
+        string reason = rig.Runtime.GetStatus().EmergencyStatus!;
+        int question = reason.IndexOf(
+            "The question for the GPU limits did not come back within 3 seconds.",
+            StringComparison.Ordinal);
+        int temperature = reason.IndexOf(
+            "CPU Package temperature is stale",
+            StringComparison.Ordinal);
+        Assert.IsTrue(question >= 0 && question < temperature, reason);
+    }
+
+    /// <summary>
+    /// Slow is not stuck. One answer after 2.3 seconds ended nothing before the sensors had a limit,
+    /// except for a CPU reading in an ordinary cycle, and it ends nothing now.
+    /// </summary>
+    [DataTestMethod]
+    [Timeout(LongestTest)]
+    [DataRow(Limits, "look after a change of the mode")]
+    [DataRow(Limits, "look that confirms the limits")]
+    [DataRow(Limits, "regular check in Custom")]
+    [DataRow(Cpu, "look after a change of the mode")]
+    [DataRow(Cpu, "look that confirms the limits")]
+    [DataRow(Cpu, "ordinary cycle")]
+    [DataRow(Gpu, "look after a change of the mode")]
+    [DataRow(Gpu, "look that confirms the limits")]
+    public async Task OneSlowAnswerDoesNotLock(string what, string where)
+    {
+        await using var rig = new Rig();
+        PretendSensor sensor = rig.SensorOf(what);
+        sensor.ComesBackAfter = TimeSpan.FromSeconds(2.3);
+        await rig.Start("Dynamic");
+        Task<RuntimeIpcResponse>? change = null;
+        switch (where)
+        {
+            case "look after a change of the mode":
+                rig.InTheLoop(TimeSpan.FromSeconds(2), () =>
+                {
+                    // The loop's wait passes while the sensor begins to be slow. So the next cycle
+                    // is due by then and follows the change at once.
+                    TimeSpan now = rig.Clock.MonotonicNow;
+                    var isSlow = new ManualResetEvent(false);
+                    sensor.Hangs = () =>
+                    {
+                        _ = isSlow.Set();
+                        _ = SpinWait.SpinUntil(() => rig.Clock.MonotonicNow > now, LongestRealWait);
+                    };
+
+                    // The pretend laptop does not follow the order by itself.
+                    rig.Hardware.SetMode(RazerPerformanceMode.Silent, RazerFanMode.Manual);
+                    sensor.HangIn = what;
+                    change = rig.Ask(
+                        RuntimeIpcOperation.ApplyPerformanceProfile,
+                        new ApplyPerformanceProfileRequest("Silent", null, null));
+                    _ = isSlow.WaitOne(LongestRealWait);
+                });
+                break;
+            case "look that confirms the limits":
+                // The reading of the cycle is over when the regular check asks the laptop, and the
+                // first of these checks is the one that confirms.
+                rig.InTheLoop(TimeSpan.FromSeconds(2), () =>
+                    rig.Hardware.ExchangeCompleted += _ =>
+                        sensor.HangIn = sensor.HangsSince is null ? what : null);
+                break;
+            default:
+                rig.HangInTheLoop(what, TimeSpan.FromSeconds(what == Limits ? 7 : 2));
+                break;
+        }
+
+        await Until(() =>
+            rig.Runtime.State != RuntimeState.Running ||
+            rig.Clock.MonotonicNow > sensor.HangsSince + TimeSpan.FromSeconds(15));
+
+        Assert.AreEqual(
+            RuntimeState.Running,
+            rig.Runtime.State,
+            rig.Runtime.GetStatus().EmergencyStatus);
+        Assert.AreEqual(0, rig.Hardware.AutoAttempts);
+        Assert.IsFalse(sensor.IsHanging);
+        if (change is not null)
+        {
+            Assert.IsTrue((await change).Succeeded);
+        }
+    }
+
+    /// <summary>
+    /// The CPU reading before it is over two seconds old by then, and one such reading has always
+    /// been enough.
+    /// </summary>
+    [TestMethod]
+    [Timeout(LongestTest)]
+    public async Task OneSlowGpuReadingInAnOrdinaryCycleStillLocks()
+    {
+        await using var rig = new Rig();
+        rig.GpuSensor.ComesBackAfter = TimeSpan.FromSeconds(2.3);
+        await rig.Start("Dynamic");
+        rig.HangInTheLoop(Gpu, TimeSpan.FromSeconds(2));
+
+        await Until(() => rig.Runtime.State == RuntimeState.EmergencyHandoff);
+
+        Assert.IsTrue(rig.Hardware.ModeState.IsKnownAuto);
+        StringAssert.Contains(
+            rig.Runtime.GetStatus().EmergencyStatus,
+            "CPU Package temperature is stale");
     }
 
     [DataTestMethod]
@@ -188,6 +305,13 @@ public sealed class StuckSensorTests
             RuntimeIpcOperation.StartThermalControl,
             new StartThermalControlRequest("default"));
         Assert.IsFalse(start.Succeeded, "Without a sensor nothing takes the fans.");
+        const string CpuReason = "CPU Package temperature is unavailable: The CPU sensor did not " +
+            "open within 15 seconds when the service started. Restart Windows.";
+        string gpuReason = "GPU core temperature is unavailable: The GPU sensor did not open " +
+            $"within {(cpu ? 5 : 15)} seconds when the service started. Restart Windows.";
+        Assert.AreEqual(cpu, start.Error!.Contains(CpuReason, StringComparison.Ordinal), start.Error);
+        Assert.AreEqual(gpu, start.Error.Contains(gpuReason, StringComparison.Ordinal), start.Error);
+        Assert.AreEqual((cpu ? 1 : 0) + (gpu ? 1 : 0), rig.Session.SensorsNotOpened.Count);
 
         // It still opens later. Nobody uses it any more, so it has to be closed again.
         rig.LetGo();
@@ -195,6 +319,47 @@ public sealed class StuckSensorTests
             rig.CpuDriver.TimesClosed == (cpu ? 1 : 0) &&
             rig.GpuDriver.TimesClosed == (gpu ? 1 : 0));
         Assert.AreEqual(!gpu, rig.Session.Capabilities.NvmlAvailable);
+    }
+
+    /// <summary>Nobody knows anything bad about the driver then, so nobody may say so.</summary>
+    [TestMethod]
+    [Timeout(LongestTest)]
+    public async Task ACheckOfThePawnIoDriverThatHangsIsNamedAsTheReason()
+    {
+        await using var rig = new Rig(open: false);
+        rig.CpuSensor.HangIn = "check of the PawnIO driver";
+
+        await rig.Open();
+
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        RuntimeIpcResponse start = await rig.Ask(
+            RuntimeIpcOperation.StartThermalControl,
+            new StartThermalControlRequest("default"));
+        Assert.IsFalse(start.Succeeded);
+        StringAssert.Contains(
+            start.Error,
+            "CPU Package temperature is unavailable: The check of the PawnIO driver did not finish " +
+            "within 15 seconds when the service started. Restart Windows.");
+        Assert.IsFalse(start.Error!.Contains("policy", StringComparison.Ordinal), start.Error);
+
+        JsonElement report = JsonSerializer.SerializeToElement(await InTime(Task.Run(() =>
+            RuntimeWindowsHost.CreateDoctorReport(rig.Session, rig.Runtime))));
+        Assert.AreEqual(JsonValueKind.Null, report.GetProperty("PawnIoProvenance").ValueKind);
+        Assert.IsFalse(report.GetProperty("CpuProviderProvenanceSafe").GetBoolean());
+    }
+
+    [TestMethod]
+    public void SensorsThatDidNotOpenMakeOneWarning()
+    {
+        var log = new LineLogger();
+
+        RuntimeWindowsHost.WarnOfSensorsNotOpened([], log);
+        Assert.AreEqual(0, log.Lines.Count);
+
+        RuntimeWindowsHost.WarnOfSensorsNotOpened(["No CPU.", "No GPU."], log);
+        Assert.AreEqual(
+            "Warning: Dynamic and Fixed will be refused: No CPU. No GPU.",
+            log.Lines.Single());
     }
 
     [DataTestMethod]
@@ -231,9 +396,8 @@ public sealed class StuckSensorTests
         StringAssert.Contains(
             TemperatureOf(given, what).Diagnostic,
             $"The {what} did not come back within 2 seconds");
-        Assert.IsFalse(
-            (await rig.Read()) is { } refused && TemperatureOf(refused, what).HasValue,
-            "The one before is still out.");
+        ThermalTelemetrySample refused = await rig.Read();
+        Assert.IsFalse(TemperatureOf(refused, what).HasValue, "The one before is still out.");
 
         rig.LetGo();
 
@@ -266,7 +430,7 @@ public sealed class StuckSensorTests
         Assert.AreEqual(
             45d,
             (await rig.Read()).GpuTemperatureCelsius.Value,
-            "In the next one the CPU is refused at once.");
+            "In the next one the CPU is refused after a second, and the GPU has the other one.");
     }
 
     // --- The pretend laptop --------------------------------------------------------------------
@@ -341,12 +505,16 @@ public sealed class StuckSensorTests
         /// fast as it can.
         /// </summary>
         internal void HangInTheLoop(string what, TimeSpan notBefore = default) =>
+            InTheLoop(notBefore, () => SensorOf(what).HangIn = what);
+
+        /// <summary>Does it once, between two cycles.</summary>
+        internal void InTheLoop(TimeSpan notBefore, Action action) =>
             Clock.BeforeDelay = () =>
             {
                 if (Clock.MonotonicNow >= notBefore)
                 {
                     Clock.BeforeDelay = null;
-                    SensorOf(what).HangIn = what;
+                    action();
                 }
             };
 
@@ -432,20 +600,42 @@ public sealed class StuckSensorTests
             return new GpuOpening(provider, ambiguous, gpus, diagnostic);
         }
 
-        private static PawnIoProvenance SafeProvenance() => new(
-            true,
-            "test",
-            "test",
-            "Running",
-            "test",
-            "Valid",
-            "test",
-            "test",
-            "test",
-            "test",
-            "test",
-            true,
-            []);
+        private PawnIoProvenance SafeProvenance()
+        {
+            CpuSensor.Pass("check of the PawnIO driver");
+            return new PawnIoProvenance(
+                true,
+                "test",
+                "test",
+                "Running",
+                "test",
+                "Valid",
+                "test",
+                "test",
+                "test",
+                "test",
+                "test",
+                true,
+                []);
+        }
+    }
+
+    private sealed class LineLogger : ILogger
+    {
+        internal List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            Lines.Add($"{logLevel}: {formatter(state, exception)}");
     }
 
     /// <summary>
@@ -480,15 +670,14 @@ public sealed class StuckSensorTests
                 return true;
             }
 
-            if (ComesBackAfter is { } after && Now + time >= HangsSince + after)
+            TimeSpan step = time + TimeSpan.FromMilliseconds(5);
+            if (HangsSince + ComesBackAfter - Now is { } left && left > TimeSpan.Zero && left < step)
             {
-                clock.Advance(HangsSince!.Value + after - Now);
-                LetGo();
-                return back.WaitOne(LongestRealWait);
+                step = left;
             }
 
-            clock.Advance(time + TimeSpan.FromMilliseconds(5));
-            return false;
+            clock.Advance(step);
+            return back.WaitOne(0);
         }
 
         internal void Pass(string what)
@@ -499,14 +688,38 @@ public sealed class StuckSensorTests
             }
 
             HangIn = null;
-            HangsSince = clock.MonotonicNow;
             Hangs?.Invoke();
+            HangsSince = clock.MonotonicNow;
+            if (ComesBackAfter is { } after)
+            {
+                ComeBackAt(after);
+            }
+
             _ = _hangs.Set();
             _ = _letGo.WaitOne(TimeSpan.FromMilliseconds(LongestTest));
             _ = _hangs.Reset();
         }
 
         internal void LetGo() => _letGo.Set();
+
+        /// <summary>
+        /// Whoever moves the clock past that moment first waits until the call is really over, as it
+        /// would be on a laptop. The call has a thread of its own.
+        /// </summary>
+        private void ComeBackAt(TimeSpan after)
+        {
+            Thread call = Thread.CurrentThread;
+            int beats = 0;
+            _ = clock.StartBeat(after, () =>
+            {
+                // The first beat comes at once.
+                if (++beats == 2)
+                {
+                    LetGo();
+                    _ = call.Join(LongestRealWait);
+                }
+            });
+        }
     }
 
     private sealed class PretendCpuDriver(PretendSensor sensor) : ILibreHardwareMonitorBackend
