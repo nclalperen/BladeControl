@@ -227,6 +227,19 @@ public sealed class FanSpeedReaderTests
         Assert.AreEqual(Nothing, Now(), "This is the first 0 / 0 again.");
     }
 
+    /// <summary>Two empty answers an hour apart, with no question between them.</summary>
+    [TestMethod]
+    public void ProbeZerosAnHourApartCountAsARow()
+    {
+        AnswerBoth(3800, 3700);
+        Wait(2);
+        AnswerBoth(0, 0);
+        Wait(3600);
+        AnswerBoth(0, 0);
+
+        Assert.AreEqual(new FanSpeed(0, 0, 2), Now());
+    }
+
     private FanSpeed Now() => _reader.Describe(_clock.MonotonicNow);
 
     private void Wait(double seconds) => _clock.Advance(TimeSpan.FromSeconds(seconds));

@@ -353,6 +353,135 @@ public abstract class MeasuredFanSpeedDuringControlCases
         Assert.AreEqual(1, rig.Transport.FanSpeedRequests[^rig.AskedAt.Count].Arguments[1]);
     }
 
+    // --- Probes of the check -------------------------------------------------------------------
+
+    [DataTestMethod]
+    [DataRow(5, true)]
+    [DataRow(5, false)]
+    [DataRow(60, true)]
+    public async Task ProbeAVeryLongExchangeEndsNothing(int seconds, bool fails)
+    {
+        await using Rig rig = new(Kind);
+        List<TimeSpan> starts = [];
+        rig.Telemetry.BeforeRead = _ => starts.Add(rig.Clock.MonotonicNow);
+        rig.Transport.AnswerFanSpeed = request =>
+        {
+            rig.Clock.Advance(TimeSpan.FromSeconds(seconds));
+            return fails
+                ? throw new IOException("injected")
+                : rig.Transport.GoodFanSpeedAnswer(request);
+        };
+
+        await rig.RunCycles(200);
+
+        rig.AssertRunsUndisturbed();
+        Console.WriteLine($"Longest gap {starts.Zip(starts.Skip(1), (a, b) => b - a).Max()}, " +
+            $"asked {rig.Transport.FanSpeedRequests.Count}, {rig.Runtime.GetStatus().FanSpeed}, " +
+            $"{rig.Runtime.GetStatus().SchedulerHealth}");
+    }
+
+    /// <summary>An answer that always takes 80 ms: what does the status say?</summary>
+    [TestMethod]
+    public async Task ProbeAlwaysTooSlowGivesNoReason()
+    {
+        await using Rig rig = await Rig.WithASpeed(Kind);
+        rig.Transport.AnswerFanSpeed = request =>
+        {
+            rig.Clock.Advance(TimeSpan.FromMilliseconds(80));
+            return rig.Transport.GoodFanSpeedAnswer(request);
+        };
+
+        await rig.RunCycles(400);
+
+        FanSpeed? speed = rig.Runtime.GetStatus().FanSpeed;
+        Assert.IsTrue(rig.Transport.FanSpeedRequests.Count >= 6);
+        Assert.IsTrue(speed?.AgeSeconds > 190, $"{speed}");
+        Assert.IsNull(speed.WhyNot, $"{speed}");
+    }
+
+    [TestMethod]
+    public async Task ProbeTooSlowFromTheStartSaysNotReadYet()
+    {
+        await using Rig rig = new(Kind);
+        rig.Transport.AnswerFanSpeed = request =>
+        {
+            rig.Clock.Advance(TimeSpan.FromMilliseconds(80));
+            return rig.Transport.GoodFanSpeedAnswer(request);
+        };
+
+        await rig.RunCycles(400);
+
+        Assert.IsTrue(rig.Transport.FanSpeedRequests.Count >= 6);
+        Assert.AreEqual(Nothing, rig.Runtime.GetStatus().FanSpeed);
+    }
+
+    /// <summary>Many threads ask while the loop runs and every second reading fails.</summary>
+    [TestMethod]
+    public async Task ProbeManyAskersWhileReadingsFail()
+    {
+        await using Rig rig = new(Kind);
+        rig.Telemetry.WorkDuration = TimeSpan.FromMilliseconds(400);
+        int inside = 0;
+        int overlaps = 0;
+        int readings = 0;
+        rig.Transport.AfterRequest = _ =>
+        {
+            if (Interlocked.Increment(ref inside) != 1)
+            {
+                _ = Interlocked.Increment(ref overlaps);
+            }
+
+            _ = Thread.Yield();
+            _ = Interlocked.Decrement(ref inside);
+        };
+        rig.Transport.AnswerFanSpeed = request =>
+        {
+            if (Interlocked.Increment(ref inside) != 1)
+            {
+                _ = Interlocked.Increment(ref overlaps);
+            }
+
+            _ = Thread.Yield();
+            _ = Interlocked.Decrement(ref inside);
+            return ++readings % 2 == 0
+                ? throw new IOException("injected")
+                : rig.Transport.GoodFanSpeedAnswer(request);
+        };
+        using var end = new CancellationTokenSource();
+        var failures = new System.Collections.Concurrent.ConcurrentQueue<Exception>();
+        Task[] askers = Enumerable.Range(0, 6).Select(index => Task.Run(() =>
+        {
+            while (!end.IsCancellationRequested)
+            {
+                try
+                {
+                    _ = (index % 3) switch
+                    {
+                        0 => (object)rig.Runtime.GetStatus(),
+                        1 => rig.Runtime.LookAtPerformanceState(),
+                        _ => rig.Runtime.GetFanState()
+                    };
+                }
+                catch (Exception exception)
+                {
+                    failures.Enqueue(exception);
+                }
+
+                Thread.Sleep(index % 2);
+            }
+        })).ToArray();
+
+        await Task.Run(() => rig.RunCycles(3000)).WaitAsync(TimeSpan.FromMinutes(2));
+        await end.CancelAsync();
+        await Task.WhenAll(askers).WaitAsync(Limit);
+
+        Assert.AreEqual(0, failures.Count, failures.FirstOrDefault()?.ToString());
+        Assert.AreEqual(0, overlaps);
+        Assert.IsTrue(readings > 0);
+        rig.AssertRunsUndisturbed();
+        Console.WriteLine($"{readings} readings.");
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         private readonly SessionKind _kind;
