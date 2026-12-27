@@ -712,107 +712,126 @@ public sealed class RecordFolderTests
     }
 
     /// <summary>
-    /// The files of the service's own tests, or made-up ones until they are there.
+    /// The files that the service's own tests hold against what the recorder writes. Each is read alone,
+    /// so one that the app does not understand cannot hide behind another.
     /// </summary>
     [TestMethod]
     public async Task TheSamplesOfTheServiceAreUnderstood()
     {
-        string samples = Path.Combine(
-            RepositoryRoot(),
-            "tests",
-            "BladeControl.Service.Tests",
-            "RecordSamples");
-        if (Directory.Exists(samples))
-        {
-            foreach (string file in Directory.EnumerateFiles(samples))
-            {
-                File.Copy(file, Path.Combine(Source, Path.GetFileName(file)));
-            }
-        }
-        else
-        {
-            PutMadeUpSamples();
-        }
-
-        string[] troubles =
-        [
-            .. Directory.GetFiles(Source, "event *.txt").OrderByDescending(path => path, StringComparer.Ordinal)
-        ];
-        Assert.IsTrue(troubles.Length > 0);
+        const string closing = "end of this file:";
         int whole = 0;
-        foreach (string path in troubles)
+        int cut = 0;
+        int records = 0;
+        foreach (string file in Directory.GetFiles(ServiceSamples()))
         {
-            string name = Path.GetFileName(path);
-            var at = DateTime.ParseExact(name.Substring(6, 17), "yyyy-MM-dd HHmmss", CultureInfo.InvariantCulture);
-            RecordLook look = await LookAsync();
-            Assert.AreEqual(at, look.TroubleAt);
-            Assert.AreEqual("emergency", look.TroubleWord);
-            string copy = await File.ReadAllTextAsync(
-                (await SaveAsync(new DateTimeOffset(at.AddDays(1), TimeSpan.Zero))).Path!);
-            string state = copy.Split("\r\n")[2];
-            StringAssert.StartsWith(state, $"1: {name}, ");
-            whole += state == $"1: {name}, whole" ? 1 : 0;
+            string name = Path.GetFileName(file);
+            string folder = Path.Combine(_root, "alone", name);
+            _ = Directory.CreateDirectory(folder);
+            File.Copy(file, Path.Combine(folder, name));
+            RecordLook look = await new TestFolder(folder, Copies).LookAsync(CancellationToken.None);
+            Assert.IsTrue(look.HasRecord, $"The app does not know the name {name}.");
+            string copy = await CopyOfAsync(folder);
+            string[] top = copy.Split("\r\n")[..4];
 
-            // Every whole line of it stands in the copy, in its own order.
-            string text = (await File.ReadAllTextAsync(path)).ReplaceLineEndings("\r\n");
-            StringAssert.Contains(
-                copy,
-                $"########## 1: {name} ##########\r\n{text[..(text.LastIndexOf('\n') + 1)]}\r\n");
+            // What is behind the last line end is only half a line.
+            string text = await SampleAsync(name);
+            string lines = text[..(text.LastIndexOf('\n') + 1)];
+            string last = lines.TrimEnd().Split("\r\n")[^1];
+            if (name.StartsWith("event ", StringComparison.Ordinal))
+            {
+                CollectionAssert.Contains(new[] { "emergency", "ended", "fault" }, look.TroubleWord, name);
+                Assert.AreEqual(
+                    DateTime.ParseExact(name.Substring(6, 17), "yyyy-MM-dd HHmmss", CultureInfo.InvariantCulture),
+                    look.TroubleAt);
 
-            // Then the one before it is the newest.
-            File.Delete(path);
+                bool isWhole = lines == text;
+                Assert.AreEqual(isWhole, last.Contains(closing, StringComparison.Ordinal), name);
+                Assert.AreEqual(
+                    $"1: {name}, " + (isWhole
+                        ? "whole"
+                        : "cut off: its last line is missing, so the service, Windows or the disk stopped there"),
+                    top[2]);
+                StringAssert.Contains(copy, $"########## 1: {name} ##########\r\n{lines}\r\n");
+                whole += isWhole ? 1 : 0;
+                cut += isWhole ? 0 : 1;
+            }
+            else
+            {
+                Assert.IsNull(look.TroubleAt, name);
+                Assert.AreEqual("1: no trouble in the record", top[2]);
+                StringAssert.Contains(copy, $"########## 2: {name} ##########\r\n{lines}\r\n");
+                records++;
+            }
+
+            // The minutes end with the time of its last line, so the app has read the times.
+            StringAssert.Contains(top[3], $" to {last[11..19]}", name);
         }
 
-        Assert.IsTrue(whole > 0, "The closing line of the service is not what the app looks for.");
-        Assert.IsTrue((await LookAsync()).HasRecord);
-        Assert.IsNull((await SaveAsync()).WhyNot);
+        Assert.IsTrue(whole > 0 && cut > 0 && records > 0, $"{whole} whole, {cut} cut off, {records} records.");
+
+        // The service's words are its own, so the app has them a second time.
+        foreach (string constant in new[]
+        {
+            Path.Combine("BladeControl.Service", "Record", "RecordText.cs"),
+            Path.Combine("BladeControl.UI", "Services", "RecordCopy.cs")
+        })
+        {
+            StringAssert.Contains(
+                await File.ReadAllTextAsync(Path.Combine(RepositoryRoot(), "src", constant)),
+                $" = \"{closing}\";",
+                constant);
+        }
     }
 
-    private void PutMadeUpSamples()
+    /// <summary>
+    /// All samples in one folder. The newest file of a trouble was closed early, because the service
+    /// ended, and the next start has the rest of its five minutes.
+    /// </summary>
+    [TestMethod]
+    public async Task TheCopyOfTheServicesSamplesIsExactlyThis()
     {
-        const string header = """
-            BladeControl record, format 1. One line per thing, oldest first.
-            service 9.9.9-test+0123456789ab  |  Windows 10.0.99999, started 2031-03-04 08:00:11  |  service started 2031-03-04 08:00:52  |  times: clock of this PC, +01:00
-            C Celsius, W watts, % load, MHz clock, rpm = asked for, never measured. "-" = the sensor gave nothing. #n = number of the event.
-            order = asked by a person or program, razer = command to the laptop and its answer, decide = what the service chose
+        const string early = "event 2026-08-18 030042 emergency.txt";
+        const string next = "record 2026-08-18 030220.txt";
+        foreach (string file in Directory.GetFiles(ServiceSamples()))
+        {
+            File.Copy(file, Path.Combine(Source, Path.GetFileName(file)));
+        }
 
-            """;
-        const string trouble = $"""
-            {header}2031-03-04 08:16:58.120  temp    CPU 84.0 C core 88.0 C 61.0 W 71 % 3900 MHz | GPU 57.0 C 48.0 W 35 % | read 310 ms | #401
-            2031-03-04 08:16:59.130  temp    CPU 93.0 C core 96.0 C 88.4 W 95 % 4300 MHz | GPU 58.0 C 48.5 W 36 % | read 385 ms | #402
-            2031-03-04 08:16:59.210  razer   0D01 set fan 1 to 5000 rpm | sent 00 01 32 | got 00 01 32 | #404
-            2031-03-04 08:16:59.262  razer   0D01 set fan 2 to 5000 rpm | sent 00 02 32 | got 00 02 32 | #405
-            2031-03-04 08:16:59.300  decide  Dynamic: 5000 rpm because of heat: CPU 93.0 C | #406
-            2031-03-04 08:17:06.130  temp    CPU 96.0 C core 99.0 C 90.1 W 97 % 4300 MHz | GPU 60.0 C 49.0 W 37 % | read 310 ms | #421
-            2031-03-04 08:17:09.640  razer   0D02 fans back to the laptop | sent 00 01 00 00 | got 00 01 00 00 | #430
-            2031-03-04 08:17:09.710  TROUBLE emergency: CPU 96.0 C, 10 readings in a row at or above 95 C. The laptop has the fans. Locked. | #431
-            2031-03-04 08:17:09.900  state   state EmergencyHandoff, mode Balanced, Fixed off
-            2031-03-04 08:17:12.050  temp    CPU 78.0 C core 81.0 C 40.0 W 30 % 3300 MHz | GPU 58
-            """;
-        const string rest = """
-            .0 C 30.0 W 10 % | read 310 ms | #440
-            2031-03-04 08:18:00.000  looks   app 6, command line 0
-            2031-03-04 08:21:40.020  order   Stop
-            2031-03-04 08:21:40.061  answer  taken, after 41 ms, from command line
-            2031-03-04 08:22:09.750  host    end of this file: the 5 minutes after the trouble are over
+        Assert.AreEqual(
+            Text(
+            [
+                FirstLine,
+                "saved 2026-08-19 03:00:00 +03:00  |  app 0.2.1-test+05cc922a1b2c",
+                $"1: {early}, whole",
+                "2: what the record files have after 1, and the last 10 minutes recorded, " +
+                    "2026-08-18 02:57:04 to 03:07:04, without the lines that stand in 1",
+                "more trouble in the record: event 2026-08-17 030042 emergency.txt, " +
+                    "event 2026-08-16 030042 emergency.txt",
+                "",
+                $"########## 1: {early} ##########"
+            ]) +
+            await SampleAsync(early) +
+            Text(["", $"########## 2: {next} ##########"]) +
+            await SampleAsync(next) +
+            Text(["", "########## end ##########"]),
+            await CopyOfAsync(Source));
+    }
 
-            """;
-        const string record = $"""
-            {header}2031-03-04 08:00:53.100  host    ready. State Stopped. Both zones Balanced. GPU Example GPU
-            2031-03-04 08:01:10.250  temp    CPU 51.0 C core 53.0 C 18.2 W 6 % 2400 MHz | GPU 44.0 C 11.5 W 2 % | read 310 ms | #3
-            2031-03-04 08:01:12.004  look    mode Balanced, CPU Low, GPU Low, 41 ms
-            2031-03-04 08:01:20.310  order   Fixed 3000/3000 rpm
-            2031-03-04 09:03:20.500  host    still recording
-            2031-03-04 09:40:02.010  host    service ended
+    private static string ServiceSamples() =>
+        Path.Combine(RepositoryRoot(), "tests", "BladeControl.Service.Tests", "RecordSamples");
 
-            """;
-        Put("event 2031-03-04 081709 emergency.txt", (trouble + rest).ReplaceLineEndings("\r\n"));
+    /// <summary>With line ends as in the copy. Git may have changed them.</summary>
+    private static async Task<string> SampleAsync(string name) =>
+        (await File.ReadAllTextAsync(Path.Combine(ServiceSamples(), name))).ReplaceLineEndings("\r\n");
 
-        // This one was cut by a crash.
-        Put(
-            "event 2031-03-05 081709 emergency.txt",
-            trouble.Replace("2031-03-04", "2031-03-05", StringComparison.Ordinal).ReplaceLineEndings("\r\n"));
-        Put("record 2031-03-04 080052.txt", record.ReplaceLineEndings("\r\n"));
+    /// <summary>Saved long after everything in the samples.</summary>
+    private async Task<string> CopyOfAsync(string folder)
+    {
+        var now = new DateTimeOffset(2026, 8, 19, 3, 0, 0, TimeSpan.FromHours(3));
+        SavedRecord saved = await new TestFolder(folder, Copies, now).SaveAsync(CancellationToken.None);
+        Assert.IsNull(saved.WhyNot);
+        Assert.IsNull(saved.GrowsUntil);
+        return await File.ReadAllTextAsync(saved.Path!);
     }
 
     private static DateTimeOffset At(int hour, int minute, int second) =>

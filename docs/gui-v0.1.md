@@ -690,7 +690,8 @@ never from the pipe, so the button works with the switch off and with a stopped 
 An `ended` file says "Fixed or Dynamic ended by itself" instead of "emergency", a `fault` file "a fault", and
 one with a word that the app does not know only the time. The reasons are: the folder does not belong to the
 service (its owner is neither LocalSystem nor Administrators, or it is a link), Windows refuses it, the disk
-does not answer (10 seconds to look, 30 to save), or a file of it can't be read.
+does not answer (10 seconds to look, 30 to save), a file of it can't be read, or, only after a press on the
+button, the record is gone: nothing of it was in the folder any more.
 
 The app looks when Settings comes into view in the full window, when that window comes back, after a save,
 and every 10 seconds while both can be seen. A look reads names only. No look and no save runs on the
