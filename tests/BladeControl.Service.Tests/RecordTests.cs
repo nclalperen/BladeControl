@@ -694,6 +694,36 @@ public sealed class RecordTests
         CollectionAssert.AreEqual(new[] { false, true }, stored);
     }
 
+    /// <summary>A quick "off, on" shortly before must not cut it off.</summary>
+    [TestMethod]
+    public async Task TheAnswerToOffIsTheLastLineAlsoWhenARoundComesInBetween()
+    {
+        await using var rig = new RecordRig();
+        rig.Record.Round();
+        _ = rig.Record.Set(false);
+        rig.Record.Round();
+        _ = rig.Record.Set(true);
+        rig.Record.Round();
+        rig.Clock.Advance(TimeSpan.FromSeconds(3));
+
+        var listener = (IPipeListener)rig.Record;
+        RuntimeIpcRequest request =
+            RecordRig.Request(RuntimeIpcOperation.SetRecord, new SetRecordRequest(false));
+        listener.Asked(request);
+        RecordStatus status = rig.Record.Set(false);
+        rig.Record.Round();
+        listener.Answered(
+            request,
+            new RuntimeIpcResponse(1, request.RequestId, true, status, null),
+            TimeSpan.FromMilliseconds(3),
+            1);
+        rig.Record.Round();
+
+        StringAssert.EndsWith(
+            rig.Disk.All(onlyPressed: true),
+            "  answer  taken, after 3 ms, from app\r\n");
+    }
+
     [TestMethod]
     public async Task AChoiceThatCannotBeStoredIsRefusedAndChangesNothing()
     {
@@ -828,6 +858,7 @@ public sealed class RecordTests
         Assert.AreEqual(without, with);
         StringAssert.Contains(with, "\"Data\":{\"Succeeded\":true,\"Outcome\":\"Applied\",\"Message\":");
         Assert.AreEqual(2, failing.Calls);
+        Assert.AreEqual((uint)Environment.ProcessId, failing.Client);
     }
 
     [TestMethod]
@@ -1023,13 +1054,19 @@ public sealed class RecordTests
     {
         internal int Calls { get; private set; }
 
+        internal uint? Client { get; private set; }
+
         public void Asked(RuntimeIpcRequest request) => Fail();
 
         public void Answered(
             RuntimeIpcRequest request,
             RuntimeIpcResponse response,
             TimeSpan duration,
-            uint? client) => Fail();
+            uint? client)
+        {
+            Client = client;
+            Fail();
+        }
 
         private void Fail()
         {
