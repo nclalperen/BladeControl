@@ -153,7 +153,7 @@ public sealed partial class StressLinesTests
             ["StressRefusal"] = typeof(StressRefusal)
         };
         string words = Comments().Replace(ReadSource("BladeControl.Stress", "StressWords.cs"), string.Empty);
-        Match[] enums = [.. Enums().Matches(words)];
+        Match[] enums = Enums().Matches(words).ToArray();
         CollectionAssert.AreEquivalent(
             kept.Keys.ToArray(),
             enums.Select(found => found.Groups["name"].Value).ToArray());
