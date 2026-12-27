@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text;
@@ -1397,6 +1398,38 @@ public sealed class RecordTests
         StringAssert.EndsWith(lines[^3], "event   device <path> | #2");
         Assert.AreEqual(RecordText.LongestLine, lines[^2].Length);
         StringAssert.EndsWith(lines[^2], "y | #3");
+    }
+
+    /// <summary>The service opens the laptop after it has made the record.</summary>
+    [TestMethod]
+    public async Task TheNameOfTheComputerIsAskedForOnTheWritersThread()
+    {
+        using var mayAnswer = new ManualResetEventSlim();
+        var askedOn = new ConcurrentQueue<int>();
+        await using var rig = new RecordRig(text: new WatchedText(() =>
+        {
+            askedOn.Enqueue(Environment.CurrentManagedThreadId);
+            _ = mayAnswer.Wait(Patience);
+            return ["LAPTOP-OF-SOMEBODY"];
+        }));
+        Assert.AreEqual(0, askedOn.Count, "Making the record does not ask.");
+
+        try
+        {
+            rig.Record.Start();
+            Assert.IsTrue(SpinWait.SpinUntil(() => !askedOn.IsEmpty, Patience));
+
+            // The writer waits for Windows now, and the laptop is opened.
+            Assert.IsTrue(rig.Runtime.InitializeHost());
+            rig.Record.Take(rig.Notice("on laptop-of-somebody"));
+        }
+        finally
+        {
+            mayAnswer.Set();
+        }
+
+        Assert.IsTrue(SpinWait.SpinUntil(() => rig.Disk.All().Contains("on <computer>"), Patience));
+        Assert.AreNotEqual(Environment.CurrentManagedThreadId, askedOn.Single());
     }
 
     /// <summary>Its bytes would read as a mode or a speed that nobody reported for this question.</summary>

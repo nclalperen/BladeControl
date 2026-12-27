@@ -17,7 +17,7 @@ namespace BladeControl.Service;
 /// <para>A line is made from chosen values and never from a whole object. Nothing that a program
 /// sent gets in as text: any signed-in program may write to the pipe, and could forge lines or put
 /// orders in for whoever reads the record.</para>
-/// <para>Used by the writer's thread, apart from <see cref="Order"/>.</para>
+/// <para>Used by the writer's thread, apart from <see cref="Order"/> and <see cref="Minute"/>.</para>
 /// </remarks>
 internal class RecordText
 {
@@ -39,12 +39,21 @@ internal class RecordText
     };
 
     private readonly TimeZoneInfo _zone;
-    private readonly Regex _private;
+    private readonly Func<IEnumerable<string>> _computerNames;
+    private Regex? _private;
 
-    internal RecordText(TimeZoneInfo zone, IEnumerable<string> computerNames)
+    /// <param name="computerNames">
+    /// Asked for the first line and not before. The laptop is opened without waiting for the answer.
+    /// </param>
+    internal RecordText(TimeZoneInfo zone, Func<IEnumerable<string>> computerNames)
     {
         _zone = zone;
-        string computers = string.Join('|', computerNames
+        _computerNames = computerNames;
+    }
+
+    private Regex WhatIsPrivate()
+    {
+        string computers = string.Join('|', _computerNames()
             .Where(name => !string.IsNullOrWhiteSpace(name))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderByDescending(name => name.Length)
@@ -52,7 +61,7 @@ internal class RecordText
 
         // A path without quotes has no visible end, so it goes up to the end of the text. The
         // others are the numbers by which one GPU, one device or one request can be told.
-        _private = new Regex(
+        return new Regex(
             @"(?<path>(?:\b[A-Za-z]:[\\/]|\\\\)[^'""|<>]*[^'""|<>\s])" +
             @"|(?<id>\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b)" +
             @"|(?<id>\b[0-9a-f]{4,8}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9a-f]\b)" +
@@ -62,7 +71,9 @@ internal class RecordText
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
-    internal static RecordText ForThisComputer()
+    internal static RecordText ForThisComputer() => new(TimeZoneInfo.Local, NamesOfThisComputer);
+
+    private static List<string> NamesOfThisComputer()
     {
         var names = new List<string> { Environment.MachineName };
         try
@@ -75,7 +86,7 @@ internal class RecordText
             // The first one is known all the same.
         }
 
-        return new RecordText(TimeZoneInfo.Local, names);
+        return names;
     }
 
     /// <summary>The first lines of every file.</summary>
@@ -231,6 +242,7 @@ internal class RecordText
                     : sign);
         }
 
+        _private ??= WhatIsPrivate();
         return _private.Replace(plain.ToString(), found =>
             found.Groups["path"].Success ? "<path>"
             : found.Groups["id"].Success ? "<id>"

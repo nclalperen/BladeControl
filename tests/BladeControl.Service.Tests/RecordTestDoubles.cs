@@ -205,7 +205,8 @@ internal sealed class MadeUpTime(VirtualRuntimeClock clock) : TimeProvider
 }
 
 /// <summary>Remembers on which threads lines were made, and can fail.</summary>
-internal sealed class WatchedText() : RecordText(Zone, ["LAPTOP-OF-SOMEBODY"])
+internal sealed class WatchedText(Func<IEnumerable<string>>? computerNames = null)
+    : RecordText(Zone, computerNames ?? (() => ["LAPTOP-OF-SOMEBODY"]))
 {
     internal static readonly TimeZoneInfo Zone = TimeZoneInfo.CreateCustomTimeZone(
         "three hours",
