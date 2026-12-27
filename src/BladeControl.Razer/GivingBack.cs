@@ -10,6 +10,7 @@ namespace BladeControl.Razer;
 /// <para>A foreign answer says nothing about the order it came for. So the other fan still gets its
 /// order, and then BladeControl looks at the fan whose answer was foreign. If it is still in Manual
 /// as before, the same order is sent once more. That can only give a fan back, never take one.</para>
+/// <para>The same holds when <see cref="FinishHandOver"/> sends what was missing.</para>
 /// <para>What was sent and answered here decides nothing. The caller reads the whole state
 /// afterwards, and the fans count as given back only when both were read in Auto.</para>
 /// </remarks>
@@ -19,7 +20,12 @@ public sealed partial class RazerClient
 
     /// <summary>Gives both fans back, in the order of the plan.</summary>
     /// <param name="orders">One order with Auto for each fan.</param>
-    private GivenBack GiveFansBack(IReadOnlyList<FanControlOperation> orders)
+    /// <param name="eachOnItsOwn">
+    /// Whether an order or a look that fails for one fan changes nothing for the other one.
+    /// </param>
+    private GivenBack GiveFansBack(
+        IReadOnlyList<FanControlOperation> orders,
+        bool eachOnItsOwn = false)
     {
         var results = new List<FanControlOperationResult>(capacity: 2 * orders.Count);
         var modesBefore = new int?[orders.Count];
@@ -34,6 +40,11 @@ public sealed partial class RazerClient
 
             if (!HadAForeignAnswer(result))
             {
+                if (eachOnItsOwn)
+                {
+                    continue;
+                }
+
                 return new GivenBack(
                     results,
                     StoppedAtAFault: true,
@@ -50,7 +61,7 @@ public sealed partial class RazerClient
         for (int index = 0; index < orders.Count; index++)
         {
             FanControlOperationResult first = results[index];
-            if (first.Succeeded)
+            if (first.Succeeded || !HadAForeignAnswer(first))
             {
                 continue;
             }
@@ -59,7 +70,7 @@ public sealed partial class RazerClient
                 first.Operation,
                 modesBefore[index],
                 out stoppedBy);
-            if (look == LookAtAFan.Failed)
+            if (look == LookAtAFan.Failed && !eachOnItsOwn)
             {
                 break;
             }
@@ -85,7 +96,7 @@ public sealed partial class RazerClient
                     StringComparison.Ordinal)
             };
             results.Add(second);
-            if (!second.Succeeded && !HadAForeignAnswer(second))
+            if (!second.Succeeded && !HadAForeignAnswer(second) && !eachOnItsOwn)
             {
                 stoppedBy =
                     $"The second {second.Operation.Description} failed: {second.FailureReason}";

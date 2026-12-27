@@ -10,6 +10,9 @@ namespace BladeControl.Razer;
 /// </remarks>
 public sealed partial class RazerClient
 {
+    private const string NoAutoWasRepeated = "No Auto SET was repeated.";
+    private const string AutoWasRepeated = "An Auto SET was sent once more.";
+
     /// <summary>The fans whose "Auto" was sent since the handover began, with or without an answer.</summary>
     private readonly HashSet<RazerZone> _autoWasSentTo = [];
 
@@ -44,7 +47,7 @@ public sealed partial class RazerClient
     /// <remarks>
     /// If the look fails, the laptop has not said that it has the fans, so what was never sent is sent.
     /// One order that fails does not keep the other fan from getting its own: nobody may ask for a
-    /// second time here.
+    /// second time here. A foreign answer is looked into as in every handover.
     /// </remarks>
     internal FanAutoRecoveryResult FinishHandOver() => NotingWhatIsHeldUp(() =>
     {
@@ -55,7 +58,7 @@ public sealed partial class RazerClient
     private FanAutoRecoveryResult SendAutoWhereNoneWasSent()
     {
         FanControlState? state = TryReadFanControlState();
-        var operations = new List<FanControlOperationResult>(capacity: 2);
+        var orders = new List<FanControlOperation>(capacity: 2);
 
         // The order carries a mode. It keeps the one that is on. If the two halves differ, the half that
         // has its Auto already counts, because the laptop has the fans only when both agree.
@@ -75,39 +78,24 @@ public sealed partial class RazerClient
                 continue;
             }
 
-            var operation = new FanControlOperation(
+            orders.Add(new FanControlOperation(
                 zone == RazerZone.Zone1
                     ? FanControlOperationKind.SetAutoZone1
                     : FanControlOperationKind.SetAutoZone2,
-                performanceMode: mode);
-            try
-            {
-                operations.Add(new FanControlOperationResult(
-                    operation,
-                    true,
-                    ExecuteFanOperation(operation),
-                    null));
-            }
-            catch (Exception exception) when (IsOperationalFailure(exception))
-            {
-                operations.Add(new FanControlOperationResult(
-                    operation,
-                    false,
-                    LastExchange(exception),
-                    exception.Message));
-            }
+                performanceMode: mode));
         }
 
-        FanControlState? final = operations.Count == 0 ? state : TryReadFanControlState();
+        GivenBack given = GiveFansBack(orders, eachOnItsOwn: true);
+        FanControlState? final = orders.Count == 0 ? state : TryReadFanControlState();
         bool succeeded = final?.IsKnownAuto == true;
         return new FanAutoRecoveryResult(
             succeeded,
-            operations,
+            given.JudgedBy(final).Results,
             final,
             succeeded
                 ? "The handover was finished, and both fans were read in Auto."
                 : "FAN AUTO RESTORATION FAILED: the handover was finished, but both fans were not " +
-                  "read in Auto. No Auto SET was repeated.");
+                  $"read in Auto. {(given.Results.Count > orders.Count ? AutoWasRepeated : NoAutoWasRepeated)}");
     }
 
     /// <summary>
