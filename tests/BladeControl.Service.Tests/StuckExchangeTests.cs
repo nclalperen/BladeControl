@@ -715,7 +715,10 @@ public sealed class StuckExchangeTests
         TimeSpan took = rig.Laptop.WaitedFor;
         Assert.IsTrue(took <= TimeSpan.FromSeconds(3 + 11 + 0.3), $"It took {took}.");
         Assert.IsFalse(rig.Laptop.Overlapped);
-        Assert.AreEqual(cutByTry == 0 ? 0 : 1, rig.Laptop.TimesClosed, "Never under an exchange.");
+
+        // The last one is cut for 0.1 seconds only, because no other has to follow it. One that needs
+        // nine tries is still out then, and its own thread closes the handle later.
+        Assert.AreEqual(cutByTry == 1 ? 1 : 0, rig.Laptop.TimesClosed, "Never under an exchange.");
 
         rig.Laptop.LetGoForGood();
         await Until(() => rig.Laptop.TimesClosed == 1);
