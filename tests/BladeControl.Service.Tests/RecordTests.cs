@@ -1186,6 +1186,217 @@ public sealed class RecordTests
             rig.Disk.Names("event"));
     }
 
+    // --- What the line about the state says of the mode ------------------------------------------
+
+    /// <summary>
+    /// The last look of the control loop stays in the status after its end. It must not be written as
+    /// the state of a laptop that has its fans back.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(Dynamic, "Stop", "Running.")]
+    [DataRow(Fixed, "Stop", "Stopped.")]
+    [DataRow(Fixed, "Firmware", "Stopped.")]
+    public async Task TheStateNamesTheZonesOnlyWhileTheFansAreHeld(string kind, string end, string on)
+    {
+        await using var rig = new RecordRig();
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        rig.Record.Ready(rig.Runtime.GetStatus);
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+        Begin(rig, kind);
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+        await HoldTheFansAsync(rig);
+
+        _ = end == "Stop"
+            ? await rig.AskAsync(RuntimeIpcOperation.StopThermalControl)
+            : await rig.AskAsync(
+                RuntimeIpcOperation.ApplyFanProfile,
+                new ApplyFanProfileRequest("Auto", null, null));
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+
+        // Fixed is no state of its own, so there is nothing to say before its first look.
+        AssertStatesAre(
+            rig,
+            [
+                .. kind == Dynamic ? [on] : Array.Empty<string>(),
+                $"{on} Both zones Custom + Manual.",
+                "Stopped."
+            ]);
+        StringAssert.Contains(rig.Disk.All(), "ready. State Stopped. Both zones Custom + Auto. GPU ");
+    }
+
+    [TestMethod]
+    public async Task ANewDynamicIsNotDescribedWithTheModeOfTheLastOne()
+    {
+        await using var rig = new RecordRig();
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        Begin(rig, Dynamic);
+        await HoldTheFansAsync(rig);
+        _ = await rig.AskAsync(RuntimeIpcOperation.StopThermalControl);
+
+        ChangeToBalanced(rig);
+        Begin(rig, Dynamic);
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+        await HoldTheFansAsync(rig);
+
+        AssertStatesAre(
+            rig,
+            "Running. Both zones Custom + Manual.",
+            "Stopped.",
+            "Running.",
+            "Running. Both zones Balanced + Manual.");
+    }
+
+    /// <summary>
+    /// Nothing in the status says when a Fixed began, and Firmware makes no event. So the end of the
+    /// one before can be seen only in the order, or not at all.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("seen")]
+    [DataRow("while the record is off")]
+    [DataRow("while the queue is full")]
+    public async Task ANewFixedIsNotDescribedWithTheModeOfTheLastOne(string end)
+    {
+        await using var rig = new RecordRig();
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        Begin(rig, Fixed);
+        await HoldTheFansAsync(rig);
+        rig.Record.Round();
+
+        if (end == "seen")
+        {
+            _ = await rig.AskAsync(
+                RuntimeIpcOperation.ApplyFanProfile,
+                new ApplyFanProfileRequest("Auto", null, null));
+        }
+        else
+        {
+            if (end == "while the record is off")
+            {
+                _ = await rig.AskAsync(RuntimeIpcOperation.SetRecord, new SetRecordRequest(false));
+            }
+
+            for (int count = 0; end == "while the queue is full" && count < 5_000; count++)
+            {
+                rig.Record.Take(rig.Exchange());
+            }
+
+            Assert.IsTrue(rig.Runtime.ApplyFanProfile(FanControlProfile.Auto).Succeeded);
+        }
+
+        ChangeToBalanced(rig);
+        Begin(rig, Fixed);
+        if (end == "while the record is off")
+        {
+            _ = await rig.AskAsync(RuntimeIpcOperation.SetRecord, new SetRecordRequest(true));
+        }
+
+        rig.Record.Round();
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+        await HoldTheFansAsync(rig);
+
+        AssertStatesAre(
+            rig,
+            "Stopped. Both zones Custom + Manual.",
+            "Stopped.",
+            "Stopped. Both zones Balanced + Manual.");
+    }
+
+    [TestMethod]
+    public async Task ARecordSwitchedOnLongAfterASessionDoesNotTellOfIt()
+    {
+        await using var rig = new RecordRig(wanted: false);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        Begin(rig, Dynamic);
+        await HoldTheFansAsync(rig);
+        _ = await rig.AskAsync(RuntimeIpcOperation.StopThermalControl);
+        rig.Clock.Advance(TimeSpan.FromMinutes(22));
+
+        _ = await rig.AskAsync(RuntimeIpcOperation.SetRecord, new SetRecordRequest(true));
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+
+        AssertStatesAre(rig, "Stopped.");
+    }
+
+    /// <summary>The next look comes within seconds.</summary>
+    [DataTestMethod]
+    [DataRow(Dynamic, "Running.")]
+    [DataRow(Fixed, "Stopped.")]
+    public async Task ARecordSwitchedOnDuringControlNamesTheZonesFromTheNextLookOn(
+        string kind,
+        string on)
+    {
+        await using var rig = new RecordRig(wanted: false);
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        Begin(rig, kind);
+        await HoldTheFansAsync(rig);
+
+        _ = await rig.AskAsync(RuntimeIpcOperation.SetRecord, new SetRecordRequest(true));
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+        await HoldTheFansAsync(rig);
+
+        AssertStatesAre(rig, on, $"{on} Both zones Custom + Manual.");
+    }
+
+    [DataTestMethod]
+    [DataRow(Dynamic, "heat", "EmergencyHandoff. Emergency: ")]
+    [DataRow(Fixed, "heat", "Stopped.")]
+    [DataRow(Dynamic, "taken", "Faulted. Failure: ")]
+    public async Task AfterAnEndByItselfTheStateDoesNotSayThatTheFansAreHeld(
+        string kind,
+        string why,
+        string state)
+    {
+        await using var rig = new RecordRig();
+        Assert.IsTrue(rig.Runtime.InitializeHost());
+        Begin(rig, kind);
+        await HoldTheFansAsync(rig);
+        if (why == "heat")
+        {
+            rig.Telemetry.FixedCpuTemperature = 100;
+        }
+        else
+        {
+            rig.Hardware.SetMode(RazerPerformanceMode.Custom, RazerFanMode.Auto);
+        }
+
+        await HoldTheFansAsync(rig, cycles: 30);
+
+        string[] states = States(rig);
+        Assert.AreEqual(2, states.Length, string.Join('|', states));
+        StringAssert.EndsWith(states[0], " Both zones Custom + Manual.");
+        StringAssert.StartsWith(states[1], state);
+        Assert.IsFalse(states[1].Contains("Both zones"), states[1]);
+        StringAssert.Contains(rig.Disk.All("event"), $"  state   {states[1]}\r\n");
+    }
+
+    /// <summary>Seven seconds, so with one look at the mode, and then the app asks.</summary>
+    private static async Task HoldTheFansAsync(RecordRig rig, int cycles = 14)
+    {
+        await rig.Runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: cycles);
+        _ = await rig.AskAsync(RuntimeIpcOperation.GetRuntimeStatus);
+    }
+
+    private static void ChangeToBalanced(RecordRig rig)
+    {
+        rig.Hardware.SetMode(RazerPerformanceMode.Balanced, RazerFanMode.Auto);
+        rig.Telemetry.GpuThermalLimits = FakeRuntimeTelemetry.BalancedGpuLimits;
+    }
+
+    private static string[] States(RecordRig rig)
+    {
+        const string kind = "  state   ";
+        rig.Record.Round();
+        return
+        [
+            .. rig.Disk.All().Split("\r\n")
+                .Where(line => line.Contains(kind, StringComparison.Ordinal))
+                .Select(line => line[(line.IndexOf(kind, StringComparison.Ordinal) + kind.Length)..])
+        ];
+    }
+
+    private static void AssertStatesAre(RecordRig rig, params string[] expected) =>
+        Assert.AreEqual(string.Join('\n', expected), string.Join('\n', States(rig)));
+
     // --- The switch ------------------------------------------------------------------------------
 
     [TestMethod]
