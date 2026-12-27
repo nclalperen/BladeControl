@@ -83,6 +83,10 @@ public static class RuntimeWindowsHost
     {
         notices ??= new PowerNotices();
         PowerCallbacks? callbacks = null;
+
+        // At once, and not only when the end below begins: a command of the app that is going on is
+        // finished before that.
+        using CancellationTokenRegistration end = cancellationToken.Register(runtime.BeginTheEnd);
         try
         {
             if (!runtime.InitializeHost())

@@ -4,9 +4,9 @@ namespace BladeControl.Hardware.Windows;
 
 public sealed class WindowsRazerClientSession : IDisposable
 {
-    private readonly WindowsRazerHidTransport _transport;
+    private readonly LimitedExchanges _transport;
 
-    private WindowsRazerClientSession(WindowsRazerHidTransport transport)
+    private WindowsRazerClientSession(LimitedExchanges transport)
     {
         _transport = transport;
         Client = new RazerClient(transport);
@@ -21,7 +21,8 @@ public sealed class WindowsRazerClientSession : IDisposable
         WindowsRazerHidTransport transport = WindowsRazerHidTransport.Open();
         try
         {
-            return new WindowsRazerClientSession(transport);
+            return new WindowsRazerClientSession(
+                new LimitedExchanges(transport, new WindowsCallCutter()));
         }
         catch
         {
@@ -30,5 +31,6 @@ public sealed class WindowsRazerClientSession : IDisposable
         }
     }
 
+    /// <summary>Does not wait for an exchange that has not come back.</summary>
     public void Dispose() => _transport.Dispose();
 }

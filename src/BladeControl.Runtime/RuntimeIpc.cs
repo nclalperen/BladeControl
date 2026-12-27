@@ -200,8 +200,12 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
         }
     }
 
-    public async ValueTask DisposeAsync() =>
+    public async ValueTask DisposeAsync()
+    {
+        // Before it waits for a command or a cycle that is going on.
+        _runtime.BeginTheEnd();
         _ = await StopThermalAsync(CancellationToken.None, serviceEnds: true).ConfigureAwait(false);
+    }
 
     private object ApplyPerformance(RuntimeIpcRequest request)
     {
@@ -304,6 +308,13 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
                 StartLoopIfNeeded(hostCancellation);
                 throw;
             }
+            catch when (_thermalTask is not { IsCompleted: false } && _runtime.HasAHandoverToFinish)
+            {
+                // An exchange of this start did not come back, and nobody can reach the fans yet.
+                await EndLoopAsync().ConfigureAwait(false);
+                StartLoopIfNeeded(hostCancellation);
+                throw;
+            }
 
             // There can still be a loop of a Fixed that has just ended and has not noticed yet.
             await EndLoopAsync().ConfigureAwait(false);
@@ -339,12 +350,12 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
     }
 
     /// <summary>
-    /// Starts the loop for Dynamic or a watched Fixed, or only to hand the fans over again after a
-    /// pause. The one before has ended.
+    /// Starts the loop for Dynamic or a watched Fixed, or only to hand the fans over by itself. The
+    /// one before has ended.
     /// </summary>
     private void StartLoopIfNeeded(CancellationToken hostCancellation)
     {
-        if (!_runtime.HasALoop && (_serviceEnds || !_runtime.TriesByItself))
+        if (!_runtime.HasALoop && (_serviceEnds || !HandsOverByItself))
         {
             return;
         }
@@ -353,6 +364,8 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
         CancellationToken cancellation = _thermalCancellation.Token;
         _thermalTask = StartLoopTask(() => RunLoopAsync(cancellation));
     }
+
+    private bool HandsOverByItself => _runtime.TriesByItself || _runtime.HasAHandoverToFinish;
 
     private async Task RunLoopAsync(CancellationToken cancellation)
     {
@@ -387,8 +400,8 @@ public sealed class RuntimeIpcDispatcher : IAsyncDisposable
             }
             finally
             {
-                // A stop starts no control, only the tries after a pause.
-                if (_runtime.TriesByItself)
+                // A stop starts no control, only the tries that nobody has to ask for.
+                if (HandsOverByItself)
                 {
                     StartLoopIfNeeded(hostCancellation);
                 }

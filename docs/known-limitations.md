@@ -185,11 +185,38 @@ does not cover:
   15 seconds for the check of the PawnIO driver and the CPU sensor together, and 5 to 15 for the GPU
   sensor. Dynamic and Fixed are refused then. How long the sensors take to open at most has not been
   measured.
-- **An exchange with the laptop has no such limit.** If Windows does not come back from one, the
-  service can stop answering, and the fans stay as they are.
 
 Tested with pretend drivers and a pretend clock only. A sensor that hangs has never been seen on the
 laptop.
+
+---
+
+## An exchange with the laptop that hangs is given up after two seconds
+
+If Windows does not come back from an exchange with the laptop, BladeControl gives it up after 2 seconds
+and asks Windows to cut it. If that works, the fans go back to the laptop as after any other missing
+answer, and normally fan control is then locked until Windows restarts. What this cannot promise:
+
+- **Windows may not be able to cut it.** Then nothing reaches the fans, neither from BladeControl nor by
+  a Stop, and they keep the speed they last had. BladeControl says that the handover is not confirmed.
+  It gives the fans back by itself once the exchange comes back. If it never does, restart Windows. The
+  laptop's own slowdown and shutdown stay in force.
+- **The laptop may have taken an order that was cut.** BladeControl does not send it again by itself. If
+  it was the way back to Auto and the laptop did not take it, that fan stays as it is until you press
+  Stop. If it was the order for the first fan, the second one waits for that Stop too.
+- **An answer that takes longer than 2 seconds counts as none,** also when it would have come. Before,
+  BladeControl waited for it.
+- **A press waits up to about 4 seconds** while an exchange hangs, and longer if several are slow.
+- **The end of the service can go over its 25 seconds** if a command of the app is going on just then and
+  a sensor hangs at the same time. Windows then ends the service, and the fans stay as they are until it
+  starts again.
+- **The process may not end** while Windows holds on to an exchange. The service then cannot start anew
+  before a restart of Windows.
+- **Finding the laptop and opening the connection to it have no limit.** That happens once, when the
+  service starts.
+
+Tested with a pretend laptop and a pretend clock only. An exchange that hangs has never been seen on the
+laptop, and cutting one was never tried there.
 
 ---
 

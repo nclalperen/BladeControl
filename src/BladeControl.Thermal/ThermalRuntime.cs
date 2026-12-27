@@ -726,7 +726,11 @@ public sealed class ThermalRuntimeController
     /// Whether an earlier handover that was not confirmed is tried once more. Only for a new
     /// request from outside. The controller never tries again by itself.
     /// </param>
-    public ThermalSessionResult Stop(bool handOverAgain = false)
+    /// <param name="onlyWhatWasNotSent">
+    /// Whether that is only to send what an exchange that did not come back had held up: see
+    /// <see cref="IThermalControlDevice.FinishHandover"/>.
+    /// </param>
+    public ThermalSessionResult Stop(bool handOverAgain = false, bool onlyWhatWasNotSent = false)
     {
         bool holdsFans = State == ThermalControllerStateKind.Manual;
         bool handsOver = WouldHandOver(handOverAgain);
@@ -734,9 +738,11 @@ public sealed class ThermalRuntimeController
         {
             _autoAttempted = false;
             _restoreAttempted &= !TriesUntilTheLaptopHasTheFans;
-            ReturnToAutoOnce(holdsFans
-                ? "Normal stop: firmware handoff before performance restoration."
-                : "New stop: another firmware handoff after one that was not confirmed.");
+            ReturnToAutoOnce(
+                holdsFans
+                    ? "Normal stop: firmware handoff before performance restoration."
+                    : "New stop: another firmware handoff after one that was not confirmed.",
+                onlyWhatWasNotSent);
             if (FinalState?.IsKnownAuto == true)
             {
                 RestoreOriginalPerformanceOnce();
@@ -882,7 +888,7 @@ public sealed class ThermalRuntimeController
         }
     }
 
-    private void ReturnToAutoOnce(string reason)
+    private void ReturnToAutoOnce(string reason, bool onlyWhatWasNotSent = false)
     {
         if (_autoAttempted)
         {
@@ -891,7 +897,9 @@ public sealed class ThermalRuntimeController
 
         _autoAttempted = true;
         HandoverUnconfirmed = true;
-        ThermalControlOperationResult auto = _control.ReturnToFirmwareAuto();
+        ThermalControlOperationResult auto = onlyWhatWasNotSent
+            ? _control.FinishHandover()
+            : _control.ReturnToFirmwareAuto();
         AddProtocolTrace(auto.Exchanges, reason);
         ReadBeforeTheHandover = auto.BeforeTheFirstWrite;
         FinalState = auto.FinalState;

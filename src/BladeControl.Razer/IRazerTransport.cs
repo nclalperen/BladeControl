@@ -7,6 +7,16 @@ internal interface IRazerTransport : IDisposable
     RazerDeviceInfo DeviceInfo { get; }
 
     RazerTransportResponse Exchange(RazerTransportRequest request);
+
+    /// <summary>
+    /// Whether an exchange that has failed for its caller has not come back yet. Nothing is sent then.
+    /// </summary>
+    bool HasOneOut => false;
+
+    /// <summary>The service ends. From now on all exchanges together have only a short time.</summary>
+    void BeginTheEnd()
+    {
+    }
 }
 
 internal sealed class RazerTransportRequest

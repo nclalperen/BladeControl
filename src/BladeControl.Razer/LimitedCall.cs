@@ -9,8 +9,9 @@ namespace BladeControl.Razer;
 /// </summary>
 /// <remarks>
 /// <para>One of these belongs to one thing that is asked, such as a sensor. Each call runs on a
-/// thread of its own, so one that hangs holds up nobody. It cannot be ended from here: the thread
-/// stays until the call comes back or the process ends.</para>
+/// thread of its own, so one that hangs holds up nobody. No thread is ended from here: it stays until
+/// the call comes back or the process ends. A caller that knows how can ask for the call to be cut
+/// short.</para>
 /// <para>While a call is still out, a new one waits a moment for it and is then refused and not
 /// started. So nothing overlaps, and a driver that hangs costs one thread and not one for each try.
 /// The moment is there because one that is only slow is often back very soon. An answer that comes
@@ -24,6 +25,12 @@ internal sealed class LimitedCall(ICallWaiting? waiting = null)
     /// <summary>How long a new call waits at most for an older one that is still out.</summary>
     internal static readonly TimeSpan LongestWaitForAnOlderCall = TimeSpan.FromSeconds(1);
 
+    /// <summary>How often a call that is over its limit is cut.</summary>
+    internal static readonly TimeSpan TimeBetweenCuts = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>For how long that is tried at most, on top of the limit.</summary>
+    internal static readonly TimeSpan LongestCutting = TimeSpan.FromSeconds(1);
+
     /// <summary>
     /// A step that took longer than this was a time in which BladeControl itself did not run, for
     /// example because the laptop slept. The call could not come back then, so it counts as one
@@ -32,6 +39,9 @@ internal sealed class LimitedCall(ICallWaiting? waiting = null)
     private static readonly TimeSpan LongestStep = TimeSpan.FromMilliseconds(500);
 
     private readonly ICallWaiting _waiting = waiting ?? new SystemCallWaiting();
+
+    /// <summary>How the thread of a call is started. Another way is for tests.</summary>
+    internal Action<Thread> StartThread { get; init; } = thread => thread.Start();
 
     /// <summary>Guards the two below, which always change together.</summary>
     private readonly object _outLock = new();
@@ -43,6 +53,23 @@ internal sealed class LimitedCall(ICallWaiting? waiting = null)
 
     /// <summary>The call that is out, or null.</summary>
     private string? _out;
+
+    /// <summary>Whether a call has not come back yet. Nothing new is started then.</summary>
+    internal bool HasOneOut
+    {
+        get
+        {
+            lock (_outLock)
+            {
+                return _out is not null;
+            }
+        }
+    }
+
+    /// <summary>Waits for the call that is out, if there is one.</summary>
+    /// <returns>True when nothing is out any more.</returns>
+    internal bool WaitForAnOlderCall(CallLimit atMost) =>
+        !HasOneOut || WaitFor(_nothingIsOut, atMost, atMost);
 
     /// <param name="what">The name of the call for messages, such as "GPU reading".</param>
     /// <param name="call">
@@ -58,6 +85,11 @@ internal sealed class LimitedCall(ICallWaiting? waiting = null)
     /// <param name="waitsForAnOlderCall">
     /// False where time is short: then an older call that is still out refuses this one at once.
     /// </param>
+    /// <param name="cut">
+    /// Asks for this one call to be cut short. It is used once the limit is over, again and again until
+    /// the call is back or <see cref="LongestCutting"/> is over. The call has failed all the same, but
+    /// the next one does not have to wait for it. Must neither wait nor throw.
+    /// </param>
     /// <exception cref="CallNotBackException">
     /// It did not come back in time or was not started. Every other exception is the call's own.
     /// </exception>
@@ -66,7 +98,8 @@ internal sealed class LimitedCall(ICallWaiting? waiting = null)
         Func<T> call,
         CallLimit limit,
         Action<T>? late = null,
-        bool waitsForAnOlderCall = true)
+        bool waitsForAnOlderCall = true,
+        Action? cut = null)
     {
         // Decides between an answer and the end of the limit when both come at the same moment.
         var decision = new object();
@@ -128,7 +161,7 @@ internal sealed class LimitedCall(ICallWaiting? waiting = null)
         TakeTheTurn(what, limit, waitsForAnOlderCall);
         try
         {
-            thread.Start();
+            StartThread(thread);
         }
         catch
         {
@@ -139,17 +172,35 @@ internal sealed class LimitedCall(ICallWaiting? waiting = null)
         _ = WaitFor(back, limit, limit);
         lock (decision)
         {
-            if (!isBack)
+            isGivenUp = !isBack;
+        }
+
+        if (isGivenUp)
+        {
+            if (cut is not null)
             {
-                isGivenUp = true;
-                throw new CallNotBackException(
-                    $"The {what} did not come back within {limit}.",
-                    wasStarted: true);
+                CutUntilNothingIsOut(cut, limit);
             }
+
+            throw new CallNotBackException(
+                $"The {what} did not come back within {limit}.",
+                wasStarted: true);
         }
 
         failure?.Throw();
         return answer!;
+    }
+
+    /// <summary>Only for the call that was just given up: nothing else can be out then.</summary>
+    private void CutUntilNothingIsOut(Action cut, CallLimit limit)
+    {
+        var cutting = new CallLimit(LongestCutting, partOf: limit);
+        do
+        {
+            cut();
+        }
+        while (!WaitFor(_nothingIsOut, cutting, new CallLimit(TimeBetweenCuts)) &&
+            cutting.Left > TimeSpan.Zero);
     }
 
     /// <summary>Marks this call as the one that is out, or refuses it.</summary>
@@ -229,13 +280,19 @@ internal sealed class LimitedCall(ICallWaiting? waiting = null)
 }
 
 /// <summary>How long a call may take. Several calls in a row can share one.</summary>
-internal sealed class CallLimit(TimeSpan whole)
+/// <param name="whole">The time it begins with.</param>
+/// <param name="partOf">A longer limit for several of them, which this one uses up as well.</param>
+internal sealed class CallLimit(TimeSpan whole, CallLimit? partOf = null)
 {
     private readonly TimeSpan _whole = whole;
 
     internal TimeSpan Left { get; private set; } = whole;
 
-    internal void Use(TimeSpan time) => Left = time < Left ? Left - time : TimeSpan.Zero;
+    internal void Use(TimeSpan time)
+    {
+        Left = time < Left ? Left - time : TimeSpan.Zero;
+        partOf?.Use(time);
+    }
 
     /// <summary>The whole of it, for messages.</summary>
     public override string ToString() =>

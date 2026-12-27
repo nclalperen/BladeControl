@@ -418,9 +418,61 @@ From the moment a call hangs until the fans are back, on the pretend clock:
   `ASensorThatHangsWhenItIsClosedDoesNotHoldUpTheEnd`).
 
 The event list says which reading did not come back, and so does the reason of the emergency. A call
-that hangs cannot be ended: its thread stays until the driver answers or the process ends. This limit
-is only for the sensors. It does not cover an exchange with the laptop: see
-[known limitations](known-limitations.md).
+that hangs cannot be ended: its thread stays until the driver answers or the process ends.
+
+### An exchange with the laptop that does not come back
+
+Every exchange with the laptop has **2 seconds**, normally about 65 times what it takes. After that it
+has failed like any other one that got no answer, and what follows is the same: in the regular check or
+a fan write the fans go back to the laptop, and normally that locks. BladeControl also asks Windows to
+cut that one call, every 0.1 seconds for at most 1 second more
+(`AfterTwoSecondsItIsCutEvery100MillisecondsForASecond`).
+
+- **If it comes back then,** by the cut or by itself, the handover goes its usual way with new exchanges
+  (`OneThatIsCutIsAFailedExchangeLikeAnyOther`). Whether the laptop took an order that was cut, nobody
+  knows. So it counts as sent and is not sent again; the laptop is asked who has the fans
+  (`AnAutoForFan1ThatIsCutIsNotSentAgain`).
+- **If it does not come back,** nothing more is sent, because two exchanges at once could mix up the
+  answers and an old order could arrive after a new one. The first exchange after it waits up to 1 second
+  more; it and all further ones then fail with "Not sent: the exchange before it has not come back."
+  (`WhileOneIsOutNothingIsSentAndOnlyTheFirstWaits`). About 4 seconds after it began the service is
+  `Faulted`. Status, Stop and Firmware are answered, but a Stop cannot reach the fans.
+- **Once it is back,** also much later, BladeControl finishes the handover by itself. It looks every 2
+  seconds whether that is so, then asks who has the fans, and sends "Auto" to each fan that is not in
+  Auto and was not sent one since the handover began. The exchange that hung counts as sent. So no order
+  goes out twice without a press, and a lock stays
+  (`NothingMoreIsSentUntilItIsBackAndThenTheLaptopGetsItsFans`,
+  `AnAutoThatHungIsNotSentAgainWithoutAPress`, `FansThatAreInAutoByThenAreSentNothing`). If the fans are
+  still not confirmed in Auto after that, it is up to a new Stop.
+- **Slow is not stuck.** An answer after 1.9 seconds counts
+  (`AnAnswerAfter1900MillisecondsCounts`, `APressWithAnAnswerAfter1900MillisecondsWorks`). One that comes
+  after more than 2 and up to about 4 seconds is one failure, and nothing after it is refused
+  (`ASlowExchangeStaysOneFailure`). A sleep in the middle of an exchange uses up nothing
+  (`ASleepInTheMiddleUsesUpNoLimit`).
+- **At the start of the service** a first look that takes longer than 2 seconds ends the service with an
+  error, and Windows starts it again (`AStartThatHangsEndsTheServiceInsteadOfHoldingItUp`).
+- **At the end of the service** all exchanges together have 15 seconds, counted from the moment the end
+  is asked for, with the waiting and the cutting
+  (`AtTheEndOfTheServiceAllExchangesShareOneLimit`). The handle to the laptop is never closed under an
+  exchange that is out. The thread of that exchange closes it when it is back, or Windows does at the end
+  of the process (`TheLaptopIsNotClosedUnderAnExchangeButRightAfterIt`).
+
+The most that the end of the service can take, against its 25 seconds:
+
+| Part | Seconds |
+| --- | --- |
+| The sensor reading or the exchange that was going on: at most 3 for the exchange, 2 for the reading | 3 |
+| All further exchanges together | 15 |
+| Cutting the last one, if that goes over the 15 | 1 |
+| Closing the sensors, and the handle to the laptop | 2 + 1 |
+| Together | 22 |
+
+`TheEndOfTheServiceIsInTimeWithEveryExchangeHanging` checks the part of the exchanges in the middle of a
+regular check. The question for the GPU limits has 3 seconds instead of 2 and stays within that sum.
+
+If Windows has no thread for an exchange, it is made without a limit, because the fans matter more
+(`WithoutAThreadTheExchangeIsMadeAllTheSame`). The cutting itself was only read and never tried on a
+laptop.
 
 ### The watchdog
 

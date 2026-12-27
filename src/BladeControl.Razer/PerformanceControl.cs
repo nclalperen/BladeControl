@@ -397,11 +397,27 @@ public sealed partial class RazerClient
             zone,
             mode,
             fanMode);
-        return ExchangeWriteAndValidateEcho(
-            request,
-            (byte)zone,
-            "zone",
-            minimumResponseDataSize: 4);
+        bool mayHaveArrived = true;
+        try
+        {
+            return ExchangeWriteAndValidateEcho(
+                request,
+                (byte)zone,
+                "zone",
+                minimumResponseDataSize: 4);
+        }
+        catch (CallNotBackException exception) when (!exception.WasStarted)
+        {
+            mayHaveArrived = false;
+            throw;
+        }
+        finally
+        {
+            if (mayHaveArrived && fanMode == RazerFanMode.Auto)
+            {
+                _ = _autoWasSentTo.Add(zone);
+            }
+        }
     }
 
     private RazerExchangeTrace WriteCpuPerformanceLevel(

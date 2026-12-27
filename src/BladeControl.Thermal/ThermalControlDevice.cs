@@ -187,6 +187,23 @@ public interface IThermalControlDevice
     /// </remarks>
     ThermalControlOperationResult ReturnToFirmwareAuto();
 
+    /// <summary>
+    /// Whether an exchange with the laptop has not come back. Nothing is sent before it does.
+    /// </summary>
+    bool AnExchangeIsOut => false;
+
+    /// <summary>
+    /// Whether such an exchange held up the last handover, so that something of it was never sent.
+    /// </summary>
+    bool HandoverIsHeldUp => false;
+
+    /// <summary>Sends what was never sent of a handover that was held up.</summary>
+    /// <remarks>
+    /// It looks who has the fans first. An "Auto" that was sent since the handover began is not sent
+    /// again, with or without an answer. The rest is as in <see cref="ReturnToFirmwareAuto"/>.
+    /// </remarks>
+    ThermalControlOperationResult FinishHandover() => ReturnToFirmwareAuto();
+
     ThermalControlOperationResult RestorePerformance(ThermalMachineState originalState);
 }
 
@@ -344,6 +361,29 @@ public sealed class RazerThermalControlDevice : IFixedFanControlDevice
         {
             BeforeTheFirstWrite = refused
         };
+    }
+
+    public bool AnExchangeIsOut => _client.AnExchangeIsOut;
+
+    public bool HandoverIsHeldUp => _client.HandoverIsHeldUp;
+
+    /// <inheritdoc/>
+    public ThermalControlOperationResult FinishHandover()
+    {
+        FanAutoRecoveryResult finished = _client.FinishHandOver();
+        var exchanges = new List<RazerExchangeTrace>();
+        exchanges.AddRange(finished.Operations
+            .Where(operation => operation.Exchange is not null)
+            .Select(operation => operation.Exchange!));
+        exchanges.AddRange(finished.FinalState?.InitialExchanges ?? []);
+        return new ThermalControlOperationResult(
+            finished.Succeeded,
+            finished.Operations.Count > 0,
+            true,
+            finished.FinalState?.IsKnownAuto == true,
+            finished.Message,
+            finished.FinalState is null ? null : Convert(finished.FinalState),
+            exchanges);
     }
 
     public ThermalControlOperationResult RestorePerformance(ThermalMachineState originalState)

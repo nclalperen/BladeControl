@@ -400,7 +400,13 @@ public sealed partial class RazerClient
         {
             transportResponse = _transport.Exchange(transportRequest);
         }
-        catch
+        catch (CallNotBackException exception) when (!exception.WasStarted)
+        {
+            // Not told as an exchange, because there was none.
+            _handoverIsHeldUp = true;
+            throw;
+        }
+        catch (Exception exception)
         {
             PublishExchange(new RazerExchangeTrace(
                 request.TransactionId,
@@ -408,6 +414,12 @@ public sealed partial class RazerClient
                 request.CommandId,
                 requestReport,
                 []));
+            if (exception is CallNotBackException)
+            {
+                _exchangesNotBack++;
+                _handoverIsHeldUp |= _transport.HasOneOut;
+            }
+
             throw;
         }
 

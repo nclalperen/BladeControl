@@ -54,8 +54,9 @@ public sealed partial class RazerClient
     public T HandOver<T>(Func<T> handOver)
     {
         ArgumentNullException.ThrowIfNull(handOver);
+        ForgetTheOrdersOfAnEarlierHandover();
         _triesLeftOfTheHandover = new TriesLeft(MoreTriesInOneHandover, null);
-        return Within(_triesLeftOfTheHandover, handOver);
+        return NotingWhatIsHeldUp(() => Within(_triesLeftOfTheHandover, handOver));
     }
 
     /// <summary>
@@ -64,9 +65,9 @@ public sealed partial class RazerClient
     public T PutBack<T>(Func<T> putBack)
     {
         ArgumentNullException.ThrowIfNull(putBack);
-        return Within(
+        return NotingWhatIsHeldUp(() => Within(
             _triesLeftOfTheHandover ?? new TriesLeft(MoreTriesInOneHandover, null),
-            putBack);
+            putBack), endsAnEarlierOne: false);
     }
 
     /// <summary>Asks the laptop, and again after a foreign answer.</summary>

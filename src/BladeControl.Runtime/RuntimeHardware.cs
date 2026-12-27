@@ -78,6 +78,14 @@ public interface IRuntimeHardwareController : IFixedFanControlDevice
     FanControlState GetFanState();
 
     FanControlApplyResult ApplyFanProfile(FanControlProfile profile);
+
+    /// <summary>
+    /// The service ends. From now on all exchanges with the laptop share one short limit, so that
+    /// they cannot use up the time that Windows gives it.
+    /// </summary>
+    void BeginTheEnd()
+    {
+    }
 }
 
 public sealed class RazerRuntimeHardwareController : IRuntimeHardwareController
@@ -126,6 +134,14 @@ public sealed class RazerRuntimeHardwareController : IRuntimeHardwareController
 
     public ThermalControlOperationResult ReturnToFirmwareAuto() =>
         _client.HandOver(_thermal.ReturnToFirmwareAuto);
+
+    public bool AnExchangeIsOut => _client.AnExchangeIsOut;
+
+    public bool HandoverIsHeldUp => _client.HandoverIsHeldUp;
+
+    public ThermalControlOperationResult FinishHandover() => _thermal.FinishHandover();
+
+    public void BeginTheEnd() => _client.BeginTheEnd();
 
     public ThermalControlOperationResult RestorePerformance(ThermalMachineState originalState) =>
         _client.PutBack(() => _thermal.RestorePerformance(originalState));
