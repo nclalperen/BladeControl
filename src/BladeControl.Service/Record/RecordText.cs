@@ -206,14 +206,14 @@ internal class RecordText
         $"{mode.Zone1PerformanceMode} + {mode.Zone1FanMode}",
         $"{mode.Zone2PerformanceMode} + {mode.Zone2FanMode}");
 
-    /// <param name="zone1">Null when the mode was not read.</param>
-    internal static string State(
-        string state,
-        string? zone1,
-        string? zone2,
-        string? failure,
-        string? emergency) =>
-        $"{state}. {(zone1 is null ? "Mode not read" : Mode(zone1, zone2!))}." +
+    internal static string Mode(RuntimeRazerModeState mode) => Mode(
+        $"{mode.Zone1PerformanceMode} + {mode.Zone1FanMode}",
+        $"{mode.Zone2PerformanceMode} + {mode.Zone2FanMode}");
+
+    /// <param name="mode">Null when there is nothing to say about it.</param>
+    internal static string State(string state, string? mode, string? failure, string? emergency) =>
+        $"{state}." +
+        (mode is null ? string.Empty : $" {mode}.") +
         (failure is null ? string.Empty : $" Failure: {failure}") +
         (emergency is null ? string.Empty : $" Emergency: {emergency}");
 

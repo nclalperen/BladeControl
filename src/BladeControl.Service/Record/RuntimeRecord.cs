@@ -112,6 +112,22 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     private object? _lastDecision;
     private string? _lastMode;
     private string? _lastState;
+
+    /// <summary>
+    /// What the control loop saw last, in the Dynamic or Fixed that is on now. Null until it has
+    /// looked, once it may have ended, and once the mode may have changed.
+    /// </summary>
+    /// <remarks>
+    /// The status has the last look too, but keeps it after the end, and does not say when a Fixed
+    /// began.
+    /// </remarks>
+    private RuntimeRazerModeState? _look;
+
+    /// <summary>
+    /// Whether the control loop has looked since the mode was last written. Null when it was not
+    /// written since the last order.
+    /// </summary>
+    private bool? _lookedSinceTheWrite;
     private int? _lastTarget;
     private long? _lastHotPress;
     private string _gpu = "not known";
@@ -637,6 +653,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
 
     private void Write(RuntimeEvent item)
     {
+        const ushort writeTheMode = 0x0D02;
         string? trouble = _trouble.In(item);
         switch (item)
         {
@@ -662,7 +679,12 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
                 _pressNow |= target.TargetRpm > (_lastTarget ?? 0);
                 _lastTarget = target.TargetRpm;
                 return;
+            case ProtocolExchangeEvent { Exchange.CombinedCommand: writeTheMode }:
+                _lookedSinceTheWrite = false;
+                break;
             case RazerWatchdogCheckEvent check:
+                _look = check.State;
+                _lookedSinceTheWrite = _lookedSinceTheWrite is null ? null : true;
                 string mode = check.State.ToString();
                 if (mode == _lastMode)
                 {
@@ -672,11 +694,17 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
                 _lastMode = mode;
                 break;
             case PowerNoticeEvent:
+                // The laptop may change its mode around a sleep.
+                _look = null;
                 _pressNow = true;
                 break;
             case SessionStoppedEvent:
+                _look = null;
                 _lastTarget = null;
                 _pressNow = true;
+                break;
+            case SessionStartedEvent or EmergencyHandoffEvent or OwnershipLostEvent:
+                _look = null;
                 break;
         }
 
@@ -695,6 +723,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     {
         _ = WriteTheAnswerToOff();
         _trouble.Ordered(order.Operation);
+        _lookedSinceTheWrite = null;
 
         // Whether the next speed is a raise is judged from here, not from a raise before it.
         _lastTarget = null;
@@ -739,6 +768,18 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
             {
                 _trouble.Began();
             }
+            else if (answer.Operation == RuntimeIpcOperation.ApplyFanProfile)
+            {
+                // Firmware, or a Fixed that failed, ends a Fixed without an event.
+                _look = null;
+            }
+            else if (answer.Operation == RuntimeIpcOperation.ApplyPerformanceProfile &&
+                     _lookedSinceTheWrite is not true)
+            {
+                // Also after one that failed: it may have written something. The loop can look
+                // between the change and this answer, and then that look shows the new mode.
+                _look = null;
+            }
 
             // Only when the order to this answer was lost: otherwise it has its line already.
             _ = WriteTheAnswerToOff();
@@ -755,6 +796,11 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
             if (answer.Data is RecordStatus choice)
             {
                 _off = choice.Wanted ? null : new Off(answer.At, sender, line);
+                if (!choice.Wanted)
+                {
+                    // What ends while it is off is not seen here.
+                    _look = null;
+                }
             }
 
             if (line is not null && answer.Data is not RecordStatus { Wanted: false })
@@ -805,18 +851,15 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
 
     private void Write(DateTimeOffset at, RuntimeStatusDto status)
     {
-        string? zone1 = null;
-        string? zone2 = null;
-        if (status.LastRazerWatchdogState is { } mode)
+        if (status.State != nameof(RuntimeState.Running) &&
+            status.FixedProtection is not { IsWatching: true })
         {
-            zone1 = $"{mode.Zone1PerformanceMode} + {mode.Zone1FanMode}";
-            zone2 = $"{mode.Zone2PerformanceMode} + {mode.Zone2FanMode}";
+            _look = null;
         }
 
         string state = RecordText.State(
             status.State,
-            zone1,
-            zone2,
+            _look is null ? null : RecordText.Mode(_look),
             status.LastFailureReason,
             status.EmergencyStatus);
         if (state != _lastState)
@@ -843,15 +886,19 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         }
         else if (note.Ready is { } status)
         {
-            RuntimeRazerModeState? mode = status.LastRazerWatchdogState;
-            _lastState = RecordText.State(
+            // The service has looked just now, so here the mode is the one that is on.
+            string ready = State(status.LastRazerWatchdogState is { } mode
+                ? RecordText.Mode(mode)
+                : "Mode not read");
+            _lastState = State(mode: null);
+            _trouble.Known(status.State);
+            Add(note.At, "host", $"ready. State {ready} GPU {_gpu}");
+
+            string State(string? mode) => RecordText.State(
                 status.State.ToString(),
-                mode is null ? null : $"{mode.Zone1PerformanceMode} + {mode.Zone1FanMode}",
-                mode is null ? null : $"{mode.Zone2PerformanceMode} + {mode.Zone2FanMode}",
+                mode,
                 status.LastFailureReason,
                 status.EmergencyStatus);
-            _trouble.Known(status.State);
-            Add(note.At, "host", $"ready. State {_lastState} GPU {_gpu}");
         }
         else
         {
@@ -898,6 +945,8 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
             return;
         }
 
+        // An end may have been among them.
+        _look = null;
         long count = Interlocked.Exchange(ref _notReportedLost, 0);
         var to = new DateTimeOffset(Interlocked.Read(ref _lostTo), TimeSpan.Zero);
         long from = Interlocked.Exchange(ref _lostFrom, 0);
@@ -1034,6 +1083,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         _remembered.Clear();
         _rememberedBytes = 0;
         _lastState = null;
+        _look = null;
         _lastMode = null;
         _lastDecision = null;
         _switchedOffAt = null;
