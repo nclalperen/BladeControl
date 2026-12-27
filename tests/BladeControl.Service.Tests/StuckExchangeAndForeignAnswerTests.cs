@@ -179,7 +179,9 @@ public sealed partial class StuckExchangeTests
         await rig.Begin(on);
         rig.Laptop.ForeignAt.Add(Auto1);
         rig.Laptop.Hangs = () => rig.Laptop.HangEvery = true;
-        rig.Laptop.HangAt = isSlowFromTheLookOn ? Any : Auto1;
+
+        // Not "the first one": the loop could make that before the end begins.
+        rig.Laptop.HangAt = isSlowFromTheLookOn ? Look : Auto1;
 
         await InTime(Task.Run(rig.EndTheService));
 
