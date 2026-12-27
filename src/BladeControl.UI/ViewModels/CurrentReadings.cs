@@ -15,7 +15,7 @@ internal static class CurrentReadings
 
     private const string LastTryFailed = "The last try failed.";
     private const string LastValueLeftOut = "The last value made no sense and was left out.";
-    private const string LastTooSlow = "The last answer took too long.";
+    private const string AnswerTooSlow = "An answer took too long.";
 
     public static IReadOnlyList<DiagnosticItem> Sensors(RuntimeConnection connection)
     {
@@ -252,7 +252,7 @@ internal static class CurrentReadings
             {
                 FanSpeed.ReadFailed => $"{read} {LastTryFailed}",
                 FanSpeed.OddValue => $"{read} {LastValueLeftOut}",
-                FanSpeed.TooSlow => $"{read} {LastTooSlow}",
+                FanSpeed.TooSlow => $"{read} {AnswerTooSlow}",
                 _ => read
             };
         }
@@ -266,7 +266,7 @@ internal static class CurrentReadings
                 FanSpeed.NotReadYet => "Not read yet.",
                 FanSpeed.ReadFailed => LastTryFailed,
                 FanSpeed.OddValue => LastValueLeftOut,
-                FanSpeed.TooSlow => LastTooSlow,
+                FanSpeed.TooSlow => AnswerTooSlow,
                 _ => "Not available."
             };
     }
