@@ -1,0 +1,57 @@
+name: Update from 0.2.0
+
+# Tries the update from the public release 0.2.0 to one installer that another run has built.
+# It builds nothing. This branch is not meant to be merged.
+
+on:
+  push:
+    branches: ['platform/check-update-from-0.2.0']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  update:
+    name: Update from 0.2.0 to the given installer
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Get the installer of run 52097493382
+        uses: actions/download-artifact@v8
+        with:
+          name: installer-ci
+          path: artifacts/new
+          run-id: 52097493382
+          github-token: ${{ github.token }}
+
+      - name: Get the release 0.2.0
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v0.2.0 --pattern '*.msi' --dir artifacts/released
+
+      - name: Compare both checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Find-Checked([string]$Folder, [string]$Name, [string]$Expected) {
+              $found = @(Get-ChildItem -LiteralPath $Folder -Recurse -File -Filter $Name)
+              if ($found.Count -ne 1) { throw "Expected one $Name in $Folder, found $($found.Count)." }
+              $hash = (Get-FileHash -LiteralPath $found[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              Write-Host "$($found[0].Name): $hash"
+              if ($hash -cne $Expected) { throw "$($found[0].Name) should have the checksum $Expected." }
+              $found[0].FullName
+          }
+          $released = Find-Checked 'artifacts/released' '*.msi' 'f9e4035be7b8cca4c04f914169468616cb8b86e539bb90e60a13cdc4dc6bd451'
+          $new = Find-Checked 'artifacts/new' 'BladeControl-0.2.1-test-win-x64.msi' '60f944890afccf37fc8742f2061c390b3e3335f3cc71219a03553aa1ab4a9bd4'
+          "RELEASED_MSI=$released" >> $env:GITHUB_ENV
+          "NEW_MSI=$new" >> $env:GITHUB_ENV
+
+      - name: Install, choose, update
+        shell: pwsh
+        run: ./build/check-startup-choice.ps1 -ReleasedMsi $env:RELEASED_MSI -NewMsi $env:NEW_MSI
