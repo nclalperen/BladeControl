@@ -665,6 +665,9 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// </summary>
     public long StopsAsked => Interlocked.Read(ref _stopsAsked);
 
+    /// <summary>The stress test, which ends before the laptop is changed. Null without one.</summary>
+    public IEndsBeforeAChange? RunningTest { get; set; }
+
     /// <summary>How many commands of either window were sent.</summary>
     public long CommandsSent => Interlocked.Read(ref _commandsSent);
 
@@ -847,7 +850,10 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     private string? WhyChangeIsLocked =>
         _status?.PerformanceChange is null && !IsDynamicOrWatchedFixed ? null
         : _telemetry is null || IsTelemetryStale ? PerformanceChangeWords.CannotTell(WasFixedWatched)
-        : PerformanceChangeWords.WhyLocked(_status?.PerformanceChange, WasFixedWatched);
+        : PerformanceChangeWords.WhyLocked(
+            _status?.PerformanceChange,
+            WasFixedWatched,
+            RunningTest?.IsRunning == true);
 
     /// <summary>
     /// The service's one loop is at work, by its last word: it reads the temperature, follows it with
@@ -1103,10 +1109,15 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// It changes the mode or the levels, so while Dynamic runs neither they nor the GPU's limits
     /// are known until they were read again, whether or not it worked.
     /// </param>
+    /// <param name="test">
+    /// What it does with <see cref="RunningTest"/>. It is sent in any case, also when nobody can confirm
+    /// that the test has ended.
+    /// </param>
     public async Task<RuntimeCommandOutcome> ExecuteAsync(
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
         CancellationToken cancellationToken = default,
-        bool changesPerformance = false)
+        bool changesPerformance = false,
+        AtChange test = AtChange.EndsFirst)
     {
         ArgumentNullException.ThrowIfNull(command);
         if (!IsOnline)
@@ -1136,6 +1147,20 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
         Publish(NotifyCommandStateChanged);
         try
         {
+            if (test != AtChange.GoesOn && RunningTest is { IsRunning: true } running)
+            {
+                Task ended = running.EndForChangeAsync();
+                if (test == AtChange.EndsFirst)
+                {
+                    // Back on the window's thread, where every other command is sent from too.
+                    await ended.WaitAsync(cancellationToken).ConfigureAwait(true);
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    // The answer counts from when it is asked for, and that is now.
+                    Interlocked.Exchange(ref _commandSentAtTicks, _now().UtcTicks);
+                }
+            }
+
             return await command(_client, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)

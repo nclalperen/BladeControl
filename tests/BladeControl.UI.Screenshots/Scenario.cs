@@ -13,7 +13,7 @@ namespace BladeControl.UI.Screenshots;
 /// Page keys. Without any, only the first place on the sheet is pictured. The small panel is always
 /// captured.
 /// </param>
-internal sealed record Scenario(
+internal sealed partial record Scenario(
     string Name,
     Action<FakeRuntimeUiClient>? Arrange,
     Action<FakeRuntimeUiClient, ShellViewModel>? Change,
@@ -1480,7 +1480,8 @@ internal sealed record Scenario(
         {
             PanelHeight = 560,
             MostScroll = 128
-        }
+        },
+        .. StressScenarios
     ];
 
     /// <summary>Where Dynamic acts on the GPU in Silent, and in Custom with low levels.</summary>

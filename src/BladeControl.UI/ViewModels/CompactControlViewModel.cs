@@ -93,6 +93,9 @@ public sealed class CompactControlViewModel : ObservableObject, IDisposable
 
     public FirstLineViewModel FirstLine => _shell.FirstLine;
 
+    /// <summary>The stress test, or null in an app without one.</summary>
+    public StressStripViewModel? StressStrip => _shell.StressStrip;
+
     public PerformanceViewModel Performance => _shell.Performance;
 
     public FansThermalViewModel Fans => _shell.FansThermal;

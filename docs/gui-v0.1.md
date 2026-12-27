@@ -20,7 +20,8 @@ the local machine, refuses a pipe that was not published by a privileged account
 [ipc-security.md](ipc-security.md)), validates protocol version and request ID, enforces
 the 64-KiB response limit, and serializes all exchanges because the V1 server exposes one
 pipe instance and handles one request per connection. The explicit `--design`
-launch mode may use synthetic data for development preview; production never falls back to it.
+launch mode may use synthetic data for development preview, with a made-up [stress test](#stress-test) too;
+production never falls back to it.
 
 The GUI does not open HID, EC, PawnIO, LibreHardwareMonitor, or NVML; acquire the runtime
 ownership semaphore; instantiate `BladeRuntime`; send raw Razer packets; or reproduce
@@ -41,7 +42,8 @@ share a single `ShellViewModel`, a single `RuntimeConnection`, and therefore a s
 polling loop — see [Compact control panel](#compact-control-panel).
 
 The full window is one long sheet that scrolls, with four places under each other: Curve, Charts,
-Diagnostics, and Settings. Their names are at the top; each brings its place into view. On the right
+Diagnostics, and Settings. The design preview has a fifth one before Diagnostics, the
+[stress test](#stress-test). Their names are at the top; each brings its place into view. On the right
 side is the same control panel as in the small window. The names, the first line and the panel never
 scroll away. Every control for the fans, the modes and the levels is there and nowhere else. The
 theme is a very dark teal with rounded cards in a lighter one. What is in use is filled in warm white
@@ -121,7 +123,7 @@ The GUI applies these preconditions before sending a request:
 | Start Dynamic Cooling | Online, no command pending, state exactly `Stopped`, no Fixed profile in force, and the latest doctor report says `ThermalOwnershipReady` |
 | Stop Dynamic Cooling | Online, no command pending, state `Running`, `Faulted`, or `EmergencyHandoff`. After a Fixed the same action is called **Stop Fixed**, and **Stop fan control** after an emergency that the app did not see begin |
 | Reconnect | Read-only; available while Offline |
-| Exit UI | No runtime command is sent |
+| Exit UI | No runtime command is sent. A running [stress test](#stress-test) ends |
 
 A Fixed that Runtime Core watches has the state `Stopped` too, with the profile `Fan/Fixed` and
 `FixedProtection.IsWatching`. `Running` is only Dynamic.
@@ -302,7 +304,8 @@ visible rather than being hidden.
 
 ## The sheet and the panel
 
-The sheet shows; the panel beside it changes. The whole text of a result that the panel shows in a
+The sheet shows; the panel beside it changes. Start test in the place of the [stress test](#stress-test) is
+on the sheet too, and changes no fan, mode or level. The whole text of a result that the panel shows in a
 few words is above the sheet.
 
 A name at the top, or Diagnostics or Settings in the panel, brings its place into view, with the
@@ -547,7 +550,8 @@ too warm for a change. While Custom is in use and Fixed is open there is no grap
 the smallest full window: the line with the levels and the sentence under the slider take the room.
 
 Only one part is open at a time: the Custom levels, the Fixed speed, or Dynamic. The one asked for
-last opens, and the other becomes one line with a button that opens it. The newest result, the
+last opens, and the other becomes one line with a button that opens it. A running [stress test](#stress-test)
+with its Stop test, the newest result, the
 words about a Fixed that is only chosen or what it is missing, and the button that applies the open part have their own
 place below the part that scrolls, so nothing can cover them.
 
@@ -572,6 +576,26 @@ is created lazily on first request, so there is never a second `MainWindow`, `Ru
 charts stop repainting but the app goes on collecting samples for them, so switching surfaces loses
 no samples. The panel's own graph does not depend on it. Hiding or exiting the GUI never stops Runtime thermal control.
 
+## Stress test
+
+Only the design preview has it so far, and there it is made up: nothing puts a load on the laptop. The
+installed app shows nothing of it.
+
+Its place on the sheet, between Charts and Diagnostics, has the choice of CPU, GPU or both, of 2, 5 or 10
+minutes, and Start test. While it cannot start, one sentence above the button says why. What this laptop can never
+run is grey and says why too. Below them stands how the last test ended.
+
+While a test runs, a strip in the panel of both windows says how much time is left, how strong the load is,
+and what holds it back, with Stop test beside it. The strip never scrolls away, and nothing locks Stop test. Afterwards it
+says how the test ended: for eight seconds if the time was over or someone stopped it, otherwise until the next command.
+In an emergency or a fault only the place on the sheet says it.
+
+- Balanced, Silent, Apply, a new Fixed and Start Dynamic end the test first, and go out once the load is gone or
+  after three seconds.
+- Stop and Firmware end it too, and do not wait for it. A new speed for a Fixed that is on leaves it running.
+- If a mode is locked because a chip is too warm, the reason names the test as what to stop.
+- If nobody can confirm that the load is gone, both windows say so in red, and no other test starts.
+
 ## Notification area behavior
 
 The notification-area menu is deliberately small — the daily controls live in the compact
@@ -588,7 +612,7 @@ The state-changing tray entries use the same gates and commands as the panel. Wi
 and returns to the compact panel while the runtime continues independently. When disabled,
 closing the window exits the UI, and the service runs on. Settings says both. Closing the compact panel follows `CompactCloseBehavior`.
 **Exit** always terminates only the GUI process: it does not stop an active thermal
-session, return the fans to Auto, or stop Runtime Core.
+session, return the fans to Auto, or stop Runtime Core. A running [stress test](#stress-test) ends with it.
 
 The icon's text names the state of the service, for example Running, Fixed or Stopped. Once the last
 answer of the service is too old to count, the text and the colour are those of the header in the
@@ -643,8 +667,9 @@ enabled, a 120-second graph window, `LaunchMode = Compact`, and
 not hold back the larger window; everything else in such a file stays.
 Values are sanitized when loaded, and a missing, corrupt, or unwritable preference file
 falls back safely without preventing startup. No performance profile, fan target, thermal
-curve, hardware ownership state, or runtime configuration is duplicated in UI storage. The switch of the
-service's record is not in it either: the service keeps it.
+curve, hardware ownership state, or runtime configuration is duplicated in UI storage. What is chosen for a
+[stress test](#stress-test) and how the last one ended are not saved either. The switch of the
+service's record is not in it: the service keeps it.
 
 Beside that file, in `%LocalAppData%\BladeControl\records`, are the records a person has saved. The newest
 five stay.
@@ -760,7 +785,8 @@ no Windows message and nothing in the small panel: this is not an alarm.
 
 `tests/BladeControl.UI.Screenshots` opens the real compact panel and the full window on sample data and
 saves a PNG of each state: every cooling mode, the emergencies, a refused command, the service's
-record on, turning on, failing, refused, not there, saved, not saved and not readable, and no connection. Each is drawn as the compact panel and as the full window at 1400 x 940 and at 1000 x 692,
+record on, turning on, failing, refused, not there, saved, not saved and not readable, no connection, and
+a made-up stress test. Each is drawn as the compact panel and as the full window at 1400 x 940 and at 1000 x 692,
 and a few of them at 150 and 200 % scaling as well. It uses the in-memory client, so it needs no service and cannot reach hardware.
 
 CI runs it on every push and keeps the result for 14 days as the `interface-pictures` artifact.
@@ -768,7 +794,8 @@ Nothing compares the pictures. The job fails if a window does not draw, if the s
 692 high, if its middle part has to scroll at that height, or if a warning, a message or the button
 that applies something is not whole and in view, also in 13 mixes of choices and refusals. It also fails
 if the panel says anything about a limit that the state does not allow. It fails too
-if an edge of a button or a frame is cut off, which half a pixel can do at 150 %. In nine states it goes through
+if an edge of a button or a frame is cut off, which half a pixel can do at 150 %, or if Stop test is not whole,
+open and in view while a stress test runs. In ten states it goes through
 both windows with the Tab and arrow keys, and fails if a control is not reached, if the mark around it
 is missing or out of view, or if a key alone sends Runtime Core anything. The same artifact has
 `names.md`, which lists every control a screen reader would announce with no name, a bare symbol,

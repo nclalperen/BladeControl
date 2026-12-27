@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Threading;
 using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
+using BladeControl.UI.Stress;
 using BladeControl.UI.ViewModels;
 
 namespace BladeControl.UI;
@@ -18,6 +19,7 @@ public partial class App : Application
     private EmergencyNotifier? _emergencyNotifier;
     private StartupRegistration? _startupRegistration;
     private WindowsOnScreen? _windowsOnScreen;
+    private StressTimer? _stressTimer;
     private OneApp? _oneApp;
     private bool _exiting;
 
@@ -50,12 +52,15 @@ public partial class App : Application
             sinceWindowsStarted: () => TimeSpan.FromMilliseconds(Environment.TickCount64));
         // Design preview must never touch the real Run key.
         _startupRegistration = selection.IsDesignPreview ? null : new StartupRegistration();
+        StressTest? stressTest = StressTestFactory.Create(selection.IsDesignPreview);
+        _stressTimer = stressTest is null ? null : new StressTimer(stressTest, Dispatcher);
         _shell = new ShellViewModel(
             connection,
             _loadedSettings,
             selection.IsDesignPreview,
             text => Clipboard.SetText(text),
-            recordFolder: selection.IsDesignPreview ? new SampleRecordFolder() : new RecordFolder())
+            recordFolder: selection.IsDesignPreview ? new SampleRecordFolder() : new RecordFolder(),
+            stressTest: stressTest)
         {
             StartupRegistrar = _startupRegistration
         };
@@ -68,7 +73,11 @@ public partial class App : Application
         _compactWindow.FullWindowRequested += ShowFullWindowOn;
         _compactWindow.CloseRequested += CloseCompactWindow;
 
-        _windowsOnScreen = new WindowsOnScreen(connection.SetWindowOnScreen);
+        _windowsOnScreen = new WindowsOnScreen(onScreen =>
+        {
+            connection.SetWindowOnScreen(onScreen);
+            stressTest?.SetWindowOnScreen(onScreen);
+        });
         _windowsOnScreen.Watch(_compactWindow);
 
         _notificationArea = new NotificationAreaService(connection);
@@ -100,6 +109,7 @@ public partial class App : Application
 
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
+        _shell?.StressTest?.EndNow("SignOut");
         RequestExit();
         base.OnSessionEnding(e);
     }
@@ -110,6 +120,7 @@ public partial class App : Application
         _emergencyNotifier?.Dispose();
         _notificationArea?.Dispose();
         _compactViewModel?.Dispose();
+        _stressTimer?.Dispose();
         _shell?.Dispose();
         base.OnExit(e);
     }
@@ -229,6 +240,9 @@ public partial class App : Application
         }
 
         _exiting = true;
+
+        // First of all, and without waiting: no load outlives the app.
+        _shell?.StressTest?.EndNow("User");
         if (_settingsStore is not null && _shell is not null)
         {
             UiSettings settings = _fullWindow?.CaptureSettings() ?? CaptureWithoutFullWindow(_shell);

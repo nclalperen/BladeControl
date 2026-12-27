@@ -18,11 +18,18 @@ internal static class PerformanceChangeWords
     /// <summary>Null only for a clear yes. A word this app does not know is none.</summary>
     /// <param name="change">What the service says.</param>
     /// <param name="isFixed">A watched Fixed is on, and not Dynamic.</param>
-    internal static string? WhyLocked(PerformanceChangeVerdict? change, bool isFixed) =>
+    /// <param name="isTestRunning">
+    /// The stress test runs. Then no other way out would make the laptop cooler.
+    /// </param>
+    internal static string? WhyLocked(
+        PerformanceChangeVerdict? change,
+        bool isFixed,
+        bool isTestRunning) =>
         change?.Verdict switch
         {
             PerformanceChangeVerdict.AllowedVerdict => null,
-            PerformanceChangeVerdict.TooWarmVerdict => DescribeWarmth(change.TooWarm, isFixed),
+            PerformanceChangeVerdict.TooWarmVerdict =>
+                DescribeWarmth(change.TooWarm, isFixed, isTestRunning),
             _ => CannotTell(isFixed)
         };
 
@@ -48,7 +55,10 @@ internal static class PerformanceChangeWords
     /// A chip stays in the list for some seconds after it has cooled down. It is not named then:
     /// "74.9 °C, works below 75 °C" would be no reason.
     /// </remarks>
-    private static string DescribeWarmth(IReadOnlyList<WarmChip> chips, bool isFixed)
+    private static string DescribeWarmth(
+        IReadOnlyList<WarmChip> chips,
+        bool isFixed,
+        bool isTestRunning)
     {
         string warm = string.Join("; ", chips
             .Where(chip => chip.TemperatureCelsius >= chip.WorksBelowCelsius)
@@ -57,7 +67,9 @@ internal static class PerformanceChangeWords
         return warm.Length == 0
             ? "It was too warm a moment ago. This works again in a few seconds."
             : $"Too warm to change this now: {warm}. " +
-                (isFixed
+                (isTestRunning
+                    ? "Stop the test first."
+                    : isFixed
                     ? "Or choose Firmware, and Fixed again once the laptop is cooler."
                     : "Or stop Dynamic, and start it again once the laptop is cooler.");
     }

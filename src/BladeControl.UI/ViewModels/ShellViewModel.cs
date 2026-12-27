@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using BladeControl.UI.Services;
+using BladeControl.UI.Stress;
 
 namespace BladeControl.UI.ViewModels;
 
@@ -36,13 +37,15 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
     /// <param name="appVersion">Null for the version of this app itself.</param>
     /// <param name="recordFolder">The service's record. Null says that nothing is recorded.</param>
+    /// <param name="stressTest">Null for an app without one. The shell ends it when it is disposed.</param>
     public ShellViewModel(
         RuntimeConnection connection,
         UiSettings settings,
         bool isDesignPreview,
         Action<string>? copyToClipboard = null,
         AppVersion? appVersion = null,
-        IRecordFolder? recordFolder = null)
+        IRecordFolder? recordFolder = null,
+        StressTest? stressTest = null)
     {
         appVersion ??= AppVersion.Own;
         Connection = connection ?? throw new ArgumentNullException(nameof(connection));
@@ -82,7 +85,12 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             recordFolder,
             copyToClipboard);
 
-        Pages = [FansThermal, Monitoring, Diagnostics, Settings];
+        Stress = stressTest is null
+            ? null
+            : new StressTestViewModel(stressTest, connection, _lifetime.Token);
+        Pages = Stress is null
+            ? [FansThermal, Monitoring, Diagnostics, Settings]
+            : [FansThermal, Monitoring, Stress, Diagnostics, Settings];
         _speakers = [Performance, .. Pages];
         foreach (PageViewModel speaker in _speakers)
         {
@@ -106,6 +114,19 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             ReconnectCommand,
             () => IsChanging);
         ReconnectCommand.CanExecuteChanged += (_, _) => FirstLine.Refresh();
+        if (stressTest is not null)
+        {
+            StressTest = stressTest;
+            stressTest.FanControlNow = () => InUse.Cooling(Connection) switch
+            {
+                CoolingMode.DynamicCurve => "Dynamic",
+                CoolingMode.Fixed => "Fixed",
+                _ => null
+            };
+            StressStrip = new StressStripViewModel(stressTest, connection, IsPanelTaken);
+            connection.RunningTest = stressTest;
+        }
+
         Connection.Updated += OnConnectionUpdated;
         Connection.TimePassed += OnTimePassed;
         Connection.Locked += OnConnectionLocked;
@@ -129,6 +150,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
     public MonitoringViewModel Monitoring { get; }
 
+    /// <summary>The place of <see cref="StressTest"/> on the sheet, or null without one.</summary>
+    public StressTestViewModel? Stress { get; }
+
     public DiagnosticsViewModel Diagnostics { get; }
 
     public SettingsViewModel Settings { get; }
@@ -141,6 +165,12 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     public FirstLineViewModel FirstLine { get; }
 
     public bool IsDesignPreview { get; }
+
+    /// <summary>The one stress test of the app, or null when this app has none.</summary>
+    public StressTest? StressTest { get; }
+
+    /// <summary>What both windows show of <see cref="StressTest"/>, or null without one.</summary>
+    public StressStripViewModel? StressStrip { get; }
 
     /// <summary>
     /// The place on the sheet whose word is marked: the one chosen last, or the one scrolled to since.
@@ -396,6 +426,12 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
     public bool HasWhatToDo => _whatToDo is not null;
 
+    /// <summary>A change is not over yet, or the panel shows the message of the newest one.</summary>
+    private bool IsPanelTaken() => IsChanging ||
+        (Performance.StatusMessageRevision >= FansThermal.StatusMessageRevision
+            ? Performance.HasStatusMessage
+            : FansThermal.HasStatusMessage);
+
     public void Start() => Connection.Start();
 
     /// <summary>Whether the full window is on the screen.</summary>
@@ -452,6 +488,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         Connection.Locked -= OnConnectionLocked;
         Connection.PropertyChanged -= OnConnectionPropertyChanged;
         _lifetime.Cancel();
+        Stress?.Dispose();
+        StressStrip?.Dispose();
+        StressTest?.Dispose();
         Connection.Dispose();
         _lifetime.Dispose();
     }
@@ -469,6 +508,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         Connection.Locked -= OnConnectionLocked;
         Connection.PropertyChanged -= OnConnectionPropertyChanged;
         _lifetime.Cancel();
+        Stress?.Dispose();
+        StressStrip?.Dispose();
+        StressTest?.Dispose();
         await Connection.StopAsync().ConfigureAwait(false);
         Connection.Dispose();
         _lifetime.Dispose();
@@ -525,6 +567,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         EndOldSuccesses();
         Performance.Refresh();
         FansThermal.Refresh();
+        Stress?.Refresh();
         if (_advancedVisible && Monitoring.IsInView)
         {
             Monitoring.Refresh();
@@ -557,6 +600,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             }
 
             RaiseAll(nameof(StateText), nameof(StateTone));
+            StressStrip?.Refresh();
         }
     }
 
@@ -587,6 +631,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             Diagnostics.Refresh();
         }
 
+        Stress?.Refresh();
         RaiseConnectionProperties();
     }
 
@@ -651,6 +696,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
     {
         FollowService();
         FirstLine.Refresh();
+        StressStrip?.Refresh();
         Settings.Refresh();
         WhatToDo = ViewModels.WhatToDo.For(Connection);
         Performance.FollowClaim();
