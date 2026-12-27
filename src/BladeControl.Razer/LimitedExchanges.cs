@@ -8,7 +8,8 @@ namespace BladeControl.Razer;
 /// <para>While one is still out, nothing more is sent: two at once could mix up the answers, and an
 /// old order could arrive after a new one. The first exchange after it waits a moment, because one that
 /// is only slow is often back soon. If it waited in vain, all further ones are refused at once until
-/// the old one is back.</para>
+/// the old one is back. Only a handover at the end of the service waits with all the time that is
+/// left.</para>
 /// <para>Nothing is ever sent again from here.</para>
 /// </remarks>
 internal sealed class LimitedExchanges(
@@ -23,7 +24,22 @@ internal sealed class LimitedExchanges(
     /// What all exchanges have together once the service ends, with the waiting and the cutting. The
     /// service has 25 seconds for its end, and the sensors need some of them.
     /// </summary>
-    internal static readonly TimeSpan LongestEnd = TimeSpan.FromSeconds(15);
+    internal static readonly TimeSpan LongestEnd = TimeSpan.FromSeconds(11);
+
+    /// <summary>
+    /// How much of that a check or a command that is still going on has to leave for giving the fans
+    /// back.
+    /// </summary>
+    internal static readonly TimeSpan LeastForTheHandover = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// What the questions of that handover have to leave once the laptop has become slow: enough for one
+    /// "Auto" to each fan. The look before it has six questions and could use up everything.
+    /// </summary>
+    internal static readonly TimeSpan LeastForTheOrders = 2 * LongestExchange;
+
+    /// <summary>One normally takes about 31 milliseconds.</summary>
+    internal static readonly TimeSpan SlowExchange = TimeSpan.FromSeconds(0.5);
 
     /// <summary>The end of the service does not wait longer for the handle to the laptop.</summary>
     internal static readonly TimeSpan LongestClosing = TimeSpan.FromSeconds(1);
@@ -48,9 +64,15 @@ internal sealed class LimitedExchanges(
     /// <summary>What is left for the end of the service, or null before it.</summary>
     private volatile CallLimit? _leftForTheEnd;
 
+    /// <summary>Whether the last exchange since the end began was a slow one.</summary>
+    private bool _isSlow;
+
     public RazerDeviceInfo DeviceInfo => _transport.DeviceInfo;
 
     public bool HasOneOut => _calls.HasOneOut;
+
+    /// <summary>Set and read by the one caller whose turn it is.</summary>
+    public bool IsForAHandover { get; set; }
 
     /// <exception cref="CallNotBackException">
     /// It did not come back in time, or was not sent. Every other exception is the exchange's own.
@@ -61,14 +83,21 @@ internal sealed class LimitedExchanges(
         {
             CallLimit? leftForTheEnd = _leftForTheEnd;
             WaitForTheOneBefore(leftForTheEnd);
-            CallLimit limit = Limit(LongestExchange, leftForTheEnd);
+            TimeSpan leftBefore = leftForTheEnd?.Left ?? TimeSpan.Zero;
+            CallLimit limit = Limit(LongestExchange, leftForTheEnd, request.IsAQuestion);
             if (limit.Left <= TimeSpan.Zero)
             {
                 throw new CallNotBackException(
-                    "Not sent: the service ends, and its time for the laptop is used up.",
+                    "Not sent: the service ends, and there is no time left for this.",
                     wasStarted: false);
             }
 
+            // Cutting only makes way for the next exchange. At the very end there is none.
+            TimeSpan? longestCutting = leftForTheEnd is null
+                ? null
+                : Longer(
+                    Shorter(LimitedCall.LongestCutting, leftForTheEnd.Left - limit.Left),
+                    LimitedCall.TimeBetweenCuts);
             var one = new OneExchange(cutter);
             try
             {
@@ -81,7 +110,8 @@ internal sealed class LimitedExchanges(
                     },
                     limit,
                     waitsForAnOlderCall: false,
-                    cut: one.Cut);
+                    cut: one.Cut,
+                    longestCutting);
             }
             catch (Exception exception) when (
                 exception is not CallNotBackException && !one.HasBegun)
@@ -89,6 +119,11 @@ internal sealed class LimitedExchanges(
                 // Windows had no thread or no event for it. Nothing was sent, and nothing is out. A
                 // handover must not fail because of that, so it goes the way without a limit.
                 return Send(() => _transport.Exchange(request));
+            }
+            finally
+            {
+                _isSlow = leftForTheEnd is not null &&
+                    leftBefore - leftForTheEnd.Left > SlowExchange;
             }
         }
     }
@@ -138,10 +173,14 @@ internal sealed class LimitedExchanges(
 
     private void WaitForTheOneBefore(CallLimit? leftForTheEnd)
     {
+        // Nobody tries again after the end of the service. So the handover waits as long as it can,
+        // also after an earlier wait in vain.
+        bool isTheLastChance = leftForTheEnd is not null && IsForAHandover;
         if (_calls.HasOneOut &&
-            (_waitedInVain ||
-             !_calls.WaitForAnOlderCall(
-                 Limit(LimitedCall.LongestWaitForAnOlderCall, leftForTheEnd))))
+            ((_waitedInVain && !isTheLastChance) ||
+             !_calls.WaitForAnOlderCall(isTheLastChance
+                 ? new CallLimit(leftForTheEnd!.Left, leftForTheEnd)
+                 : Limit(LimitedCall.LongestWaitForAnOlderCall, leftForTheEnd))))
         {
             _waitedInVain = true;
             throw new CallNotBackException(
@@ -152,9 +191,27 @@ internal sealed class LimitedExchanges(
         _waitedInVain = false;
     }
 
-    private static CallLimit Limit(TimeSpan whole, CallLimit? leftForTheEnd) => new(
-        leftForTheEnd is { } end && end.Left < whole ? end.Left : whole,
-        leftForTheEnd);
+    private CallLimit Limit(TimeSpan whole, CallLimit? leftForTheEnd, bool isAQuestion = false)
+    {
+        if (leftForTheEnd is null)
+        {
+            return new CallLimit(whole);
+        }
+
+        // What is no handover can also need the cutting on top of its limit.
+        TimeSpan isKept = !IsForAHandover
+            ? LeastForTheHandover + LimitedCall.LongestCutting
+            : isAQuestion && _isSlow
+                ? LeastForTheOrders
+                : TimeSpan.Zero;
+        return new CallLimit(
+            Shorter(whole, Longer(leftForTheEnd.Left - isKept, TimeSpan.Zero)),
+            leftForTheEnd);
+    }
+
+    private static TimeSpan Shorter(TimeSpan one, TimeSpan other) => one < other ? one : other;
+
+    private static TimeSpan Longer(TimeSpan one, TimeSpan other) => one > other ? one : other;
 
     private RazerTransportResponse Send(Func<RazerTransportResponse> exchange)
     {

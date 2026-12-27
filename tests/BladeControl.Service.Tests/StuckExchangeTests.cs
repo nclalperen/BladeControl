@@ -34,6 +34,7 @@ public sealed class StuckExchangeTests
     private const string Firmware = "Firmware";
     private const string NewFixed = "a press of Fixed";
     private const string Start = "a press of Dynamic";
+    private const string Mode = "a press of a mode";
 
     // The exchange that hangs.
     private const string Any = "the first one";
@@ -154,8 +155,7 @@ public sealed class StuckExchangeTests
         // The same handover asked for once more, while it is still out.
         _ = Answered(await rig.Ask(RuntimeIpcOperation.StopThermalControl));
         rig.Laptop.LetGo();
-        await Until(() => rig.Events.Any(line =>
-            line.StartsWith("BladeControl tried again by itself.", StringComparison.Ordinal)));
+        await Until(() => rig.Events.Any(IsATryByItself));
 
         rig.Laptop.AssertAutoWasSent(1, 1);
         Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State, "Fan 1 is still in Manual.");
@@ -188,6 +188,53 @@ public sealed class StuckExchangeTests
         rig.Laptop.AssertAutoWasSent(0, 0);
     }
 
+    /// <summary>
+    /// Somebody chose another mode while the exchange was out. Nobody asked for what BladeControl does
+    /// then, so it gives the fans back and leaves the mode alone.
+    /// </summary>
+    [DataTestMethod]
+    [Timeout(LongestTest)]
+    [DataRow(Dynamic, Stop, Look)]
+    [DataRow(Dynamic, Stop, Auto1)]
+    [DataRow(Dynamic, Check, Any)]
+    [DataRow(Fixed, Stop, Look)]
+    [DataRow(Fixed, Stop, Auto1)]
+    public async Task ByItselfItPutsNoModeBack(string on, string trigger, string what)
+    {
+        await using var rig = new Rig();
+        await rig.Begin(on);
+        rig.Laptop.HangAt = what;
+        if (rig.Do(trigger) is { } press)
+        {
+            _ = await press;
+        }
+
+        await Until(() => rig.Runtime.State == RuntimeState.Faulted);
+        rig.Laptop.TakesHungOrders = false;
+        rig.Laptop.SetFans(what == Auto1 ? RazerFanMode.Auto : RazerFanMode.Manual, zone2: null);
+        rig.Laptop.SetMode(RazerPerformanceMode.Silent);
+        rig.Laptop.ForgetWhatWasReceived();
+        rig.Laptop.LetGo();
+        await Until(() => rig.Runtime.State != RuntimeState.Faulted);
+        await Until(() => rig.Events.Any(IsATryByItself));
+
+        rig.Laptop.AssertFansAreInAuto();
+        Assert.IsTrue(rig.Laptop.IsIn(RazerPerformanceMode.Silent));
+        rig.Laptop.AssertAutoWasSent(what == Auto1 ? 0 : 1, 1);
+        Assert.AreEqual(
+            what == Auto1 ? 1 : 2,
+            rig.Laptop.Received.Count(PretendLaptop.IsAnOrder),
+            "It sends nothing but Auto.");
+        Assert.IsTrue(rig.Events.Any(line =>
+            IsATryByItself(line) &&
+            line.Contains(
+                "The performance state from before was not put back.",
+                StringComparison.Ordinal)));
+    }
+
+    private static bool IsATryByItself(string line) =>
+        line.StartsWith("BladeControl tried again by itself.", StringComparison.Ordinal);
+
     // --- It can be cut -------------------------------------------------------------------------
 
     /// <summary>It is a failed exchange like any other then, and the handover goes its usual way.</summary>
@@ -199,8 +246,11 @@ public sealed class StuckExchangeTests
     [DataRow(Dynamic, Heat, SpeedReading, RuntimeState.EmergencyHandoff)]
     [DataRow(Fixed, Heat, SpeedOrder, RuntimeState.EmergencyHandoff)]
     [DataRow(Dynamic, Stop, Look, RuntimeState.Stopped)]
+    [DataRow(Dynamic, Stop, Auto1, RuntimeState.Stopped)]
     [DataRow(Dynamic, Stop, Auto2, RuntimeState.Stopped)]
     [DataRow(Fixed, Stop, Look, RuntimeState.Stopped)]
+    [DataRow(Fixed, Stop, Auto1, RuntimeState.Stopped)]
+    [DataRow(Fixed, Firmware, Auto1, RuntimeState.Stopped)]
     [DataRow(Fixed, Firmware, Auto2, RuntimeState.Stopped)]
     [DataRow(Fixed, NewFixed, SpeedOrder, RuntimeState.Stopped)]
     [DataRow(Nothing, NewFixed, Manual1, RuntimeState.Stopped)]
@@ -234,27 +284,27 @@ public sealed class StuckExchangeTests
             "Nothing was refused.");
     }
 
-    /// <summary>As with any "Auto" that fails: the laptop is asked, and a press tries again.</summary>
+    /// <summary>
+    /// The laptop did not take the "Auto" that was cut. It is not sent again without a press, but the
+    /// other fan gets the one it was never sent.
+    /// </summary>
     [DataTestMethod]
     [Timeout(LongestTest)]
-    [DataRow(true)]
-    [DataRow(false)]
-    public async Task AnAutoForFan1ThatIsCutIsNotSentAgain(bool wasTaken)
+    [DataRow(Dynamic)]
+    [DataRow(Fixed)]
+    public async Task AnAutoForFan1ThatIsCutIsNotSentAgain(string on)
     {
         await using var rig = new Rig();
         rig.Laptop.IsCutByTry = 1;
-        rig.Laptop.TakesHungOrders = wasTaken;
-        await rig.Begin(Dynamic);
+        rig.Laptop.TakesHungOrders = false;
+        await rig.Begin(on);
         rig.Laptop.HangAt = Auto1;
 
         _ = await rig.Do(Stop)!;
+        await Until(() => rig.Events.Any(IsATryByItself));
 
-        Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State);
-        rig.Laptop.AssertAutoWasSent(1, 0);
-        Assert.AreEqual(
-            RazerCommands.GetPerformanceBoostLevelCommandId,
-            rig.Laptop.Received[^1].CommandId,
-            "The last thing was a look at the laptop.");
+        rig.Laptop.AssertAutoWasSent(1, 1);
+        Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State, "Fan 1 is still in Manual.");
 
         Assert.IsTrue(((StopThermalControlResultDto)Answered(
             await rig.Ask(RuntimeIpcOperation.StopThermalControl))).Succeeded);
@@ -335,7 +385,13 @@ public sealed class StuckExchangeTests
     [DataRow(Dynamic, Heat, SpeedOrder, 3.8)]
     [DataRow(Dynamic, Stop, Look, 2.3)]
     [DataRow(Dynamic, Stop, Look, 3.8)]
+    [DataRow(Dynamic, Stop, Auto1, 2.3)]
+    [DataRow(Dynamic, Stop, Auto1, 3.0)]
+    [DataRow(Dynamic, Stop, Auto1, 3.8)]
     [DataRow(Dynamic, Stop, Auto2, 3.8)]
+    [DataRow(Fixed, Stop, Auto1, 2.3)]
+    [DataRow(Fixed, Firmware, Auto1, 2.3)]
+    [DataRow(Fixed, Firmware, Auto1, 3.8)]
     [DataRow(Nothing, NewFixed, Manual1, 2.3)]
     [DataRow(Nothing, NewFixed, Manual1, 3.8)]
     public async Task ASlowExchangeStaysOneFailure(
@@ -372,11 +428,258 @@ public sealed class StuckExchangeTests
         }
     }
 
+    /// <summary>
+    /// First an exchange of a write or of a check, and then the first "Auto" of the way back. The second
+    /// fan still gets its own without a press.
+    /// </summary>
+    [DataTestMethod]
+    [Timeout(LongestTest)]
+    [DataRow(Dynamic, Check, Any, RuntimeState.EmergencyHandoff)]
+    [DataRow(Dynamic, Heat, SpeedOrder, RuntimeState.EmergencyHandoff)]
+    [DataRow(Fixed, Heat, SpeedOrder, RuntimeState.EmergencyHandoff)]
+    [DataRow(Fixed, NewFixed, SpeedOrder, RuntimeState.Stopped)]
+    [DataRow(Nothing, NewFixed, Manual2, RuntimeState.Stopped)]
+    [DataRow(Nothing, Start, Manual2, RuntimeState.Stopped)]
+    public async Task ASlowAutoInTheWayBackLeavesNoFanInManual(
+        string on,
+        string trigger,
+        string what,
+        RuntimeState ends)
+    {
+        await using var rig = new Rig();
+        rig.Laptop.ComesBackAfter = TimeSpan.FromSeconds(2.3);
+        await rig.Begin(on);
+        rig.Laptop.Hangs = () => rig.Laptop.HangAt = Auto1;
+        rig.Laptop.HangAt = what;
+
+        if (rig.Do(trigger) is { } press)
+        {
+            _ = await press;
+        }
+
+        await Until(() => rig.Runtime.State == ends && rig.Laptop.FansAreInAuto);
+        rig.Laptop.AssertAutoWasSent(1, 1);
+    }
+
     // --- The end and the start of the service --------------------------------------------------
 
     /// <summary>
-    /// The end is asked for in the middle of a regular check, and no exchange comes back by itself. The
-    /// reading before the check and the closing of the sensors have 2 seconds each on top.
+    /// The exchange nobody can cut comes back after 5 seconds, or after 4 more once the end waits. No loop
+    /// runs afterwards, so the end itself has to give the fans back.
+    /// </summary>
+    [DataTestMethod]
+    [Timeout(LongestTest)]
+    [DataRow(Dynamic, false)]
+    [DataRow(Dynamic, true)]
+    [DataRow(Fixed, false)]
+    [DataRow(Fixed, true)]
+    public async Task TheEndOfTheServiceWaitsForAnExchangeThatStillComesBack(
+        string on,
+        bool wasGivenUpBefore)
+    {
+        await using var rig = new Rig();
+        await rig.Begin(on);
+        Task ending;
+        if (wasGivenUpBefore)
+        {
+            rig.Laptop.HangAt = Any;
+            await Until(() => rig.Runtime.State == RuntimeState.Faulted);
+            rig.Laptop.LetGoOnceWaitedFor = rig.Laptop.WaitedFor + TimeSpan.FromSeconds(4);
+            ending = Task.Run(rig.EndTheService);
+        }
+        else
+        {
+            rig.Laptop.LetGoOnceWaitedFor = TimeSpan.FromSeconds(5);
+            ending = rig.EndsWhenItHangs();
+            rig.Laptop.HangAt = Any;
+        }
+
+        await InTime(ending);
+
+        rig.Laptop.AssertFansAreInAuto();
+        rig.Laptop.AssertAutoWasSent(1, 1);
+        Assert.IsFalse(rig.Laptop.Overlapped);
+        Assert.AreEqual(1, rig.Laptop.TimesClosed);
+    }
+
+    /// <summary>The first "Auto" is slow or is cut. The end sends the second one all the same.</summary>
+    [DataTestMethod]
+    [Timeout(LongestTest)]
+    [DataRow(Dynamic, 2.3)]
+    [DataRow(Dynamic, 0.0)]
+    [DataRow(Fixed, 2.3)]
+    [DataRow(Fixed, 0.0)]
+    public async Task TheEndOfTheServiceGivesBothFansBackAfterASlowAuto(string on, double seconds)
+    {
+        await using var rig = new Rig();
+        rig.Laptop.IsCutByTry = seconds == 0 ? 1 : 0;
+        rig.Laptop.ComesBackAfter = seconds == 0 ? null : TimeSpan.FromSeconds(seconds);
+        await rig.Begin(on);
+        rig.Laptop.HangAt = Auto1;
+
+        await InTime(Task.Run(rig.EndTheService));
+
+        rig.Laptop.AssertFansAreInAuto();
+        rig.Laptop.AssertAutoWasSent(1, 1);
+    }
+
+    /// <summary>
+    /// The end is asked for while a check goes on. Whatever waits for its turn is refused, and the end
+    /// gives the fans back.
+    /// </summary>
+    [DataTestMethod]
+    [Timeout(LongestTest)]
+    [DataRow(NewFixed)]
+    [DataRow(Firmware)]
+    [DataRow(Mode)]
+    [DataRow(Start)]
+    public async Task OnceTheServiceEndsNoCommandGetsItsTurn(string trigger)
+    {
+        await using var rig = new Rig();
+        rig.Laptop.ComesBackAfter = TimeSpan.FromSeconds(1.9);
+        await rig.Begin(Fixed);
+        Task<RuntimeIpcResponse>? press = null;
+        rig.Laptop.Hangs = () =>
+        {
+            rig.Runtime.BeginTheEnd();
+            press = Task.Run(() => rig.Do(trigger)!);
+        };
+        rig.Laptop.HangAt = Any;
+        await Until(() => press is not null);
+
+        RuntimeIpcResponse answer = await press!;
+
+        Assert.IsFalse(answer.Succeeded);
+        Assert.AreEqual(
+            "BladeControl's service is ending, so this was not done. Nothing was changed.",
+            answer.Error);
+        Assert.IsFalse(rig.Laptop.Received.Any(PretendLaptop.IsAnOrder));
+        await InTime(Task.Run(rig.EndTheService));
+        rig.Laptop.AssertFansAreInAuto();
+        rig.Laptop.AssertAutoWasSent(1, 1);
+    }
+
+    /// <summary>
+    /// The slowest order of events: the end is asked for at the beginning of a cycle with a full look at
+    /// the limits, the app waits for a reading, every sensor takes all its time, and so does every
+    /// exchange.
+    /// </summary>
+    /// <param name="seconds">How long each exchange takes. 0 for one that never comes back.</param>
+    [DataTestMethod]
+    [Timeout(LongestTest)]
+    [DataRow(Dynamic, 1.9, 0)]
+    [DataRow(Dynamic, 0.0, 0)]
+    [DataRow(Dynamic, 0.0, 9)]
+    [DataRow(Fixed, 1.9, 0)]
+    [DataRow(Fixed, 0.0, 0)]
+    [DataRow(Fixed, 0.0, 9)]
+    public async Task TheEndOfTheServiceIsInTimeWithSlowSensorsAndSlowExchanges(
+        string on,
+        double seconds,
+        int cutByTry)
+    {
+        await using var rig = new Rig();
+        rig.Laptop.IsCutByTry = cutByTry;
+        rig.Laptop.ComesBackAfter = seconds == 0 ? null : TimeSpan.FromSeconds(seconds);
+
+        // Not disposed, because the loop can still be using it if the test fails.
+        var hasBegun = new ManualResetEventSlim();
+        var ended = new TaskCompletionSource<Task>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        int readings = 0;
+        rig.Sensors.DuringRead = _ =>
+        {
+            // The look at the limits after a start is due with the regular check of 5 seconds, so
+            // the end falls into a cycle that has both.
+            if (!ended.Task.IsCompleted && rig.Clock.MonotonicNow < TimeSpan.FromSeconds(4.9))
+            {
+                return;
+            }
+
+            if (!ended.Task.IsCompleted)
+            {
+                _ = hasBegun.Wait(LongestRealWait);
+                rig.Laptop.HangEvery = true;
+                rig.TheHostStops();
+                Task<RuntimeIpcResponse> reading = rig.Ask(RuntimeIpcOperation.GetTelemetrySnapshot);
+                _ = ended.TrySetResult(Task.Run(async () =>
+                {
+                    // The host finishes the request of the app first.
+                    _ = await reading;
+                    await rig.EndTheService();
+                }));
+            }
+
+            readings++;
+            rig.Clock.Advance(TimeSpan.FromSeconds(2));
+        };
+        await rig.Begin(on);
+        hasBegun.Set();
+
+        await InTime(await InTime(ended.Task));
+
+        TimeSpan exchanges = rig.Laptop.WaitedFor;
+        Assert.IsTrue(
+            exchanges <= TimeSpan.FromSeconds(11.3),
+            $"The exchanges took {exchanges}.");
+        Assert.IsTrue(readings <= 3, $"{readings}: more than a cycle, its look and a request have.");
+        if (seconds != 0)
+        {
+            Assert.AreEqual(3, readings, "It is the slowest order of events.");
+        }
+
+        // The question for the limits belongs to the look. The last three are for the closing.
+        TimeSpan all = exchanges + TimeSpan.FromSeconds((readings * 2) + 3 + 3);
+        Assert.IsTrue(all < TimeSpan.FromSeconds(24.5), $"All of it took {all}.");
+        Assert.IsFalse(rig.Laptop.Overlapped);
+        if (cutByTry != 0 || seconds != 0)
+        {
+            // What is kept for the handover is enough for both.
+            rig.Laptop.AssertAutoWasSent(1, 1);
+        }
+    }
+
+    /// <summary>
+    /// A crash has left the fans in Manual, and the first "Auto" at the start of the service is slow.
+    /// </summary>
+    [TestMethod]
+    [Timeout(LongestTest)]
+    public async Task ASlowAutoAtTheStartStillGivesBothFansBack()
+    {
+        await using var rig = new Rig(begins: false);
+        rig.Laptop.SetFans(RazerFanMode.Manual);
+        rig.Laptop.ComesBackAfter = TimeSpan.FromSeconds(2.3);
+        rig.Laptop.HangAt = Auto1;
+
+        Assert.IsTrue(await InTime(Task.Run(rig.Runtime.InitializeHost)));
+
+        rig.Laptop.AssertFansAreInAuto();
+        rig.Laptop.AssertAutoWasSent(1, 1);
+    }
+
+    /// <summary>
+    /// The same with one that comes back only after the start was given up. The service ends then, and
+    /// that end waits for it.
+    /// </summary>
+    [TestMethod]
+    [Timeout(LongestTest)]
+    public async Task AStartThatWasHeldUpIsFinishedAtTheEndOfTheService()
+    {
+        await using var rig = new Rig(begins: false);
+        rig.Laptop.SetFans(RazerFanMode.Manual);
+        rig.Laptop.HangAt = Auto1;
+
+        Assert.IsFalse(await InTime(Task.Run(rig.Runtime.InitializeHost)));
+        rig.Laptop.LetGoOnceWaitedFor = rig.Laptop.WaitedFor + TimeSpan.FromSeconds(4);
+        await InTime(Task.Run(rig.EndTheService));
+
+        rig.Laptop.AssertFansAreInAuto();
+        rig.Laptop.AssertAutoWasSent(1, 1);
+    }
+
+    /// <summary>
+    /// The end is asked for in the middle of a regular check, and no exchange comes back by itself. That
+    /// one has up to 3 seconds, and all further ones together have 11.
     /// </summary>
     /// <param name="cutByTry">The try that cuts an exchange, or 0 when none does.</param>
     [DataTestMethod]
@@ -410,7 +713,7 @@ public sealed class StuckExchangeTests
         await InTime(await InTime(ended.Task));
 
         TimeSpan took = rig.Laptop.WaitedFor;
-        Assert.IsTrue(took < TimeSpan.FromSeconds(25 - 4), $"It took {took}.");
+        Assert.IsTrue(took <= TimeSpan.FromSeconds(3 + 11 + 0.3), $"It took {took}.");
         Assert.IsFalse(rig.Laptop.Overlapped);
         Assert.AreEqual(cutByTry == 0 ? 0 : 1, rig.Laptop.TimesClosed, "Never under an exchange.");
 
@@ -497,6 +800,7 @@ public sealed class StuckExchangeTests
         private readonly LimitedExchanges _exchanges;
         private readonly RuntimeIpcDispatcher _dispatcher;
         private readonly List<string> _events = [];
+        private readonly CancellationTokenSource _host = new();
         private bool _hasEnded;
 
         internal Rig(bool begins = true)
@@ -594,6 +898,10 @@ public sealed class StuckExchangeTests
                     return Ask(
                         RuntimeIpcOperation.ApplyFanProfile,
                         new ApplyFanProfileRequest("Fixed", rpm, rpm));
+                case Mode:
+                    return Ask(
+                        RuntimeIpcOperation.ApplyPerformanceProfile,
+                        new ApplyPerformanceProfileRequest("Silent", null, null));
                 default:
                     return Ask(
                         RuntimeIpcOperation.StartThermalControl,
@@ -609,7 +917,31 @@ public sealed class StuckExchangeTests
                     RuntimeIpcDispatcher.ProtocolVersion,
                     Guid.NewGuid(),
                     operation,
-                    payload is null ? null : JsonSerializer.SerializeToElement(payload)))));
+                    payload is null ? null : JsonSerializer.SerializeToElement(payload)),
+                    _host.Token)));
+
+        /// <summary>What <see cref="RuntimeWindowsHost"/> does as soon as Windows asks for the end.</summary>
+        internal void TheHostStops()
+        {
+            Runtime.BeginTheEnd();
+            _host.Cancel();
+        }
+
+        /// <summary>Ends the service as soon as an exchange hangs, and waits for that end.</summary>
+        internal async Task EndsWhenItHangs()
+        {
+            var ended = new TaskCompletionSource<Task>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            Laptop.Hangs = () =>
+            {
+                if (!ended.Task.IsCompleted)
+                {
+                    TheHostStops();
+                    _ = ended.TrySetResult(Task.Run(EndTheService));
+                }
+            };
+            await await ended.Task;
+        }
 
         /// <summary>In the order of <see cref="RuntimeWindowsHost"/>.</summary>
         internal async Task EndTheService()
@@ -665,6 +997,9 @@ public sealed class StuckExchangeTests
 
         /// <summary>Null for never.</summary>
         internal TimeSpan? ComesBackAfter { get; set; }
+
+        /// <summary>It comes back once that much was waited. Null for never.</summary>
+        internal TimeSpan? LetGoOnceWaitedFor { get; set; }
 
         /// <summary>Which try of Windows cuts an exchange, or 0 when none does.</summary>
         internal int IsCutByTry { get; set; }
@@ -755,18 +1090,48 @@ public sealed class StuckExchangeTests
 
             clock.Advance(step);
             WaitedFor += step;
+            if (WaitedFor >= LetGoOnceWaitedFor)
+            {
+                LetGoOnceWaitedFor = null;
+                LetGo();
+                return back.WaitOne(LongestRealWait);
+            }
+
             return back.WaitOne(0);
         }
 
         public ICuttableCall Begin() => new CallOfThisThread(this);
 
-        internal void SetFans(RazerFanMode mode)
+        internal void SetFans(RazerFanMode mode) => SetFans(mode, mode);
+
+        /// <param name="zone2">Null to leave that fan as it is.</param>
+        internal void SetFans(RazerFanMode zone1, RazerFanMode? zone2)
         {
             lock (_sync)
             {
-                Array.Fill(_fanModes, mode.Value);
+                _fanModes[0] = zone1.Value;
+                _fanModes[1] = zone2?.Value ?? _fanModes[1];
             }
         }
+
+        internal void SetMode(RazerPerformanceMode mode)
+        {
+            lock (_sync)
+            {
+                Array.Fill(_performanceModes, mode.Value);
+            }
+        }
+
+        internal bool IsIn(RazerPerformanceMode mode)
+        {
+            lock (_sync)
+            {
+                return _performanceModes.All(value => value == mode.Value);
+            }
+        }
+
+        /// <summary>The highest bit of a command tells a question from an order.</summary>
+        internal static bool IsAnOrder(RazerPacket packet) => packet.CommandId < 0x80;
 
         internal void ForgetWhatWasReceived()
         {

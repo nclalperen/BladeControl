@@ -193,7 +193,8 @@ public interface IThermalControlDevice
     bool AnExchangeIsOut => false;
 
     /// <summary>
-    /// Whether such an exchange held up the last handover, so that something of it was never sent.
+    /// Whether an exchange of the last handover came back too late or not at all, so that something of
+    /// it may never have been sent.
     /// </summary>
     bool HandoverIsHeldUp => false;
 

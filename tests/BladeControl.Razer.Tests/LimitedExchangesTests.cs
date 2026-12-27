@@ -161,30 +161,83 @@ public sealed class LimitedExchangesTests
         Assert.AreEqual(1, laptop.Received);
     }
 
-    /// <summary>From then on all exchanges together have 15 seconds, and the last one a little more.</summary>
+    /// <summary>
+    /// From then on all exchanges together have 11 seconds, and a check or a command has to leave 5 of
+    /// them for giving the fans back.
+    /// </summary>
     [DataTestMethod]
     [Timeout(LongestTest)]
-    [DataRow(1, 8)]
-    [DataRow(10, 6)]
-    public async Task AtTheEndOfTheServiceAllExchangesShareOneLimit(int cutByTry, int received)
+    [DataRow(true, 1, 6)]
+    [DataRow(true, 10, 4)]
+    [DataRow(false, 1, 3)]
+    [DataRow(false, 10, 2)]
+    public async Task AtTheEndOfTheServiceAllExchangesShareOneLimit(
+        bool isForAHandover,
+        int cutByTry,
+        int received)
     {
         var laptop = new Laptop { Hangs = true, IsCutByTry = cutByTry };
         using LetGoAtTheEnd atTheEnd = new(laptop);
         LimitedExchanges exchanges = laptop.Limited();
         exchanges.BeginTheEnd();
         exchanges.BeginTheEnd();
+        exchanges.IsForAHandover = isForAHandover;
 
-        CallNotBackException failure = await Fails(exchanges);
+        RazerTransportRequest request = isForAHandover ? Order() : Question();
+        CallNotBackException failure = await Fails(exchanges, request);
         while (failure.WasStarted)
         {
-            failure = await Fails(exchanges);
+            failure = await Fails(exchanges, request);
         }
 
-        Assert.AreEqual(
-            "Not sent: the service ends, and its time for the laptop is used up.",
-            failure.Message);
+        StringAssert.StartsWith(failure.Message, "Not sent: ");
         Assert.AreEqual(received, laptop.Received);
-        Assert.IsTrue(laptop.Now <= TimeSpan.FromSeconds(16), $"It took {laptop.Now}.");
+        Assert.IsTrue(
+            laptop.Now <= TimeSpan.FromSeconds(isForAHandover ? 11.1 : 6),
+            $"It took {laptop.Now}.");
+    }
+
+    /// <summary>The look before a handover must not use up the time for the orders of it.</summary>
+    [TestMethod]
+    [Timeout(LongestTest)]
+    public async Task ASlowLaptopIsNotAskedForSoLongThatNoTimeIsLeftForTheOrders()
+    {
+        var laptop = new Laptop { Hangs = true, IsCutByTry = 1 };
+        using LetGoAtTheEnd atTheEnd = new(laptop);
+        LimitedExchanges exchanges = laptop.Limited();
+        exchanges.BeginTheEnd();
+        exchanges.IsForAHandover = true;
+
+        while ((await Fails(exchanges)).WasStarted)
+        {
+        }
+
+        Assert.AreEqual(TimeSpan.FromSeconds(7), laptop.Now);
+        Assert.IsTrue((await Fails(exchanges, Order())).WasStarted);
+        Assert.IsTrue((await Fails(exchanges, Order())).WasStarted);
+        Assert.AreEqual(TimeSpan.FromSeconds(11), laptop.Now);
+    }
+
+    /// <summary>Nobody tries again after the end, so the handover waits as long as it can.</summary>
+    [TestMethod]
+    [Timeout(LongestTest)]
+    public async Task AtTheEndOfTheServiceOnlyAHandoverWaitsWithAllThatIsLeft()
+    {
+        var laptop = new Laptop { Hangs = true };
+        using LetGoAtTheEnd atTheEnd = new(laptop);
+        LimitedExchanges exchanges = laptop.Limited();
+        _ = await Fails(exchanges);
+        _ = await Fails(exchanges);
+        Assert.AreEqual(TimeSpan.FromSeconds(4), laptop.Now);
+        exchanges.BeginTheEnd();
+
+        _ = await Fails(exchanges);
+        Assert.AreEqual(TimeSpan.FromSeconds(4), laptop.Now, "It is no handover.");
+
+        exchanges.IsForAHandover = true;
+        Assert.IsFalse((await Fails(exchanges)).WasStarted);
+        Assert.AreEqual(TimeSpan.FromSeconds(15), laptop.Now);
+        Assert.AreEqual(1, laptop.Received);
     }
 
     [TestMethod]
@@ -256,9 +309,17 @@ public sealed class LimitedExchangesTests
     /// <summary>On a thread of its own, so that a missing limit fails the test only.</summary>
     private static Task<T> InTime<T>(Func<T> work) => Task.Run(work).WaitAsync(LongestRealWait);
 
-    private static Task<CallNotBackException> Fails(LimitedExchanges exchanges) =>
+    private static Task<CallNotBackException> Fails(
+        LimitedExchanges exchanges,
+        RazerTransportRequest? request = null) =>
         Assert.ThrowsExceptionAsync<CallNotBackException>(
-            () => InTime(() => exchanges.Exchange(Question())));
+            () => InTime(() => exchanges.Exchange(request ?? Question())));
+
+    private static RazerTransportRequest Order() => new(RazerCommands.CreateSetPerformanceAndFanMode(
+        0x01,
+        RazerZone.Zone1,
+        RazerPerformanceMode.Balanced,
+        RazerFanMode.Auto));
 
     private sealed class LetGoAtTheEnd(Laptop laptop) : IDisposable
     {
