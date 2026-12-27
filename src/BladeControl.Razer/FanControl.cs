@@ -303,12 +303,15 @@ public sealed partial class RazerClient
         }
         catch (Exception exception) when (IsOperationalFailure(exception))
         {
+            // An order with a foreign answer may have arrived all the same. That nobody could read it is
+            // then as much the reason as the answer.
+            string unread = $"Post-apply state read failed: {exception.Message}";
             return FanApplyAttempt.Failed(
                 plan,
                 given.Results,
-                given.Explain(
-                    DescribeFailure(given) ??
-                    $"Post-apply state read failed: {exception.Message}"),
+                DescribeFailure(given) is { } odd
+                    ? $"{given.Explain(odd).TrimEnd('.')}. {unread}"
+                    : unread,
                 hadFanInManual);
         }
 
