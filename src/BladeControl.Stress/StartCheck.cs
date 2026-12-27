@@ -5,22 +5,30 @@ namespace BladeControl.Stress;
 /// <summary>Decides from the service's answers whether a test may start.</summary>
 internal sealed class StartCheck
 {
-    /// <summary>For so long the service may leave the first answer open.</summary>
+    /// <summary>For so long the service may leave the first question open.</summary>
     internal static readonly TimeSpan FirstAnswerWithin = TimeSpan.FromSeconds(2);
 
-    /// <summary>By then everything has to be known.</summary>
-    internal static readonly TimeSpan ReadyWithin = TimeSpan.FromSeconds(4);
+    /// <summary>
+    /// So long after the order the owner has its answer at the latest. While the laptop has the
+    /// fans, new readings come about two seconds apart.
+    /// </summary>
+    internal static readonly TimeSpan ReadyWithin = TimeSpan.FromSeconds(8);
 
     /// <summary>Two different ones show that the readings go on.</summary>
     internal const int ReadingsNeeded = 2;
 
     private readonly StressRequest _request;
     private readonly ServiceWatch _watch;
+    private readonly TimeSpan _askedSince;
 
-    internal StartCheck(StressRequest request, ServiceWatch watch)
+    /// <param name="request">What was asked for.</param>
+    /// <param name="watch">What the service said so far.</param>
+    /// <param name="askedSince">When the service was first asked, counted from the order.</param>
+    internal StartCheck(StressRequest request, ServiceWatch watch, TimeSpan askedSince)
     {
         _request = request;
         _watch = watch;
+        _askedSince = askedSince;
     }
 
     /// <summary>Whether everything is known that a test needs, and nothing speaks against it.</summary>
@@ -43,7 +51,9 @@ internal sealed class StartCheck
     {
         if (_watch.Last?.Status is not { } status)
         {
-            return now >= FirstAnswerWithin ? new(StressRefusal.ServiceMissing) : null;
+            return now - _askedSince >= FirstAnswerWithin
+                ? new(StressRefusal.ServiceMissing)
+                : null;
         }
 
         CoolingKind cooling = _watch.Cooling;
@@ -88,7 +98,8 @@ internal sealed class StartCheck
             }
         }
 
-        if (now < ReadyWithin)
+        // The next look would come too late.
+        if (now + StressGuard.BetweenLooks <= ReadyWithin)
         {
             return null;
         }
@@ -99,6 +110,5 @@ internal sealed class StartCheck
     }
 
     private static StressRefused TooWarm(StressRefusal reason, double celsius, ChipLimits limits) =>
-        new(reason, FormattableString.Invariant(
-            $"{celsius:0.#} °C, a test starts below {limits.StartBelow:0.#} °C."));
+        new(reason, Celsius: celsius, BelowCelsius: limits.StartBelow);
 }

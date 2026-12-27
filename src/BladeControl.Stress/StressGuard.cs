@@ -142,7 +142,7 @@ public sealed class StressGuard
             TimeSpan began = Now;
             _lastLookAt = began;
             _lastBeatAt = began;
-            var check = new StartCheck(_request, _watch);
+            var check = new StartCheck(_request, _watch, began);
             while (true)
             {
                 TimeSpan now = Now;
@@ -171,7 +171,7 @@ public sealed class StressGuard
 
                 bool waitsForLimits = needsLimits && !questions.LimitsAreAnswered;
                 double? own = GpuOwnReading;
-                if (check.Refuse(now - began, own, questions.GpuLimits, waitsForLimits) is { } no)
+                if (check.Refuse(now, own, questions.GpuLimits, waitsForLimits) is { } no)
                 {
                     return Refused(no with { Detail = no.Detail ?? questions.LastError });
                 }

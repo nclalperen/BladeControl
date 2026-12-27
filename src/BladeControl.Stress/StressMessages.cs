@@ -62,7 +62,16 @@ public sealed record StressState(
 
 /// <summary>That a test does not start, and why.</summary>
 /// <param name="Detail">For Diagnostics, never the main sentence. May be null.</param>
-public sealed record StressRefused(StressRefusal Reason, string? Detail = null);
+/// <param name="Celsius">
+/// The reading, with <see cref="StressRefusal.CpuTooWarm"/> and
+/// <see cref="StressRefusal.GpuTooWarm"/>. Otherwise null.
+/// </param>
+/// <param name="BelowCelsius">The number it has to be below, together with it.</param>
+public sealed record StressRefused(
+    StressRefusal Reason,
+    string? Detail = null,
+    double? Celsius = null,
+    double? BelowCelsius = null);
 
 /// <summary>How a test ended.</summary>
 /// <param name="Reason">Why.</param>

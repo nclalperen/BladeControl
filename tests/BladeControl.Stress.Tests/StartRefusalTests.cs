@@ -64,16 +64,15 @@ public sealed class StartRefusalTests
 
     /// <summary>R6.</summary>
     [TestMethod]
-    public void WithoutTwoReadingsInFourSecondsThereAreNone()
+    public void WithoutTwoReadingsInEightSecondsThereAreNone()
     {
         AssertNoReadings(world => world.Service.CpuCelsius = null);
         AssertNoReadings(world => world.Service.GpuCelsius = null);
         AssertNoReadings(world => world.Service.GpuCelsius = 0);
-        AssertNoReadings(world => world.Service.SecondsBetweenReadings = 4.05);
+        AssertNoReadings(world => world.Service.SecondsBetweenReadings = 8.05);
 
         var slow = new PretendWorld();
-        slow.Service.SecondsBetweenReadings = 3.7;
-        slow.Service.Status = Answers.Firmware;
+        slow.Service.SecondsBetweenReadings = 7.7;
         Assert.IsNull(slow.Run().Refused);
 
         static void AssertNoReadings(Action<PretendWorld> spoil)
@@ -81,6 +80,7 @@ public sealed class StartRefusalTests
             var world = new PretendWorld();
             spoil(world);
             _ = AssertRefused(StressRefusal.NoReadings, world);
+            Assert.AreEqual(8, world.History[^1].At, 0.001);
         }
     }
 
@@ -115,7 +115,9 @@ public sealed class StartRefusalTests
             RuntimeStatusDto status)
         {
             Assert.IsNull(At(celsius - 0.1).Run().Refused, $"below {celsius}");
-            _ = AssertRefused(reason, At(celsius));
+            StressRefused refused = AssertRefused(reason, At(celsius));
+            Assert.AreEqual(celsius, refused.Celsius);
+            Assert.AreEqual(celsius, refused.BelowCelsius);
 
             PretendWorld At(double temperature)
             {
@@ -140,7 +142,18 @@ public sealed class StartRefusalTests
     {
         var world = new PretendWorld();
         world.Thermometer.Celsius = 70;
-        AssertRefused(StressRefusal.GpuTooWarm, world);
+        Assert.AreEqual(70d, AssertRefused(StressRefusal.GpuTooWarm, world).Celsius);
+    }
+
+    [TestMethod]
+    public void ATooWarmChipIsNamedWithItsReadingAndTheNumberItMustBeBelow()
+    {
+        var world = new PretendWorld();
+        world.Service.CpuCelsius = 84.5;
+
+        Assert.AreEqual(
+            new StressRefused(StressRefusal.CpuTooWarm, null, 84.5, 80),
+            AssertRefused(StressRefusal.CpuTooWarm, world));
     }
 
     /// <summary>R8, and what else Windows says.</summary>
