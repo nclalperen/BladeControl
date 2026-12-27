@@ -9,7 +9,8 @@ namespace BladeControl.Runtime;
 /// <remarks>
 /// <para>One exchange asks one fan. Both in one control cycle would often take longer than the
 /// cycle has left, so the two halves of a reading come one after the other.</para>
-/// <para>Without locks of its own: it is used only while the operation gate is held.</para>
+/// <para>Without locks of its own: it is used only while the operation gate is held. The one
+/// exception is <see cref="IsDue"/>, which says why.</para>
 /// </remarks>
 internal sealed class FanSpeedReader
 {
@@ -23,10 +24,25 @@ internal sealed class FanSpeedReader
     internal static readonly TimeSpan LongestExchange = TimeSpan.FromMilliseconds(60);
 
     /// <summary>
+    /// How long after a try the next one comes, when somebody else had the gate after the cycle. A
+    /// question for the status is over by then. Windows can make twice as much of it.
+    /// </summary>
+    internal static readonly TimeSpan BetweenTries = TimeSpan.FromMilliseconds(15);
+
+    /// <summary>How many more tries there are after one cycle.</summary>
+    internal const int MoreTries = 2;
+
+    /// <summary>
     /// How long fan 1 waits for fan 2. The fans change by about 40 RPM a second, so later the two
     /// would not belong together.
     /// </summary>
     internal static readonly TimeSpan HalfCountsFor = TimeSpan.FromSeconds(6);
+
+    /// <summary>
+    /// How long a reading of 0 / 0 waits for the next one. The app looks every 10 seconds, and two
+    /// that lie far apart are not in a row.
+    /// </summary>
+    internal static readonly TimeSpan ZeroCountsFor = TimeSpan.FromSeconds(60);
 
     /// <summary>How long nothing is asked after trouble.</summary>
     internal static readonly TimeSpan PauseLasts = TimeSpan.FromSeconds(30);
@@ -40,10 +56,10 @@ internal sealed class FanSpeedReader
     private Pair? _last;
 
     /// <summary>
-    /// The first of the readings of 0 / 0 in a row. The laptop sometimes sends a question back as
-    /// an answer without a value, which reads the same, so one alone says nothing.
+    /// The reading of 0 / 0 that a second one would confirm. The laptop sometimes sends a question
+    /// back as an answer without a value, which reads the same, so one alone says nothing.
     /// </summary>
-    private Moment? _firstZero;
+    private Moment? _zero;
     private string? _whyNot = FanSpeed.NotReadYet;
     private int _failuresInARow;
     private TimeSpan? _lastAskedAt;
@@ -58,7 +74,7 @@ internal sealed class FanSpeedReader
         get
         {
             Moment? oldest = null;
-            foreach (Moment? read in new[] { _last?.ReadAt, _fan1?.ReadAt, _firstZero })
+            foreach (Moment? read in new[] { _last?.ReadAt, _fan1?.ReadAt, _zero })
             {
                 if (read is { } at && !(oldest?.Steady <= at.Steady))
                 {
@@ -70,6 +86,13 @@ internal sealed class FanSpeedReader
         }
     }
 
+    /// <summary>Whether a fan may be asked at this time, as far as the rules here say.</summary>
+    /// <remarks>
+    /// The only member that may be asked without the gate, and then only to decide whether a try is
+    /// worth it. While a session runs, nobody but its loop writes the two times. If it has just
+    /// ended, a look may be writing them at this moment. The answer can then be wrong but do no
+    /// harm, because it is asked again once the gate is held.
+    /// </remarks>
     internal bool IsDue(TimeSpan now) =>
         !(now < _pausedUntil) &&
         !(now - _lastAskedAt < Interval);
@@ -87,6 +110,7 @@ internal sealed class FanSpeedReader
         }
 
         int? answer;
+        bool isGood = false;
         try
         {
             answer = readFan(WaitsForFan2 ? RazerZone.Zone2 : RazerZone.Zone1);
@@ -95,13 +119,13 @@ internal sealed class FanSpeedReader
         {
             // Of any kind. Cooling does not depend on this number, so nothing that goes wrong
             // here may reach the control loop, where it would end the session and lock.
-            throw;
+            answer = null;
         }
 
         if (answer is { } rpm)
         {
             _failuresInARow = 0;
-            TakeIn(rpm, askedAt);
+            isGood = TakeIn(rpm, askedAt);
         }
         else
         {
@@ -110,7 +134,14 @@ internal sealed class FanSpeedReader
         }
 
         TimeSpan now = clock.MonotonicNow;
-        if (_failuresInARow == FailuresBeforeAPause || now - askedAt.Steady > LongestExchange)
+        bool isSlow = now - askedAt.Steady > LongestExchange;
+        if (isSlow && isGood)
+        {
+            // Without a word of its own this would look as if nobody had asked.
+            _whyNot = FanSpeed.TooSlow;
+        }
+
+        if (_failuresInARow == FailuresBeforeAPause || isSlow)
         {
             _failuresInARow = 0;
             _pausedUntil = now + PauseLasts;
@@ -125,7 +156,7 @@ internal sealed class FanSpeedReader
     {
         _last = null;
         _fan1 = null;
-        _firstZero = null;
+        _zero = null;
         _whyNot = FanSpeed.NotReadYet;
     }
 
@@ -136,51 +167,59 @@ internal sealed class FanSpeedReader
         (now - _last?.ReadAt.Steady)?.TotalSeconds,
         _whyNot);
 
-    private void TakeIn(int rpm, Moment readAt)
+    /// <returns>False when the speed cannot be true.</returns>
+    private bool TakeIn(int rpm, Moment readAt)
     {
         if (rpm > HighestRpm)
         {
             Refuse(FanSpeed.OddValue);
-            return;
+            return false;
         }
 
         if (_fan1 is not { } fan1)
         {
             _fan1 = new Half(rpm, readAt);
-            return;
+            return true;
         }
 
         if ((fan1.Rpm == 0) != (rpm == 0))
         {
             // One fan stands still beside a turning one.
             Refuse(FanSpeed.OddValue);
-            return;
+            return false;
         }
 
         _fan1 = null;
         if (rpm != 0)
         {
-            _firstZero = null;
+            _zero = null;
         }
-        else if (_firstZero is not { } firstZero)
+        else
         {
-            _firstZero = fan1.ReadAt;
-            return;
-        }
-        else if (fan1.ReadAt.Steady - firstZero.Steady < Interval)
-        {
-            return;
+            TimeSpan? sinceZero = fan1.ReadAt.Steady - _zero?.Steady;
+            if (sinceZero < Interval)
+            {
+                return true;
+            }
+
+            _zero = fan1.ReadAt;
+            if (!(sinceZero <= ZeroCountsFor))
+            {
+                // The first one, or the one before is too old.
+                return true;
+            }
         }
 
         _last = new Pair(fan1.Rpm, rpm, fan1.ReadAt);
         _whyNot = null;
+        return true;
     }
 
     /// <summary>The last good numbers stay. What had only begun is over.</summary>
     private void Refuse(string whyNot)
     {
         _fan1 = null;
-        _firstZero = null;
+        _zero = null;
         _whyNot = whyNot;
     }
 

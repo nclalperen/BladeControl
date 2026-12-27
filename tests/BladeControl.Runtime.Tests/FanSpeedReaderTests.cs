@@ -110,15 +110,20 @@ public sealed class FanSpeedReaderTests
         Wait(2);
         AnswerBoth(0, 0);
         Assert.AreEqual(new FanSpeed(0, 0, 2), Now());
-        Wait(2);
-        AnswerBoth(0, 0);
-        Assert.AreEqual(new FanSpeed(0, 0, 2), Now(), "It goes on.");
+        for (int look = 0; look < 10; look++)
+        {
+            Wait(8);
+            AnswerBoth(0, 0);
+            Assert.AreEqual(new FanSpeed(0, 0, 2), Now(), $"It goes on, look {look}.");
+        }
     }
 
     [DataTestMethod]
     [DataRow(1.999, false)]
     [DataRow(2.0, true)]
-    public void TwoReadingsOfZeroMustLieTwoSecondsApart(double seconds, bool isGiven)
+    [DataRow(60.0, true)]
+    [DataRow(60.001, false, DisplayName = "Then it is a first one again")]
+    public void TwoReadingsOfZeroMustLieTwoToSixtySecondsApart(double seconds, bool isGiven)
     {
         Answer(0);
         Answer(0);
@@ -127,6 +132,10 @@ public sealed class FanSpeedReaderTests
         Answer(0);
 
         Assert.AreEqual(isGiven ? new FanSpeed(0, 0, 0) : Nothing, Now());
+        Wait(2);
+        Answer(0);
+        Answer(0);
+        Assert.AreEqual(new FanSpeed(0, 0, 0), Now(), "The next one is given in any case.");
     }
 
     [DataTestMethod]
@@ -185,24 +194,50 @@ public sealed class FanSpeedReaderTests
     }
 
     [DataTestMethod]
-    [DataRow(60, false, false)]
-    [DataRow(61, false, true)]
-    [DataRow(61, true, true)]
-    public void OneSlowExchangePausesTheReading(int milliseconds, bool fails, bool pauses)
+    [DataRow(60, 3800, false, "NotReadYet")]
+    [DataRow(61, 3800, true, "TooSlow")]
+    [DataRow(61, 7100, true, "OddValue")]
+    [DataRow(61, null, true, "ReadFailed")]
+    public void OneSlowExchangePausesTheReading(
+        int milliseconds,
+        int? rpm,
+        bool pauses,
+        string whyNot)
     {
-        _reader.Step(
-            _ =>
-            {
-                _clock.Advance(TimeSpan.FromMilliseconds(milliseconds));
-                return fails ? throw new IOException("injected") : 3800;
-            },
-            _clock);
+        AnswerSlowly(rpm, milliseconds);
 
+        Assert.AreEqual(new FanSpeed(WhyNot: whyNot), Now());
         Assert.AreEqual(!pauses, _reader.WaitsForFan2, "Fan 2 would come too late.");
         Wait(2);
         Assert.AreEqual(!pauses, _reader.IsDue(_clock.MonotonicNow));
         Wait(28);
         Assert.IsTrue(_reader.IsDue(_clock.MonotonicNow));
+    }
+
+    [TestMethod]
+    public void AfterASlowAnswerTheOlderNumbersStay()
+    {
+        AnswerBoth(3800, 3700);
+        Wait(2);
+        AnswerSlowly(4000, 80);
+
+        Assert.AreEqual(new FanSpeed(3800, 3700, 4.08, "TooSlow"), Now());
+    }
+
+    [TestMethod]
+    public void ASlowFan2IsTakenAndTheNextGoodPairClearsTheWord()
+    {
+        Answer(3800);
+        Wait(2);
+        AnswerSlowly(3700, 80);
+        Assert.AreEqual(new FanSpeed(3800, 3700, 2.08, "TooSlow"), Now());
+
+        Wait(30);
+        Answer(4000);
+        Assert.AreEqual("TooSlow", Now().WhyNot, "Half a reading clears nothing.");
+        Wait(2);
+        Answer(3900);
+        Assert.AreEqual(new FanSpeed(4000, 3900, 2), Now());
     }
 
     [TestMethod]
@@ -245,6 +280,15 @@ public sealed class FanSpeedReaderTests
         Wait(2);
         Answer(fan2);
     }
+
+    /// <param name="rpm">Null when the exchange fails.</param>
+    private void AnswerSlowly(int? rpm, int milliseconds) => _reader.Step(
+        _ =>
+        {
+            _clock.Advance(TimeSpan.FromMilliseconds(milliseconds));
+            return rpm ?? throw new IOException("injected");
+        },
+        _clock);
 
     private void Fail() => _reader.Step(_ => throw new IOException("injected"), _clock);
 }

@@ -22,7 +22,7 @@ public sealed class RuntimeLifecycleTests
     }
 
     [TestMethod]
-    public async Task StartupKnownAutoStateTracesExactlyTwoModeGets()
+    public async Task StartupKnownAutoStateTracesExactlyTwoLooksAtTheModes()
     {
         RuntimeRig rig = new();
         await using BladeRuntime runtime = rig.CreateRuntime();
@@ -32,7 +32,7 @@ public sealed class RuntimeLifecycleTests
         ProtocolExchangeEvent[] exchanges = runtime.GetStatus().RecentEvents
             .OfType<ProtocolExchangeEvent>()
             .ToArray();
-        Assert.AreEqual(2, exchanges.Length);
+        Assert.AreEqual(4, exchanges.Length);
         Assert.IsTrue(exchanges.All(item => item.Exchange.CombinedCommand == 0x0D82));
     }
 
@@ -320,7 +320,8 @@ public sealed class RuntimeLifecycleTests
         internal BladeRuntime CreateRuntime(
             int eventCapacity = 2048,
             TimeSpan? watchdogInterval = null,
-            IEmergencyLock? emergencyLock = null) => new(
+            IEmergencyLock? emergencyLock = null,
+            bool heatLocksDynamic = BladeRuntime.HeatLocksDynamicByDefault) => new(
             Telemetry,
             Telemetry,
             Hardware,
@@ -328,6 +329,7 @@ public sealed class RuntimeLifecycleTests
             Clock,
             watchdogInterval: watchdogInterval,
             eventCapacity: eventCapacity,
-            emergencyLock: emergencyLock);
+            emergencyLock: emergencyLock,
+            heatLocksDynamic: heatLocksDynamic);
     }
 }

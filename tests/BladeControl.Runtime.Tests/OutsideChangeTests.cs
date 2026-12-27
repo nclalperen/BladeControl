@@ -13,7 +13,7 @@ namespace BladeControl.Runtime.Tests;
 /// </summary>
 /// <remarks>
 /// <para>The laptop gets its fans, and nothing is locked: the change is the cause, and not heat.
-/// Real heat is still heat, and it locks Dynamic. Everything else that such a change does not
+/// Real heat is still heat, and it locks Dynamic by default. Everything else that such a change does not
 /// explain locks both.</para>
 /// <para>These drive the production Razer client over a simulated HID device.</para>
 /// </remarks>
@@ -241,7 +241,6 @@ public abstract class OutsideChangeCases
     /// <summary>Calls 1 and 2 read the modes, 3 to 6 write and read the speeds, 7 and 8 the modes.</summary>
     [DataTestMethod]
     [DataRow(1, "one half")]
-    [DataRow(2, "both")]
     [DataRow(3, "both")]
     [DataRow(7, "one half")]
     [DataRow(8, "both")]
@@ -274,6 +273,27 @@ public abstract class OutsideChangeCases
         await rig.RunFor(0.5);
 
         await rig.AssertEndedWithoutLock("Fan target operation");
+    }
+
+    /// <summary>
+    /// The change falls between the two halves of the read before the write. Asked once more, the
+    /// laptop shows it in both, so the write goes on and the next check takes the change in.
+    /// </summary>
+    [TestMethod]
+    public async Task AChangeBetweenTheHalvesOfTheReadBeforeAFanWriteEndsNothing()
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, 2, Balanced);
+        int writes = rig.Transport.WriteCount;
+        rig.Cpu = Kind.CpuForAFanWrite;
+        rig.AtCall(2, () => rig.ChangeOutside(Silent));
+
+        await rig.RunFor(0.5);
+
+        Assert.AreEqual(writes + 2, rig.Transport.WriteCount, "Each order was sent once.");
+        rig.Cpu = 50;
+        await rig.RunUntilLooks(2);
+        Assert.IsTrue(rig.IsIn(Silent));
+        rig.AssertNothingSaved();
     }
 
     /// <summary>
@@ -977,7 +997,7 @@ public abstract class OutsideChangeCases
 
             await rig.RunFor(12);
 
-            // Heat that is not put down to the change: it locks Dynamic and ends Fixed.
+            // Heat that is not put down to the change: it locks, or ends it without a lock.
             if (rig.Lock.Saved.Count > 0 || rig.EndedBecause == FixedProtection.Emergency)
             {
                 countsAsHeat.Add(call);
@@ -1218,7 +1238,8 @@ public abstract class OutsideChangeCases
                     new RecordingFanObservationDelay())),
                 new SharedTestOwnershipGate(),
                 Clock,
-                emergencyLock: Lock);
+                emergencyLock: Lock,
+                heatLocksDynamic: kind.HeatLocksDynamic);
             Runtime.EventPublished += Events.Add;
         }
 
@@ -1475,12 +1496,12 @@ public abstract class OutsideChangeCases
         }
 
         /// <summary>
-        /// Heat ended it, and not the change from outside. The laptop has the fans. Only Dynamic
-        /// is locked then.
+        /// Heat ended it, and not the change from outside. The laptop has the fans. It is locked
+        /// only where heat locks.
         /// </summary>
         internal async Task AssertEndedByHeat(string reason = "")
         {
-            if (!Kind.IsFixed)
+            if (Kind.HeatLocks)
             {
                 AssertLocked(reason);
                 return;
@@ -1490,7 +1511,7 @@ public abstract class OutsideChangeCases
             AssertNothingSaved();
             Assert.AreEqual(0, Events.OfType<EmergencyHandoffEvent>().Count());
             string line = Events.OfType<SessionStoppedEvent>().Last().Message;
-            StringAssert.StartsWith(line, SessionKind.HeatEndedFixed);
+            StringAssert.StartsWith(line, Kind.HeatEndedIt);
             StringAssert.Contains(line, reason);
             Assert.AreEqual(RazerFanMode.Auto, Transport.Zone1FanMode);
             Assert.AreEqual(RazerFanMode.Auto, Transport.Zone2FanMode);
@@ -1648,6 +1669,13 @@ public sealed class OutsideChangeTests : OutsideChangeCases
         Assert.AreEqual(RuntimeState.Faulted, rig.Runtime.State, rig.Describe());
         rig.AssertNothingSaved();
     }
+}
+
+/// <summary>With Dynamic and the switch for its lock off.</summary>
+[TestClass]
+public sealed class SwitchedOffOutsideChangeTests : OutsideChangeCases
+{
+    private protected override SessionKind Kind => SessionKind.DynamicWithoutTheLock;
 }
 
 /// <summary>With a Fixed of 2000 RPM on both fans.</summary>

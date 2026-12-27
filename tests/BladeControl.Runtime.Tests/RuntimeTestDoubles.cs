@@ -26,7 +26,14 @@ internal sealed class VirtualRuntimeClock : IRuntimeClock
 
     internal List<TimeSpan> Delays { get; } = [];
 
-    public DateTimeOffset UtcNow => _origin + MonotonicNow + ClockChange;
+    public DateTimeOffset UtcNow
+    {
+        get
+        {
+            BeforeTimeOfDay?.Invoke();
+            return _origin + MonotonicNow + ClockChange;
+        }
+    }
 
     public TimeSpan MonotonicNow { get; private set; }
 
@@ -35,6 +42,16 @@ internal sealed class VirtualRuntimeClock : IRuntimeClock
 
     /// <summary>Runs before the control loop waits for its next cycle.</summary>
     internal Action? BeforeDelay { get; set; }
+
+    /// <summary>Runs whenever somebody asks for the time of day. It may throw.</summary>
+    internal Action? BeforeTimeOfDay { get; set; }
+
+    /// <summary>The next question for the time of day fails, and only that one.</summary>
+    internal void FailNextTimeOfDay() => BeforeTimeOfDay = () =>
+    {
+        BeforeTimeOfDay = null;
+        throw new InvalidOperationException("injected clock error");
+    };
 
     /// <summary>How many beats are being kept up.</summary>
     internal int BeatsRunning

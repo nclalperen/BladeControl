@@ -136,6 +136,40 @@ public sealed class MeasuredFanSpeedTests
         Assert.AreEqual(1, transport.CallCount, "It is not asked again.");
     }
 
+    /// <summary>Other questions are asked again after it. Nothing depends on this one.</summary>
+    [TestMethod]
+    public void AForeignAnswerIsRefusedAfterOneQuestionWithoutAWait()
+    {
+        using var transport = new ScriptedRazerTransport(
+            (_, request) => StatefulPerformanceTransport.CreateForeignResponse(request));
+        var delay = new RecordingFanObservationDelay();
+        var client = new RazerClient(transport, new SequentialTransactionIdSource(), delay);
+
+        RazerProtocolException exception = Assert.ThrowsException<RazerProtocolException>(
+            () => client.ReadMeasuredFanSpeed(RazerZone.Zone1));
+
+        StringAssert.Contains(exception.Message, "answer to another request, asked once");
+        Assert.AreEqual(1, transport.CallCount);
+        Assert.AreEqual(0, delay.Waits.Count);
+    }
+
+    /// <summary>Also right after a real speed. Who shows it has to doubt the 0.</summary>
+    [TestMethod]
+    public void AnEmptyAnswerIsZeroAfterOneQuestion()
+    {
+        using var transport = new ScriptedRazerTransport((call, request) => call == 1
+            ? Answer(request)
+            : ScriptedRazerTransport.CreateResponse(request));
+        var delay = new RecordingFanObservationDelay();
+        var client = new RazerClient(transport, new SequentialTransactionIdSource(), delay);
+        Assert.AreEqual(3800, client.ReadMeasuredFanSpeed(RazerZone.Zone1));
+
+        Assert.AreEqual(0, client.ReadMeasuredFanSpeed(RazerZone.Zone1));
+
+        Assert.AreEqual(2, transport.CallCount);
+        Assert.AreEqual(0, delay.Waits.Count);
+    }
+
     private static RazerPacket Answer(
         RazerPacket request,
         byte status = (byte)RazerResponseStatus.Success,
