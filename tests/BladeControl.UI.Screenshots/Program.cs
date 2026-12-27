@@ -30,6 +30,20 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        switch (args)
+        {
+            case ["panel-stop-screen", string percent]:
+                return RealMouse.ChangeScreen(int.Parse(percent));
+            case ["panel-stop-other"]:
+                return PanelStopCheck.RunOther();
+            case ["panel-stop-first", string number]:
+                LoadAppResources();
+                return PanelStopCheck.RunFirst(int.Parse(number));
+            case ["panel-stop", string scale]:
+                LoadAppResources();
+                return PanelStopCheck.Run(scale);
+        }
+
         if (args.Length != 1)
         {
             Console.Error.WriteLine("Usage: BladeControl.UI.Screenshots <output folder>");
