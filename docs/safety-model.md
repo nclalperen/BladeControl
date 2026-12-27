@@ -401,7 +401,7 @@ not count, and the observation is discarded every cycle.
 
 ### A new fan target is verified
 
-A fan write of the control loop that succeeds normally issues exactly eight HID exchanges:
+A fan write of the control loop that succeeds normally issues eight HID exchanges:
 
 ```
 0x0D82 ×2   ownership still Manual, zones agree, mode known

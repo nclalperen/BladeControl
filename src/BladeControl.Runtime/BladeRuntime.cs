@@ -2164,9 +2164,15 @@ public sealed class BladeRuntime : IAsyncDisposable
                 // like a broken runtime. Faulted is reserved for a handoff that could not be
                 // established.
                 bool auto = _controller.FinalState?.IsAuto == true;
+
+                // When the laptop did not answer as it should, the decision only says why a write
+                // was due, and not what went wrong with it.
+                string reason = _found is { Trouble.Kind: ThermalTroubleKind.LaptopAnswer } failed
+                    ? $"{decision.Reason} {failed.Trouble.Reason}"
+                    : decision.Reason;
                 _emergencyLatched = true;
-                _emergencyStatus = decision.Reason;
-                _emergencyReason = decision.Reason;
+                _emergencyStatus = reason;
+                _emergencyReason = reason;
                 lock (_sync)
                 {
                     _state = auto ? RuntimeState.EmergencyHandoff : RuntimeState.Faulted;
@@ -2176,14 +2182,14 @@ public sealed class BladeRuntime : IAsyncDisposable
 
                 if (!auto)
                 {
-                    _lastFailure = decision.Reason;
+                    _lastFailure = reason;
                 }
 
                 ForgetFixedAfterItsController();
                 AddEvent((sequence, timestamp) => new EmergencyHandoffEvent(
                     sequence,
                     timestamp,
-                    decision.Reason,
+                    reason,
                     auto));
                 SaveEmergencyLock();
                 return false;
