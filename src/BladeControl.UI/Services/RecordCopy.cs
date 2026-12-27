@@ -176,8 +176,9 @@ internal static class RecordCopy
             TimeSpan since = now.DateTime - last.At;
             bool isGrowing = !isClosed && since >= TimeSpan.Zero && since < ClosedAtTheLatest;
 
-            // One that was closed early does not grow, but the record files do.
-            growsUntil = isGrowing || (since >= TimeSpan.Zero && since < AfterTrouble) ? over : null;
+            // By the time alone: one that was closed early does not grow, but the record files do. And one
+            // that only waits for its last line has its five minutes behind it.
+            growsUntil = since >= TimeSpan.Zero && since < AfterTrouble ? over : null;
             Add($"1: {last.Name}, " + (isClosed
                 ? "whole"
                 : isGrowing

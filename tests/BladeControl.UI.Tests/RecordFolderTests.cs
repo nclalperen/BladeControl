@@ -295,10 +295,12 @@ public sealed class RecordFolderTests
         foreach ((DateTimeOffset now, string line, DateTime? until) in new[]
         {
             (At(0, 19, 0), growing, end),
+            (At(0, 22, 28), growing, end),
 
-            // The service closes it a moment after the five minutes.
-            (At(0, 22, 58), growing, end),
-            (At(0, 23, 0), CutOff, (DateTime?)null)
+            // The service closes it a moment after the five minutes, but they are over.
+            (At(0, 22, 29), growing, (DateTime?)null),
+            (At(0, 22, 58), growing, null),
+            (At(0, 23, 0), CutOff, null)
         })
         {
             SavedRecord saved = await SaveAsync(now);
