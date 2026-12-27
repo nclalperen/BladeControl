@@ -124,4 +124,6 @@ production emergency handoff. The selftest is a command that a person runs.
 The existing Razer transport remains limited to typed protocol factories and the
 hardware-verified performance/fan commands. Thermal Control V1 adds no Razer
 command, raw packet API, output report, `DeviceIoControl`, EC access, driver
-operation, retry, unsafe switch, or sensor-bypass option.
+operation, unsafe switch, or sensor-bypass option. An order is never repeated. A
+question is asked again only after an odd answer: see "One odd answer is not enough"
+in [safety-model.md](safety-model.md).

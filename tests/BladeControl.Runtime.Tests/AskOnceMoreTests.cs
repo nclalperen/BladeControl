@@ -263,6 +263,61 @@ public abstract class AskOnceMoreCases
         }
     }
 
+    /// <summary>
+    /// Something else really has the fans, or has changed the mode, and then a question fails. The
+    /// reason says that it was the second one.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(false, "fans", DisplayName = "check, fans taken")]
+    [DataRow(true, "fans", DisplayName = "write, fans taken")]
+    [DataRow(false, "fans and mode", DisplayName = "check, fans taken and mode changed")]
+    [DataRow(true, "fans and mode", DisplayName = "write, fans taken and mode changed")]
+    [DataRow(true, "mode", DisplayName = "write, mode changed")]
+    public async Task AChangeFromOutsideAndThenAFailingQuestion(bool afterFanWrite, string change)
+    {
+        await using Rig rig = await Rig.RunningFor(Kind, afterFanWrite ? 2 : 4.5, Balanced);
+        int writes = rig.Transport.WriteCount;
+        int calls = rig.Transport.Requests.Count;
+        int changeCall = afterFanWrite ? 7 : 1;
+        rig.Cpu = afterFanWrite ? Kind.CpuForAFanWrite : 50;
+        rig.Transport.FailCallNumbers.Add(calls + changeCall + 2);
+        rig.AtCall(changeCall, () =>
+        {
+            if (change.Contains("fans", StringComparison.Ordinal))
+            {
+                rig.Transport.Zone1FanMode = RazerFanMode.Auto;
+                rig.Transport.Zone2FanMode = RazerFanMode.Auto;
+            }
+
+            if (change.Contains("mode", StringComparison.Ordinal))
+            {
+                rig.Transport.Zone1Mode = RazerPerformanceMode.Silent;
+                rig.Transport.Zone2Mode = RazerPerformanceMode.Silent;
+            }
+        });
+
+        await rig.RunFor(1);
+
+        string reason = afterFanWrite ? "The second question failed." : "It was the second question.";
+        Assert.AreEqual(afterFanWrite ? 2 : 0, rig.SpeedWritesSince(writes));
+        if (change == "fans")
+        {
+            rig.AssertLocked(reason);
+            return;
+        }
+
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual(RuntimeState.Stopped, status.State);
+        Assert.AreEqual("OutsideChange", Kind.EndedBecause(rig.Runtime));
+        Assert.IsNull(status.EmergencyStatus);
+        Assert.IsFalse(status.StopWouldHandOver);
+        Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone1FanMode);
+        Assert.AreEqual(RazerFanMode.Auto, rig.Transport.Zone2FanMode);
+        StringAssert.Contains(
+            rig.Events.OfType<SessionStoppedEvent>().Single().Message,
+            reason);
+    }
+
     /// <summary>An answer that is refused is not asked for again. The handover comes next.</summary>
     [TestMethod]
     public async Task ARefusedAnswerInTheRegularCheckStillEndsItAtOnce()

@@ -132,7 +132,10 @@ public sealed class MalformedResponseFuzzTests
         ref int accepted)
     {
         var transport = new RawResponseTransport(report);
-        var client = new RazerClient(transport);
+        var client = new RazerClient(
+            transport,
+            new SequentialTransactionIdSource(),
+            new RecordingFanObservationDelay());
 
         try
         {

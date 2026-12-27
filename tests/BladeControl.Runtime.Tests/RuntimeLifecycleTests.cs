@@ -22,7 +22,7 @@ public sealed class RuntimeLifecycleTests
     }
 
     [TestMethod]
-    public async Task StartupKnownAutoStateTracesExactlyTwoModeGets()
+    public async Task StartupKnownAutoStateTracesExactlyTwoLooksAtTheModes()
     {
         RuntimeRig rig = new();
         await using BladeRuntime runtime = rig.CreateRuntime();
@@ -32,7 +32,7 @@ public sealed class RuntimeLifecycleTests
         ProtocolExchangeEvent[] exchanges = runtime.GetStatus().RecentEvents
             .OfType<ProtocolExchangeEvent>()
             .ToArray();
-        Assert.AreEqual(2, exchanges.Length);
+        Assert.AreEqual(4, exchanges.Length);
         Assert.IsTrue(exchanges.All(item => item.Exchange.CombinedCommand == 0x0D82));
     }
 
