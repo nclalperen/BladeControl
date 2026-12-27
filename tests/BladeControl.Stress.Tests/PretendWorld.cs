@@ -264,7 +264,7 @@ internal sealed class PretendOwner : IStressOwner
 
 internal sealed class PretendMachine : IMachineSignals
 {
-    internal MachineSignals Signals { get; set; }
+    internal MachineSignals Signals { get; set; } = new(GraphicsRescueOff: false);
 
     public MachineSignals Read() => Signals;
 }

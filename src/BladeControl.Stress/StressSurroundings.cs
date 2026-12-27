@@ -87,14 +87,15 @@ public interface IMachineSignals
 /// <param name="Locked">Windows is locked, or another user is at the screen.</param>
 /// <param name="SigningOut">The user signs out, or Windows ends.</param>
 /// <param name="GraphicsRescueOff">
-/// Windows would not free a graphics card that hangs. Only counts before the start.
+/// Whether Windows would not free a graphics card that hangs. Not known refuses load on it as well.
+/// Only counts before the start.
 /// </param>
 public readonly record struct MachineSignals(
     bool OnBattery = false,
     bool Sleeps = false,
     bool Locked = false,
     bool SigningOut = false,
-    bool GraphicsRescueOff = false);
+    bool? GraphicsRescueOff = null);
 
 /// <summary>Sees to it that only one test runs on the laptop, whoever started it.</summary>
 public interface IOneStressTest

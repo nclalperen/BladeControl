@@ -292,7 +292,7 @@ public sealed class StressGuard
             { Sleeps: true } => new StressRefused(StressRefusal.Sleep),
             { Locked: true } or { SigningOut: true } => new StressRefused(StressRefusal.Locked),
             { OnBattery: true } => new StressRefused(StressRefusal.OnBattery),
-            { GraphicsRescueOff: true } when _request.IncludesGpu =>
+            { GraphicsRescueOff: not false } when _request.IncludesGpu =>
                 new StressRefused(StressRefusal.GraphicsRescueOff),
             _ => null
         };
