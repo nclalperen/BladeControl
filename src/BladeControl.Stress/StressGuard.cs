@@ -90,6 +90,7 @@ public sealed class StressGuard
             using var questions = new ServiceQuestions(_around.Service);
             StressEndReason reason;
             string? detail = null;
+            bool endsByItself = false;
             try
             {
                 StressResult? early = Check(questions);
@@ -100,6 +101,9 @@ public sealed class StressGuard
                 }
 
                 (reason, detail) = Watch(questions);
+
+                // The deadline or the end of the permission. Neither needs an order to stop.
+                endsByItself = reason is StressEndReason.TimeOver or StressEndReason.GuardLate;
             }
             catch (LoadFailedException exception)
             {
@@ -111,7 +115,7 @@ public sealed class StressGuard
                 (reason, detail) = (StressEndReason.GuardLate, exception.Message);
             }
 
-            return new StressResult(null, Stop(reason, detail));
+            return new StressResult(null, Stop(reason, detail, endsByItself));
         }
 
         /// <summary>
@@ -296,7 +300,14 @@ public sealed class StressGuard
         /// <summary>
         /// Ends the load, and this process when the load does not end. Nothing here may throw.
         /// </summary>
-        private StressEnded Stop(StressEndReason reason, string? detail)
+        /// <param name="reason">What ended the test. It stays the reason, also when the load does
+        /// not confirm its end.</param>
+        /// <param name="detail">More about it, or null.</param>
+        /// <param name="endsByItself">
+        /// Whether the load should have ended without an order, and nothing else ended the test.
+        /// Only then is a load that goes on the reason itself.
+        /// </param>
+        private StressEnded Stop(StressEndReason reason, string? detail, bool endsByItself)
         {
             // The order to stop comes before every word about it.
             foreach (IStressLoad load in _loads)
@@ -324,9 +335,9 @@ public sealed class StressGuard
 
             // Not disposed: something of it still works.
             StressEnded stuck = Describe(
-                StressEndReason.LoadStuck,
+                endsByItself ? StressEndReason.LoadStuck : reason,
                 loadGone: false,
-                detail is null ? $"After {reason}." : $"After {reason}: {detail}");
+                detail ?? (endsByItself ? $"After {reason}." : null));
             _around.Process.EndNow(stuck);
             return stuck;
         }

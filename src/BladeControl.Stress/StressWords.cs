@@ -84,7 +84,11 @@ public enum StressEndReason
     /// <summary>The guard was too late to renew its permission, or failed itself.</summary>
     GuardLate,
 
-    /// <summary>The load did not confirm that it is gone.</summary>
+    /// <summary>
+    /// The load went on although its time or its permission was over, and nothing else ended the
+    /// test. After every other reason that one stays, and only <see cref="StressEnded.LoadGone"/>
+    /// tells.
+    /// </summary>
     LoadStuck,
 
     /// <summary>The load reported an error or a wrong result, or does nothing.</summary>

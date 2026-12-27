@@ -245,9 +245,9 @@ public sealed class StressGuardTests
         Assert.AreEqual(world.Owner.LastBeatAt + 3, world.Cpu.StoppedAt!.Value, 0.001);
     }
 
-    /// <summary>E18.</summary>
+    /// <summary>E18, after the deadline and after the permission ran out.</summary>
     [TestMethod]
-    public void ALoadThatDoesNotStopEndsItsProcess()
+    public void ALoadThatDoesNotEndByItselfEndsItsProcess()
     {
         var world = new PretendWorld();
         world.Cpu.DoesNotStop = true;
@@ -259,6 +259,37 @@ public sealed class StressGuardTests
         Assert.AreEqual("After TimeOver.", end.Detail);
         Assert.AreEqual(TimeSpan.FromSeconds(1), world.Cpu.WaitedAtMost);
         CollectionAssert.AreEqual(new[] { end }, world.Process.Ends);
+
+        var late = new PretendWorld();
+        late.Cpu.DoesNotStop = true;
+        late.HangAt(20, 1);
+        Assert.AreEqual(StressEndReason.LoadStuck, late.RunToTheEnd().Reason);
+        Assert.AreEqual(1, late.Process.Ends.Count);
+    }
+
+    /// <summary>The process ends as well, and the first reason stays.</summary>
+    [TestMethod]
+    public void ALoadThatDoesNotStopAfterAnotherReasonLeavesThatReason()
+    {
+        AssertStays(StressEndReason.StoppedByUser, world =>
+            world.Owner.Signals = world.Owner.Signals with { Stop = StressStopRequest.User });
+        AssertStays(StressEndReason.CpuHeat, world => world.Service.CpuCelsius = 93);
+        AssertStays(StressEndReason.Sleep, world => world.HangAt(20.05, 3));
+        AssertStays(StressEndReason.LoadFault, world => world.Cpu.Fault = "A wrong result.");
+
+        static void AssertStays(StressEndReason expected, Action<PretendWorld> change)
+        {
+            var world = new PretendWorld();
+            world.Cpu.DoesNotStop = true;
+            world.At(20, () => change(world));
+
+            StressEnded end = world.RunToTheEnd();
+
+            Assert.AreEqual(expected, end.Reason);
+            Assert.IsFalse(end.LoadGone);
+            Assert.AreEqual(TimeSpan.FromSeconds(1), world.Cpu.WaitedAtMost);
+            CollectionAssert.AreEqual(new[] { end }, world.Process.Ends);
+        }
     }
 
     [TestMethod]
