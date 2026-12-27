@@ -40,7 +40,8 @@ public sealed record FixedProtection(
 
     /// <summary>
     /// The CPU stayed at its emergency limit, or the GPU reached one of its own. The laptop got the
-    /// fans at once, and nothing is locked. Only Fixed ends like this: the same heat in Dynamic locks.
+    /// fans at once, and nothing is locked. By default only Fixed ends like this, and the same heat in
+    /// Dynamic locks.
     /// </summary>
     public const string Emergency = "Emergency";
 

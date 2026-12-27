@@ -315,6 +315,8 @@ the fans back and to sleep.
   `runtime stop-thermal`, `runtime perf` and `thermal run`. Otherwise it names what helps: another
   Stop, Firmware in the app, or a restart of the service or of Windows. `runtime stop-thermal` and
   `thermal run` also say when fan control is locked.
+- **An answer of the laptop without values no longer ends Dynamic or Fixed at once**: in the regular
+  check and around a fan write, the service asks once more first. Tested with a simulated laptop only.
 
 ### Removed
 
