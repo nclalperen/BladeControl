@@ -320,7 +320,8 @@ public sealed class RuntimeLifecycleTests
         internal BladeRuntime CreateRuntime(
             int eventCapacity = 2048,
             TimeSpan? watchdogInterval = null,
-            IEmergencyLock? emergencyLock = null) => new(
+            IEmergencyLock? emergencyLock = null,
+            bool heatLocksDynamic = BladeRuntime.HeatLocksDynamicByDefault) => new(
             Telemetry,
             Telemetry,
             Hardware,
@@ -328,6 +329,7 @@ public sealed class RuntimeLifecycleTests
             Clock,
             watchdogInterval: watchdogInterval,
             eventCapacity: eventCapacity,
-            emergencyLock: emergencyLock);
+            emergencyLock: emergencyLock,
+            heatLocksDynamic: heatLocksDynamic);
     }
 }
