@@ -25,7 +25,9 @@ public sealed partial class AfterSleepTests
         internal Bench(bool hasLoops = false)
         {
             TimeSpan? quick = hasLoops ? TimeSpan.FromMilliseconds(5) : null;
-            Client = new FakeRuntimeUiClient(Now);
+
+            // The tile here is the one of a service that does not read the real fan speed.
+            Client = new FakeRuntimeUiClient(Now) { SaysFanSpeed = false };
             var connection = new RuntimeConnection(
                 Client,
                 new ImmediateUiDispatcher(),

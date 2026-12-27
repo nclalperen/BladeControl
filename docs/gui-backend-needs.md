@@ -158,21 +158,24 @@ that actually answered the pipe and can report UI/runtime mismatches accurately.
 
 ## 5. Preserve firmware fan-report semantics; add tach only if validated
 
+> **Status: satisfied for the real speed.** The status has a typed field of its own for it, `FanSpeed`:
+> the speed of each fan from the Razer `0x0D88` report, how old that reading is, and a fixed word when the
+> last one failed. It is null from a service that does not read it. The app shows the number for up to 15
+> seconds, counted from when it asked, and lets nothing else hang on it. The existing fields of the
+> firmware's fan report keep their names and their meaning.
+
 ### Current V1 constraint
 
 The fan values returned by `GetFanState` and related firmware snapshots ultimately come
 from the Razer `0x0D81` report and are modeled internally as `FirmwareReportedRpm`. This
-field has not been proven to be a physical fan tachometer. It may represent firmware
-target/state rather than measured rotor speed.
+field is what was last asked of the firmware, not the measured speed of the fans.
 
-GUI v0.1 therefore uses the labels **Firmware-reported fan state/value**. It uses **Fan
-Target** for Runtime Core's commanded effective target. It never labels `0x0D81` as
-Actual RPM, Physical fan RPM, or Tachometer.
+GUI v0.1 therefore uses the labels **Firmware-reported fan state/value** for it, and never calls it
+the real speed. It uses **Fan target** for Runtime Core's commanded effective target, and
+**Fan speed, RPM** and **Real fan speed** only for `FanSpeed`.
 
 ### Backend need
 
 Make the wire contract unambiguous in a compatible revision: rename the fields or attach
-source/authority metadata that states they are firmware-reported values. If physical fan
-speed is later required, first validate a real tachometer source and expose it as a
-separate typed metric with timestamp, availability, health, and provenance. Do not
-reinterpret the existing V1 values as physical measurements without that validation.
+source/authority metadata that states they are firmware-reported values. Do not reinterpret
+them as physical measurements: the real speed has `FanSpeed`.

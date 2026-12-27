@@ -270,7 +270,46 @@ internal sealed record Scenario(
         },
         new("fixed-old-service", SetFixed, null, ["Fans"]) { IsOldService = true },
 
-        // In Custom the laptop can keep the fans faster than a low Fixed.
+        // How fast the fans really turn: on their way, not read yet, too old, and with a service that
+        // watches a Fixed but does not read it.
+        new(
+            "fixed-speeding-up",
+            fake =>
+            {
+                SetFixedAtMost(fake);
+                fake.RealFans = new FanSpeed(3100, 3200, 2);
+            },
+            null,
+            ["Fans", "Diagnostics"])
+        {
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
+        new(
+            "fan-speed-not-read",
+            fake => fake.RealFans = new FanSpeed(WhyNot: "NotReadYet"),
+            null,
+            ["Fans"]),
+        new(
+            "fan-speed-old",
+            fake =>
+            {
+                SetFixed(fake);
+                fake.RealFans = new FanSpeed(3400, 3400, 16);
+            },
+            null,
+            ["Fans"]),
+        new(
+            "fixed-service-without-speed",
+            fake =>
+            {
+                SetFixed(fake);
+                fake.SaysFanSpeed = false;
+            },
+            null,
+            ["Fans"]),
+
+        // In Custom a low Fixed may stay faster than it was set.
         new(
             "fixed-low-in-custom",
             fake =>

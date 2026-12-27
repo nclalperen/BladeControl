@@ -99,7 +99,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
             () => IsChanging);
         ReconnectCommand.CanExecuteChanged += (_, _) => FirstLine.Refresh();
         Connection.Updated += OnConnectionUpdated;
-        Connection.TimePassed += EndOldSuccesses;
+        Connection.TimePassed += OnTimePassed;
         Connection.Locked += OnConnectionLocked;
         Connection.PropertyChanged += OnConnectionPropertyChanged;
 
@@ -439,7 +439,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
         _disposed = true;
         Connection.Updated -= OnConnectionUpdated;
-        Connection.TimePassed -= EndOldSuccesses;
+        Connection.TimePassed -= OnTimePassed;
         Connection.Locked -= OnConnectionLocked;
         Connection.PropertyChanged -= OnConnectionPropertyChanged;
         _lifetime.Cancel();
@@ -456,7 +456,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
 
         _disposed = true;
         Connection.Updated -= OnConnectionUpdated;
-        Connection.TimePassed -= EndOldSuccesses;
+        Connection.TimePassed -= OnTimePassed;
         Connection.Locked -= OnConnectionLocked;
         Connection.PropertyChanged -= OnConnectionPropertyChanged;
         _lifetime.Cancel();
@@ -482,6 +482,16 @@ public sealed class ShellViewModel : ObservableObject, IDisposable, IAsyncDispos
         // A Stop or a Start that is under way says itself how it went.
         Performance.FollowLock(isOtherCommandRunning: FansThermal.IsCommandRunning);
         FansThermal.FollowLock(isOtherCommandRunning: Performance.IsCommandRunning);
+    }
+
+    /// <summary>Also while a request gets no answer.</summary>
+    private void OnTimePassed()
+    {
+        EndOldSuccesses();
+        if (_advancedVisible && Diagnostics.IsInView)
+        {
+            Diagnostics.RefreshAges();
+        }
     }
 
     private void EndOldSuccesses()

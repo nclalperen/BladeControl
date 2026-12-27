@@ -210,9 +210,10 @@ public sealed class FirstLineTests
     /// name someone, or show a fan target as the one in force.
     /// </summary>
     [DataTestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task NothingElseNamesSomeoneWhileTheLineDoesNot(bool isOldService)
+    [DataRow(false, true)]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    public async Task NothingElseNamesSomeoneWhileTheLineDoesNot(bool isOldService, bool saysFanSpeed)
     {
         var wrong = new SortedSet<string>(StringComparer.Ordinal);
         int looked = 0;
@@ -229,6 +230,7 @@ public sealed class FirstLineTests
                 {
                     using var bench = new Bench();
                     bench.Client.IsOldService = isOldService;
+                    bench.Client.SaysFanSpeed = saysFanSpeed;
                     string[] fan = fans.Split(' ');
                     Set(bench.Client, "Stopped", null, 0, "Auto", "Auto");
                     await bench.PollFor(1);
@@ -248,8 +250,11 @@ public sealed class FirstLineTests
                     looked++;
                     foreach ((string place, string text) in Texts(bench))
                     {
-                        if (NamesSomeone(text) && !(place == "Compact.FanValue" &&
-                            bench.Compact.FanCaption == "target · not confirmed"))
+                        bool saysNotConfirmed = saysFanSpeed
+                            ? place == "Compact.FanCaption" && text == $"{3500:N0} not confirmed"
+                            : place == "Compact.FanValue" &&
+                                bench.Compact.FanCaption == "target · not confirmed";
+                        if (NamesSomeone(text) && !saysNotConfirmed)
                         {
                             wrong.Add($"{state} {profile}, {trouble}: {place}: {text}");
                         }

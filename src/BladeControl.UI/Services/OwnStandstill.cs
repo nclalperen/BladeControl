@@ -30,6 +30,9 @@ internal sealed class OwnStandstill(Func<TimeSpan> clock)
     /// <summary>The last beat before that standstill.</summary>
     private TimeSpan _ranUntil;
 
+    /// <summary>The time by the clock that nobody can set.</summary>
+    internal TimeSpan Now => clock();
+
     /// <summary>
     /// There was one, and no question asked since has been answered. True for <see cref="Patience"/>.
     /// </summary>

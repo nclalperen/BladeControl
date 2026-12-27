@@ -30,8 +30,9 @@
             -->
             <controls:RoomStack Margin="18,0,18,6" Room="{Binding ViewportHeight, ElementName=Middle}">
                 <!--
-                    The fan figure is deliberately not called a speed: no physical tachometer has
-                    been found on this machine, so what is shown is the target that was asked for.
+                    The large fan figure is how fast both fans really turn, and the target stands under
+                    it. A service that does not read the real speed has a target there, and then it is
+                    not called a speed.
                 -->
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -69,9 +70,10 @@
                                Visibility="{Binding HasReadingsNote, Converter={StaticResource BooleanToVisibilityConverter}}" />
                     <StackPanel Grid.Column="2">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="Fan target" Style="{StaticResource CompactCaptionTextStyle}" />
+                            <TextBlock Text="{Binding FanTitle}" Style="{StaticResource CompactCaptionTextStyle}" />
                         </StackPanel>
                         <TextBlock Text="{Binding FanValue}"
+                                   AutomationProperties.Name="{Binding FanSpoken, TargetNullValue=''}"
                                    Foreground="{Binding FanTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}">
                             <TextBlock.Style>
                                 <!-- Two speeds have to fit where one does, at the same height. -->
@@ -80,6 +82,10 @@
                                         <DataTrigger Binding="{Binding HasTwoFanValues}" Value="True">
                                             <Setter Property="FontSize" Value="14" />
                                             <Setter Property="Margin" Value="0,5,0,0" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding ShowsRealFans}" Value="True">
+                                            <Setter Property="FontSize" Value="18" />
+                                            <Setter Property="Margin" Value="0,2,0,0" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
