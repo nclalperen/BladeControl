@@ -15,11 +15,8 @@ internal static class NativePipeMethods
     /// <summary>The folder of this service, or null when Windows does not say.</summary>
     private static readonly Lazy<string?> OwnFolder = new(() =>
     {
-        using SafeProcessHandle self = OpenProcess(
-            QueryLimitedInformation,
-            inheritHandle: false,
-            (uint)Environment.ProcessId);
-        return self.IsInvalid ? null : Path.GetDirectoryName(PathOf(self));
+        using SafeProcessHandle? self = HandleOf((uint)Environment.ProcessId);
+        return self is null ? null : Path.GetDirectoryName(PathOf(self));
     });
 
     [DllImport(
@@ -39,24 +36,23 @@ internal static class NativePipeMethods
         GetNamedPipeClientProcessId(pipe, out uint process) ? process : null;
 
     /// <summary>Opens a process and asks nothing about it. Null when that is not possible.</summary>
-    internal static IAskingProgram? Open(uint? process)
-    {
-        if (process is not { } known)
-        {
-            return null;
-        }
+    internal static IAskingProgram? Open(uint? process) =>
+        process is { } known && HandleOf(known) is { } handle ? new AskingProgram(handle) : null;
 
+    /// <summary>With the right to ask for its path and no other. Null when that is not possible.</summary>
+    internal static SafeProcessHandle? HandleOf(uint process)
+    {
         SafeProcessHandle handle = OpenProcess(
             QueryLimitedInformation,
             inheritHandle: false,
-            known);
+            process);
         if (handle.IsInvalid)
         {
             handle.Dispose();
             return null;
         }
 
-        return new AskingProgram(handle);
+        return handle;
     }
 
     /// <summary>

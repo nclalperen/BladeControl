@@ -1235,6 +1235,32 @@ public sealed class RecordTests
     }
 
     [TestMethod]
+    public async Task TheAnswerToOffIsThereAlsoWhenTheServiceEndsAtOnce()
+    {
+        await using var rig = new RecordRig();
+        rig.Record.Round();
+        _ = await rig.AskAsync(RuntimeIpcOperation.SetRecord, new SetRecordRequest(false));
+        rig.Record.Dispose();
+
+        string[] lines = rig.Disk.All(onlyPressed: true).Split("\r\n");
+        StringAssert.EndsWith(lines[^3], "  answer  taken, after 3 ms, from app");
+        StringAssert.EndsWith(lines[^2], "  host    service ended");
+    }
+
+    [TestMethod]
+    public async Task TheAnswerToOffIsThereAlsoWhenItIsOnAgainBeforeTheNextRound()
+    {
+        await using var rig = new RecordRig();
+        rig.Record.Round();
+        _ = await rig.AskAsync(RuntimeIpcOperation.SetRecord, new SetRecordRequest(false));
+        _ = rig.Record.Set(true);
+        rig.Record.Round();
+        rig.Record.Round();
+
+        StringAssert.EndsWith(rig.Disk.All(), "  answer  taken, after 3 ms, from app\r\n");
+    }
+
+    [TestMethod]
     public async Task TheAnswerToOnHasNoReasonBeforeTheNewTryHasFailed()
     {
         await using var rig = new RecordRig();
@@ -1364,7 +1390,7 @@ public sealed class RecordTests
             RedirectStandardOutput = true,
             UseShellExecute = false
         })!;
-        using SafeProcessHandle opened = program.SafeHandle;
+        using SafeProcessHandle opened = NativePipeMethods.HandleOf((uint)program.Id)!;
         string? before = NativePipeMethods.PathOf(opened);
         program.Kill();
         Assert.IsTrue(program.WaitForExit(Patience));
