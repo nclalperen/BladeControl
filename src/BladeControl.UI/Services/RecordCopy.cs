@@ -118,6 +118,8 @@ internal static class RecordCopy
     private const string ServiceEnded = "host    service ended";
     private const string AnyOrder = "order   ";
     private const string RecordOff = "order   record off";
+    private const string AnyAnswer = "answer  ";
+    private const string NotTaken = "answer  not taken";
     private const string LeftOut = "..... lines left out here .....";
     private const string TimeToTheSecond = "yyyy-MM-dd HH:mm:ss";
     private const int MostOfTheRecord = 2 * 1024 * 1024;
@@ -384,6 +386,7 @@ internal static class RecordCopy
             RecordEntry? lastLine = null;
             DateTime from = default;
             bool isOff = false;
+            bool isRefused = false;
             foreach (RecordEntry? entry in LinesBefore(file, index))
             {
                 if (entry is null)
@@ -397,8 +400,21 @@ internal static class RecordCopy
                     from = entry.At;
                 }
 
+                // The one right after an order is the last to be seen here, and belongs to it.
+                if (entry.What.StartsWith(AnyAnswer, StringComparison.Ordinal))
+                {
+                    isRefused = entry.What.StartsWith(NotTaken, StringComparison.Ordinal);
+                }
+
                 if (entry.What.StartsWith(AnyOrder, StringComparison.Ordinal))
                 {
+                    // A refused "off" changed nothing, so the order before it counts.
+                    if (isRefused && entry.What.StartsWith(RecordOff, StringComparison.Ordinal))
+                    {
+                        isRefused = false;
+                        continue;
+                    }
+
                     isOff = entry.What.StartsWith(RecordOff, StringComparison.Ordinal);
                     break;
                 }

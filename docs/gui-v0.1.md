@@ -782,7 +782,7 @@ is named with its whole length, also when it began before the ten minutes, and w
 
 | The lines before it | What the file says |
 | --- | --- |
-| The last order was "record off" | nothing recorded from … to …: the record was off |
+| The last order was "record off", not counting one that was answered "not taken" | nothing recorded from … to …: the record was off |
 | Otherwise, the last line is "host    service ended" | … the service had ended |
 | Anything else, as after a crash or a power cut | … the record breaks off there |
 

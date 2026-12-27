@@ -896,6 +896,8 @@ public sealed class RecordFolderTests
         const string off = "2026-12-27 12:10:00.000  order   record off";
         const string offByTheService = "2026-12-27 12:10:00.000  order   record off, from app";
         const string answer = "2026-12-27 12:10:00.012  answer  taken, after 3 ms, from app";
+        const string refused = "2026-12-27 12:10:00.012  answer  not taken, after 3 ms, from app: " +
+            "Windows did not store the choice, so nothing was changed.";
         const string ends = "2026-12-27 12:10:00.000  host    the service ends";
         const string ended = "2026-12-27 12:10:00.120  host    service ended";
         const string temp = "2026-12-27 12:10:00.000  temp    a";
@@ -918,6 +920,10 @@ public sealed class RecordFolderTests
             (new[] { offByTheService }, wasOff),
             (new[] { offByTheService, answer }, wasOff),
             (new[] { off, answer, ended }, wasOff),
+            (new[] { off, refused, ended }, hadEnded),
+            (new[] { off, refused, temp }, breaksOff),
+            (new[] { off, answer, off, refused }, wasOff),
+            (new[] { off, refused, off, answer }, wasOff),
             (new[] { ends, ended }, hadEnded),
             (new[] { ends }, breaksOff),
             (new[] { temp }, breaksOff)
@@ -1125,6 +1131,8 @@ public sealed class RecordFolderTests
         StringAssert.Contains(record, "\"host\", \"service ended\");");
         StringAssert.Contains(record, "\"record off\" + (");
         StringAssert.Contains(record, "Add(order.At, \"order\", order.Text");
+        StringAssert.Contains(record, "Add(answer.At, \"answer\", line);");
+        StringAssert.Contains(record, "$\"{(taken ? \"taken\" : \"not taken\")}, after ");
         string text = await File.ReadAllTextAsync(Path.Combine(service, "RecordText.cs"));
         StringAssert.Contains(text, "false => \"record off\",");
         StringAssert.Contains(text, "HH:mm:ss.fff}  {kind,-8}\");");
@@ -1135,7 +1143,9 @@ public sealed class RecordFolderTests
             ("host", "recording"),
             ("host", "service ended"),
             ("order", string.Empty),
-            ("order", "record off")
+            ("order", "record off"),
+            ("answer", string.Empty),
+            ("answer", "not taken")
         })
         {
             StringAssert.Contains(copy, $" = \"{kind,-8}{words}\";");
