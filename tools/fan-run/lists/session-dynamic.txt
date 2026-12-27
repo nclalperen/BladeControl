@@ -1,0 +1,4 @@
+# Does Dynamic keep the fans while the mode changes to Silent and back?
+# About 8 minutes.
+mode Balanced
+dynamic for 120 then mode Silent for 30 then mode Balanced for 150

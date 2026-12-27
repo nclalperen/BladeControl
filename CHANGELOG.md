@@ -18,6 +18,8 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   **Save the record**, below the switch, puts the last trouble and the last ten minutes into one file in
   `%LocalAppData%\BladeControl\records`, where the newest five stay. Read a file before you share it.
   [The record](docs/runtime-core-v1.md#the-record) has the details.
+- **A script for testing the fans of the RZ09-0483 step by step**, in `tools/fan-run`, for people who
+  build BladeControl. It is not part of the installer. Its README names the risk first.
 
 ### Fixed
 

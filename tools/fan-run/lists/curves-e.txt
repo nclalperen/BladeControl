@@ -1,0 +1,4 @@
+# Do the fans follow the lowest Fixed speed in Silent?
+# About 4 minutes.
+mode Silent
+fixed 2000 for 90
