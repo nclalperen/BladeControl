@@ -59,21 +59,93 @@ public sealed class LimitedCallTests
 
     [TestMethod]
     [Timeout(LongestTest)]
-    public async Task WhileACallIsOutANewOneIsRefusedAtOnceAndNotStarted()
+    public async Task WhileACallIsOutANewOneIsRefusedAfterASecondAndNotStarted()
     {
         using var rig = new Rig();
         _ = await rig.Fails(new CallLimit(TwoSeconds));
         int started = 0;
+        var limit = new CallLimit(TwoSeconds);
 
         CallNotBackException refused = Assert.ThrowsException<CallNotBackException>(
-            () => rig.Calls.Run("next call", () => ++started, new CallLimit(TwoSeconds)));
+            () => rig.Calls.Run("next call", () => ++started, limit));
 
         Assert.AreEqual(
             "The next call was not started: the test call before it has not come back.",
             refused.Message);
         Assert.IsFalse(refused.WasStarted);
         Assert.AreEqual(0, started);
-        Assert.AreEqual(TwoSeconds, rig.Time.Now, "Nobody waits for it.");
+        Assert.AreEqual(TimeSpan.FromSeconds(3), rig.Time.Now);
+        Assert.AreEqual(TimeSpan.FromSeconds(1), limit.Left, "The waiting counts.");
+    }
+
+    [TestMethod]
+    [Timeout(LongestTest)]
+    public async Task ANewCallWaitsForAnOlderOneAndStartsWithWhatIsLeft()
+    {
+        using var rig = new Rig();
+        rig.Time.ComesBackAt = TimeSpan.FromSeconds(2.5);
+        _ = await rig.Fails(new CallLimit(TwoSeconds));
+        var limit = new CallLimit(TwoSeconds);
+        bool oldOneIsBack = false;
+
+        int answer = rig.Calls.Run(
+            "next call",
+            () =>
+            {
+                oldOneIsBack = rig.HasAnswered;
+                return 8;
+            },
+            limit);
+
+        Assert.AreEqual(8, answer);
+        Assert.IsTrue(oldOneIsBack, "Never both at once.");
+        Assert.AreEqual(TimeSpan.FromSeconds(2.5), rig.Time.Now);
+        Assert.AreEqual(TimeSpan.FromSeconds(1.5), limit.Left);
+    }
+
+    [TestMethod]
+    [Timeout(LongestTest)]
+    public async Task WithLessThanASecondLeftANewCallWaitsOnlyThatLong()
+    {
+        using var rig = new Rig();
+        _ = await rig.Fails(new CallLimit(TwoSeconds));
+
+        CallNotBackException refused = Assert.ThrowsException<CallNotBackException>(
+            () => rig.Calls.Run("next call", () => 1, new CallLimit(TimeSpan.FromSeconds(0.4))));
+
+        Assert.IsFalse(refused.WasStarted);
+        Assert.AreEqual(TimeSpan.FromSeconds(2.4), rig.Time.Now);
+    }
+
+    /// <summary>
+    /// With the real clock and the real waiting. The call can only come back once this test lets it,
+    /// so a slow computer makes the test longer and never wrong.
+    /// </summary>
+    [TestMethod]
+    [Timeout(LongestTest)]
+    public async Task TheRealWaitingGivesUpToo()
+    {
+        var calls = new LimitedCall();
+
+        // Not disposed, because the call can still be using it at the end.
+        var letGo = new ManualResetEvent(false);
+        try
+        {
+            CallNotBackException failure =
+                await Assert.ThrowsExceptionAsync<CallNotBackException>(() => Task.Run(() =>
+                    calls.Run(
+                        "test call",
+                        () => letGo.WaitOne(LongestTest),
+                        new CallLimit(TimeSpan.FromSeconds(0.3))))
+                    .WaitAsync(TimeSpan.FromSeconds(30)));
+
+            Assert.AreEqual("The test call did not come back within 0.3 seconds.", failure.Message);
+            Assert.IsTrue(failure.WasStarted);
+        }
+        finally
+        {
+            _ = letGo.Set();
+        }
     }
 
     [TestMethod]
@@ -172,6 +244,8 @@ public sealed class LimitedCallTests
 
         internal LimitedCall Calls { get; }
 
+        internal bool HasAnswered { get; private set; }
+
         /// <summary>On a thread of its own, so that a missing limit fails the test only.</summary>
         internal Task<int> Run(CallLimit limit, Action<int>? late = null) =>
             Task.Run(() => Calls.Run("test call", Hang, limit, late))
@@ -202,6 +276,7 @@ public sealed class LimitedCallTests
         private int Hang()
         {
             Time.HangUntilItComesBack();
+            HasAnswered = true;
             return Answer;
         }
     }

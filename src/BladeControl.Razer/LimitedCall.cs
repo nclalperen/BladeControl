@@ -46,12 +46,6 @@ internal sealed class LimitedCall(ICallWaiting? waiting = null)
     /// </exception>
     internal T Run<T>(string what, Func<T> call, CallLimit limit, Action<T>? late = null)
     {
-        // For the proof only: as before, the caller itself waits for as long as the call takes.
-        if (_waiting is not null)
-        {
-            return call();
-        }
-
         if (limit.Left <= TimeSpan.Zero)
         {
             throw new CallNotBackException(
