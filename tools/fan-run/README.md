@@ -5,9 +5,9 @@ Sets the fans of one laptop model, the RZ09-0483, for a few minutes and writes d
 
 ## The risk
 
-- **2,000 RPM is little air.** A sudden load can heat the laptop faster than the fans gain speed. The script ends a
-  point when it reads too much heat, but that can come too late. The plan on the screen names what else ends a
-  point.
+- **2,000 RPM is little air.** A sudden load can heat the laptop faster than the fans gain speed. The script does not
+  begin a point with a hot reading, does not step down below 3,500 RPM with one, and ends a point when it reads too much
+  heat, but all that can come too late. The plan on the screen names what else ends a point.
 - **Fan control can lock.** In Dynamic, heat that lasts about five seconds locks it. In Fixed and in Dynamic, two
   missing temperature readings in a row or a lost connection to the fans lock it, before this script can do anything.
   Then only a restart of Windows opens it. **Save your open work first.**
@@ -25,8 +25,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File fan-run.ps1 -List lists\shor
 ```
 
 Without `-Build` it asks the service one question, shows the plan and the risk, prints the full command with the build of
-your service, and sends no order. Start that full command if you want the run; add `-OutFolder` again if you want another
-folder. It shows the plan again and sends nothing before you type `yes`.
+your service, and sends no order. Start that full command if you want the run. It shows the plan again and sends nothing
+before you type `yes`. Add `-OutFolder` with a new folder if you do not want the normal one; a folder that already holds a
+run is refused.
 
 | Parameter | What it is |
 |---|---|
@@ -65,6 +66,8 @@ A run counts only if all three are true:
 The folder of a run holds `fan-run.txt` with everything the script saw, one `guard-<n>.txt` for each point,
 `events.jsonl` with the service's events, and `last-status.json`. Your Windows user name is replaced in them, a name in
 `-YesFrom` is not. Read them before you give them to somebody.
+
+A run stopped with Ctrl+C can also return 0; then the `VERDICT` line is missing.
 
 A way back that needed more than one order is not complete either. A change of the Custom levels by other software during
 a point is not always noticed. Close such software before a run.
@@ -118,7 +121,7 @@ function Invoke-FanReading([Diagnostics.Stopwatch]$SinceAuto, [scriptblock]$OnLi
 
 `$SinceAuto` is empty before a point, and afterwards runs since the fans were given back. `& $OnLine 'text'` writes a line
 into the file. It returns an object with `Word` (`good`, `few`, `failed` or `not free`), `Reason` and `Pairs`, a list of
-objects with `SecondsSinceAuto`, `Fan1` and `Fan2`. It may only read. Without a good reading before a point nothing is
+objects with `SecondsSinceAuto`, `Fan1` and `Fan2`. It may only read. Without `good` or `few` before a point nothing is
 pressed. Without a reader the script says that the real speed was not read.
 
 ## What is sent
@@ -133,5 +136,5 @@ keeps its own limits and its own watch over the heat.
 powershell -NoProfile -ExecutionPolicy Bypass -File fan-run.tests.ps1
 ```
 
-They run the real script against a made-up service with a pipe of its own, so no fan moves. `-Only <pattern>` picks
-cases. `-TestPipe` of the script is for them only.
+They run the real script against a made-up service with a pipe of its own, so no fan moves. They take about 12 minutes, and
+a window can appear for a moment. `-Only <pattern>` picks cases. `-TestPipe` of the script is for them only.

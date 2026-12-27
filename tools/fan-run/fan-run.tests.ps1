@@ -5,7 +5,7 @@
 param([string]$Only = '', [int]$AtOnce = 4, [string]$Folder,
     [string]$StopFile)   # when this file appears, no further case begins and the tests end as wrong
 $ErrorActionPreference = 'Stop'
-$leastCases = 404
+$leastCases = 420
 $engine = Join-Path $PSScriptRoot 'fan-run.ps1'
 $testBuild = '0.2.0-test+made.up'
 if (-not $Folder) { $Folder = Join-Path ([IO.Path]::GetTempPath()) 'fan-run-tests' }
@@ -119,6 +119,8 @@ Test-That 'the script can be read by Windows PowerShell, and names the real pipe
         $found = @($tree.FindAll({ param($n) $n -is [Management.Automation.Language.StringConstantExpressionAst] -and $n.Value -match [regex]::Escape($name) }, $true)).Count
         if ($found -ne 1) { "$name stands there $found times" }
     }
+    # No case can start it without -OutFolder, because it would write into the real documents.
+    if (@($tree.FindAll({ param($n) $n -is [Management.Automation.Language.IfStatementAst] -and $n.Extent.Text -ceq 'if (-not $OutFolder) { $OutFolder = Get-DefaultFolder $List }' }, $true)).Count -ne 1) { 'the normal folder is not used' }
     if ($tree.Extent.Text -match 'Invoke-Expression|DownloadString|Net\.WebClient|Invoke-WebRequest') { 'it loads or runs something else' }
 }
 Test-That 'the files are fit for everybody: no personal folder, device, address or strange sign' {
@@ -325,7 +327,8 @@ Case 'yes handed over but empty: asked' '' 'TYPED YES WANTED[\s\S]*No yes' -More
 Case 'yes handed over but only spaces: asked' '' 'TYPED YES WANTED[\s\S]*No yes' -More '-YesFrom "   "' -Hook $asked -Not 'handed over' -Code 2
 Case 'the plan names every point, the risk and the last words before the yes' '' ('2 point\(s\), about 8 minutes, 45 at most[\s\S]* 1\. Mode Custom \(CPU Medium, GPU Low\): Fixed 3000 RPM for [\s\S]* 2\. Mode Custom[^\n]*Fixed 4500 RPM[\s\S]*comes back that was on before: Custom \(CPU Medium[\s\S]*' +
     'RISK: [\s\S]*GPU 70; below 3500 RPM at one CPU reading of 90 degrees or 3 in a row[\s\S]*of 85; otherwise at 3 in a row of 95\. A Fixed also ends when BladeControl raises[\s\S]*from 3500 RPM to below 5000 RPM at 2 in a row of 90 without a raise; Dynamic also at 90 for 10 seconds' +
-    '[\s\S]*new temperature for 3 seconds or no answer for 3, this[\s\S]*stood still for 5 [\s\S]*below 3500 RPM for 130, or somebody else[\s\S]*Two missing temperature readings[\s\S]*SAVE YOUR OPEN WORK[\s\S]*Close every BladeControl window, also beside the clock, and leave it closed\. Do not use the laptop, but stay here[\s\S]*Any key stops[\s\S]*press Firmware[\s\S]*listen[\s\S]*TYPED YES WANTED') -List $two -Hook "$asked; `$script:T = `$realNumbers; `$script:Short = 90, 0" -Code 2
+    '[\s\S]*new temperature for 3 seconds or no answer for 3, this[\s\S]*stood still for 5 [\s\S]*below 3500 RPM for 130, another service[\s\S]*answers, a check does not fit, a mode change is not allowed for 60 seconds, or somebody else' +
+    '[\s\S]*not begun at CPU 85 or GPU 60, and at CPU 85 it ends before a step down to less than 3500 RPM[\s\S]*Two missing temperature readings[\s\S]*SAVE YOUR OPEN WORK[\s\S]*Close every BladeControl window, also beside the clock, and leave it closed\. Do not use the laptop, but stay here[\s\S]*Any key stops[\s\S]*press Firmware[\s\S]*listen[\s\S]*TYPED YES WANTED') -List $two -Hook "$asked; `$script:T = `$realNumbers; `$script:Short = 90, 0" -Code 2
 Case 'without a build: one question, the plan, the build and the command, no order' '' "RISK[\s\S]*The service is build '$([regex]::Escape($testBuild))'[\s\S]*-File `"[^\n]*fan-run\.ps1`" -List `"[^\n]*curves-e\.txt`" -Build `"$([regex]::Escape($testBuild))`" -Reader " -Code 2 -Command 'no build' -Check { param($S) "$($S.All)" -eq 'GetRuntimeStatus' }
 $nothing = { param($S, $text) $S.Connections -eq 0 -and $text -eq '' }
 Case 'a refused list: nothing is asked' '' '' -List 'mode Balanced|fixed 1000 for 60' -Code 1 -Check $nothing
@@ -391,6 +394,13 @@ $late = 'if ($op -eq "GetTelemetrySample") { $S.Last = Get-Date } elseif ($S.Las
 $slowGuard = $start2.Replace('DOIT', 'Start-Sleep 3')
 Case 'a Dynamic appears while the guard starts: no order' 'Silent' 'nothing was pressed: Fixed or Dynamic is on' -Hook $slowGuard -Do ($late + '{ Start-Session "foreign" ([DateTime]::UtcNow) }') -Not 'ORDER ApplyFan' -FanStays -Code 4
 Case 'another Fixed appears while the guard starts: no order' 'Silent' 'nothing was pressed: Fixed or Dynamic is on' -Hook $slowGuard -Do ($late + '{ Set-Foreign 3000 }') -Not 'ORDER ApplyFan' -FanStays -Code 4
+# One reading more, after the guard is up and everything is checked again.
+$atPress = $start2.Replace('DOIT', '$null = Ask "TestSignal"; Start-Sleep 2')
+foreach ($last in @{ N = 'CPU 85'; D = '$S.Cpu = 85'; W = 'CPU at 85 degrees' }, @{ N = 'GPU 60'; D = '$S.Gpu = 60'; W = 'GPU at 60 degrees' }, @{ N = 'no temperature'; D = '$S.Cpu = $null'; W = 'no good temperature' },
+    @{ N = 'no answer'; D = '$S.Late = $true'; W = 'no good temperature' }, @{ N = 'an old one'; D = '$S.StampStands = $true'; W = 'no new temperature for 1\.5 seconds' }) {
+    Case "the last reading before the press: $($last.N): no order" $notPressed "nothing was pressed: $($last.W) in the last reading before the press" -Hook $atPress -Do "if (`$op -eq 'TestSignal') { $($last.D) }; if (`$op -eq 'GetTelemetrySample' -and `$S.Late) { `$S.Silent = 2300 }" -Not 'ORDER ApplyFan' -Code 3 }
+Case 'the last reading before the press: Dynamic too' $allD.Replace('Start, Silent, Balanced, Stop, ', '') 'nothing was pressed: CPU at 85 degrees in the last reading before the press' -List session-dynamic -Hook $atPress -Do 'if ($op -eq "TestSignal") { $S.Cpu = 85 }' -Not 'ORDER Start' -Code 3
+Case 'the last reading before the press: 84 and 59, and the service gives the last calm one again: goes on' $all "READING before the press CPU 84 GPU 59[\s\S]*$done" @{ Cpu = 74 } -Hook "$($start2.Replace('DOIT', '$null = Ask "TestSignal"')); `$script:T.CalmGap = 30" -Do 'if ($op -eq "TestSignal") { $S.StampStands = $true; $S.Cpu = 84; $S.Gpu = 59 }; if ($S.Watching) { $S.StampStands = $false; $S.Cpu = 65 }'
 Case 'the calm time is too long ago' $notPressed 'the calm time was too long ago' -Hook "$slowGuard; `$script:T.CalmOld = 2" -Not 'ORDER ApplyFan' -Code 3
 Case 'the charger goes out while the guard starts' $notPressed 'nothing was pressed: The charger' -Hook ($start2.Replace('DOIT', '$script:Unplugged = $true') + '; function Get-PowerLine { if ($script:Unplugged) { "Offline" } else { "Online" } }') -Code 3
 
@@ -425,9 +435,16 @@ Case '3500: one reading of 90 seen in two looks counts once' "$G, Auto" $done -L
 Case 'two speeds: heat at 2000: no 5000' $allB1 'at Fixed 2000 RPM: CPU at 90' -List long-look-b -Do 'if ($S.Looks -eq 3) { $S.Cpu = 90 }' -Code 3
 Case 'two speeds: CPU 95 three times at 5000' $allB 'at Fixed 5000 RPM: CPU at 95' -List long-look-b -Do 'if ($S.Rpm -eq 5000) { $S.Cpu = 95 }' -Code 3
 $down = 'mode Balanced|fixed 5000 for 90 then 2000 for 20'; $downOrders = "Balanced, $H, $L, Auto, $M"
-Case 'down to 2000 with CPU 90 from the start: ends at the first look there' $downOrders 'ON Fixed 5000[\s\S]*at Fixed 2000 RPM: CPU at 90 degrees' -List $down -Do 'if ($S.Rpm) { $S.Cpu = 90 }' -Code 3 -Not 'ON Fixed 2000'
+# Rule: a step down. The older scripts ordered less air with a hot reading in hand.
+Case 'down to 2000 with CPU 92: not ordered' "Balanced, $H, Auto, $M" 'at Fixed 5000 RPM: CPU at 92 degrees, too hot for Fixed 2000 RPM' -List $down -Do 'if ($S.Rpm) { $S.Cpu = 92 }' -Code 3
+$low = 'mode Balanced|fixed 3400 for 60 then 2000 for 20'; $checkDone = '$check = ${function:Add-Check}; function Add-Check($Name, $Wanted, $Status, $Fans) { & $check $Name $Wanted $Status $Fans; if ($Name -like "1, *") { $null = Ask "CheckDone" } }'
+Case 'down from 3400 to 2000 with CPU 85: not ordered' "Balanced, Fixed 3400/3400, Auto, $M" 'at Fixed 3400 RPM: CPU at 85 degrees, too hot for Fixed 2000 RPM' -List $low -Hook $checkDone -Do 'if ($op -eq "CheckDone") { $S.Cpu = 85 }' -Code 3
+Case 'down from 3400 to 2000 with CPU 84: goes on' "Balanced, Fixed 3400/3400, $L, Auto, $M" $done -List $low -Do 'if ($S.Rpm) { $S.Cpu = 84 } else { $S.Cpu = 65 }'
+Case 'down from 5000 to 3500 with CPU 92: goes on' "Balanced, $H, $G, Auto, $M" 'ON Fixed 3500 RPM' -List 'mode Balanced|fixed 5000 for 60 then 3500 for 20' -Do 'if ($S.Rpm -eq 5000) { $S.Cpu = 92 } else { $S.Cpu = 65 }' -Code 0
+Case 'up from 2000 to 5000 with CPU 85: goes on' $allB $done -List long-look-b -Hook $checkDone -Do 'if ($op -eq "CheckDone") { $S.Cpu = 85 }'
+Case 'down to 2000, then CPU 90: ends at the first look there' $downOrders 'ON Fixed 5000[\s\S]*at Fixed 2000 RPM: CPU at 90 degrees' -List $down -Do 'if ($S.Rpm -eq 2000) { $S.Cpu = 90 }' -Code 3 -Not 'ON Fixed 2000'
 Case 'down to 2000 with a raise that stays: ends' $downOrders 'at Fixed 2000 RPM: BladeControl raised' -List $down -Do 'if ($S.Rpm) { $S.Raised = 5000 }' -Code 3 -Not 'ON Fixed 2000'
-Case 'down to 2000: CPU 85 three times there' $downOrders 'at Fixed 2000 RPM: CPU at 85 degrees or more 3' -List $down -Do 'if ($S.Rpm) { $S.Cpu = 85 }' -Hook '$script:Short = 2, 2.5' -Code 3
+Case 'down to 2000: CPU 85 three times there' $downOrders 'at Fixed 2000 RPM: CPU at 85 degrees or more 3' -List $down -Do 'if ($S.Rpm -eq 2000) { $S.Cpu = 85 }' -Hook '$script:Short = 2, 2.5' -Code 3
 
 # Heat in Dynamic.
 Case 'Dynamic: CPU 95 three times, at the real pace: Stop within 4 seconds' $earlyD 'at Dynamic: CPU at 95 degrees or more 3 times in a row' -List session-dynamic -Do "$at3 { `$S.Cpu = 95; if (-not `$S.HotAt) { `$S.HotAt = [DateTime]::UtcNow } }; if (`$what -eq 'Stop') { `$S.StopAt = [DateTime]::UtcNow }" -Hook '$script:T.LookDynamic = 0.5; $script:Short = 9, 1, 1; $script:T.Warm = 9' -Check { param($S) ($S.StopAt - $S.HotAt).TotalSeconds -lt 4 } -Code 3
@@ -445,7 +462,7 @@ foreach ($way in @{ N = 'Fixed'; L = 'curves-e'; O = $all }, @{ N = 'Dynamic'; L
     Case "$($way.N): the count of events fell" $way.O 'service was restarted' -List $way.L -Do 'if ($S.Looks -eq 3) { $S.Total = 5 }' -Code 3
     Case "$($way.N): the charger goes out" $way.O 'charger was unplugged' -List $way.L -Hook 'function Get-PowerLine { if ($script:Loops -lt 5) { "Online" } else { "Offline" } }' -Code 3
     Case "$($way.N): a key" $way.O 'a key was pressed' -List $way.L -Hook 'function Invoke-During { $script:Loops -eq 5 }' -Not 'READER AFTER' -Code 3
-    Case "$($way.N): the script stood still" $way.O 'stood still' -List $way.L -Hook 'function Invoke-During { if ($script:Loops -eq 5) { Start-Sleep 4 }; $false }' -Code 3
+    Case "$($way.N): the script stood still" $way.O '(at Fixed 2000 RPM|at Dynamic): this script stood still for \d+ seconds' -List $way.L -Hook 'function Invoke-During { if ($script:Loops -eq 5) { Start-Sleep 4 }; $false }' -Code 3
     Case "$($way.N): the file cannot be written" $way.O '' -List $way.L -Hook 'function Invoke-During { if ($script:Loops -eq 5) { $script:Out.Dispose() }; $false }' -Code 3
     Case "$($way.N): the guard is killed" $way.O 'the guard is gone' -List $way.L -Hook 'function Invoke-During { if ($script:Loops -eq 5) { $script:Guard.Kill() }; $false }' -Code 3
     Case "$($way.N): the mode is changed in BladeControl: not put back" ($way.O -replace ", $M$") 'somebody changed the mode[\s\S]*NOT put back: somebody else' -List $way.L -Do 'if ($S.Looks -eq 3 -and $S.Mode -ne "Custom") { $S.Mode = "Custom"; $S.CpuLevel = "High"; $S.Count++ }' -Code 3
@@ -590,20 +607,21 @@ Case 'check after the way back: another mode' "Silent, $L, Auto" "check the way 
 
 # The look directly before the second order.
 $before2 = 'if ($S.Rpm -eq 2000 -and $S.All.Contains("CheckDone")) '
-$signal = '$check = ${function:Add-Check}; function Add-Check($Name, $Wanted, $Status, $Fans) { & $check $Name $Wanted $Status $Fans; if ($Name -like "1, *") { $null = Ask "CheckDone" } }'
 foreach ($one2 in @{ N = 'raised'; D = '{ $S.Raised = 5000 }'; W = 'BladeControl raised' }, @{ N = 'CPU 90'; D = '{ $S.Cpu = 90 }'; W = 'CPU at 90' }, @{ N = 'not watched any more'; D = '{ $S.Watching = $false }'; W = 'nobody watches it' },
     @{ N = 'no answer'; D = '{ if ($op -eq "GetRuntimeStatus" -and $S.Watching) { $S.Silent = 1800 } }'; W = 'does not answer' }) {
-    Case "the look before the second speed: $($one2.N): no second speed" $allB1 "at Fixed 2000 RPM: .*$($one2.W)" -List long-look-b -Hook $signal -Do ($before2 + $one2.D) -Code 3 }
-Case 'the look before the second speed: Fixed is off: no second speed, no Auto' "Balanced, $L, $M" 'Fixed is not on' -List long-look-b -Hook $signal -Do ($before2 + '{ Stop-All }') -Code 3
-Case 'the look before the second speed: other speeds: left alone' "Balanced, $L" 'at Fixed 2000 RPM: somebody chose other speeds' -List long-look-b -Hook $signal -Do ($before2 + '{ $S.Rpm = 3000 }') -FanStays -Code 4
+    Case "the look before the second speed: $($one2.N): no second speed" $allB1 "at Fixed 2000 RPM: .*$($one2.W)" -List long-look-b -Hook $checkDone -Do ($before2 + $one2.D) -Code 3 }
+Case 'the look before the second speed: Fixed is off: no second speed, no Auto' "Balanced, $L, $M" 'Fixed is not on' -List long-look-b -Hook $checkDone -Do ($before2 + '{ Stop-All }') -Code 3
+Case 'the look before the second speed: other speeds: left alone' "Balanced, $L" 'at Fixed 2000 RPM: somebody chose other speeds' -List long-look-b -Hook $checkDone -Do ($before2 + '{ $S.Rpm = 3000 }') -FanStays -Code 4
 Case 'the second speed: the service was restarted at the change' $allB 'at Fixed 5000 RPM: the service was restarted' -List long-look-b -Do 'if ($S.Rpm -eq 5000) { $S.Session = "x" }' -Code 3
 Case 'the look before the second speed: a key: no second speed' $allB1 'at Fixed 2000 RPM: a key was pressed' -List long-look-b -Hook '$check = ${function:Add-Check}; function Add-Check($Name, $Wanted, $Status, $Fans) { & $check $Name $Wanted $Status $Fans; if ($Name -like "1, *") { $script:Key = $true } }; function Invoke-During { [bool]$script:Key }' -Code 3
-Case 'the look before the second speed: a stand-still: no second speed' $allB1 'at Fixed 2000 RPM: this script stood still' -List long-look-b -Hook '$check = ${function:Add-Check}; function Add-Check($Name, $Wanted, $Status, $Fans) { & $check $Name $Wanted $Status $Fans; if ($Name -like "1, *") { Start-Sleep 4 } }' -Code 3
+Case 'the look before the second speed: a stand-still: no second speed' $allB1 'at Fixed 2000 RPM: this script stood still' -List long-look-b -Hook '$watch = ${function:Watch-For}; function Watch-For([double]$Seconds, $Part, $Memory) { if (-not $Seconds) { Start-Sleep 4 }; & $watch $Seconds $Part $Memory }' -Code 3
+Case 'check: a stand-still after the first part: no second speed' $allB1 'at Fixed 2000 RPM: this script stood still' -List long-look-b -Hook '$check = ${function:Add-Check}; function Add-Check($Name, $Wanted, $Status, $Fans) { & $check $Name $Wanted $Status $Fans; if ($Name -like "1, *") { Start-Sleep 4 } }' -Code 3
 
 # The change of mode while a point is on.
 # Rule: change of mode. It waits for the service's own verdict, asks a refused change once more, and then ends the point.
 $refuse = '$S.Outcome = "Refused"; $S.Words = "Too warm"'
-Case 'change of mode: not allowed for a while: waits, then goes on' $allD $done -List session-dynamic -Do 'if ((Test-On) -and -not $S.All.Contains("Silent")) { $S.Allows = if ($S.Looks -lt 18) { "TooWarm" } else { "Allowed" } }' -Hook '$script:T.ChangeWait = 6' -Check { param($S) $S.Looks -ge 18 }
+Case 'change of mode: not allowed for a while: waits, then goes on' $allD $done -List session-dynamic -Do 'if ((Test-On) -and -not $S.All.Contains("Silent")) { $S.Allows = if ($S.Looks -lt 18) { "TooWarm" } else { "Allowed" } }' -Hook '$script:T.ChangeWait = 6' -Check { param($S, $text) $S.Looks -ge 18 -and $text -match 'CHECK 1, Dynamic [\s\S]*WAITING for mode Silent' }
+Case 'change of mode: the file cannot be written while it waits: ends' $earlyF '' -List session-fixed -Hook ('$script:T.ChangeWait = 60; $switch = ${function:Switch-Mode}; function Switch-Mode($Before, $Part, $Memory) { ' + $lock + '; & $switch $Before $Part $Memory }') -Do '$S.Allows = "TooWarm"' -Code 3
 foreach ($word in 'TooWarm', 'CannotTell', '') { Case "change of mode: the verdict stays '$word': ends, no change is sent" $earlyF 'did not allow the change to mode Silent in time' -List session-fixed -Do "`$S.Allows = '$word'" -Code 3 }
 Case 'change of mode: refused once: asked once more, not counted' "Balanced, $G, Silent, Silent, Balanced, Auto, $M" $done -List session-fixed -Do "if (`$what -eq 'Silent' -and -not `$S.Once) { `$S.Once = `$true; $refuse }" -Check { param($S) $S.Count -eq 11 }
 Case 'change of mode: refused twice: ends, the old mode is put back' "Balanced, Start, Silent, Silent, Stop, $M" 'the change to mode Silent did not work: Too warm[\s\S]*old mode is back' -List session-dynamic -Do "if (`$what -eq 'Silent') { $refuse }" -Code 3
@@ -696,6 +714,8 @@ Case 'verdict: a fan in Manual at the end: not proven' $all 'VERDICT: not proven
 Case 'verdict: locked at the end: not proven' $all 'VERDICT: not proven' -Do 'if ($op -eq "GetRuntimeEvents") { $S.State = "EmergencyHandoff"; $S.Emergency = "x" }' -Code 4
 Case 'verdict: an emergency at the end, though the state is Stopped: not proven' $all 'VERDICT: not proven' -Do 'if ($op -eq "GetRuntimeEvents") { $S.Emergency = "x" }' -Code 4
 Case 'verdict: a fault inside the last steps: the code stays 4' $all 'FAULT broken\r\n$' -Hook 'function Show-Verdict { throw "broken" }' -Code 4
+Case 'verdict: Ctrl+C is still a key while it is worked out' $all "CTRL-C IS A KEY True[\s\S]*$done" -Hook '$verdict = ${function:Show-Verdict}; function Show-Verdict([string]$Ended) { Write-Record "CTRL-C IS A KEY $([Console]::TreatControlCAsInput)"; & $verdict $Ended }' -Code 0
+Case 'verdict: after a fault inside the last steps Ctrl+C is an interrupt again' $all 'CTRL-C IS A KEY False[\s\S]*FAULT broken\r\n$' -Hook 'function Show-Verdict { throw "broken" }; $run = ${function:Invoke-Run}; function Invoke-Run { try { & $run } finally { Write-Record "CTRL-C IS A KEY $([Console]::TreatControlCAsInput)" } }' -Code 4
 Case 'verdict: a fault in the old mode''s way back: said, the rest is done' "Silent, $L, Auto" 'Not done: broken[\s\S]*VERDICT: not complete' -Hook 'function Restore-Mode { throw "broken" }' -Code 3
 Case 'verdict: the last status cannot be saved: not complete' $all 'VERDICT: not complete\. Not done: disk full' -Hook 'function Save-LastStatus { throw "disk full" }' -Code 3
 Case 'a fault while Fixed is on: Auto' $all 'fault in this script: broken' -Hook '$script:Hits = 0; $stop = ${function:Get-StopReason}; function Get-StopReason($Status, $Part, $Memory) { if ($script:Hits++ -eq 3) { throw "broken" }; & $stop $Status $Part $Memory }' -Code 3

@@ -58,7 +58,7 @@ $script:Out = $null; $script:Held = @(); $script:FileFault = $false; $script:Las
 $script:Points = @(); $script:Done = @(); $script:P = $null; $script:NotDone = @(); $script:AtTheEnd = 'not reached'
 # The mode and the count of changes that are right now. Two of each while a change had no clear answer.
 $script:Found = $null; $script:Modes = @(); $script:Counts = @()
-$script:Look = $null; $script:EventsFrom = $null; $script:CalmEnded = $null
+$script:Look = $null; $script:EventsFrom = $null; $script:CalmEnded = $null; $script:Stamp = ''; $script:SinceNew = $null
 # The point that is on. The guard gets the same from its command line.
 $script:Dynamic = $false; $script:Speeds = @(); $script:SessionBefore = ''; $script:Session = ''
 $script:NotSent = [DateTime]::MaxValue; $script:SentAt = $script:NotSent   # when our Start went out
@@ -358,8 +358,10 @@ function Show-Plan {
     Say "of $($T.WeakCpuThrice); otherwise at $($T.Thrice) in a row of $($T.CpuThrice). A Fixed also ends when BladeControl raises the fans to another speed, and" 'Yellow'
     Say "from $($T.RpmWeak) RPM to below $($T.RpmMax) RPM at $($T.Twice) in a row of $($T.CpuAsleep) without a raise; Dynamic also at $($T.CpuWarm) for $($T.Warm) seconds. Every point ends" 'Yellow'
     Say "when a key is pressed, the charger is out, there is no new temperature for $($T.Fresh) seconds or no answer for $($T.Answer), this" 'Yellow'
-    Say "script stood still for $($T.Stall) or lost its guard or its file, it was below $($T.RpmWeak) RPM for $($T.WeakClock), or somebody else changes" 'Yellow'
-    Say 'the speeds or the mode. All that can come too late.' 'Yellow'
+    Say "script stood still for $($T.Stall) or lost its guard or its file, it was below $($T.RpmWeak) RPM for $($T.WeakClock), another service" 'Yellow'
+    Say "answers, a check does not fit, a mode change is not allowed for $($T.ChangeWait) seconds, or somebody else changes the speeds or the" 'Yellow'
+    Say "mode. A point is not begun at CPU $($T.CalmCpu) or GPU $($T.CalmGpu), and at CPU $($T.WeakCpuThrice) it ends before a step down to less than $($T.RpmWeak) RPM." 'Yellow'
+    Say 'All that can come too late.' 'Yellow'
     Say 'In Dynamic, heat that lasts about five seconds locks fan control. Two missing temperature readings in a row, or' 'Yellow'
     Say 'a lost connection to the fans, lock it in Fixed and in Dynamic, before this script can do anything. Then only a' 'Yellow'
     Say 'restart of Windows opens it. SAVE YOUR OPEN WORK FIRST.' 'Yellow'
@@ -370,18 +372,18 @@ function Show-Plan {
 }
 # '' after a calm time, otherwise why not. A break in the readings or a hot one begins the time again.
 function Wait-Calm {
-    $T = $script:T; $whole = [Diagnostics.Stopwatch]::StartNew(); $gap = [Diagnostics.Stopwatch]::StartNew()
-    $calmSince = 0.0; $stamp = ''; $readings = @()
+    $T = $script:T; $whole = [Diagnostics.Stopwatch]::StartNew(); $script:SinceNew = [Diagnostics.Stopwatch]::StartNew()
+    $calmSince = 0.0; $script:Stamp = ''; $readings = @()
     while ($whole.Elapsed.TotalSeconds -lt $T.CalmMax) {
         if (Wait-OrKey $T.CalmLook) { return 'a key was pressed' }
         $a = Ask 'GetTelemetrySample'; $t1 = Get-Temperatures $a.Data; $now = $whole.Elapsed.TotalSeconds
-        if ($t1.Good -and $t1.Stamp -cne $stamp) {
-            $stamp = $t1.Stamp; $gap.Restart()
-            Write-Record "CALM? CPU $($t1.Cpu) GPU $($t1.Gpu) at $stamp"
+        if ($t1.Good -and $t1.Stamp -cne $script:Stamp) {
+            $script:Stamp = $t1.Stamp; $script:SinceNew.Restart()
+            Write-Record "CALM? CPU $($t1.Cpu) GPU $($t1.Gpu) at $($t1.Stamp)"
             if ($t1.Cpu -ge $T.CalmCpu -or $t1.Gpu -ge $T.CalmGpu) { $readings = @(); $calmSince = $now; continue }
             $readings = @($readings | Where-Object { $_.At -ge $now - $T.Calm }) + [pscustomobject]@{ At = $now; Cpu = $t1.Cpu }
         }
-        if ($gap.Elapsed.TotalSeconds -gt $T.CalmGap) { $readings = @(); $calmSince = $now; continue }
+        if ($script:SinceNew.Elapsed.TotalSeconds -gt $T.CalmGap) { $readings = @(); $calmSince = $now; continue }
         $cool = @($readings | Where-Object { $_.Cpu -lt $T.CalmHalfBelow }).Count
         if ($now - $calmSince -ge $T.Calm -and $readings.Count -ge $T.CalmCount -and $cool * 2 -ge $readings.Count) { return '' }
     }
@@ -498,7 +500,7 @@ function Get-StopReason($Status, $Part, $Memory) {
     elseif ($Memory.OtherMode.Elapsed.TotalSeconds -ge $T.OtherMode) { return 'the mode was changed outside BladeControl' }
     # Only a reading with a new time stamp counts. Critical only means hot; the reading itself is good.
     if ($now.Good -and $Status.TelemetryHealth.Kind -cin 'Healthy', 'Critical' -and $now.Stamp -cne $Memory.Stamp) {
-        $Memory.Stamp = $now.Stamp; $Memory.Fresh.Restart()
+        $Memory.Stamp = $now.Stamp; $Memory.Cpu = $now.Cpu; $Memory.Fresh.Restart()
         $hot = if ($weak) { $T.WeakCpuThrice } else { $T.CpuThrice }
         if ($now.Cpu -ge $hot) { $Memory.Hot++ } else { $Memory.Hot = 0 }
         if ($Memory.Hot -ge $T.Thrice) { return "CPU at $hot degrees or more $($T.Thrice) times in a row ($($now.Cpu))" }
@@ -557,19 +559,24 @@ function Switch-Mode($Before, $Part, $Memory) {
             if ($order.Worked) { $Memory.ChangeWait.Stop(); return '' }
             if ($refused -or -not ($order.Good -and $order.Data.Outcome -ceq 'Refused')) { return "the change to $($Part.Text) did not work: $($order.Text)" }
             $refused = $true
-        }
+        } else { Write-Record "WAITING for $($Part.Text), BladeControl does not allow it yet" }   # also writes the held lines
         if (Wait-OrKey $(if ($Part.Rpm) { $script:T.LookFixed } else { $script:T.LookDynamic })) { return 'a key was pressed' }
     }
 }
 # '' after the whole point, otherwise why it ended.
 function Watch-Point($Point) {
-    $memory = @{ Events = $script:Look.TotalEventCount; Stamp = ''; Hot = 0; NotRaised = 0; Warm = $null; OtherMode = $null; Allowed = $false; Weak = (New-Object Diagnostics.Stopwatch)
+    $memory = @{ Events = $script:Look.TotalEventCount; Stamp = ''; Cpu = $null; Hot = 0; NotRaised = 0; Warm = $null; OtherMode = $null; Allowed = $false; Weak = (New-Object Diagnostics.Stopwatch)
         ChangeWait = (New-Object Diagnostics.Stopwatch); Fresh = [Diagnostics.Stopwatch]::StartNew(); Lap = [Diagnostics.Stopwatch]::StartNew() }
     $before = $null
     foreach ($part in $Point.Parts) {
         if ($part.Kind -ceq 'mode') { $why = Switch-Mode $before $part $memory; if ($why) { return $why } }
         else {
-            if ($before) { $why = Watch-For 0 $before $memory; if ($why) { return "at $($before.Text): $why" } }
+            if ($before) {
+                $why = Watch-For 0 $before $memory
+                if ($why) { return "at $($before.Text): $why" }
+                # Less air is not ordered with a reading in hand that is hot there.
+                if ($part.Rpm -lt $before.Rpm -and $part.Rpm -lt $script:T.RpmWeak -and $memory.Cpu -ge $script:T.WeakCpuThrice) { return "at $($before.Text): CPU at $($memory.Cpu) degrees, too hot for $($part.Text)" }
+            }
             $order = if ($Point.Dynamic) { Start-Dynamic } else { Send-Fans 'Fixed' $part.Rpm }
             if (-not $order.Worked) { return "$($part.Text) did not start: $($order.Text)" }
             Reset-Clocks $memory; $memory.Stamp = ''; $memory.Hot = 0; $memory.NotRaised = 0
@@ -619,6 +626,15 @@ function Invoke-Press($Point) {
         # The guard's start takes a moment, so everything is looked at again. From here to the order nothing is printed.
         $why = Find-Obstacle
         if ($why) { return }
+        # A load can have begun since the calm time, so one more reading by its rules. For a moment the service gives the
+        # same reading again; as in the calm time that is fine until no new one has come for CalmGap.
+        $t1 = Get-Temperatures (Ask 'GetTelemetrySample' 'null' $script:T.AskShort).Data
+        Write-Record "READING before the press CPU $($t1.Cpu) GPU $($t1.Gpu) at $($t1.Stamp)" -Later
+        $why = if (-not $t1.Good) { 'no good temperature' }
+            elseif ($t1.Stamp -ceq $script:Stamp -and $script:SinceNew.Elapsed.TotalSeconds -gt $script:T.CalmGap) { "no new temperature for $($script:T.CalmGap) seconds" }
+            elseif ($t1.Cpu -ge $script:T.CalmCpu) { "CPU at $($t1.Cpu) degrees" }
+            elseif ($t1.Gpu -ge $script:T.CalmGpu) { "GPU at $($t1.Gpu) degrees" }
+        if ($why) { $why += ' in the last reading before the press'; return }
         if (Test-KeyPressed) { $why = 'a key was pressed'; return }
         if ($script:CalmEnded.Elapsed.TotalSeconds -gt $script:T.CalmOld) { $why = 'the calm time was too long ago'; return }
         if ($script:Guard.HasExited) { $why = 'the guard was gone'; return }
@@ -930,8 +946,8 @@ function Invoke-Run {
             try { & $last } catch { $script:NotDone += $_.Exception.Message; Say "Not done: $($_.Exception.Message)" 'Yellow' }
         }
         Say "Files: $($script:OutFolder)"
-        try { [Console]::TreatControlCAsInput = $false } catch { }
-        Show-Verdict $ended
+        # Ctrl+C stays a key until the verdict stands: an interrupt before it would end with the code 0.
+        try { Show-Verdict $ended } finally { try { [Console]::TreatControlCAsInput = $false } catch { } }
     }
 }
 
