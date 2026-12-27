@@ -95,6 +95,81 @@ public sealed class OddAnswerTests
         bench.AssertOnlySeen(Real);
     }
 
+    /// <summary>After a command the first answer is new, so the odd one can be the second.</summary>
+    [DataTestMethod]
+    [DataRow(OneHalf)]
+    [DataRow(BothHalves)]
+    [DataRow(Level)]
+    public async Task AnOddSecondAnswerAfterACommandIsNoFailedReading(string kind)
+    {
+        using Bench bench = await Bench.OpenAsync(client => client.PerformanceState = Real with
+        {
+            Mode = new RuntimeModeDto("Balanced", "Auto", "Balanced", "Auto")
+        });
+        await bench.PollFor(12);
+        PerformanceViewModel performance = bench.Shell.Performance;
+        Assert.IsTrue(performance.TrySelectMode("Custom"));
+        Assert.IsTrue(performance.TrySelectCpuLevel(Real.CpuLevel));
+        Assert.IsTrue(performance.TrySelectGpuLevel(Real.GpuLevel));
+        bench.WatchAnswers();
+        int questions = bench.Client.PerformanceStateRequestCount;
+
+        bench.EnqueueOddSecond(Real, kind);
+        await RunAsync(performance.ApplyCommand);
+
+        Assert.AreEqual(questions + 3, bench.Client.PerformanceStateRequestCount);
+        Assert.AreEqual("Custom", bench.ModeInUse);
+        bench.AssertOnlySeen(Real);
+        bench.AssertNoReadFailed();
+    }
+
+    /// <summary>The message that stays names the mode that the laptop is still on.</summary>
+    [DataTestMethod]
+    [DataRow(OneHalf)]
+    [DataRow(BothHalves)]
+    [DataRow(Level)]
+    public async Task AnOddSecondAnswerAfterARefusedCommandLeavesNothingOut(string kind)
+    {
+        using Bench bench = await Bench.OpenAsync();
+        await bench.PollFor(12);
+        PerformanceViewModel performance = bench.Shell.Performance;
+        Assert.IsTrue(performance.TrySelectMode("Silent"));
+        bench.Client.RejectCommandsWith = "The laptop did not answer.";
+        bench.WatchAnswers();
+        int questions = bench.Client.PerformanceStateRequestCount;
+
+        bench.EnqueueOddSecond(Real, kind);
+        await RunAsync(performance.ApplyCommand);
+
+        Assert.AreEqual(questions + 3, bench.Client.PerformanceStateRequestCount);
+        StringAssert.Contains(performance.StatusMessage, "The laptop is still on Custom");
+        Assert.AreEqual("Custom", bench.ModeInUse);
+        bench.AssertOnlySeen(Real);
+        bench.AssertNoReadFailed();
+    }
+
+    [DataTestMethod]
+    [DataRow(OneHalf)]
+    [DataRow(BothHalves)]
+    [DataRow(Level)]
+    public async Task ARealChangeIsShownAtOnceAlsoWithAnOddSecondAnswer(string kind)
+    {
+        using Bench bench = await Bench.OpenAsync();
+        await bench.PollFor(12);
+        PerformanceStateDto silent = Real with
+        {
+            Mode = new RuntimeModeDto("Silent", "Auto", "Silent", "Auto")
+        };
+        int questions = bench.Client.LookRequestCount;
+
+        bench.Client.PerformanceState = silent;
+        bench.EnqueueOddSecond(silent, kind);
+        await bench.PollFor(10);
+
+        Assert.AreEqual("Silent", bench.ModeInUse);
+        Assert.AreEqual(questions + 3, bench.Client.LookRequestCount);
+    }
+
     [DataTestMethod]
     [DataRow(OneHalf)]
     [DataRow(BothHalves)]
@@ -261,6 +336,7 @@ public sealed class OddAnswerTests
     private sealed class Bench : IDisposable
     {
         private readonly List<PerformanceStateDto?> _seen = [];
+        private readonly List<string?> _readErrors = [];
         private long _ticks = new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero).UtcTicks;
 
         private Bench()
@@ -322,9 +398,17 @@ public sealed class OddAnswerTests
                 $"Limits: {Connection.GpuLimits}, on their way: {Connection.AreGpuLimitsOnTheirWay}");
         }
 
+        /// <summary>The next answer is a good one and only the one after it is odd.</summary>
+        internal void EnqueueOddSecond(PerformanceStateDto good, string kind)
+        {
+            Client.NextAnswers.Enqueue(() => good);
+            Client.NextAnswers.Enqueue(() => Odd(kind));
+        }
+
         /// <summary>Takes down from now on every state that is shown, also for a moment.</summary>
         internal void WatchAnswers() => Connection.PropertyChanged += (_, change) =>
         {
+            _readErrors.Add(Connection.LastReadError);
             if (change.PropertyName == nameof(RuntimeConnection.Performance))
             {
                 _seen.Add(Connection.Performance);
@@ -337,6 +421,13 @@ public sealed class OddAnswerTests
             {
                 Assert.AreEqual(state, seen);
             }
+        }
+
+        /// <summary>Since <see cref="WatchAnswers"/>, also for a moment.</summary>
+        internal void AssertNoReadFailed()
+        {
+            Assert.AreNotEqual(0, _readErrors.Count, "Something was shown.");
+            Assert.IsTrue(_readErrors.TrueForAll(error => error is null));
         }
 
         public void Dispose()

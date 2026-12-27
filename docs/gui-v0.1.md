@@ -69,9 +69,10 @@ The UI is usable when Runtime Core is absent:
   seconds without an answer the state counts as not known.
 - The laptop sometimes answers a question without values, and that looks like Balanced, Auto or the
   level Low. So every reading of mode, levels and fans asks again at once when the answer is not the one
-  that counted last, three times at most, and takes the first answer that comes twice in a row. The
-  speeds are not compared. Without two such answers the reading counts as one without an answer. After
-  a command or a reported change nothing counts as known, so the new state is asked for twice.
+  that counted last, three times at most, and takes the first answer that comes a second time, also
+  with another one in between. The speeds are not compared. Without two such answers the reading counts
+  as one without an answer. After a command or a reported change nothing counts as known, so the new
+  state is asked for twice.
 - The GPU limits while Stopped come from the doctor report and count only when the looks
   before and after it show the same mode and levels. While a Fixed is watched they come from the
   status, as while Dynamic runs.

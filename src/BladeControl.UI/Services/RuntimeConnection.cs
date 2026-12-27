@@ -1679,7 +1679,8 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
 
     /// <summary>
     /// Asks for mode, levels and fans, and asks again at once when the answer is not the one that
-    /// counted last. Then the first answer that comes twice in a row counts.
+    /// counted last. Then the first answer that comes a second time counts, also with an odd one in
+    /// between.
     /// </summary>
     /// <remarks>
     /// <para>Every reading of the laptop goes through here. While nothing changes it is one question.
@@ -1690,14 +1691,14 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
     /// <param name="ask">One question to the service.</param>
     /// <param name="cancellationToken">Gives up waiting for the answers.</param>
     /// <exception cref="RuntimeUiException">
-    /// A question got no answer, or no two answers in a row were alike.
+    /// A question got no answer, or no two answers were alike.
     /// </exception>
     private async Task<PerformanceStateDto> AskUntilAlikeAsync(
         Func<CancellationToken, Task<PerformanceStateDto>> ask,
         CancellationToken cancellationToken)
     {
         long changes = Interlocked.Read(ref _possibleChanges);
-        PerformanceStateDto? before = null;
+        var before = new List<PerformanceStateDto>(MaximumQuestions);
         for (int question = 0; question < MaximumQuestions; question++)
         {
             PerformanceStateDto answer = await ask(cancellationToken).ConfigureAwait(false);
@@ -1705,13 +1706,13 @@ public sealed class RuntimeConnection : INotifyPropertyChanged, IDisposable
             bool isAsLastCounted = _lastCounted is { } last &&
                 last.PossibleChanges == Interlocked.Read(ref _possibleChanges) &&
                 last.WithoutSpeeds == withoutSpeeds;
-            if (isAsLastCounted || withoutSpeeds == before)
+            if (isAsLastCounted || before.Contains(withoutSpeeds))
             {
                 _lastCounted = new CountedAnswer(withoutSpeeds, changes);
                 return answer;
             }
 
-            before = withoutSpeeds;
+            before.Add(withoutSpeeds);
         }
 
         throw new RuntimeUiException(RuntimeUiFailureKind.Rejected, NoTwoAnswersAlike);
