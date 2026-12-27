@@ -804,6 +804,70 @@ public sealed class RecordTests
         Assert.AreEqual(2, Count(rig.Disk.All(), "TROUBLE"), "This one had begun anew.");
     }
 
+    /// <summary>The first one ends while the order waits, and the second what the order began.</summary>
+    [DataTestMethod]
+    [DataRow(Fixed, true, 2)]
+    [DataRow(Fixed, false, 1)]
+    [DataRow(Dynamic, true, 2)]
+    [DataRow(Dynamic, false, 1)]
+    public async Task AnEndBeforeAnOrderIsCarriedOutHidesNoLaterOne(
+        string kind,
+        bool isCarriedOut,
+        int files)
+    {
+        await using var rig = new RecordRig();
+        var listener = (IPipeListener)rig.Record;
+        RuntimeIpcRequest request = kind == Fixed
+            ? RecordRig.Request(
+                RuntimeIpcOperation.ApplyFanProfile,
+                new ApplyFanProfileRequest(Fixed, 3000, 3000))
+            : RecordRig.Request(
+                RuntimeIpcOperation.StartThermalControl,
+                new StartThermalControlRequest("default"));
+        listener.Asked(request);
+        rig.Record.Take(rig.Stopped());
+        listener.Answered(
+            request,
+            kind == Fixed
+                ? new RuntimeIpcResponse(
+                    1,
+                    request.RequestId,
+                    true,
+                    new ApplyProfileResultDto(isCarriedOut, "made-up", "made-up"),
+                    null)
+                : new RuntimeIpcResponse(1, request.RequestId, isCarriedOut, null, null),
+            TimeSpan.Zero,
+            1);
+        rig.Record.Round();
+        rig.Clock.Advance(TimeSpan.FromMinutes(6));
+        rig.Record.Round();
+        rig.Record.Take(rig.Stopped());
+        rig.Record.Round();
+
+        Assert.AreEqual(files, rig.Disk.Names("event").Count(name => name.EndsWith(" ended.txt")));
+    }
+
+    [TestMethod]
+    public async Task TheTriesAfterAFaultInAStatusAreTheSameTrouble()
+    {
+        await using var rig = new RecordRig();
+        RuntimeStatusDto status = (await rig.StatusAsync()) with
+        {
+            State = "Faulted",
+            LastFailureReason = "made-up fault"
+        };
+        rig.Tell(RuntimeIpcOperation.GetRuntimeStatus, null, status);
+        rig.Record.Take(rig.Stopped());
+        rig.Record.Round();
+        rig.Clock.Advance(TimeSpan.FromMinutes(6));
+        rig.Record.Round();
+        rig.Record.Take(rig.Stopped());
+        rig.Record.Round();
+
+        StringAssert.EndsWith(rig.Disk.Names("event").Single(), " fault.txt");
+        Assert.AreEqual(1, Count(rig.Disk.All(), "TROUBLE"));
+    }
+
     [DataTestMethod]
     [DataRow(Dynamic, "Pause")]
     [DataRow(Fixed, "Emergency")]

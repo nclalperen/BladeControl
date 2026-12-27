@@ -115,10 +115,10 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
     private string _gpu = "not known";
 
     /// <summary>
-    /// Whether the order that is not answered yet has a line, and whether it was valid. Neither when
-    /// the order itself found no place in the queue.
+    /// Whether the order that is not answered yet has a line, and its text when it was valid. Neither
+    /// when the order itself found no place in the queue.
     /// </summary>
-    private (bool HasALine, bool IsValid) _order;
+    private (bool HasALine, string? Text) _order;
     private long? _secondOfOrders;
     private int _ordersInThisSecond;
     private int _moreOrders;
@@ -619,7 +619,7 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
             _ordersInThisSecond = 0;
         }
 
-        _order = (++_ordersInThisSecond <= LinesForOrdersPerSecond, order.Text is not null);
+        _order = (++_ordersInThisSecond <= LinesForOrdersPerSecond, order.Text);
         if (_order.HasALine)
         {
             Add(order.At, "order", order.Text ?? "not valid");
@@ -642,22 +642,26 @@ public sealed class RuntimeRecord : IRuntimeRecord, IPipeListener, IDisposable
         }
         else
         {
+            (bool taken, string? reason) = answer.Data switch
+            {
+                ApplyProfileResultDto applied => (applied.Succeeded, applied.Message),
+                StopThermalControlResultDto stopped => (stopped.Succeeded, stopped.Message),
+                _ => (answer.Succeeded, answer.Error)
+            };
+            if (taken && _order.Text is { } text && RecordText.BeginsControl(text))
+            {
+                _trouble.Began();
+            }
+
             if (_order.HasALine)
             {
-                (bool taken, string? reason) = answer.Data switch
-                {
-                    ApplyProfileResultDto applied => (applied.Succeeded, applied.Message),
-                    StopThermalControlResultDto stopped => (stopped.Succeeded, stopped.Message),
-                    _ => (answer.Succeeded, answer.Error)
-                };
-
                 // A refusal repeats what was sent, so its words only get in for a valid order.
                 Add(
                     answer.At,
                     "answer",
                     Invariant($"{(taken ? "taken" : "not taken")}, after {answer.Duration.TotalMilliseconds:F0} ms, ") +
                         $"from {Name(answer.Sender)}" +
-                        (taken || !_order.IsValid ? string.Empty : $": {reason}"));
+                        (taken || _order.Text is null ? string.Empty : $": {reason}"));
                 _pressNow = true;
             }
 

@@ -30,6 +30,9 @@ internal class RecordText
     /// </summary>
     internal const string EndOfFile = "end of this file:";
 
+    private const string Fixed = "Fixed";
+    private const string Dynamic = "Dynamic";
+
     private static readonly JsonSerializerOptions Strict = new()
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
@@ -138,7 +141,7 @@ internal class RecordText
                 RuntimeIpcOperation.StopThermalControl => "Stop",
                 RuntimeIpcOperation.StartThermalControl =>
                     Read<StartThermalControlRequest>(request) is { Curve: "default" }
-                        ? "Dynamic, curve default"
+                        ? $"{Dynamic}, curve default"
                         : null,
                 RuntimeIpcOperation.SetRecord => Read<SetRecordRequest>(request)?.On switch
                 {
@@ -150,7 +153,7 @@ internal class RecordText
                 {
                     { Mode: "Auto", Fan1Rpm: null, Fan2Rpm: null } => "Firmware",
                     { Mode: "Fixed", Fan1Rpm: { } fan1, Fan2Rpm: { } fan2 } =>
-                        Invariant($"Fixed {fan1}/{fan2} rpm"),
+                        Invariant($"{Fixed} {fan1}/{fan2} rpm"),
                     _ => null
                 },
                 RuntimeIpcOperation.ApplyPerformanceProfile =>
@@ -179,6 +182,11 @@ internal class RecordText
             return null;
         }
     }
+
+    /// <param name="order">What <see cref="Order"/> made.</param>
+    internal static bool BeginsControl(string order) =>
+        order.StartsWith(Fixed, StringComparison.Ordinal) ||
+        order.StartsWith(Dynamic, StringComparison.Ordinal);
 
     internal static string Describe(PerformanceStateDto look) =>
         $"{Mode(look.Mode)}, CPU {look.CpuLevel}, GPU {look.GpuLevel}";
