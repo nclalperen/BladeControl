@@ -187,9 +187,11 @@ internal static class Program
             _ => { },
 
             // Not its own, or every picture would be another one with each commit.
-            new AppVersion(RuntimeUiSampleData.Build));
+            new AppVersion(RuntimeUiSampleData.Build),
+            recordFolder: scenario.Folder,
+            stressTest: scenario.Stress?.Invoke());
         using var compactModel = new CompactControlViewModel(shell);
-        using var commands = new HeldCommands(fake, shell.FansThermal);
+        using var commands = new HeldCommands(fake, shell);
         shell.FansThermal.ShowsPoints = scenario.ShowsPoints;
         if (scenario.JustStarted)
         {
@@ -241,6 +243,7 @@ internal static class Program
             // The app does this as soon as an answer is too old. Nothing here watches the clock.
             shell.Performance.Refresh();
             shell.FansThermal.Refresh();
+            shell.Settings.Refresh();
             compactModel.Refresh();
             Pump.UntilIdle();
         }
@@ -476,7 +479,8 @@ internal static class Program
             Pump.UntilIdle();
             FrameworkElement view = full.Descendants().OfType<UserControl>()
                 .Single(item => ReferenceEquals(item.DataContext, page) && item is
-                    FansThermalView or MonitoringView or DiagnosticsView or SettingsView);
+                    FansThermalView or MonitoringView or StressTestView or DiagnosticsView or
+                    SettingsView);
             ScrollViewer sheet = full.Descendants().OfType<SheetView>().Single()
                 .Descendants().OfType<ScrollViewer>().First();
             string name = $"{size}-{scenario.Name}-{page.Key.ToLowerInvariant()}";
@@ -657,17 +661,25 @@ internal static class Program
     }
 
     /// <summary>Lets a command that a scenario held go, before the shell it reports to is gone.</summary>
-    private sealed class HeldCommands(FakeRuntimeUiClient fake, FansThermalViewModel fans) : IDisposable
+    private sealed class HeldCommands(FakeRuntimeUiClient fake, ShellViewModel shell) : IDisposable
     {
         public void Dispose()
         {
             if (fake.CommandGate is { } gate)
             {
                 gate.TrySetResult();
-                while (fans.ApplyFirmwareAutoCommand.IsRunning || fans.StopDynamicCommand.IsRunning)
+                while (shell.FansThermal.ApplyFirmwareAutoCommand.IsRunning ||
+                    shell.FansThermal.StopDynamicCommand.IsRunning)
                 {
                     Pump.UntilIdle();
                 }
+            }
+
+            // It waits for the end of a stress test, which comes with the beats.
+            while (shell.StressTest is { } test && shell.Performance.ApplyCommand.IsRunning)
+            {
+                test.Beat();
+                Pump.UntilIdle();
             }
         }
     }

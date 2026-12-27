@@ -330,8 +330,8 @@ public static class Display
                 : StatusTone.Warning;
 
     /// <summary>
-    /// The Razer 0x0D81 field has not been proven to be a physical tachometer, so it is
-    /// always presented as a firmware-reported value and never as measured fan speed.
+    /// The Razer 0x0D81 field is what was last asked of the firmware, so it is always presented as a
+    /// firmware-reported value and never as the real fan speed, which comes from 0x0D88.
     /// </summary>
     public static string FirmwareFanValue(int rpm) =>
         rpm <= 0 ? Unavailable : rpm.ToString("N0", CultureInfo.CurrentCulture);
@@ -346,6 +346,14 @@ public static class Display
     /// <summary>With the year, for the copied text, which can be read much later.</summary>
     public static string WholeEventTimestamp(DateTimeOffset value, TimeZoneInfo? zone = null) =>
         LocalTime(value, zone).ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.CurrentCulture);
+
+    /// <summary>With the day, for the same reason as <see cref="EventTimestamp"/>, but no seconds.</summary>
+    public static string DayAndTime(DateTimeOffset value, TimeZoneInfo? zone = null) =>
+        LocalTime(value, zone).ToString("d MMM, HH:mm", CultureInfo.CurrentCulture);
+
+    /// <summary>The same for a time that is local already.</summary>
+    public static string DayAndTime(DateTime local) =>
+        local.ToString("d MMM, HH:mm", CultureInfo.CurrentCulture);
 
     /// <summary>
     /// When something was, in the middle of a sentence: "at 23:40", and on another day "on 23 Dec at

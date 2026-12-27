@@ -657,17 +657,20 @@ public abstract class PageViewModel : ObservableObject
     /// <param name="change">Which one.</param>
     /// <param name="command">The one request to send.</param>
     /// <param name="ended">For a start: what to say when Dynamic ends again at once.</param>
+    /// <param name="test">What it does with a stress test that runs.</param>
     protected Task RunCoolingCommandAsync(
         CoolingChange change,
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
-        string? ended = null) =>
+        string? ended = null,
+        AtChange test = AtChange.EndsFirst) =>
         RunCommandAsync(
             command,
             change.Failure,
             () => CurrentStateMessage.Cooling(Connection) is { } now ? (now, now) : null,
             () => change.IsInUse(Connection) ? change.WorkedAnyway : null,
             namesWhoHasTheFans: true,
-            describeEnd: ended is null ? null : () => ended);
+            describeEnd: ended is null ? null : () => ended,
+            test: test);
 
     /// <summary>
     /// What came of a change of the mode or the fans. A success is said in the app's own words,
@@ -725,6 +728,7 @@ public abstract class PageViewModel : ObservableObject
     /// What to say, as an error, when the command worked but the service ended Dynamic with it or
     /// while its success still stands. Null when Dynamic ran neither before nor after it.
     /// </param>
+    /// <param name="test">What it does with a stress test that runs.</param>
     protected async Task RunCommandAsync(
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
         string failure,
@@ -732,7 +736,8 @@ public abstract class PageViewModel : ObservableObject
         Func<string?> describeWorkedAnyway,
         bool namesWhoHasTheFans = false,
         bool changesPerformance = false,
-        Func<string>? describeEnd = null)
+        Func<string>? describeEnd = null,
+        AtChange test = AtChange.EndsFirst)
     {
         _commandsRunning++;
         _lockedDuringCommand = false;
@@ -745,7 +750,8 @@ public abstract class PageViewModel : ObservableObject
                 describeWorkedAnyway,
                 namesWhoHasTheFans,
                 changesPerformance,
-                describeEnd).ConfigureAwait(true);
+                describeEnd,
+                test).ConfigureAwait(true);
         }
         finally
         {
@@ -761,14 +767,15 @@ public abstract class PageViewModel : ObservableObject
         Func<string?> describeWorkedAnyway,
         bool namesWhoHasTheFans,
         bool changesPerformance,
-        Func<string>? describeEnd)
+        Func<string>? describeEnd,
+        AtChange test)
     {
         ClearStatus();
         ChangeDuringDynamic? change = describeEnd is null
             ? null
             : new ChangeDuringDynamic(describeEnd, Connection.StopsAsked);
         RuntimeCommandOutcome outcome = await Connection
-            .ExecuteAsync(command, Lifetime, changesPerformance).ConfigureAwait(true);
+            .ExecuteAsync(command, Lifetime, changesPerformance, test).ConfigureAwait(true);
         if (change is not null)
         {
             change = change with

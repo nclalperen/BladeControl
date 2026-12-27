@@ -524,6 +524,7 @@ public sealed class ViewModelPolicyTests
     {
         var client = new FakeRuntimeUiClient
         {
+            SaysFanSpeed = false,
             Status = RuntimeUiSampleData.Status(
                 state: "Stopped",
                 currentProfile: null,
@@ -566,6 +567,7 @@ public sealed class ViewModelPolicyTests
     {
         var client = new FakeRuntimeUiClient
         {
+            SaysFanSpeed = false,
             Status = RuntimeUiSampleData.Status(
                 state: "Stopped",
                 currentProfile: "Fan/Fixed",
@@ -631,7 +633,7 @@ public sealed class ViewModelPolicyTests
             }
         }
 
-        var disconnectedClient = new FakeRuntimeUiClient();
+        var disconnectedClient = new FakeRuntimeUiClient { SaysFanSpeed = false };
         disconnectedClient.Status = disconnectedClient.Status with { State = "Running" };
         using var disconnectedConnection = new RuntimeConnection(
             disconnectedClient,
@@ -763,6 +765,7 @@ public sealed class ViewModelPolicyTests
         {
             var client = new FakeRuntimeUiClient
             {
+                SaysFanSpeed = false,
                 Status = RuntimeUiSampleData.Status(
                     state: state,
                     currentProfile: "Thermal/default",
@@ -846,6 +849,7 @@ public sealed class ViewModelPolicyTests
 
         var missingRunningTarget = new FakeRuntimeUiClient
         {
+            SaysFanSpeed = false,
             Status = RuntimeUiSampleData.Status(
                 state: "Running",
                 effectiveFanTargetRpm: null)
@@ -1065,8 +1069,8 @@ public sealed class ViewModelPolicyTests
 
         foreach (string label in new[]
         {
-            "Freshness", "Session telemetry", "Thermal session", "Fan target", "Reported fan state",
-            "Last watchdog fan mode"
+            "Freshness", "Session telemetry", "Thermal session", "Fan target", "Real fan speed",
+            "Reported fan state", "Last watchdog fan mode"
         })
         {
             _ = shell.Row(label);
@@ -1162,7 +1166,7 @@ public sealed class ViewModelPolicyTests
         Assert.AreEqual("Custom", viewModel.SelectedMode);
         Assert.AreEqual("Low", viewModel.SelectedCpuLevel);
         Assert.AreEqual("Low", viewModel.SelectedGpuLevel);
-        Assert.AreEqual(2, client.PerformanceStateRequestCount);
+        Assert.AreEqual(4, client.PerformanceStateRequestCount, "Each new state twice.");
         Assert.AreEqual(0, client.PerformanceRequests.Count);
     }
 
@@ -1255,7 +1259,7 @@ public sealed class ViewModelPolicyTests
         }
 
         Assert.AreEqual("Silent", viewModel.SelectedMode);
-        Assert.AreEqual(1, client.PerformanceStateRequestCount);
+        Assert.AreEqual(2, client.PerformanceStateRequestCount);
         Assert.AreEqual(1, client.FanStateRequestCount);
         Assert.AreEqual(0, client.PerformanceRequests.Count);
     }

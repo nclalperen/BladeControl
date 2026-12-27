@@ -47,14 +47,24 @@ public sealed class DiagnosticGroup : ObservableObject
 
     public override string ToString() => Title;
 
+    /// <remarks>The same rows again are no change: whoever reads them keeps the place.</remarks>
     internal void Replace(IEnumerable<DiagnosticItem> items)
     {
-        Items.Clear();
-        foreach (DiagnosticItem item in items)
-        {
-            Items.Add(IsLastReported && item.Tone == StatusTone.Good
+        DiagnosticItem[] rows =
+        [
+            .. items.Select(item => IsLastReported && item.Tone == StatusTone.Good
                 ? item with { Tone = StatusTone.Muted }
-                : item);
+                : item)
+        ];
+        if (Items.SequenceEqual(rows))
+        {
+            return;
+        }
+
+        Items.Clear();
+        foreach (DiagnosticItem row in rows)
+        {
+            Items.Add(row);
         }
     }
 }
@@ -250,6 +260,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
     private readonly AppVersion _appVersion;
     private readonly PublicText _publicText;
     private readonly Func<bool> _isChanging;
+    private readonly Func<string?>? _stressTest;
     private readonly ObservableCollection<RuntimeEventViewModel> _events = [];
     private readonly ObservableCollection<string> _kinds = ["All"];
     private string _selectedKind = "All";
@@ -265,13 +276,17 @@ public sealed class DiagnosticsViewModel : PageViewModel
     /// <param name="isChanging">
     /// Whether a change of the app is not over yet, reading the laptop included. Null for never.
     /// </param>
+    /// <param name="stressTest">
+    /// One line about the last stress test, or null while there was none. Null for an app without one.
+    /// </param>
     public DiagnosticsViewModel(
         RuntimeConnection connection,
         CancellationToken lifetime,
         Action<string>? copyToClipboard = null,
         AppVersion? appVersion = null,
         PublicText? publicText = null,
-        Func<bool>? isChanging = null)
+        Func<bool>? isChanging = null,
+        Func<string?>? stressTest = null)
         : base(
             connection,
             lifetime,
@@ -282,6 +297,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
         _appVersion = appVersion ?? AppVersion.Own;
         _publicText = publicText ?? PublicText.OfThisComputer;
         _isChanging = isChanging ?? (() => false);
+        _stressTest = stressTest;
         Readings = new DiagnosticGroup("Readings");
         CoolingAndPerformance = new DiagnosticGroup("Cooling and performance");
         Runtime = new DiagnosticGroup("Runtime");
@@ -387,7 +403,11 @@ public sealed class DiagnosticsViewModel : PageViewModel
     }
 
     public string EventSummary =>
-        $"{_events.Count} of {MaximumRetainedEvents} retained · cursor {Connection.EventCursor}";
+        $"{EventsKept} · cursor {Connection.EventCursor}";
+
+    private string EventsKept =>
+        $"{_events.Count} {(_events.Count == 1 ? "event" : "events")} kept in the app " +
+        $"({MaximumRetainedEvents} at most)";
 
     public override void Refresh()
     {
@@ -397,6 +417,13 @@ public sealed class DiagnosticsViewModel : PageViewModel
     }
 
     public override void Activate() => Refresh();
+
+    /// <summary>The two groups that say how old something is, so that it counts on without an answer.</summary>
+    internal void RefreshAges()
+    {
+        Readings.Replace(CurrentReadings.Sensors(Connection));
+        RefreshCoolingAndPerformance();
+    }
 
     /// <summary>What drives the fans and which mode is on, as soon as that is read or no longer known.</summary>
     internal void RefreshCoolingAndPerformance() =>
@@ -544,9 +571,16 @@ public sealed class DiagnosticsViewModel : PageViewModel
             }
         }
 
+        if (_stressTest?.Invoke() is { } lastTest)
+        {
+            builder.AppendLine();
+            builder.AppendLine("[Stress test]");
+            builder.AppendLine(CultureInfo.InvariantCulture, $"  {lastTest}");
+        }
+
         builder.AppendLine();
         builder.AppendLine(CultureInfo.CurrentCulture,
-            $"[Runtime events] newest first, {_events.Count} retained");
+            $"[Runtime events] newest first, {EventsKept}");
         foreach (RuntimeEventViewModel item in _events)
         {
             builder.AppendLine(CultureInfo.CurrentCulture,
@@ -692,6 +726,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
             _ => "Scheduler"
         };
         bool isAnotherVersion = VersionCheck.IsAnother(_appVersion, status?.RuntimeBuild);
+        RecordState record = RecordState.For(Connection, _appVersion);
         RuntimeDoctorReportDto? doctor = Connection.Doctor;
         RuntimeTelemetryCapabilitiesDto? capabilities = doctor?.Capabilities;
         RuntimePawnIoProvenanceDto? pawnIo = doctor?.PawnIoProvenance;
@@ -705,8 +740,7 @@ public sealed class DiagnosticsViewModel : PageViewModel
             group.IsLastReported = !Connection.ServiceAnswers;
         }
 
-        Readings.Replace(CurrentReadings.Sensors(Connection));
-        RefreshCoolingAndPerformance();
+        RefreshAges();
         Runtime.Replace(
         [
             new DiagnosticItem(
@@ -800,7 +834,8 @@ public sealed class DiagnosticsViewModel : PageViewModel
                     ? StatusTone.Muted
                     : string.IsNullOrWhiteSpace(status?.EmergencyStatus)
                         ? StatusTone.Neutral
-                        : Display.RuntimeStateTone(status?.State))
+                        : Display.RuntimeStateTone(status?.State)),
+            new DiagnosticItem("Record", record.Row, record.RowDetail, record.Tone)
         ]);
 
         RuntimeRazerModeStateDto? watchdog = status?.LastRazerWatchdogState;
@@ -859,10 +894,10 @@ public sealed class DiagnosticsViewModel : PageViewModel
                 // This value comes from GetFanState, not LastRazerWatchdogState. It has no
                 // timestamp, so runtime state cannot establish whether it is current or
                 // historical. Name its independent source without presenting it as a live fan
-                // or physical tachometer reading.
+                // reading: it is what was last asked for. The real speed has a row of its own.
                 "Most recent direct profile-read snapshot; not a watchdog observation or a " +
-                    "live fan reading. Firmware-reported (Razer 0x0D81) and not proven to be " +
-                    "a physical tachometer reading.",
+                    "live fan reading. It is what was last asked of the firmware (Razer 0x0D81), " +
+                    "not the real speed.",
                 StatusTone.Muted)
         ]);
 

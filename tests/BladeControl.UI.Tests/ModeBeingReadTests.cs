@@ -299,6 +299,10 @@ public sealed class ModeBeingReadTests
                 }
             };
             bench.Shell.Diagnostics.Refresh();
+
+            // The same rows again are not added again.
+            ModeInDiagnostics = bench.Shell.Diagnostics.CoolingAndPerformance.Items
+                .Single(row => row.Label == "Performance").Value;
             Forget();
 
             static void Follow(INotifyPropertyChanged source, string property, Action show)
@@ -361,7 +365,8 @@ public sealed class ModeBeingReadTests
 
         private Bench()
         {
-            Client = new FakeRuntimeUiClient(Now);
+            // The tile here is the one of a service that does not read the real fan speed.
+            Client = new FakeRuntimeUiClient(Now) { SaysFanSpeed = false };
             Shell = new ShellViewModel(
                 new RuntimeConnection(Client, Screen, now: Now),
                 new UiSettings { MinimizeToTray = false },

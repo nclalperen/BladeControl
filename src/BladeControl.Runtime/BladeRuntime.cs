@@ -101,6 +101,9 @@ public sealed record RuntimeStatus(
     /// Dynamic, Fixed or Firmware. Null when the user ended it.
     /// </summary>
     public DynamicEnding? DynamicEnding { get; init; }
+
+    /// <summary>How fast the fans really turn. Only shown: nothing is decided by it.</summary>
+    public FanSpeed? FanSpeed { get; init; }
 }
 
 public sealed class RuntimeOwnershipException : Exception
@@ -197,7 +200,19 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </summary>
     private readonly StandstillWatch _standstills = new();
     private readonly StandstillReport _standstillReport = new();
+
+    /// <summary>The real fan speed. Used only under <c>_operationGate</c>.</summary>
+    private readonly FanSpeedReader _fanSpeed = new();
     private readonly LockJudge _lockJudge;
+
+    /// <summary>
+    /// Whether heat that hands the fans to the laptop also locks fan control when Dynamic was on.
+    /// This is the one place to change that. It never locks after Fixed.
+    /// </summary>
+    internal const bool HeatLocksDynamicByDefault = true;
+
+    /// <summary><see cref="HeatLocksDynamicByDefault"/>, unless a test asks for the other way.</summary>
+    private readonly bool _heatLocksDynamic;
     private IDisposable? _beat;
     private IRuntimeOwnershipLease? _hostLease;
     private ThermalRuntimeController? _controller;
@@ -359,6 +374,12 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// <summary>What the controller has found in this cycle or start, already judged.</summary>
     private JudgedTrouble? _found;
 
+    /// <summary>
+    /// A standstill from which on the laptop may have slept, and the last fan speed says nothing
+    /// any more.
+    /// </summary>
+    private static readonly TimeSpan ShortestSleep = TimeSpan.FromSeconds(2);
+
     /// <summary>How long BladeControl waits between two tries of its own.</summary>
     private static readonly TimeSpan TimeBetweenOwnTries = TimeSpan.FromSeconds(2);
 
@@ -430,7 +451,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     private bool _emergencyLatched;
 
     /// <summary>
-    /// True while a regular look of the app reads the laptop, whose exchanges are not logged.
+    /// True while a regular look of the app or the reading of the real fan speed asks the laptop.
+    /// Their exchanges are not logged. Those for the real speed go to
+    /// <see cref="FanSpeedExchangeCompleted"/> instead.
     /// Only written under <c>_operationGate</c>, which every later exchange needs as well.
     /// </summary>
     private bool _lookInProgress;
@@ -446,7 +469,8 @@ public sealed class BladeRuntime : IAsyncDisposable
         TimeSpan? controlPeriod = null,
         TimeSpan? watchdogInterval = null,
         int eventCapacity = 2048,
-        IEmergencyLock? emergencyLock = null)
+        IEmergencyLock? emergencyLock = null,
+        bool heatLocksDynamic = HeatLocksDynamicByDefault)
     {
         _controlTelemetry = controlTelemetry ??
             throw new ArgumentNullException(nameof(controlTelemetry));
@@ -455,6 +479,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         _hardware = hardware ?? throw new ArgumentNullException(nameof(hardware));
         _ownershipGate = ownershipGate ?? throw new ArgumentNullException(nameof(ownershipGate));
         _emergencyLock = emergencyLock;
+        _heatLocksDynamic = heatLocksDynamic;
         _clock = clock ?? new SystemRuntimeClock();
         _profile = profile ?? BuiltInThermalProfiles.Default;
         _watchdogInterval = watchdogInterval ?? DefaultWatchdogInterval;
@@ -490,6 +515,16 @@ public sealed class BladeRuntime : IAsyncDisposable
 
     public event Action<RuntimeEvent>? EventPublished;
 
+    /// <summary>
+    /// One question for the real fan speed, whatever came back, and when. It is no event: it has no
+    /// number and is not in the event list, where these questions would push out other lines.
+    /// </summary>
+    /// <remarks>
+    /// Raised inside the exchange, on the control thread while Dynamic or Fixed is on. What a
+    /// listener does counts into the time that <see cref="FanSpeedReader"/> allows for it.
+    /// </remarks>
+    public event Action<DateTimeOffset, RazerExchangeTrace>? FanSpeedExchangeCompleted;
+
     public bool InitializeHost()
     {
         ThrowIfDisposed();
@@ -521,6 +556,12 @@ public sealed class BladeRuntime : IAsyncDisposable
     }
 
     /// <summary>Reads the laptop at the start of the service, and gives it its fans back.</summary>
+    /// <remarks>
+    /// The laptop is asked twice, because an answer without values reads as Auto and would leave a
+    /// fan in Manual, with nobody watching the heat. A fan in Manual in one of the two is enough.
+    /// Otherwise one of them has to show both fans in Auto, and none a mode that is not known: only
+    /// the laptop itself can have said that.
+    /// </remarks>
     /// <returns>True if both fans were read in Auto. Otherwise the runtime is faulted.</returns>
     private bool GiveBackFansLeftInManual()
     {
@@ -528,6 +569,17 @@ public sealed class BladeRuntime : IAsyncDisposable
         try
         {
             startupState = _hardware.ReadModeState();
+            if (!startupState.HasFanLeftInManual && !startupState.HasUnknownMode)
+            {
+                RuntimeRazerModeState second = _hardware.ReadModeState();
+                if (second.HasFanLeftInManual ||
+                    second.HasUnknownMode ||
+                    !startupState.IsKnownAuto)
+                {
+                    startupState = second;
+                }
+            }
+
             _lastWatchdog = startupState;
             _lastWatchdogAt = _clock.UtcNow;
         }
@@ -914,7 +966,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     {
         if (_found is
             {
-                Excuse: null or { IsHeatInFixed: true },
+                Excuse: null or { IsHeat: true },
                 Trouble: { Kind: ThermalTroubleKind.Heat } trouble
             } &&
             _controller!.ReadBeforeTheHandover is { } read &&
@@ -1020,7 +1072,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         try
         {
             await _scheduler.RunAsync(
-                RunScheduledCycleAsync,
+                RunCycleAndReadFanSpeedAsync,
                 cancellationToken,
                 maximumCycles).ConfigureAwait(false);
         }
@@ -1380,7 +1432,8 @@ public sealed class BladeRuntime : IAsyncDisposable
                     PerformanceChange = JudgePerformanceChange(),
                     StopWouldHandOver = StopWouldHandOver(),
                     FixedProtection = DescribeFixedProtection(),
-                    DynamicEnding = _dynamicEnding
+                    DynamicEnding = _dynamicEnding,
+                    FanSpeed = DescribeFanSpeed()
                 };
             }
         }
@@ -1477,18 +1530,30 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Reads the performance state, and then the real fan speed as after
+    /// <see cref="LookAtPerformanceState"/>.
+    /// </summary>
+    /// <remarks>
+    /// The app asks for it after a command. Without the second reading it would have no fan speed
+    /// until its next look.
+    /// </remarks>
     public PerformanceState GetPerformanceState()
     {
         EnsureReadOperationAllowed();
         WaitForTurn();
+        PerformanceState state;
         try
         {
-            return _hardware.GetPerformanceState();
+            state = _hardware.GetPerformanceState();
         }
         finally
         {
             _operationGate.Release();
         }
+
+        _ = TryReadFanSpeed(nextCycle: null);
+        return state;
     }
 
     /// <summary>
@@ -1496,21 +1561,192 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// </summary>
     /// <remarks>
     /// For the app, which looks every few seconds while one of its windows is open. Six lines
-    /// each time would push everything else out of the log.
+    /// each time would push everything else out of the log. While neither Dynamic nor Fixed is on,
+    /// the real fan speed is read only right after one of these two: with no window open nobody
+    /// would see it.
     /// </remarks>
     public PerformanceState LookAtPerformanceState()
     {
         EnsureReadOperationAllowed();
         WaitForTurn();
+        PerformanceState state;
         try
         {
             _lookInProgress = true;
-            return _hardware.GetPerformanceState();
+            state = _hardware.GetPerformanceState();
         }
         finally
         {
             _lookInProgress = false;
             _operationGate.Release();
+        }
+
+        _ = TryReadFanSpeed(nextCycle: null);
+        return state;
+    }
+
+    /// <summary>One control cycle, and after it the real speed of one fan if there is time.</summary>
+    private async ValueTask<bool> RunCycleAndReadFanSpeedAsync(
+        SchedulerCycle cycle,
+        CancellationToken cancellationToken)
+    {
+        bool goesOn = await RunScheduledCycleAsync(cycle, cancellationToken)
+            .ConfigureAwait(false);
+        if (goesOn && !cancellationToken.IsCancellationRequested)
+        {
+            await ReadFanSpeedAfterCycleAsync(
+                nextCycle: cycle.Deadline + _controlPeriod,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        return goesOn;
+    }
+
+    /// <summary>
+    /// Tries to read the real speed of one fan, and a little later again if somebody else has the
+    /// gate.
+    /// </summary>
+    /// <remarks>
+    /// <para>Whoever asks for the status in step with the cycles gets the gate the moment the cycle
+    /// gives it back. With one try only, that pushed the reading out for half a minute.</para>
+    /// <para>There is no try and no wait unless a reading is due when the cycle ends. So after one
+    /// that came a little later than its cycle, the next one comes after 2.5 seconds and not
+    /// 2.</para>
+    /// <para>Nothing gets out of here, a cancelled wait included.</para>
+    /// </remarks>
+    private async ValueTask ReadFanSpeedAfterCycleAsync(
+        TimeSpan nextCycle,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (!_fanSpeed.IsDue(_clock.MonotonicNow))
+            {
+                return;
+            }
+
+            int moreTries = FanSpeedReader.MoreTries;
+            while (!_serviceEndStopRequested &&
+                   !TryReadFanSpeed(nextCycle) &&
+                   moreTries-- > 0 &&
+                   nextCycle - _clock.MonotonicNow >=
+                       FanSpeedReader.BetweenTries + FanSpeedReader.LongestExchange)
+            {
+                await _clock.DelayAsync(FanSpeedReader.BetweenTries, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (Exception)
+        {
+            // The loop sees a cancellation by itself. Any other error here would end the session
+            // and lock.
+        }
+    }
+
+    /// <summary>
+    /// Reads the real fan speed if nothing speaks against it now. Otherwise, and after any
+    /// failure, only the number is missing.
+    /// </summary>
+    /// <remarks>
+    /// <para>It has a turn of its own at the gate and never stands in line for it, so whoever does
+    /// goes first. It is no part of the cycle, of the regular check or of a command.</para>
+    /// <para>Nothing gets out of here. An exception that reached the loop would count as an error
+    /// of BladeControl's own, which ends the session and locks.</para>
+    /// </remarks>
+    /// <param name="nextCycle">
+    /// When the next control cycle begins, or null after the performance state was read. In the loop
+    /// one fan is asked. Otherwise both are, because no cycle waits then. Not private, so that a test can
+    /// let something else have its turn just before.
+    /// </param>
+    /// <returns>False only when somebody else has the gate, so that another try may help.</returns>
+    internal bool TryReadFanSpeed(TimeSpan? nextCycle)
+    {
+        try
+        {
+            if (!_operationGate.Wait(0))
+            {
+                return false;
+            }
+
+            try
+            {
+                DropFanSpeedFromBeforeAPause();
+                if (!MayReadFanSpeed(nextCycle))
+                {
+                    return true;
+                }
+
+                _lookInProgress = true;
+                _fanSpeed.Step(_hardware.ReadMeasuredFanSpeed, _clock);
+                if (nextCycle is null && _fanSpeed.WaitsForFan2)
+                {
+                    _fanSpeed.Step(_hardware.ReadMeasuredFanSpeed, _clock);
+                }
+            }
+            finally
+            {
+                _lookInProgress = false;
+                _operationGate.Release();
+            }
+        }
+        catch (Exception)
+        {
+            // The gate is gone when the service ends in this moment.
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Whether the laptop may be asked for the real fan speed now. Only asked while the gate is
+    /// held.
+    /// </summary>
+    private bool MayReadFanSpeed(TimeSpan? nextCycle)
+    {
+        TimeSpan now = _clock.MonotonicNow;
+        if (_serviceEndStopRequested ||
+            !_fanSpeed.IsDue(now) ||
+            _standstills.Find(now, now) is not null)
+        {
+            return false;
+        }
+
+        // Asked again here, because somebody else may have had the gate since the cycle or the look.
+        // While Fixed is on the state says Stopped as well. Then the reading is the loop's. A stop
+        // would hand over whenever there is a loop, so HasALoop only says it plainly.
+        return nextCycle is { } start
+            ? SessionHoldsFans && start - now >= FanSpeedReader.LongestExchange
+            : State == RuntimeState.Stopped && !HasALoop && !StopWouldHandOver();
+    }
+
+    private FanSpeed DescribeFanSpeed()
+    {
+        DropFanSpeedFromBeforeAPause();
+        return _fanSpeed.Describe(_clock.MonotonicNow);
+    }
+
+    /// <summary>
+    /// Forgets a speed that was read before the laptop slept, so that it cannot look new after
+    /// waking.
+    /// </summary>
+    /// <remarks>
+    /// Usually the steady clock runs on through sleep and the standstill shows. If it does not on
+    /// some laptop, the time of day has moved on further than that clock. A shorter standstill is
+    /// only a busy computer.
+    /// </remarks>
+    private void DropFanSpeedFromBeforeAPause()
+    {
+        if (_fanSpeed.OldestReading is not { } read)
+        {
+            return;
+        }
+
+        TimeSpan now = _clock.MonotonicNow;
+        TimeSpan uncounted = _clock.UtcNow - read.TimeOfDay - (now - read.Steady);
+        if (_standstills.Find(read.Steady, now)?.Duration >= ShortestSleep ||
+            uncounted > ShortestSleep)
+        {
+            _fanSpeed.Forget();
         }
     }
 
@@ -2150,9 +2386,15 @@ public sealed class BladeRuntime : IAsyncDisposable
                 // like a broken runtime. Faulted is reserved for a handoff that could not be
                 // established.
                 bool auto = _controller.FinalState?.IsAuto == true;
+
+                // When the laptop did not answer as it should, the decision only says why a write
+                // was due, and not what went wrong with it.
+                string reason = _found is { Trouble.Kind: ThermalTroubleKind.LaptopAnswer } failed
+                    ? $"{decision.Reason} {failed.Trouble.Reason}"
+                    : decision.Reason;
                 _emergencyLatched = true;
-                _emergencyStatus = decision.Reason;
-                _emergencyReason = decision.Reason;
+                _emergencyStatus = reason;
+                _emergencyReason = reason;
                 lock (_sync)
                 {
                     _state = auto ? RuntimeState.EmergencyHandoff : RuntimeState.Faulted;
@@ -2162,14 +2404,14 @@ public sealed class BladeRuntime : IAsyncDisposable
 
                 if (!auto)
                 {
-                    _lastFailure = decision.Reason;
+                    _lastFailure = reason;
                 }
 
                 ForgetFixedAfterItsController();
                 AddEvent((sequence, timestamp) => new EmergencyHandoffEvent(
                     sequence,
                     timestamp,
-                    decision.Reason,
+                    reason,
                     auto));
                 SaveEmergencyLock();
                 return false;
@@ -2294,8 +2536,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     /// qualify falls through to a normal read.</para>
     /// <para>The laptop sometimes gives an empty answer. It passes every check and reads as
     /// Balanced and Auto. So an answer that would end the session is asked for once more, and only
-    /// the second one counts. A read that fails is not repeated. If the second one fails, the fans
-    /// are handed over, and what the first one says about a change from outside still counts.</para>
+    /// the second one counts. A read that fails is not repeated here; the client itself asks again
+    /// when an answer belongs to another request. If the second one fails, the fans are handed over,
+    /// and what the first one says about a change from outside still counts.</para>
     /// </remarks>
     private bool RunWatchdog(RazerOwnershipObservation? freshObservation)
     {
@@ -2332,7 +2575,9 @@ public sealed class BladeRuntime : IAsyncDisposable
             return EmergencyHandoff(
                 ThermalTroubleKind.LaptopAnswer,
                 $"Razer watchdog read failed: {exception.Message}" +
-                    (doubted is null ? string.Empty : $" The answer before it was: {doubted}."),
+                    (doubted is null
+                        ? string.Empty
+                        : $" It was the second question. The answer before it was: {doubted}."),
                 comesFromOutsideChange: doubted is not null &&
                     ShowsAnOutsideChange(ModesOf(doubted)));
         }
@@ -3409,13 +3654,14 @@ public sealed class BladeRuntime : IAsyncDisposable
 
         // Also a Fixed that only may be on, which no controller watches.
         bool isFixed = _controller?.Fixed is not null || _standaloneManualOriginal is not null;
+        bool heatLocksHere = _heatLocksDynamic && !isFixed;
         LockExcuse? excuse = _lockJudge.Excuse(
             kind,
             began,
             _clock.MonotonicNow,
             _clock.UtcNow,
             _sessionGpuLimits?.SustainedEmergencyCelsius ?? double.PositiveInfinity,
-            heatLocks: !isFixed);
+            heatLocks: heatLocksHere);
         if (excuse is null && comesFromOutsideChange)
         {
             excuse = _lockJudge.ExcuseAfterAnOutsideChange(
@@ -3425,8 +3671,8 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
 
         // Asked last, because the other two say more about what happened.
-        bool isHeatInFixed = (kind == ThermalTroubleKind.Heat || isOnlyHeat) && isFixed;
-        return excuse ?? (isHeatInFixed ? LockExcuse.HeatInFixed : null);
+        bool isHeat = kind == ThermalTroubleKind.Heat || isOnlyHeat;
+        return excuse ?? (isHeat && !heatLocksHere ? LockExcuse.Heat : null);
 
         static TimeSpan Earlier(TimeSpan began, TimeSpan? since) =>
             since is { } first && first < began ? first : began;
@@ -3452,7 +3698,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         bool laptopHasTheFans,
         string reason)
     {
-        if (excuse.IsOutsideChange || excuse.IsHeatInFixed)
+        if (excuse.IsOutsideChange || excuse.IsHeat)
         {
             // Many reasons are worded for a refused start. Here the laptop was written to.
             reason = WithoutNothingWasSent(reason);
@@ -3767,14 +4013,45 @@ public sealed class BladeRuntime : IAsyncDisposable
     {
         if (_lookInProgress)
         {
+            const ushort askMeasuredFanSpeed = 0x0D88;
+            if (exchange.CombinedCommand == askMeasuredFanSpeed)
+            {
+                HandOnFanSpeedExchange(exchange);
+            }
+
             return;
         }
 
         AddEvent((sequence, timestamp) => new ProtocolExchangeEvent(
             sequence,
             timestamp,
-            $"Razer command 0x{exchange.CombinedCommand:X4}, Tx 0x{exchange.TransactionId:X2}.",
+            $"Razer command 0x{exchange.CombinedCommand:X4}, Tx 0x{exchange.TransactionId:X2}." +
+                (exchange.AnswersAnotherRequest
+                    ? $" The answer belongs to another request, Tx 0x{exchange.ResponsePacket.Span[1]:X2}."
+                    : string.Empty),
             exchange));
+    }
+
+    private void HandOnFanSpeedExchange(RazerExchangeTrace exchange)
+    {
+        Action<DateTimeOffset, RazerExchangeTrace>? handlers = FanSpeedExchangeCompleted;
+        if (handlers is null)
+        {
+            return;
+        }
+
+        foreach (Action<DateTimeOffset, RazerExchangeTrace> handler in handlers.GetInvocationList()
+                     .Cast<Action<DateTimeOffset, RazerExchangeTrace>>())
+        {
+            try
+            {
+                handler(_clock.UtcNow, exchange);
+            }
+            catch
+            {
+                // So the next listener gets its turn, and nothing depends on what the caller catches.
+            }
+        }
     }
 
     private void OnSchedulerOverrun(SchedulerCycle cycle, TimeSpan overrun) =>

@@ -16,6 +16,9 @@
     without the hardware, so that there is a running service to stop. This comes first, because
     Windows counts failures for a day and does nothing after the third: a wrong restart would
     not show any more later on.
+
+    The real service also has to leave its record behind: in a folder that ordinary users can read
+    but not change, with the reason why it could not start.
 #>
 [CmdletBinding()]
 param()
@@ -119,6 +122,12 @@ foreach ($case in @(
 }
 Set-ServiceProgram $installed
 
+# --- The record is switched on --------------------------------------------------------------
+# A release writes none until somebody switches it on. The stand-in never writes one.
+$recordFolder = Join-Path $env:ProgramData 'BladeControl'
+if (Test-Path -LiteralPath $recordFolder) { throw "$recordFolder is there before the real service has started." }
+[Microsoft.Win32.Registry]::SetValue('HKEY_LOCAL_MACHINE\SOFTWARE\BladeControl', 'Record', 1, 'DWord')
+
 # --- A service that keeps failing -----------------------------------------------------------
 Write-Step 'The service ends itself because of a failure'
 $before = (Get-StartCount)
@@ -131,6 +140,87 @@ $starts = (Get-StartCount) - $before
 if ($starts -lt 2) { $problems.Add("Windows did not start the service again after a failure ($starts start).") }
 elseif ($starts -ne 3) { $problems.Add("Expected the first start and two restarts, counted $starts starts.") }
 if ((Get-Service $service).Status -ne 'Stopped') { $problems.Add('The failing service was not left stopped.') }
+
+# --- What the service wrote down ------------------------------------------------------------
+function Test-AsOrdinaryUser {
+    param([string]$Folder, [string]$File)
+    # Local Service is no administrator, only one of the users. It exists on every Windows, so no
+    # account has to be made. The result is a sum: 0 when it can read and nothing else.
+    $script = @"
+`$result = 0
+try { if (-not [IO.File]::ReadAllText('$File')) { `$result += 1 } } catch { `$result += 1 }
+try { [IO.File]::WriteAllText('$Folder\new.txt', 'x'); `$result += 2 } catch { }
+try { [IO.File]::AppendAllText('$File', 'x'); `$result += 4 } catch { }
+try { [IO.File]::Delete('$File'); `$result += 8 } catch { }
+exit `$result
+"@
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+    $task = 'BladeControl record check'
+    $runs = 0x41301
+    $notRunYet = 0x41303
+    Register-ScheduledTask -TaskName $task -User 'NT AUTHORITY\LOCAL SERVICE' -Action (
+        New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -EncodedCommand $encoded") | Out-Null
+    try {
+        Start-ScheduledTask -TaskName $task
+        $until = (Get-Date).AddSeconds(60)
+        do {
+            Start-Sleep -Milliseconds 500
+            # The state first: the other way round the task could end between the two questions, and
+            # the result would still be the one of a running task.
+            $isReady = (Get-ScheduledTask -TaskName $task).State -eq 'Ready'
+            $result = (Get-ScheduledTaskInfo -TaskName $task).LastTaskResult
+            $isOver = $isReady -and $result -notin $runs, $notRunYet
+        } while (-not $isOver -and (Get-Date) -lt $until)
+        if (-not $isOver) { throw 'The check as an ordinary user did not end.' }
+        $result
+    }
+    finally {
+        Unregister-ScheduledTask -TaskName $task -Confirm:$false
+    }
+}
+
+Write-Step 'The record'
+if (-not (Test-Path -LiteralPath $recordFolder -PathType Container)) {
+    $problems.Add("The service made no folder $recordFolder.")
+} else {
+    Get-ChildItem -LiteralPath $recordFolder | ForEach-Object { '  {0,8}  {1}' -f $_.Length, $_.Name }
+    $sid = [System.Security.Principal.SecurityIdentifier]
+    $acl = Get-Acl -LiteralPath $recordFolder
+    $owner = $acl.GetOwner($sid).Value
+    $rights = @($acl.GetAccessRules($true, $true, $sid) |
+        ForEach-Object { '{0} {1} {2}' -f $_.IdentityReference.Value, $_.AccessControlType, $_.FileSystemRights } | Sort-Object)
+    Write-Host "  owner $owner"
+    $rights | ForEach-Object { Write-Host "  $_" }
+    # Local System, administrators, users.
+    $wanted = @(
+        'S-1-5-18 Allow FullControl'
+        'S-1-5-32-544 Allow FullControl'
+        'S-1-5-32-545 Allow ReadAndExecute, Synchronize')
+    if ($owner -notin 'S-1-5-18', 'S-1-5-32-544') { $problems.Add("The folder of the record belongs to $owner.") }
+    if (($rights -join '; ') -ne ($wanted -join '; ')) { $problems.Add("The folder of the record has other rights: $($rights -join '; ').") }
+
+    if (-not (Get-ChildItem -LiteralPath $recordFolder -Filter 'record *.txt')) { $problems.Add('The service wrote no record file.') }
+    $fault = Get-ChildItem -LiteralPath $recordFolder -Filter 'event * fault*.txt' | Sort-Object Name | Select-Object -Last 1
+    if (-not $fault) {
+        $problems.Add('The failed start has no file of its own.')
+    } else {
+        $text = Get-Content -LiteralPath $fault.FullName -Raw -Encoding utf8
+        Write-Host $text
+
+        # The service gave Windows the same reason.
+        $entry = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'BladeControl Runtime'; StartTime = $began } |
+            Where-Object { $_.Message -like '*Runtime host failed and will stop.*' } | Select-Object -First 1
+        $reason = if ($entry -and $entry.Message -match '(?m)^\S+Exception: (.+?)\s*$') { $Matches[1] }
+        if (-not $reason) { $problems.Add('Windows holds no reason for the failed start to compare with.') }
+        elseif (-not $text.Contains("TROUBLE fault: the service cannot go on: $reason")) {
+            $problems.Add("The file about the failed start does not name the reason: $reason")
+        }
+
+        $result = Test-AsOrdinaryUser -Folder $recordFolder -File $fault.FullName
+        Write-Host "  as an ordinary user: $result"
+        if ($result -ne 0) { $problems.Add("An ordinary user cannot read the record, or can change it (result $result).") }
+    }
+}
 
 # --- What Windows wrote down ----------------------------------------------------------------
 Write-Step 'Starts'
@@ -150,4 +240,5 @@ if ($problems.Count) {
     exit 1
 }
 Write-Host 'It stays stopped after a normal stop. After a failure Windows restarts it twice, then leaves it stopped.'
+Write-Host 'It writes its record where users can read it and not change it, with the reason of a failed start.'
 exit 0

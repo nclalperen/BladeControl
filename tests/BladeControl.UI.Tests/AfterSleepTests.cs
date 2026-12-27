@@ -238,7 +238,7 @@ public sealed partial class AfterSleepTests
         bench.AssertLine(
             StatusTone.Neutral,
             Laptop,
-            "Firmware is on. BladeControl only shows the readings.");
+            "Firmware is on. BladeControl leaves the fans alone.");
     }
 
     /// <summary>Row 8. Whatever the service says of an older end, something is on now.</summary>
@@ -1164,7 +1164,7 @@ public sealed partial class AfterSleepTests
                 bench.AssertLine(
                     StatusTone.Neutral,
                     Laptop,
-                    "Firmware is on. BladeControl only shows the readings.");
+                    "Firmware is on. BladeControl leaves the fans alone.");
                 break;
             case "fault":
                 await bench.PollFor(21);

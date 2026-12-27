@@ -70,6 +70,25 @@ public sealed class StatusMappingTests
         Assert.AreEqual("Balanced", dto.LastRazerWatchdogState!.Zone1PerformanceMode);
     }
 
+    [TestMethod]
+    public void TheFanSpeedArrivesUnderItsOwnNames()
+    {
+        FanSpeed? speed = RuntimeIpcDtoMapper.ToSummaryDto(Status() with
+        {
+            FanSpeed = new FanSpeed(3800, 3700, 1.5, FanSpeed.OddValue)
+        }).FanSpeed;
+
+        Assert.IsNotNull(speed);
+        Assert.AreEqual(3800, speed.Fan1Rpm);
+        Assert.AreEqual(3700, speed.Fan2Rpm);
+        Assert.AreEqual(1.5, speed.AgeSeconds);
+        Assert.AreEqual("OddValue", speed.WhyNot);
+    }
+
+    [TestMethod]
+    public void WithoutAFanSpeedTheFieldIsNull() =>
+        Assert.IsNull(RuntimeIpcDtoMapper.ToSummaryDto(Status()).FanSpeed);
+
     private static RuntimeStatus Status(DateTimeOffset? observedAt = null) => new(
         RuntimeState.Running,
         Guid.NewGuid(),

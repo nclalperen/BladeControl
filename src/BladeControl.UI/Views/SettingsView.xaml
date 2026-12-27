@@ -49,6 +49,65 @@
             </StackPanel>
         </Border>
 
+        <Border Style="{StaticResource CardStyle}" Margin="{StaticResource CardGapMargin}">
+            <StackPanel DataContext="{Binding Record}">
+                <TextBlock Text="RECORD" Style="{StaticResource EyebrowTextStyle}" Margin="0,0,0,12" />
+                <CheckBox x:Name="RecordBox"
+                          Content="Write a record to disk"
+                          IsChecked="{Binding Box, Mode=TwoWay}"
+                          IsEnabled="{Binding CanSwitch}"
+                          AutomationProperties.HelpText="{Binding Words}"
+                          Style="{StaticResource SubtleCheckBoxStyle}" />
+                <TextBlock Text="{Binding Words}"
+                           Margin="{StaticResource ValueCaptionMargin}"
+                           Foreground="{Binding Tone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}"
+                           Style="{StaticResource CaptionTextStyle}" />
+                <Button Content="Try again"
+                        Margin="0,8,0,0"
+                        HorizontalAlignment="Left"
+                        controls:FocusKeeper.Home="{Binding ElementName=RecordBox}"
+                        Command="{Binding TryAgainCommand}"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Visibility="{Binding CanTryAgain, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                <TextBlock Text="{Binding SwitchResult}"
+                           Margin="0,8,0,0"
+                           Foreground="{StaticResource WarningTextBrush}"
+                           Style="{StaticResource CaptionTextStyle}"
+                           Visibility="{Binding HasSwitchResult, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                <TextBlock Text="When ticked, the service writes down its readings, the orders it gets and what it sends to the fans, also while BladeControl is closed. The record also shows when the laptop slept and when its screen was on. Every user of this laptop can read it."
+                           Margin="0,12,0,0"
+                           Style="{StaticResource CaptionTextStyle}" />
+                <TextBlock Text="The record is in C:\ProgramData\BladeControl, never takes more than 50 MB, and can be deleted with administrator rights once it is switched off."
+                           Margin="{StaticResource ValueCaptionMargin}"
+                           Style="{StaticResource CaptionTextStyle}" />
+                <Grid Margin="0,14,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button Content="Save the record"
+                            VerticalAlignment="Top"
+                            AutomationProperties.HelpText="{Binding SaveWords}"
+                            Command="{Binding SaveCommand}"
+                            Style="{StaticResource SecondaryButtonStyle}" />
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding SaveWords}"
+                               Margin="12,0,0,0"
+                               VerticalAlignment="Center"
+                               Style="{StaticResource CaptionTextStyle}" />
+                </Grid>
+                <TextBlock Text="{Binding SaveResult}"
+                           Margin="0,8,0,0"
+                           Foreground="{Binding SaveResultTone, Converter={StaticResource StatusToneBrushConverter}, ConverterParameter=Text}"
+                           Style="{StaticResource CaptionTextStyle}"
+                           Visibility="{Binding HasSaveResult, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                <TextBlock Text="{Binding SavedPath}"
+                           Margin="{StaticResource ValueCaptionMargin}"
+                           Style="{StaticResource CaptionTextStyle}"
+                           Visibility="{Binding HasSavedPath, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            </StackPanel>
+        </Border>
+
         <Border Style="{StaticResource CardStyle}">
             <StackPanel>
                 <TextBlock Text="ABOUT" Style="{StaticResource EyebrowTextStyle}" Margin="0,0,0,12" />

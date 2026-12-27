@@ -22,11 +22,15 @@ public static class RuntimeWindowsHost
     /// <param name="notices">
     /// Where Windows' messages to the service arrive. Null when there is no service.
     /// </param>
+    /// <param name="record">
+    /// What is written down on the disk. It is closed here, after everything else.
+    /// </param>
     public static async Task<int> RunAsync(
         CancellationToken cancellationToken,
         bool verbose = false,
         ILogger? logger = null,
-        PowerNotices? notices = null)
+        PowerNotices? notices = null,
+        RuntimeRecord? record = null)
     {
         WindowsRazerClientSession? razer = null;
         WindowsTelemetrySession? telemetry = null;
@@ -34,6 +38,7 @@ public static class RuntimeWindowsHost
         {
             razer = WindowsRazerClientSession.Open();
             telemetry = WindowsTelemetrySession.Open(razer.Client);
+            record?.Gpu(telemetry.Capabilities.SelectedGpu?.Name);
             var runtime = new BladeRuntime(
                 telemetry,
                 telemetry,
@@ -42,7 +47,8 @@ public static class RuntimeWindowsHost
                 emergencyLock: RegistryEmergencyLock.ForThisComputer());
             var dispatcher = new RuntimeIpcDispatcher(
                 runtime,
-                () => CreateDoctorReport(telemetry, runtime));
+                () => CreateDoctorReport(telemetry, runtime),
+                record);
             return await ServeAsync(
                 runtime,
                 dispatcher,
@@ -50,17 +56,19 @@ public static class RuntimeWindowsHost
                 verbose,
                 logger,
                 notices: notices,
-                power: new WindowsPowerRegistration())
+                power: new WindowsPowerRegistration(),
+                record: record)
                 .ConfigureAwait(false);
         }
         catch (Exception exception)
         {
-            return ReportFailure(exception, logger);
+            return ReportFailure(exception, logger, record);
         }
         finally
         {
             telemetry?.Dispose();
             razer?.Dispose();
+            record?.Dispose();
         }
     }
 
@@ -78,10 +86,17 @@ public static class RuntimeWindowsHost
         ILogger? logger = null,
         string? pipeName = null,
         PowerNotices? notices = null,
-        IPowerRegistration? power = null)
+        IPowerRegistration? power = null,
+        RuntimeRecord? record = null)
     {
         notices ??= new PowerNotices();
         PowerCallbacks? callbacks = null;
+        if (record is not null)
+        {
+            runtime.EventPublished += record.Take;
+            runtime.FanSpeedExchangeCompleted += record.TakeFanSpeed;
+        }
+
         try
         {
             if (!runtime.InitializeHost())
@@ -90,9 +105,11 @@ public static class RuntimeWindowsHost
                     "Runtime host initialisation was refused without a reason.";
                 Console.Error.WriteLine(reason);
                 logger?.LogError("Runtime host initialisation failed: {Reason}", reason);
+                record?.Failed(reason);
                 return RuntimeHostExitCode.HostFailure;
             }
 
+            record?.Ready(runtime.GetStatus);
             notices.Attach(runtime.NotePowerNotice);
             callbacks = power is null ? null : new PowerCallbacks(power, notices);
             Console.WriteLine("BladeControl Runtime Core V1 host is ready.");
@@ -110,7 +127,10 @@ public static class RuntimeWindowsHost
                 fault => logger?.LogWarning(
                     fault,
                     "Transient IPC connection fault; continuing to serve the channel."),
-                pipeName);
+                pipeName)
+            {
+                Listener = record
+            };
             await pipe.RunAsync(cancellationToken).ConfigureAwait(false);
             return RuntimeHostExitCode.Success;
         }
@@ -120,10 +140,12 @@ public static class RuntimeWindowsHost
         }
         catch (Exception exception)
         {
-            return ReportFailure(exception, logger);
+            return ReportFailure(exception, logger, record);
         }
         finally
         {
+            // First, so that the end of Fixed or Dynamic that follows is not taken for trouble.
+            record?.ServiceEnds();
             notices.Detach();
             callbacks?.StopListening();
             try
@@ -133,14 +155,22 @@ public static class RuntimeWindowsHost
             }
             finally
             {
+                // Not before: the end of Fixed or Dynamic has to be in the record.
+                if (record is not null)
+                {
+                    runtime.EventPublished -= record.Take;
+                    runtime.FanSpeedExchangeCompleted -= record.TakeFanSpeed;
+                }
+
                 // Last, because Windows may take its time: the laptop already has its fans.
                 callbacks?.Dispose();
             }
         }
     }
 
-    private static int ReportFailure(Exception exception, ILogger? logger)
+    private static int ReportFailure(Exception exception, ILogger? logger, RuntimeRecord? record)
     {
+        record?.Failed(exception.Message);
         Console.Error.WriteLine($"Runtime host failed: {exception.Message}");
         logger?.LogError(exception, "Runtime host failed and will stop.");
         return RuntimeHostExitCode.HostFailure;

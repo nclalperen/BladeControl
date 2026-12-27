@@ -62,6 +62,14 @@ public sealed class PerformanceViewModel : PageViewModel
 {
     private const string Locked = "Locked in this version. BladeControl does not set this level.";
 
+    // Neither says that choosing helps: the service takes no change then
+    // (RazerClient.ValidatePerformanceState).
+    private const string TwoModes =
+        "The laptop named two different modes. BladeControl cannot set one while that lasts.";
+
+    private const string UnknownMode =
+        "The laptop is in a mode that BladeControl does not know. BladeControl cannot change it.";
+
     private string _selectedMode = "Balanced";
     private PerformanceStateDto? _lastState;
 
@@ -226,8 +234,7 @@ public sealed class PerformanceViewModel : PageViewModel
         (!_pendingInitialized
             ? "Waiting for Runtime Core to report the current performance policy."
             : !_modeSelectionConfirmed
-                ? "Runtime Core reported different or unsupported zone modes. Choose a " +
-                    "validated mode before applying."
+                ? _currentMode != _currentZone2Mode ? TwoModes : UnknownMode
                 : !HasAvailableMode(_selectedMode) ||
                   IsCustomSelected &&
                   (!HasAvailableCpuLevel(_selectedCpuLevel) ||

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- The load on the graphics card calls Direct3D itself, without a library in between. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BladeControl.Stress.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- For what the service answers. The load itself never touches fans, modes or sensors. -->
+    <ProjectReference Include="..\BladeControl.Runtime\BladeControl.Runtime.csproj" />
+  </ItemGroup>
+
+</Project>

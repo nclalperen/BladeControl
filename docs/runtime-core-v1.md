@@ -22,7 +22,9 @@ ends it first or is refused, and the end of the service ends it. The rules are i
 a change of the computer's clock or a change of the mode or a level outside BladeControl ended a running
 Dynamic without a lock. The words are `Pause`, which stands for the first two, and `OutsideChange`. Fixed
 uses the same words in `FixedProtection`, and two more: `Heat`, when heat raised the fans too often, and
-`Emergency`, when it got so hot that the laptop had to take over. `DynamicEnding` is null when the user or
+`Emergency`, when it got so hot that the laptop had to take over. `DynamicEnding` can say `Emergency` too,
+but only with the switch `HeatLocksDynamicByDefault` in `BladeRuntime` off. It is on, and then that heat
+locks Dynamic instead (see [safety-model.md](safety-model.md)). `DynamicEnding` is null when the user or
 anything else ended Dynamic, and again after the next Dynamic or Firmware that worked and after any Fixed
 that got as far as writing.
 
@@ -44,7 +46,7 @@ event's number is its place among all events since the service started. No numbe
 the newest 2,048; before them there are only rare events. A client gets those first, in answers of
 their own. `GapDetected` is true when events after the client's place are gone and the event at
 that place is gone too. A client that asks from the beginning (0) is never told about a gap. Both
-lists are only in memory and end with the service.
+lists are only in memory and end with the service. What stays on the disk is [the record](#the-record).
 
 ## Development console host
 
@@ -125,6 +127,66 @@ interactive users connect to the LocalSystem service; [ipc-security.md](ipc-secu
 explains how.
 
 No install, start, stop, or delete API exists in the BladeControl binaries.
+
+## The record
+
+The installed service can write down what it does, so that it can still be read after an emergency, a
+crash or a restart of Windows. In a release the record is off until it is switched on. In a test build,
+whose version has a suffix such as `0.2.1-test`, it is on until it is switched off. The switch is
+**Write a record to disk** in the full window, under Settings, RECORD. It sends the pipe request
+`SetRecord`. The choice is the value `Record` in `HKLM\SOFTWARE\BladeControl`, and survives restarts,
+updates and an uninstall. A console host never writes a record.
+
+**Written:** the temperatures, power and load of both chips and the clock of the processor, which the
+service reads anyway, the commands to the laptop and its answers, what the service decided and why,
+changes of its state, each order with its result (of very many in one second only the number), and
+whether it came from the app, the command line or another program. Also how often each of these three
+asked the service, the start and end of the service, and when Windows told it about sleep and the
+screen. The files also name the versions of BladeControl and Windows, when Windows and the service
+started, and the time zone. A start of the service with the record on also names the graphics card. So
+the record shows when the laptop was in use. While neither Dynamic nor Fixed is on and the app is closed,
+there is hardly more than that.
+
+The real speed of the fans is written whenever the service asks the laptop for it. While Dynamic or Fixed
+is on, that is one fan about every two seconds, if there is time for it. While neither is on, it is both
+fans, right after the performance state was read for the app or the command line. After slow or failed
+answers the service pauses these questions. Once fan control is locked it asks no more, so the record
+shows the speed up to the lock and not after it.
+
+**Not written:** which programs were running. The other commands of the app's regular looks have no lines
+of their own, only what each look found.
+The service leaves out the names of the computer and of the asking program, folder paths, the numbers by
+which one device can be told from another, and any text that a program sent. It cannot recognise every
+name inside an error message, so read a file before you share it. The record reads nothing from the
+laptop for itself, and it is not sent anywhere.
+
+**Where:** `C:\ProgramData\BladeControl`. The service and administrators can change it. **Every user of
+the PC can read it.** If somebody else made a folder of that name first, nothing is written.
+
+| File | What it holds | How much is kept |
+|---|---|---|
+| `record <date> <time>.txt` | what is listed above, one line for each thing | 30 MB and 40 files, up to 5 MB each |
+| `event <date> <time> <word>.txt` | trouble: up to 30 minutes before it and 5 after. More trouble in these 5 minutes is in the same file, but an emergency after other trouble gets its own | 5 `emergency`, 3 `ended` and 2 `fault`, up to 2 MB each |
+
+Together that is never more than 50 MB. The oldest files go first. With less than 500 MB free on the
+disk nothing is written.
+
+**Save the record**, on the same card of the app, copies the last trouble and the last ten minutes into
+one file that can be given away. The app keeps the newest five of these files in
+`%LocalAppData%\BladeControl\records`; move one elsewhere to keep it longer.
+[The app's own document](gui-v0.1.md#record) says what is in it.
+
+**Deleting it** needs administrator rights. An update and an uninstall leave the folder where it is.
+Untick **Write a record to disk** or uninstall BladeControl first, because the service would otherwise go
+on writing. Then run this in PowerShell as administrator:
+
+```powershell
+Remove-Item -Recurse 'C:\ProgramData\BladeControl'
+```
+
+This leaves the copies that the app saved with **Save the record**. They are in
+`%LocalAppData%\BladeControl\records` of the user who saved them, who can delete them without
+administrator rights. An uninstall leaves them too.
 
 ## Configuration
 

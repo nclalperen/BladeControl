@@ -100,7 +100,7 @@ public sealed partial class HonestStatesTests
         using Bench bench = await Bench.InAsync("fixed", change: status => status with
         {
             CurrentEffectiveFanTargetRpm = Math.Max(fan1, fan2)
-        }, speeds: (fan1, fan2));
+        }, speeds: (fan1, fan2), arrange: WithoutRealSpeed);
         await bench.PollFor(2);
         ChartViewModel chart = bench.Shell.Monitoring.FanTarget;
 

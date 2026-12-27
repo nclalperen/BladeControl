@@ -450,9 +450,10 @@ public sealed class FansThermalViewModel : PageViewModel
     private async Task RunAndFollowAsync(
         CoolingChange change,
         Func<IRuntimeUiClient, CancellationToken, Task<RuntimeCommandOutcome>> command,
-        string? ended = null)
+        string? ended = null,
+        AtChange test = AtChange.EndsFirst)
     {
-        await RunCoolingCommandAsync(change, command, ended).ConfigureAwait(true);
+        await RunCoolingCommandAsync(change, command, ended, test).ConfigureAwait(true);
         if (StatusIsError && InUse.Cooling(Connection) is not null)
         {
             _choice = null;
@@ -467,19 +468,22 @@ public sealed class FansThermalViewModel : PageViewModel
                 new ApplyFanProfileRequest("Auto", null, null),
                 token).ConfigureAwait(false);
             return Describe(result, "Firmware");
-        }).ConfigureAwait(true);
+        }, test: AtChange.EndsBeside).ConfigureAwait(true);
 
     private async Task ApplyFixedAsync()
     {
         int fan1 = _fan1Target;
         int fan2 = _fan2Target;
+
+        // A new speed for the Fixed that is on changes nothing that a stress test goes by.
+        AtChange test = Connection.IsFixedInForce ? AtChange.GoesOn : AtChange.EndsFirst;
         await RunAndFollowAsync(CoolingChange.Fixed(fan1, fan2), async (client, token) =>
         {
             RuntimeCommandResultDto result = await client.ApplyFanProfileAsync(
                 new ApplyFanProfileRequest("Fixed", fan1, fan2),
                 token).ConfigureAwait(false);
             return Describe(result, "Fixed");
-        }).ConfigureAwait(true);
+        }, test: test).ConfigureAwait(true);
     }
 
     private async Task StartDynamicAsync() =>
@@ -524,7 +528,7 @@ public sealed class FansThermalViewModel : PageViewModel
                         ? "Nothing was changed."
                         : null
                 };
-        }).ConfigureAwait(true);
+        }, test: AtChange.EndsBeside).ConfigureAwait(true);
     }
 
     /// <summary>

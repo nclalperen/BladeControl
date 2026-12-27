@@ -10,7 +10,9 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using BladeControl.Runtime;
 using BladeControl.UI.Controls;
+using BladeControl.UI.Ipc;
 using BladeControl.UI.Services;
+using BladeControl.UI.Stress;
 using BladeControl.UI.ViewModels;
 using BladeControl.UI.Views;
 
@@ -71,6 +73,7 @@ internal static partial class LayoutCheck
         {
             panel.Fans.HasFixedNotice ? panel.Fans.FixedNoticeTitle : null,
             panel.Fans.HasFixedNotice ? panel.Fans.FixedNoticeDetail : null,
+            panel.IsFixedOpen ? panel.ApplyNote : null,
             panel.OperationBrief,
             panel.ConnectionText
         })
@@ -83,8 +86,11 @@ internal static partial class LayoutCheck
             }
         }
 
+        InspectFanTile(root, place, panel);
+        InspectFixedWords(root, place, scenario, panel);
         InspectWhyNot(window, root, place, scenario);
         InspectNoRawReason(window, root, place, panel);
+        InspectStressTest(window, root, place, panel);
 
         if (scenario.HasMessage is { } wanted && wanted != panel.HasOperationMessage)
         {
@@ -117,7 +123,8 @@ internal static partial class LayoutCheck
 
         ScrollViewer[] scrollers = [.. root.Descendants().OfType<ScrollViewer>()
             .Where(item => item.IsVisible && item.ScrollableHeight > 0)];
-        if (scenario.PanelHeight is null && scrollers.Length > 0)
+        if (scenario.PanelHeight is null &&
+            scrollers.Any(item => item.ScrollableHeight > (scenario.MiddleMayScroll ?? 0)))
         {
             Found.Add($"{place}: has to be scrolled although it has its whole height");
         }
@@ -132,6 +139,90 @@ internal static partial class LayoutCheck
         Console.WriteLine($"room    {place}: " + (scrollers.Length > 0
             ? $"{scrollers[0].ScrollableHeight:0.#} too little"
             : $"{Empty(root):0.#} left"));
+    }
+
+    /// <summary>
+    /// The real speed of both fans and the small words under it stand on one line each and are whole. The
+    /// tile of a service that does not read that speed has words on two lines.
+    /// </summary>
+    private static void InspectFanTile(
+        FrameworkElement root,
+        string place,
+        CompactControlViewModel panel)
+    {
+        if (!panel.ShowsRealFans)
+        {
+            return;
+        }
+
+        foreach (string name in new[]
+        {
+            nameof(CompactControlViewModel.FanValue),
+            nameof(CompactControlViewModel.FanCaption)
+        })
+        {
+            TextBlock? text = root.Descendants().OfType<TextBlock>().FirstOrDefault(item =>
+                item.IsVisible && IsBoundTo(item, name));
+            if (text is null)
+            {
+                Found.Add($"{place}: {name} is not shown");
+            }
+            else if (text.ActualHeight >= 2 * text.FontSize)
+            {
+                Found.Add($"{place}: \"{text.Text}\" takes more than one line, " +
+                    $"{text.ActualHeight:0.#} high at size {text.FontSize:0.#}");
+            }
+            else if (CutOff(text) >= SmallestCut)
+            {
+                Found.Add($"{place}: \"{text.Text}\" is cut off by {CutOff(text):0.#}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The sentence under the slider for Fixed is whole and takes the one line that is kept for it, and
+    /// the one beside "Apply Fixed" is not higher than the button. More would be taken from the graph.
+    /// </summary>
+    private static void InspectFixedWords(
+        FrameworkElement root,
+        string place,
+        Scenario scenario,
+        CompactControlViewModel panel)
+    {
+        const double KeptForOneLine = 19;
+        TextBlock? note = panel.CustomNote is { } words
+            ? root.Descendants().OfType<TextBlock>().FirstOrDefault(text =>
+                text.IsVisible && text.Text == words)
+            : null;
+
+        // It stands in the part that scrolls, on a screen that has no room for all of it.
+        if (scenario.PanelHeight is null &&
+            panel.CustomNote is not null &&
+            (note is null || !IsWhole(note) || CutOff(note) >= SmallestCut))
+        {
+            Found.Add($"{place}: \"{panel.CustomNote}\" is not whole and in view");
+        }
+
+        // With the space above it, which takes from the same place.
+        if (note is not null &&
+            note.ActualHeight + note.Margin.Top + note.Margin.Bottom is var needed &&
+            needed > KeptForOneLine)
+        {
+            Found.Add($"{place}: \"{note.Text}\" needs {needed:0.#}, " +
+                $"more than the {KeptForOneLine} kept for it");
+        }
+
+        // A reason why nothing can be applied may be longer.
+        if (panel.IsFixedOpen &&
+            panel.Fans.ProfileBlockedReason is null &&
+            root.Descendants().OfType<Button>().FirstOrDefault(button =>
+                button.IsVisible && button.Content as string == "Apply Fixed") is { } apply &&
+            VisualTreeHelper.GetParent(apply) is Grid row &&
+            row.ActualHeight > apply.ActualHeight + 0.5)
+        {
+            Found.Add($"{place}: the row with \"Apply Fixed\" is {row.ActualHeight:0.#} high, " +
+                $"its button only {apply.ActualHeight:0.#}");
+        }
     }
 
     /// <summary>
@@ -202,6 +293,59 @@ internal static partial class LayoutCheck
                 .Where(word => text.Text.Contains(word, StringComparison.Ordinal)))
             {
                 Found.Add($"{place}: \"{text.Text}\" has the service's own \"{word}\"");
+            }
+        }
+    }
+
+    /// <summary>
+    /// While a stress test runs, its two lines and "Stop test" are whole and in view without scrolling, and
+    /// the button is open whatever else is under way. Without one there is no such button. A load that may
+    /// still run is always said. Judged by the test itself, not by what the panel shows it from.
+    /// </summary>
+    private static void InspectStressTest(
+        Window window,
+        FrameworkElement root,
+        string place,
+        CompactControlViewModel panel)
+    {
+        Button? stop = root.Descendants().OfType<Button>().FirstOrDefault(button =>
+            button.IsVisible && button.Content as string == "Stop test");
+        if (panel.Connection.RunningTest is not StressTest test)
+        {
+            if (root.Descendants().OfType<StressStripView>().Any(strip => strip.IsVisible))
+            {
+                Found.Add($"{place}: there is a strip for a stress test, but no test");
+            }
+
+            return;
+        }
+
+        bool runs = test is { IsRunning: true, End: null, Refusal: null, CannotConfirm: false };
+        if (runs != (stop is not null))
+        {
+            Found.Add($"{place}: {(runs ? "a test runs, but there is no" : "no test runs, but there is a")} " +
+                "button \"Stop test\"");
+        }
+
+        if (stop is not null &&
+            (!stop.IsEnabled || !IsAlwaysInView(window, stop) || WhatCovers(window, stop) is not null))
+        {
+            Found.Add($"{place}: \"Stop test\" is not whole, open and in view");
+        }
+
+        StressState? state = test.IsStopping ? null : test.State;
+        string detail = state is not null ? StressTestWords.Detail(state)
+            : test.IsStopping ? StressTestWords.Stopping
+            : StressTestWords.Starting;
+        string?[] lines = test.CannotConfirm ? [StressTestWords.CannotConfirm]
+            : runs ? [StressTestWords.Title(test.Load, state), detail]
+            : [panel.StressStrip?.Title];
+        foreach (string words in lines.OfType<string>())
+        {
+            if (!root.Descendants().OfType<TextBlock>().Any(text =>
+                text.Text == words && IsAlwaysInView(window, text) && WhatCovers(window, text) is null))
+            {
+                Found.Add($"{place}: \"{words}\" is not whole and in view");
             }
         }
     }
@@ -324,7 +468,7 @@ internal static partial class LayoutCheck
             .Where(text => said.Contains(text.Text) || text.Text.StartsWith("If a chip", StringComparison.Ordinal))
             .Concat<FrameworkElement>(bars))
         {
-            if (scenario.PanelHeight is null && !IsWhole(part))
+            if (scenario is { PanelHeight: null, MiddleMayScroll: null } && !IsWhole(part))
             {
                 Found.Add($"{place}: {(part as TextBlock)?.Text ?? part.GetType().Name} is cut off");
             }
@@ -358,7 +502,9 @@ internal static partial class LayoutCheck
             Found.Add($"{place}: {(wanted ? "does not show" : "shows")} the last two minutes");
         }
 
-        if (graph is not null && scenario.PanelHeight is null && !IsWhole(graph))
+        if (graph is not null &&
+            scenario is { PanelHeight: null, MiddleMayScroll: null } &&
+            !IsWhole(graph))
         {
             Found.Add($"{place}: the last two minutes are cut off");
         }
@@ -465,7 +611,7 @@ internal static partial class LayoutCheck
         [
             "CPU level", "GPU level", "Fan target in RPM", "Fan 1 target in RPM",
             "Fan 2 target in RPM", "Link fans", "Apply", "Apply Fixed", "Undo", "Start Dynamic Cooling",
-            "Stop Dynamic", "Stop Fixed", "Stop fan control", "Reconnect"
+            "Stop Dynamic", "Stop Fixed", "Stop fan control", "Reconnect", "Stop test"
         ];
         Control[] shown = [.. window.Descendants().OfType<Control>().Where(item => item.IsVisible)];
         foreach (string name in always.Concat(sometimes))
@@ -481,6 +627,15 @@ internal static partial class LayoutCheck
             {
                 Found.Add($"{place}: \"{name}\" is neither in the panel nor in the first line");
             }
+        }
+
+        // It changes no fan, no mode and no level, so its place is on the sheet.
+        Button[] starts = [.. shown.OfType<Button>().Where(item => item.Content as string == "Start test")];
+        int wanted = window.DataContext is ShellViewModel { StressTest: not null } ? 1 : 0;
+        if (starts.Length != wanted || !starts.All(IsIn<StressTestView>))
+        {
+            Found.Add($"{place}: \"Start test\" is there {starts.Length} times instead of {wanted}, " +
+                "or not in its place on the sheet");
         }
     }
 
@@ -530,6 +685,7 @@ internal static partial class LayoutCheck
     public static void InspectMarks(Window window, string place, ShellViewModel shell)
     {
         InspectLockedButtons(window, place);
+        InspectRecordBox(window, place, shell);
         foreach (Control choice in window.Descendants().OfType<Control>().Where(item => item.IsVisible))
         {
             (string Name, ChoiceMark Mark)? expected = choice switch
@@ -557,6 +713,30 @@ internal static partial class LayoutCheck
                 Found.Add(
                     $"{place}: \"{item.Name}\" is {item.Mark}, but shows " +
                     $"{(ticked ? "a" : "no")} tick and {(dashed ? "a" : "no")} dashed edge");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The box of the record has a tick only while the record is really written, and a dash only while
+    /// the box has no state.
+    /// </summary>
+    private static void InspectRecordBox(Window window, string place, ShellViewModel shell)
+    {
+        RecordKind kind = RecordState.For(
+            shell.Connection,
+            new AppVersion(RuntimeUiSampleData.Build)).Kind;
+        foreach (CheckBox box in window.Descendants().OfType<CheckBox>()
+            .Where(item => item.IsVisible && Equals(item.Content, "Write a record to disk")))
+        {
+            Shape[] shapes = [.. box.Descendants().OfType<Shape>().Where(shape => shape.IsVisible)];
+            bool ticked = shapes.Any(shape => shape.Name == "Tick");
+            bool dashed = shapes.Any(shape => shape.Name == "Dash");
+            if (ticked != (kind == RecordKind.On) || dashed != (shell.Settings.Record.Box is null))
+            {
+                Found.Add(
+                    $"{place}: the record is {kind}, but its box shows " +
+                    $"{(ticked ? "a" : "no")} tick and {(dashed ? "a" : "no")} dash");
             }
         }
     }
@@ -596,6 +776,7 @@ internal static partial class LayoutCheck
             !window.Descendants().OfType<Button>().Any(button =>
                 button is { IsVisible: true, IsEnabled: true, Content: string name } &&
                 name.StartsWith("Stop", StringComparison.Ordinal) &&
+                name != "Stop test" &&
                 IsWhole(button)))
         {
             Found.Add($"{place}: Stop is not in view");
@@ -727,10 +908,16 @@ internal static partial class LayoutCheck
             speeds.Fan1 != speeds.Fan2)
         {
             InspectWholeTexts(window, place);
+
+            // Beside the real speed the target stands in the small words.
+            bool hasRealSpeed = connection.SaysFanSpeed;
+            string tile = hasRealSpeed
+                ? nameof(CompactControlViewModel.FanCaption)
+                : nameof(CompactControlViewModel.FanValue);
             foreach (TextBlock text in seen.Where(text =>
                 IsBoundTo(
                     text,
-                    nameof(CompactControlViewModel.FanValue),
+                    tile,
                     nameof(FansThermalViewModel.CurveNote)) ||
                 text.DataContext is DiagnosticItem { Label: "Fan target" } &&
                     IsBoundTo(text, nameof(DiagnosticItem.Value)) ||
@@ -740,9 +927,9 @@ internal static partial class LayoutCheck
                 // Heat holds both fans at one speed then. The tile shows that one, and any other place
                 // may, but for the words about the flat lines.
                 string? raised = connection.FixedRaisedTo?.ToString("N0", CultureInfo.CurrentCulture);
-                if (raised is not null && IsBoundTo(text, nameof(CompactControlViewModel.FanValue)))
+                if (raised is not null && IsBoundTo(text, tile))
                 {
-                    if (text.Text != raised)
+                    if (text.Text != (hasRealSpeed ? $"raised to {raised}" : raised))
                     {
                         Found.Add($"{place}: heat has raised the fans, but \"{text.Text}\" is shown");
                     }
@@ -755,6 +942,12 @@ internal static partial class LayoutCheck
                     text.Text.Contains(raised, StringComparison.Ordinal))
                 {
                     continue;
+                }
+
+                if (hasRealSpeed && IsBoundTo(text, tile) &&
+                    !text.Text.Contains($"{speeds.Fan1:N0} / {speeds.Fan2:N0}", StringComparison.Ordinal))
+                {
+                    Found.Add($"{place}: \"{text.Text}\" does not name both targets in order");
                 }
 
                 if (!text.Text.Contains($"{speeds.Fan1:N0}", StringComparison.Ordinal) ||
@@ -830,8 +1023,10 @@ internal static partial class LayoutCheck
             connection.Status is { StopWouldHandOver: true, EmergencyStatus: null };
         if (endedFree || stopCanEndIt)
         {
+            // The stress test speaks of a Windows that was locked.
             foreach (string words in window.Descendants().OfType<FrameworkElement>()
-                .Where(part => part.IsVisible && !Rests(part))
+                .Where(part => part.IsVisible && !Rests(part) &&
+                    !IsIn<StressStripView>(part) && !IsIn<StressTestView>(part))
                 .SelectMany(part => new[]
                 {
                     (part as TextBlock)?.Text,
@@ -961,7 +1156,8 @@ internal static partial class LayoutCheck
             "owns cooling", "the laptop controls the fans", "the laptop now controls the fans",
             "holds a", "Dynamic is running", "Dynamic is already running", "Dynamic · ", "Fixed · ",
             "dynamic target", "Fixed is on", "the laptop decides", "RPM, asked for",
-            $"Fixed {3500:N0}", $"{3400:N0} RPM", "raised the fans", "raised to", "raised by heat"
+            $"Fixed {3500:N0}", $"{3400:N0} RPM", $"target {3500:N0}", $"target {3400:N0}",
+            "raised the fans", "raised to", "raised by heat"
         ];
 
         // Where a sample of the past comes from, and when the watchdog looks. They say nothing of now.
@@ -1222,7 +1418,8 @@ internal static partial class LayoutCheck
                 window,
                 place,
                 change,
-                isFixed: connection.RuntimeStateName != "Running");
+                isFixed: connection.RuntimeStateName != "Running",
+                isTestRunning: connection.RunningTest?.IsRunning == true);
         }
 
         foreach (Control choice in window.Descendants().OfType<Control>().Where(item => item.IsVisible))
@@ -1271,14 +1468,15 @@ internal static partial class LayoutCheck
         Window window,
         string place,
         PerformanceChangeVerdict? change,
-        bool isFixed)
+        bool isFixed,
+        bool isTestRunning)
     {
         WarmChip[] warm = [.. (change?.TooWarm ?? []).Where(chip =>
             chip.TemperatureCelsius >= chip.WorksBelowCelsius)];
         string[] words = change?.Verdict == PerformanceChangeVerdict.TooWarmVerdict
             ? warm.Length == 0
                 ? ["It was too warm a moment ago. This works again in a few seconds."]
-                : ["Too warm to change this now", isFixed ? "choose Firmware" : "stop Dynamic", .. warm.Select(chip => string.Create(
+                : ["Too warm to change this now", WayOut(), .. warm.Select(chip => string.Create(
                     CultureInfo.CurrentCulture,
 
                     // The number and its unit stay on one line.
@@ -1303,6 +1501,11 @@ internal static partial class LayoutCheck
         {
             Found.Add($"{place}: \"Apply\" is open, but the service would refuse it");
         }
+
+        // While a stress test runs, nothing else would make the laptop cooler.
+        string WayOut() => isTestRunning ? "Stop the test first."
+            : isFixed ? "choose Firmware"
+            : "stop Dynamic";
     }
 
     /// <summary>

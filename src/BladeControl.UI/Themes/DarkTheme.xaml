@@ -359,14 +359,24 @@
                                 BorderBrush="{StaticResource BorderStrongBrush}"
                                 BorderThickness="1"
                                 VerticalAlignment="Center">
-                            <Path x:Name="Tick"
-                                  Data="M 3,7.5 L 6.2,10.7 L 12.5,4.4"
-                                  Stroke="{StaticResource WindowBackgroundBrush}"
-                                  StrokeThickness="2"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  StrokeLineJoin="Round"
-                                  Visibility="Collapsed" />
+                            <Grid>
+                                <Path x:Name="Tick"
+                                      Data="M 3,7.5 L 6.2,10.7 L 12.5,4.4"
+                                      Stroke="{StaticResource WindowBackgroundBrush}"
+                                      StrokeThickness="2"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      Visibility="Collapsed" />
+                                <!-- In the middle of the 14 px inside the edge. -->
+                                <Path x:Name="Dash"
+                                      Data="M 3.5,7 L 10.5,7"
+                                      Stroke="{StaticResource AccentBrush}"
+                                      StrokeThickness="2"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      Visibility="Collapsed" />
+                            </Grid>
                         </Border>
                         <ContentPresenter Margin="8,0,0,0"
                                           VerticalAlignment="Center"
@@ -386,6 +396,7 @@
                         <Trigger Property="IsChecked" Value="{x:Null}">
                             <Setter TargetName="Box" Property="Background" Value="{StaticResource AccentSoftBrush}" />
                             <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                            <Setter TargetName="Dash" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
@@ -395,6 +406,7 @@
                             <Setter TargetName="Box" Property="Background" Value="{StaticResource TransparentBrush}" />
                             <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource BorderStrongBrush}" />
                             <Setter TargetName="Tick" Property="Stroke" Value="{StaticResource TextMutedBrush}" />
+                            <Setter TargetName="Dash" Property="Stroke" Value="{StaticResource TextMutedBrush}" />
                             <Setter Property="Cursor" Value="Arrow" />
                         </Trigger>
                     </ControlTemplate.Triggers>

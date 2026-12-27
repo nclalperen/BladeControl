@@ -158,6 +158,55 @@ public sealed class DesignSystemTests
     });
 
     /// <summary>
+    /// A box whose state is not known must not look like an empty one, and it is mostly locked then.
+    /// </summary>
+    [TestMethod]
+    public void AnUnknownTickHasADashAlsoWhileItIsLocked() => OnStaThread(() =>
+    {
+        ResourceDictionary theme = LoadTheme();
+        var box = new CheckBox { Style = (Style)theme["SubtleCheckBoxStyle"], Content = "Box" };
+        var window = new Window
+        {
+            Width = 260,
+            Height = 120,
+            Content = box,
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = -10_000,
+            Top = -10_000,
+            ShowInTaskbar = false
+        };
+        window.Resources.MergedDictionaries.Add(theme);
+        try
+        {
+            window.Show();
+            foreach (bool isOpen in new[] { true, false })
+            {
+                box.IsEnabled = isOpen;
+                foreach (bool? state in new bool?[] { null, false, true })
+                {
+                    box.IsChecked = state;
+                    window.UpdateLayout();
+                    string what = $"{(isOpen ? "open" : "locked")}, {state?.ToString() ?? "not known"}";
+                    Assert.AreEqual(state is null, Mark("Dash").IsVisible, $"The dash: {what}");
+                    Assert.AreEqual(state == true, Mark("Tick").IsVisible, $"The tick: {what}");
+                }
+
+                Assert.AreEqual(
+                    ((SolidColorBrush)theme[isOpen ? "AccentBrush" : "TextMutedBrush"]).Color,
+                    ((SolidColorBrush)Mark("Dash").Stroke).Color,
+                    "A locked dash is as quiet as a locked tick.");
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        System.Windows.Shapes.Path Mark(string name) =>
+            (System.Windows.Shapes.Path)box.Template.FindName(name, box);
+    });
+
+    /// <summary>
     /// The DataGrid editor must opt back into the implicit TextBox style because WPF assigns
     /// DataGridTextColumn.DefaultEditingElementStyle directly and otherwise skips it.
     /// </summary>
@@ -699,6 +748,50 @@ public sealed class DesignSystemTests
                 $"{room}");
         }
     });
+
+    /// <summary>
+    /// With less room the parts are too high for a moment. The scroll bar of that moment goes again, also
+    /// when a sentence beside it takes a line more.
+    /// </summary>
+    [TestMethod]
+    public void NoScrollBarStaysWhereEverythingFitsWithoutIt() => OnStaThread(() =>
+    {
+        var stack = new RoomStack { Room = 120 };
+        var graph = new Border { MinHeight = 40 };
+        RoomStack.SetUpTo(graph, 0);
+        _ = stack.Children.Add(new Border { MinHeight = 60 });
+        _ = stack.Children.Add(new Sentence());
+        _ = stack.Children.Add(graph);
+        var viewer = new ScrollViewer
+        {
+            Content = stack,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        LayOut(120);
+        Assert.AreEqual(Visibility.Collapsed, viewer.ComputedVerticalScrollBarVisibility);
+        Assert.AreEqual(120, stack.DesiredSize.Height);
+
+        LayOut(80);
+        Assert.AreEqual(Visibility.Visible, viewer.ComputedVerticalScrollBarVisibility);
+        stack.Room = 80;
+        viewer.UpdateLayout();
+        Assert.AreEqual(Visibility.Collapsed, viewer.ComputedVerticalScrollBarVisibility);
+        Assert.AreEqual(80, stack.DesiredSize.Height);
+
+        void LayOut(double height)
+        {
+            viewer.Measure(new Size(300, height));
+            viewer.Arrange(new Rect(0, 0, 300, height));
+            viewer.UpdateLayout();
+        }
+    });
+
+    /// <summary>One line at the whole width of 300, and two beside a scroll bar.</summary>
+    private sealed class Sentence : FrameworkElement
+    {
+        protected override Size MeasureOverride(Size availableSize) =>
+            new(0, availableSize.Width < 295 ? 40 : 20);
+    }
 
     /// <summary>
     /// The caption style wraps, because captions carry the qualifying prose.

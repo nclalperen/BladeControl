@@ -1523,6 +1523,35 @@ public sealed class FailedHandoverTests : FailedHandoverCases
         StringAssert.Contains(status.LastFailureReason, "not a safe known Auto state");
     }
 
+    /// <summary>An empty answer reads as Auto, but never as a mode that is not known.</summary>
+    [DataTestMethod]
+    [DataRow(true, 1, DisplayName = "performance mode, first look")]
+    [DataRow(true, 2, DisplayName = "performance mode, second look")]
+    [DataRow(false, 1, DisplayName = "fan mode, first look")]
+    [DataRow(false, 2, DisplayName = "fan mode, second look")]
+    public async Task AnUnknownModeInOneOfTwoLooksRefusesTheStart(bool inPerformance, int look)
+    {
+        await using Rig rig = new(RazerPerformanceMode.Balanced, Balanced);
+        if (inPerformance)
+        {
+            rig.Transport.Zone1Mode = new RazerPerformanceMode(0x07);
+        }
+        else
+        {
+            rig.Transport.Zone1FanMode = new RazerFanMode(0x02);
+        }
+
+        rig.Transport.EmptyAnswerCallNumbers.UnionWith(
+            Enumerable.Range(look == 1 ? 3 : 1, 2));
+
+        Assert.IsFalse(rig.Runtime.InitializeHost());
+
+        Assert.AreEqual(0, rig.Transport.WriteCount);
+        RuntimeStatus status = rig.Runtime.GetStatus();
+        Assert.AreEqual(RuntimeState.Faulted, status.State);
+        StringAssert.Contains(status.LastFailureReason, "Unknown(0x");
+    }
+
     // --- Nothing to hand over ------------------------------------------------------------------
 
     [TestMethod]

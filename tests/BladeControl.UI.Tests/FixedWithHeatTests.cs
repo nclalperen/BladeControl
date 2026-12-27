@@ -584,6 +584,32 @@ public sealed partial class FixedWithHeatTests
             StringComparison.Ordinal)));
     }
 
+    /// <summary>
+    /// Word for word what the service says when heat ended Fixed (BladeRuntime.EndWithoutLock with
+    /// LockExcuse.Heat), and after it the reading. While the laptop has not confirmed that it has
+    /// the fans, it is the reason of the fault too.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(true, "Fixed ended and the laptop has the fans. Nothing is locked. ")]
+    [DataRow(
+        false,
+        "Fixed ended, but it is not confirmed that the laptop has the fans. Stop tries again. " +
+            "Nothing is locked. ")]
+    public async Task TheEventOfAnEndByHeatIsTheServices(bool laptopHasTheFans, string end)
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        bench.Client.EndFixedBecause(FixedProtection.Emergency, laptopHasTheFans);
+        RuntimeEventBatchDto events =
+            await bench.Client.GetEventsAsync(0, 500, CancellationToken.None);
+
+        string message = events.Events.Last().Message;
+        Assert.AreEqual(
+            $"The CPU or the GPU got too hot. {end}Emergency firmware handoff required: CPU Package " +
+                "temperature held at or above 95 C for 10 consecutive samples (latest 96.0 C).",
+            message);
+        Assert.AreEqual(laptopHasTheFans ? null : message, events.Status.LastFailureReason);
+    }
+
     /// <summary>The same rows for a Dynamic that ended without a lock.</summary>
     [DataTestMethod]
     [DataRow(
@@ -935,12 +961,47 @@ public sealed partial class FixedWithHeatTests
         using var bench = new Bench();
         SetFixed(bench.Client, 3500, 3500);
         await bench.PollFor(0.5);
-        Assert.AreEqual(RuntimeUiSampleData.GpuLimits, bench.Shell.Connection.GpuLimits);
+        Assert.AreEqual(new HandoverLimits(84, 89, 91), bench.Shell.Connection.GpuLimits);
 
         // Other limits in the service, as after a change of the mode, and they are there at once.
-        bench.Client.Status = bench.Client.Status with { GpuLimits = new HandoverLimits(75, 77, 79) };
+        bench.Client.Status = bench.Client.Status with { GpuLimits = new HandoverLimits(72, 77, 79) };
         await bench.PollFor(0.5);
-        Assert.AreEqual(new HandoverLimits(75, 77, 79), bench.Shell.Connection.GpuLimits);
+        Assert.AreEqual(new HandoverLimits(72, 77, 79), bench.Shell.Connection.GpuLimits);
+    }
+
+    /// <summary>
+    /// What the real service names while it watches a Fixed (BladeRuntime.GetStatus, FixedHeatTests):
+    /// the limits of the report, but full fans 3 °C earlier. Everywhere else they are the report's.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("Balanced", 87.0, 89.0, 91.0, 84.0)]
+    [DataRow("Silent", 75.0, 77.0, 79.0, 72.0)]
+    public async Task TheSampleNamesTheLimitsOfAFixedAsTheServiceDoes(
+        string mode,
+        double fullFans,
+        double ifItStays,
+        double atOnce,
+        double fullFansInFixed)
+    {
+        var ofDynamic = new HandoverLimits(fullFans, ifItStays, atOnce);
+        var client = new FakeRuntimeUiClient();
+        client.Doctor = client.Doctor with { GpuLimits = ofDynamic };
+        SetFixed(client, 3500, 3500);
+        Assert.AreEqual(ofDynamic with { FullFans = fullFansInFixed }, await LimitsAsync(), mode);
+
+        client.Doctor = client.Doctor with { GpuLimits = null };
+        Assert.IsNull(await LimitsAsync(), "Without a report there is nothing to go by.");
+
+        client.Doctor = client.Doctor with { GpuLimits = ofDynamic };
+        _ = await client.ApplyFanProfileAsync(
+            new ApplyFanProfileRequest("Auto", null, null),
+            CancellationToken.None);
+        Assert.IsNull(await LimitsAsync(), "Nothing holds the fans.");
+        _ = await client.StartThermalControlAsync("default", CancellationToken.None);
+        Assert.AreEqual(ofDynamic, await LimitsAsync(), "Dynamic.");
+
+        async Task<HandoverLimits?> LimitsAsync() =>
+            (await client.GetStatusAsync(CancellationToken.None)).GpuLimits;
     }
 
     /// <summary>The laptop is read in the poll that brings the news, not up to ten seconds later.</summary>
@@ -969,7 +1030,7 @@ public sealed partial class FixedWithHeatTests
         }
 
         await bench.PollFor(0.5);
-        Assert.AreEqual(before + 1, bench.Client.PerformanceStateRequestCount);
+        Assert.AreEqual(before + 2, bench.Client.PerformanceStateRequestCount, "Two equal answers.");
         bench.AssertMarks(
             what == "begins" ? ChoiceMark.NotInUse : ChoiceMark.InUse,
             what == "begins" ? ChoiceMark.InUse : ChoiceMark.NotInUse,
@@ -1203,7 +1264,7 @@ public sealed partial class FixedWithHeatTests
                 bench.AssertLine(
                     StatusTone.Neutral,
                     Laptop,
-                    "Firmware is on. BladeControl only shows the readings.");
+                    "Firmware is on. BladeControl leaves the fans alone.");
                 break;
             case "on":
                 bench.AssertLine(
@@ -1372,7 +1433,8 @@ public sealed partial class FixedWithHeatTests
 
         internal Bench()
         {
-            Client = new FakeRuntimeUiClient(Now);
+            // The tile here is the one of a service that does not read the real fan speed.
+            Client = new FakeRuntimeUiClient(Now) { SaysFanSpeed = false };
             Shell = new ShellViewModel(
                 new RuntimeConnection(Client, new ImmediateUiDispatcher(), now: Now),
                 new UiSettings { MinimizeToTray = false },

@@ -91,14 +91,19 @@ you choose something.
   version with an older one. Afterwards BladeControl opens with Windows again, even if you had
   switched that off.
 - **Remove:** in Windows' Settings under Apps, Installed apps. As the service stops, it tries to give
-  the fans back to the laptop. Your settings stay in `%LocalAppData%\BladeControl`, and PawnIO
-  stays installed.
+  the fans back to the laptop. Your settings stay in `%LocalAppData%\BladeControl`, with the copies of
+  the record that you saved, and PawnIO stays installed. If the service wrote a record, it stays too, in
+  `C:\ProgramData\BladeControl`: at most 50 MB, which every user of the PC can read.
+  [The record](docs/runtime-core-v1.md#the-record) says what is in it and how to delete it.
 
 ## If something is wrong
 
 - **Fan control is locked:** restart Windows. Choose Restart, not Shut down.
 - **The app says "Press Stop Dynamic" or "Press Stop Fixed":** press that button. It asks the laptop once
   more to take the fans. If the red stays, restart Windows.
+- **To see later what happened:** tick **Write a record to disk** in the full window, under Settings,
+  RECORD. The service then writes down what it does.
+  [The record](docs/runtime-core-v1.md#the-record) says what.
 - **A bug:** [fill in the form](https://github.com/nclalperen/BladeControl/issues/new/choose).
 - **A security problem:** report it privately, as [SECURITY.md](SECURITY.md) says, never as a public
   issue.

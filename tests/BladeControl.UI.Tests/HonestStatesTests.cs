@@ -13,8 +13,8 @@ namespace BladeControl.UI.Tests;
 public sealed partial class HonestStatesTests
 {
     private const string Heat =
-        "Emergency firmware handoff required: CPU Package temperature reached 100.0 C, at or above " +
-        "the 100 C immediate limit.";
+        "Emergency firmware handoff required: CPU Package temperature held at or above 95 C for 10 " +
+        "consecutive samples (latest 100.0 C).";
 
     private const string Silence = "The service does not answer.";
 
@@ -184,7 +184,7 @@ public sealed partial class HonestStatesTests
     [DataRow("reading", "reading", StatusTone.Neutral)]
     public async Task TheFanTileIsYellowWhileNobodyKnows(string state, string words, StatusTone tone)
     {
-        using Bench bench = await Bench.InAsync(state);
+        using Bench bench = await Bench.InAsync(state, arrange: WithoutRealSpeed);
 
         Assert.AreEqual(Display.Unavailable, bench.Panel.FanValue);
         Assert.AreEqual(words, bench.Panel.FanCaption);
@@ -195,14 +195,24 @@ public sealed partial class HonestStatesTests
     /// The laptop is read again after each of them, and that is no reason to look alarmed.
     /// </summary>
     [DataTestMethod]
-    [DataRow("firmware", "Fixed")]
-    [DataRow("fixed", "Firmware")]
-    [DataRow("dynamic", "Stop")]
-    [DataRow("firmware", "Silent")]
-    [DataRow("firmware", "Window")]
-    public async Task NothingFlashesYellowWhileTheLaptopIsRead(string state, string change)
+    [DataRow("firmware", "Fixed", false)]
+    [DataRow("firmware", "Fixed", true)]
+    [DataRow("fixed", "Firmware", false)]
+    [DataRow("fixed", "Firmware", true)]
+    [DataRow("dynamic", "Stop", false)]
+    [DataRow("dynamic", "Stop", true)]
+    [DataRow("firmware", "Silent", false)]
+    [DataRow("firmware", "Silent", true)]
+    [DataRow("firmware", "Window", false)]
+    [DataRow("firmware", "Window", true)]
+    public async Task NothingFlashesYellowWhileTheLaptopIsRead(
+        string state,
+        string change,
+        bool saysFanSpeed)
     {
-        using Bench bench = await Bench.InAsync(state);
+        using Bench bench = await Bench.InAsync(
+            state,
+            arrange: client => client.SaysFanSpeed = saysFanSpeed);
         var flashes = new SortedSet<string>(StringComparer.Ordinal);
         bench.Shell.FirstLine.PropertyChanged += (_, _) => LookAtTheLine();
         bench.Panel.PropertyChanged += (_, _) => LookAtThePanel();
@@ -568,7 +578,7 @@ public sealed partial class HonestStatesTests
         if (state == "custom")
         {
             bench.Panel.SelectFixedCommand.Execute(null);
-            Assert.AreEqual("Asked for, not a measured speed.", bench.Panel.ApplyNote);
+            Assert.AreEqual(FansNeedTime, bench.Panel.ApplyNote);
             Assert.IsNull(bench.Panel.ModeBlockedReason);
         }
     }
@@ -830,13 +840,16 @@ public sealed partial class HonestStatesTests
         /// <param name="health">What the service says of the readings.</param>
         /// <param name="change">What else is different in its status.</param>
         /// <param name="speeds">The two speeds of Fixed.</param>
+        /// <param name="arrange">Sets up the service before the app first asks it anything.</param>
         internal static async Task<Bench> InAsync(
             string state,
             TelemetryHealthDto? health = null,
             Func<RuntimeStatusDto, RuntimeStatusDto>? change = null,
-            (int Fan1, int Fan2)? speeds = null)
+            (int Fan1, int Fan2)? speeds = null,
+            Action<FakeRuntimeUiClient>? arrange = null)
         {
             var bench = new Bench();
+            arrange?.Invoke(bench.Client);
             string[] parts = state.Split(", ");
             (string Mode, string Fan1, string Fan2, string? Profile, int? Target) set = parts[0] switch
             {
@@ -1052,6 +1065,9 @@ public sealed partial class HonestStatesTests
             string curve,
             CancellationToken cancellationToken) =>
             sample.StartThermalControlAsync(curve, cancellationToken);
+
+        public Task<RecordStatus> SetRecordAsync(bool on, CancellationToken cancellationToken) =>
+            sample.SetRecordAsync(on, cancellationToken);
 
         public Task<StopThermalControlResultDto> StopThermalControlAsync(
             CancellationToken cancellationToken)

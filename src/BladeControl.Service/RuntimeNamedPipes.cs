@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
@@ -6,6 +7,41 @@ using BladeControl.Ipc;
 using BladeControl.Runtime;
 
 namespace BladeControl.Service;
+
+/// <summary>Which program sent something over the pipe.</summary>
+internal enum PipeSender
+{
+    App,
+    CommandLine,
+    AnotherProgram
+}
+
+/// <summary>
+/// The program that sent something, held open so that it can be asked for later. Whoever has it has to
+/// close it.
+/// </summary>
+internal interface IAskingProgram : IDisposable
+{
+    PipeSender Which();
+}
+
+/// <summary>Hears what comes over the pipe and what is answered. It cannot change either.</summary>
+internal interface IPipeListener
+{
+    /// <summary>Before the request is carried out.</summary>
+    void Asked(RuntimeIpcRequest request);
+
+    /// <summary>
+    /// After that, and before the answer is sent: the sender is still waiting for it, so its
+    /// process can still be opened.
+    /// </summary>
+    /// <param name="client">The process that asked, or null when Windows does not say.</param>
+    void Answered(
+        RuntimeIpcRequest request,
+        RuntimeIpcResponse response,
+        TimeSpan duration,
+        uint? client);
+}
 
 public sealed class RuntimeNamedPipeServer
 {
@@ -76,6 +112,9 @@ public sealed class RuntimeNamedPipeServer
         _onTransientFault = onTransientFault;
         _pipeName = string.IsNullOrWhiteSpace(pipeName) ? PipeName : pipeName;
     }
+
+    /// <summary>Null when nobody listens.</summary>
+    internal IPipeListener? Listener { get; init; }
 
     /// <summary>
     /// True for faults caused by one client rather than by the channel itself.
@@ -202,8 +241,15 @@ public sealed class RuntimeNamedPipeServer
             string json = await ReadBoundedMessageAsync(reader, readDeadline.Token)
                 .ConfigureAwait(false);
             RuntimeIpcRequest request = RuntimeIpcDispatcher.ParseRequest(json);
+            TellListener(listener => listener.Asked(request));
+            long asked = Stopwatch.GetTimestamp();
             response = await _dispatcher.DispatchAsync(request, cancellationToken)
                 .ConfigureAwait(false);
+            TellListener(listener => listener.Answered(
+                request,
+                response,
+                Stopwatch.GetElapsedTime(asked),
+                NativePipeMethods.ClientOf(pipe.SafePipeHandle)));
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -256,6 +302,27 @@ public sealed class RuntimeNamedPipeServer
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             // A client that will not read its answer does not get to hold the channel.
+        }
+    }
+
+    /// <remarks>
+    /// An error in here must not reach the caller: it would lose a Stop, or call an order failed
+    /// that was carried out.
+    /// </remarks>
+    private void TellListener(Action<IPipeListener> tell)
+    {
+        if (Listener is not { } listener)
+        {
+            return;
+        }
+
+        try
+        {
+            tell(listener);
+        }
+        catch (Exception)
+        {
+            // What it missed is all that is lost.
         }
     }
 

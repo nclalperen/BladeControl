@@ -338,6 +338,81 @@ public sealed class FixedLoopTests
         }
     }
 
+    // --- A question at the end of a cycle ------------------------------------------------------
+
+    /// <summary>
+    /// A question for the status has the gate as a cycle ends that is due to read the real fan
+    /// speed. So the loop waits a moment and tries that again. This is not its wait for the next
+    /// cycle, and the next cycle protects as always.
+    /// </summary>
+    [TestMethod]
+    public async Task AWaitForAnotherTryIsNotTheWaitForTheNextCycle()
+    {
+        await using Rig rig = new();
+        var limit = TimeSpan.FromSeconds(30);
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.HoldTheNextLoop = hold.Task;
+        AssertApplied(await rig.PressFixed(2000, 2600));
+
+        // Once before, so that the question later waits for nothing but its turn.
+        _ = rig.Runtime.GetStatus();
+        var question = new Thread(() => _ = rig.Runtime.GetStatus()) { IsBackground = true };
+        rig.Telemetry.DuringRead = _ =>
+        {
+            rig.Telemetry.DuringRead = null;
+            question.Start();
+            Assert.IsTrue(SpinWait.SpinUntil(
+                () => question.ThreadState.HasFlag(System.Threading.ThreadState.WaitSleepJoin),
+                limit));
+        };
+
+        // The status needs the time of day, and has the gate then. It keeps the gate until the
+        // first wait of the loop is about to pass.
+        var goOn = new ManualResetEventSlim();
+        rig.Time.BeforeTimeOfDay = () =>
+        {
+            if (Thread.CurrentThread == question)
+            {
+                _ = goOn.Wait(limit);
+            }
+        };
+        bool hadTheGate = false;
+        int askedBefore = -1;
+        rig.Time.BeforeDelay = () =>
+        {
+            rig.Time.BeforeDelay = null;
+            hadTheGate = question.IsAlive;
+            askedBefore = rig.Transport.FanSpeedRequests.Count;
+            goOn.Set();
+            _ = question.Join(limit);
+        };
+        int waits = rig.Time.Delays.Count;
+
+        hold.SetResult();
+        await rig.Ready();
+        rig.Cpu = 91;
+        await rig.Cycle();
+
+        Assert.IsTrue(hadTheGate, "The question had the gate as the cycle ended.");
+        Assert.AreEqual(0, askedBefore, "The first try read nothing.");
+        Assert.AreEqual(
+            FanSpeedReader.BetweenTries,
+            rig.Time.Delays[waits],
+            "The loop waited for its second try.");
+        Assert.AreEqual(1, rig.Transport.FanSpeedRequests.Count, "The second try read a fan.");
+        Assert.AreEqual(5000, rig.Transport.Fan1Rpm, "Fan 1 after a whole further cycle.");
+        Assert.AreEqual(5000, rig.Transport.Fan2Rpm, "Fan 2 after a whole further cycle.");
+        Assert.AreEqual(5000, (await rig.Protection()).RaisedToRpm);
+        CollectionAssert.AreEqual(
+            new[]
+            {
+                FanSpeedReader.BetweenTries,
+                BladeRuntime.DefaultControlPeriod - FanSpeedReader.BetweenTries
+            },
+            rig.Time.Delays.Skip(waits).ToArray(),
+            "The next cycle was on time.");
+    }
+
     // --- A loop that finds nothing to do -------------------------------------------------------
 
     /// <summary>
@@ -811,6 +886,10 @@ public sealed class FixedLoopTests
     /// <summary>
     /// The virtual clock, on which a loop waits for its next cycle until the test lets it go on.
     /// </summary>
+    /// <remarks>
+    /// The short wait before another try to read the real fan speed belongs to the cycle that has
+    /// just run. It passes by itself, needs no step and does not count.
+    /// </remarks>
     internal sealed class StepClock(VirtualRuntimeClock time) : IRuntimeClock
     {
         private readonly SemaphoreSlim _steps = new(0);
@@ -823,7 +902,7 @@ public sealed class FixedLoopTests
 
         internal bool IsWaiting => Volatile.Read(ref _waiting) > 0;
 
-        /// <summary>How often a loop has waited so far.</summary>
+        /// <summary>How often a loop has waited for its next cycle so far.</summary>
         internal int Waits => Volatile.Read(ref _waits);
 
         internal void Step(int count) => _steps.Release(count);
@@ -838,8 +917,15 @@ public sealed class FixedLoopTests
 
         public async ValueTask DelayAsync(TimeSpan delay, CancellationToken cancellationToken)
         {
-            Interlocked.Increment(ref _waiting);
+            if (delay == FanSpeedReader.BetweenTries)
+            {
+                await time.DelayAsync(delay, cancellationToken);
+                return;
+            }
+
+            // In this order: whoever sees that the loop waits also finds this wait counted.
             Interlocked.Increment(ref _waits);
+            Interlocked.Increment(ref _waiting);
             try
             {
                 await _steps.WaitAsync(cancellationToken);

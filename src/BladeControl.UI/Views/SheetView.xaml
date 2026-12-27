@@ -33,6 +33,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <!-- In trouble the charts come first: they show how it came to it. -->
@@ -68,11 +69,16 @@
                 <views:MonitoringView DataContext="{Binding Monitoring}" Style="{StaticResource ViewStyle}" />
             </Border>
 
-            <Border x:Name="DiagnosticsPlace" Grid.Row="2" KeyboardNavigation.TabIndex="2" Style="{StaticResource PlaceStyle}">
+            <!-- Only in an app with a stress test. The code behind it says so. -->
+            <Border x:Name="StressPlace" Grid.Row="2" KeyboardNavigation.TabIndex="2" Visibility="Collapsed" Style="{StaticResource PlaceStyle}">
+                <views:StressTestView x:Name="StressTest" DataContext="{Binding Stress}" Style="{StaticResource ViewStyle}" />
+            </Border>
+
+            <Border x:Name="DiagnosticsPlace" Grid.Row="3" KeyboardNavigation.TabIndex="3" Style="{StaticResource PlaceStyle}">
                 <views:DiagnosticsView DataContext="{Binding Diagnostics}" Style="{StaticResource ViewStyle}" />
             </Border>
 
-            <Border x:Name="SettingsPlace" Grid.Row="3" KeyboardNavigation.TabIndex="3" BorderThickness="0" Style="{StaticResource PlaceStyle}">
+            <Border x:Name="SettingsPlace" Grid.Row="4" KeyboardNavigation.TabIndex="4" BorderThickness="0" Style="{StaticResource PlaceStyle}">
                 <views:SettingsView DataContext="{Binding Settings}" Style="{StaticResource ViewStyle}" />
             </Border>
         </Grid>

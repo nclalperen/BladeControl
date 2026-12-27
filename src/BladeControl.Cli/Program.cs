@@ -76,6 +76,19 @@ internal static partial class Program
             return RunServiceCommand(args.Skip(1).ToArray());
         }
 
+        if (command.Equals("stress", StringComparison.OrdinalIgnoreCase))
+        {
+            return RunStressCommand(args.Skip(1).ToArray());
+        }
+
+        if (command.Equals(StressChildCommand, StringComparison.OrdinalIgnoreCase))
+        {
+            return RunStressChild(
+                args.Skip(1).ToArray(),
+                Console.IsInputRedirected && Console.IsOutputRedirected,
+                Console.Error);
+        }
+
         if (!command.Equals("probe", StringComparison.OrdinalIgnoreCase) &&
             !command.Equals("status", StringComparison.OrdinalIgnoreCase) &&
             !command.Equals("writeback-mode", StringComparison.OrdinalIgnoreCase) &&
@@ -189,12 +202,15 @@ internal static partial class Program
             $"--cpu {Choices(PerformanceLevelPolicy.CpuLevels)} " +
             $"--gpu {Choices(PerformanceLevelPolicy.GpuLevels)}");
         Console.WriteLine("  BladeControl.Cli service console [--verbose]");
+        Console.WriteLine($"  {StressCommand.Usage}");
         Console.WriteLine();
         Console.WriteLine(
             "  --verbose adds diagnostic rendering for thermal run, runtime status/doctor, " +
             "and service console.");
         Console.WriteLine(
             "  thermal run is IPC-only and requires an already-running Runtime Core host.");
+        Console.WriteLine(
+            "  stress puts load on the laptop and stops by itself. stress --help says more.");
     }
 
     private static int RunProbe(bool verbose)
@@ -303,7 +319,7 @@ internal static partial class Program
         catch (WindowsRazerTransportException exception)
         {
             Console.Error.WriteLine($"Razer HID transport error: {exception.Message}");
-            Console.Error.WriteLine("No retry or rollback was attempted.");
+            Console.Error.WriteLine("No further command or rollback was attempted.");
             if (verbose)
             {
                 PrintTransportFailureReports(exception);
@@ -314,7 +330,7 @@ internal static partial class Program
         catch (RazerProtocolException exception)
         {
             Console.Error.WriteLine($"Razer response validation error: {exception.Message}");
-            Console.Error.WriteLine("No further command, retry, or rollback was attempted.");
+            Console.Error.WriteLine("No further command or rollback was attempted.");
             if (verbose)
             {
                 PrintExchanges(exception.Exchanges, Console.Error, "FAILED");
@@ -383,7 +399,7 @@ internal static partial class Program
         catch (WindowsRazerTransportException exception)
         {
             Console.Error.WriteLine($"Razer HID transport error: {exception.Message}");
-            Console.Error.WriteLine("No retry or rollback was attempted.");
+            Console.Error.WriteLine("No further command or rollback was attempted.");
             if (verbose)
             {
                 PrintTransportFailureReports(exception);
@@ -394,7 +410,7 @@ internal static partial class Program
         catch (RazerProtocolException exception)
         {
             Console.Error.WriteLine($"Razer response validation error: {exception.Message}");
-            Console.Error.WriteLine("No further command, retry, or rollback was attempted.");
+            Console.Error.WriteLine("No further command or rollback was attempted.");
             if (verbose)
             {
                 PrintExchanges(exception.Exchanges, Console.Error, "FAILED");
@@ -947,7 +963,7 @@ internal static partial class Program
                 return false;
         }
 
-        Console.Error.WriteLine("No automatic retry was attempted.");
+        Console.Error.WriteLine("No order was sent again.");
         return true;
     }
 

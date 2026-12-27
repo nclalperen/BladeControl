@@ -257,6 +257,11 @@ capability. Diagnostics reports the metric as unavailable and carries NVML's own
   500 lines, and when they are full, the oldest of the most frequent kind normally goes first.
 - **The event list ends with the service.** It is only in memory, so a restart of Windows or of the
   service empties it. To keep it, use "Copy diagnostics" before you restart.
+- **The service's record, if it is switched on, is on the disk and outlives a restart**, but it has gaps
+  too. When the power goes, the last seconds can be missing. Some faults make no
+  event, and with the app closed they get their file only when something asks the service for its status
+  again.
+  [The record](runtime-core-v1.md#the-record) says what is in it, who can read it and how to delete it.
 
 ---
 
@@ -608,6 +613,8 @@ release cycle for a layering improvement with no safety consequence.
   usable limits; about seven seconds later the limits were confirmed. A change from outside, a hot GPU,
   and several discoveries in a row without usable limits are tested only against a simulated controller
   and simulated limits.
+- The service's record has not been tried on a laptop yet: how fast it grows, and whether its last lines
+  are there after a restart of Windows.
 - The portable zip's UI and runtime executables have been launched, but only on a machine that
   already had the MSI installed. The newly added CLI has had its `--help` path exercised from
   the publish tree, not from an unpacked archive on a clean machine. Nothing here proves any of

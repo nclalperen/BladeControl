@@ -20,6 +20,15 @@
     <ProjectReference Include="..\..\src\BladeControl.UI\BladeControl.UI.csproj" />
   </ItemGroup>
 
+  <!--
+    StressChildProcessTests starts the program of this project from its own output folder. The
+    reference only makes sure that it is built first: nothing of it is compiled in or copied.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\BladeControl.Stress.Tests\BladeControl.Stress.Tests.csproj"
+                      ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+
   <!-- The picture job measures the real windows with the same calculation. -->
   <ItemGroup>
     <Compile Include="..\BladeControl.UI.Screenshots\Contrast.cs" Link="Contrast.cs" />

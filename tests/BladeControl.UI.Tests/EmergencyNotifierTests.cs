@@ -431,6 +431,172 @@ public sealed partial class EmergencyNotifierTests
         }
     });
 
+    /// <summary>Dynamic ends by itself under the pointer, and the press on Stop does not start it again.</summary>
+    [TestMethod]
+    public void AStopInTheOpenMenuNeverTurnsIntoAStart() => WithTheIcon(() =>
+    {
+        using var entry = new MenuEntry();
+        entry.Report("Running");
+        entry.Menu.Show(0, 0);
+        entry.AssertSays("Stop Dynamic Cooling", enabled: true);
+
+        entry.Report("Stopped");
+        entry.AssertSays("Stop Dynamic Cooling", enabled: false);
+        entry.Item.PerformClick();
+        Assert.AreEqual(string.Empty, entry.Pressed);
+
+        entry.Report("Running");
+        entry.AssertSays("Stop Dynamic Cooling", enabled: true);
+        entry.Report("Stopped");
+        entry.Menu.Close();
+        entry.AssertSays("Start Dynamic Cooling", enabled: true);
+
+        entry.Menu.Show(0, 0);
+        entry.AssertSays("Start Dynamic Cooling", enabled: true);
+        entry.Item.PerformClick();
+        Assert.AreEqual("Start", entry.Pressed);
+    });
+
+    /// <summary>Dynamic is started from the command line while the menu is open.</summary>
+    [TestMethod]
+    public void AStartInTheOpenMenuNeverTurnsIntoAStop() => WithTheIcon(() =>
+    {
+        using var entry = new MenuEntry();
+        entry.Menu.Show(0, 0);
+        entry.AssertSays("Start Dynamic Cooling", enabled: true);
+
+        entry.Report("Running");
+        entry.AssertSays("Start Dynamic Cooling", enabled: false);
+        entry.Item.PerformClick();
+        Assert.AreEqual(string.Empty, entry.Pressed);
+
+        entry.Menu.Close();
+        entry.AssertSays("Stop Dynamic Cooling", enabled: true);
+        entry.Menu.Show(0, 0);
+        entry.AssertSays("Stop Dynamic Cooling", enabled: true);
+        entry.Item.PerformClick();
+        Assert.AreEqual("Stop", entry.Pressed);
+    });
+
+    [TestMethod]
+    public void AChangeOnItsWayOnlyTurnsTheEntryOfTheOpenMenuGrey() => WithTheIcon(() =>
+    {
+        using var entry = new MenuEntry();
+        entry.Report("Running");
+        entry.Menu.Show(0, 0);
+        entry.DuringAChange(() => entry.AssertSays("Stop Dynamic Cooling", enabled: false));
+        entry.AssertSays("Stop Dynamic Cooling", enabled: true);
+        entry.Menu.Close();
+
+        // Opened during the change it says Start, as it always did, and it stays with that.
+        entry.DuringAChange(() =>
+        {
+            entry.AssertSays("Start Dynamic Cooling", enabled: false);
+            entry.Menu.Show(0, 0);
+        });
+        entry.AssertSays("Start Dynamic Cooling", enabled: false);
+        entry.Item.PerformClick();
+        Assert.AreEqual(string.Empty, entry.Pressed);
+        entry.Menu.Close();
+        entry.AssertSays("Stop Dynamic Cooling", enabled: true);
+    });
+
+    /// <summary>The menu is closed before the press is told, and the state can be another one by then.</summary>
+    [DataTestMethod]
+    [DataRow("Running", "Running", "Stop")]
+    [DataRow("Running", "Stopped", "")]
+    [DataRow("Stopped", "Stopped", "Start")]
+    [DataRow("Stopped", "Running", "")]
+    public void APressToldAfterTheClosingDoesWhatTheEntrySaid(
+        string opened,
+        string closed,
+        string pressed) => WithTheIcon(() =>
+    {
+        using var entry = new MenuEntry();
+        entry.Report(opened);
+        bool wasClosedFirst = false;
+        entry.Menu.Closed += (_, _) =>
+        {
+            wasClosedFirst = entry.Pressed.Length == 0;
+            entry.Report(closed);
+        };
+        entry.Menu.Show(0, 0);
+        entry.Item.PerformClick();
+        Assert.IsTrue(wasClosedFirst);
+        Assert.AreEqual(pressed, entry.Pressed);
+        entry.AssertSays(
+            closed == "Running" ? "Stop Dynamic Cooling" : "Start Dynamic Cooling",
+            enabled: true);
+    });
+
+    /// <summary>All names of Stop are the same press, so they may change while the menu is open.</summary>
+    [TestMethod]
+    public void AStopInTheOpenMenuMayGetAnotherNameOfStop() => WithTheIcon(() =>
+    {
+        using var entry = new MenuEntry();
+        entry.Report("Running");
+        entry.Menu.Show(0, 0);
+        entry.Desk.ReportAsync(RuntimeUiSampleData.Status(
+            currentProfile: "Fan/Fixed",
+            effectiveFanTargetRpm: 3500)).GetAwaiter().GetResult();
+        entry.AssertSays("Stop Dynamic Cooling", enabled: false);
+
+        _ = entry.Desk.Client.EndFixedWithoutLock(laptopHasTheFans: false, "No answer.");
+        entry.Desk.PollAsync().GetAwaiter().GetResult();
+        entry.AssertSays("Stop Fixed", enabled: true);
+        entry.Item.PerformClick();
+        Assert.AreEqual("Stop", entry.Pressed);
+    });
+
+    /// <summary>The entry of Dynamic in the real menu, and what its presses asked for.</summary>
+    private sealed class MenuEntry : IDisposable
+    {
+        private readonly NotificationAreaService _area;
+
+        internal MenuEntry()
+        {
+            _area = new NotificationAreaService(Desk.Connection);
+            _area.StartCoolingRequested += () => Pressed += "Start";
+            _area.StopCoolingRequested += () => Pressed += "Stop";
+            Item = (System.Windows.Forms.ToolStripMenuItem)typeof(NotificationAreaService)
+                .GetField("_dynamicItem", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(_area)!;
+            Menu = (System.Windows.Forms.ContextMenuStrip)Item.Owner!;
+            Report("Stopped");
+        }
+
+        internal Desk Desk { get; } = new();
+
+        internal System.Windows.Forms.ToolStripMenuItem Item { get; }
+
+        internal System.Windows.Forms.ContextMenuStrip Menu { get; }
+
+        internal string Pressed { get; private set; } = string.Empty;
+
+        internal void Report(string state) => Desk.ReportAsync(RuntimeUiSampleData.Status(
+            state: state,
+            sessionId: state == "Running" ? Guid.NewGuid() : null)).GetAwaiter().GetResult();
+
+        /// <summary>Looks while a command of the app is on its way.</summary>
+        internal void DuringAChange(Action look) => Desk.Connection.ExecuteAsync((_, _) =>
+        {
+            look();
+            return Task.FromResult(RuntimeCommandOutcome.Ok(string.Empty));
+        }).GetAwaiter().GetResult();
+
+        internal void AssertSays(string text, bool enabled)
+        {
+            Assert.AreEqual(text, Item.Text);
+            Assert.AreEqual(enabled, Item.Enabled, text);
+        }
+
+        public void Dispose()
+        {
+            _area.Dispose();
+            Desk.Dispose();
+        }
+    }
+
     /// <summary>Looks at the real icon, on a thread that can have one.</summary>
     private static void WithTheIcon(Action look)
     {

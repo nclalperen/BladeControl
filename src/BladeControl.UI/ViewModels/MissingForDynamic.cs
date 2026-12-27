@@ -13,10 +13,10 @@ public sealed partial record MissingForDynamic(string Sentence, string? WhatToDo
 {
     private const string WaitOrRestart = "Wait a moment. If this stays, restart Windows.";
 
-    private static MissingForDynamic NoProcessorTemperature { get; } =
+    internal static MissingForDynamic NoProcessorTemperature { get; } =
         new("BladeControl can't read the processor's temperature right now.", WaitOrRestart);
 
-    private static MissingForDynamic NoGraphicsCardTemperature { get; } =
+    internal static MissingForDynamic NoGraphicsCardTemperature { get; } =
         new("BladeControl can't read the graphics card's temperature right now.", WaitOrRestart);
 
     private static MissingForDynamic NoLimits(bool isFirmwareOn) => new(

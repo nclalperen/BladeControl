@@ -8,6 +8,16 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 ### Added
 
+- **The service can write a record of what it does**: readings, commands to the laptop, decisions, orders
+  and trouble, as plain text. It is still there after a crash or a restart of Windows, and trouble gets
+  a file of its own, with what came before and after it. The switch is **Write a record to disk** in
+  Settings, under RECORD. In a release it is off until you tick it, in a test build it is on. The record
+  is in `C:\ProgramData\BladeControl` and never takes more than 50 MB. Every user of the PC can read it.
+  It holds the real fan speed for as long as the service asks the laptop for it, but not which programs
+  were running. An uninstall leaves it, and deleting it needs administrator rights.
+  **Save the record**, below the switch, puts the last trouble and the last ten minutes into one file in
+  `%LocalAppData%\BladeControl\records`, where the newest five stay. Read a file before you share it.
+  [The record](docs/runtime-core-v1.md#the-record) has the details.
 - **A script for testing the fans of the RZ09-0483 step by step**, in `tools/fan-run`, for people who
   build BladeControl. It is not part of the installer. Its README names the risk first.
 
@@ -17,6 +27,13 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   You have nothing to install: BladeControl still brings its own copy. Building it yourself now needs
   the .NET 10 SDK that `global.json` names. Not tried on a real laptop yet: reading the temperatures,
   Dynamic, Fixed and sleep on .NET 10.
+
+### Fixed
+
+- **An answer that belongs to another program's request no longer ends Dynamic or Fixed at once when the
+  service asked the laptop a question**: it asks up to two more times. An order is still sent only once.
+  If such an answer comes to an order for the fans, Dynamic or Fixed still ends, and that normally locks
+  fan control. Tested with a simulated laptop only.
 
 ## [0.2.0] — 2026-12-27
 

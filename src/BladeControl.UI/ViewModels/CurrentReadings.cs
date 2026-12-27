@@ -1,3 +1,4 @@
+using System.Globalization;
 using BladeControl.Runtime;
 using BladeControl.UI.Services;
 
@@ -11,6 +12,10 @@ internal static class CurrentReadings
 {
     /// <summary>Three of the watchdog's regular checks.</summary>
     private static readonly TimeSpan LongestSinceALook = TimeSpan.FromSeconds(15);
+
+    private const string LastTryFailed = "The last try failed.";
+    private const string LastValueLeftOut = "The last value made no sense and was left out.";
+    private const string AnswerTooSlow = "An answer took too long.";
 
     public static IReadOnlyList<DiagnosticItem> Sensors(RuntimeConnection connection)
     {
@@ -54,6 +59,7 @@ internal static class CurrentReadings
                 "Fan target",
                 InUse.Target(connection),
                 TargetDetail(connection, hasTarget)),
+            new DiagnosticItem("Real fan speed", RealFanSpeed(connection), RealFanSpeedDetail(connection)),
             new DiagnosticItem("Firmware fan mode", FirmwareFanMode(connection)),
             new DiagnosticItem(
                 "Reported fan state",
@@ -61,7 +67,7 @@ internal static class CurrentReadings
                     ? $"Fan 1 {Display.FirmwareFanValue(fans.Fan1Rpm)} · " +
                         $"Fan 2 {Display.FirmwareFanValue(fans.Fan2Rpm)}"
                     : Display.Unavailable,
-                "What the firmware reports (Razer 0x0D81). Not proven to be a measured speed."),
+                "What was last asked of the firmware (Razer 0x0D81), not the real speed."),
             WatchdogFanMode(connection),
             new DiagnosticItem(
                 "Performance",
@@ -219,6 +225,50 @@ internal static class CurrentReadings
             : Display.IsWatchedFixedDoubtful(connection)
                 ? ("Not known", "BladeControl can't confirm who controls the fans.", StatusTone.Warning)
                 : ("Healthy", health.Reason, tone);
+    }
+
+    /// <summary>Without "RPM", which only a target has here: that names who has the fans.</summary>
+    private static string RealFanSpeed(RuntimeConnection connection)
+    {
+        return connection.RealFans is { } fans
+            ? $"Fan 1 {Number(fans.Fan1Rpm)} · Fan 2 {Number(fans.Fan2Rpm)}"
+            : Display.Unavailable;
+
+        // Fans that stand still are a reading too.
+        static string Number(int? rpm) =>
+            rpm?.ToString("N0", CultureInfo.CurrentCulture) ?? Display.Unavailable;
+    }
+
+    /// <summary>Where the number comes from and how old it is, or why there is none.</summary>
+    private static string RealFanSpeedDetail(RuntimeConnection connection)
+    {
+        string? whyNot = connection.Status?.FanSpeed?.WhyNot;
+        if (connection.RealFans is not null && connection.FanSpeedAge is { } age)
+        {
+            string read = string.Create(
+                CultureInfo.CurrentCulture,
+                $"In RPM, measured in the laptop (Razer 0x0D88). Read {age.TotalSeconds:0} s ago.");
+            return whyNot switch
+            {
+                FanSpeed.ReadFailed => $"{read} {LastTryFailed}",
+                FanSpeed.OddValue => $"{read} {LastValueLeftOut}",
+                FanSpeed.TooSlow => $"{read} {AnswerTooSlow}",
+                _ => read
+            };
+        }
+
+        return connection.IsStillConnecting ? "Runtime Core is starting."
+            : !connection.IsOnline ? "Runtime Core is offline."
+            : !connection.SaysFanSpeed ? "This service does not read it."
+            : whyNot switch
+            {
+                null => "The last reading is too old to show.",
+                FanSpeed.NotReadYet => "Not read yet.",
+                FanSpeed.ReadFailed => LastTryFailed,
+                FanSpeed.OddValue => LastValueLeftOut,
+                FanSpeed.TooSlow => AnswerTooSlow,
+                _ => "Not available."
+            };
     }
 
     private static string TargetDetail(RuntimeConnection connection, bool hasTarget)

@@ -5,7 +5,8 @@ namespace BladeControl.Runtime.Tests;
 
 /// <summary>
 /// Dynamic or a Fixed that is watched, for tests that hold for both. Their cases stand once, in a
-/// base class, and run in one class for each kind.
+/// base class, and run in one class for each kind. Three of them also run with a Dynamic that heat
+/// does not lock.
 /// </summary>
 internal sealed class SessionKind
 {
@@ -21,10 +22,22 @@ internal sealed class SessionKind
 
     internal static SessionKind Fixed { get; } = new("Fixed");
 
+    /// <summary>
+    /// Dynamic with the switch for the lock off. Only for a runtime that was built with
+    /// <see cref="HeatLocksDynamic"/>.
+    /// </summary>
+    internal static SessionKind DynamicWithoutTheLock { get; } = new("Dynamic");
+
     /// <summary>As the event list names it.</summary>
     internal string Name { get; }
 
     internal bool IsFixed => this == Fixed;
+
+    /// <summary>What a runtime for this kind is built with.</summary>
+    internal bool HeatLocksDynamic => this != DynamicWithoutTheLock;
+
+    /// <summary>Whether heat that hands the fans to the laptop locks as well.</summary>
+    internal bool HeatLocks => HeatLocksDynamic && !IsFixed;
 
     /// <summary>A CPU temperature that brings about a fan write.</summary>
     internal double CpuForAFanWrite => IsFixed ? 90 : 75;
@@ -62,14 +75,14 @@ internal sealed class SessionKind
             : runtime.State;
 
     /// <summary>
-    /// The state once the laptop had to take over because of heat. Only Dynamic is locked then.
+    /// The state once the laptop had to take over because of heat.
     /// </summary>
     internal RuntimeState StateAfterHeat =>
-        IsFixed ? RuntimeState.Stopped : RuntimeState.EmergencyHandoff;
+        HeatLocks ? RuntimeState.EmergencyHandoff : RuntimeState.Stopped;
 
-    /// <summary>The beginning of what the event list says when heat ended Fixed.</summary>
-    internal const string HeatEndedFixed =
-        "The CPU or the GPU got too hot. Fixed ended and the laptop has the fans. " +
+    /// <summary>The beginning of what the event list says when heat ended it without a lock.</summary>
+    internal string HeatEndedIt =>
+        $"The CPU or the GPU got too hot. {Name} ended and the laptop has the fans. " +
         "Nothing is locked. ";
 
     /// <summary>What the status says once heat has ended it and the laptop has the fans.</summary>
@@ -80,16 +93,16 @@ internal sealed class SessionKind
         Assert.IsFalse(status.StopWouldHandOver);
         Assert.IsFalse(status.FixedProtection.IsWatching);
         Assert.IsNull(status.LastFailureReason);
-        Assert.IsNull(status.DynamicEnding);
+        Assert.AreEqual(HeatLocks, status.EmergencyStatus is not null);
         if (IsFixed)
         {
-            Assert.IsNull(status.EmergencyStatus);
+            Assert.IsNull(status.DynamicEnding);
             Assert.AreEqual("Emergency", status.FixedProtection.EndedBecause);
             Assert.IsNotNull(status.FixedProtection.EndedAt);
         }
         else
         {
-            Assert.IsNotNull(status.EmergencyStatus);
+            Assert.AreEqual(HeatLocks ? null : "Emergency", status.DynamicEnding?.EndedBecause);
             Assert.AreEqual(new FixedProtection(false), status.FixedProtection);
         }
     }

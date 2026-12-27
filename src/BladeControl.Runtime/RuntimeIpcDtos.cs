@@ -206,6 +206,16 @@ public sealed record RuntimeStatusDto(
     /// <inheritdoc cref="RuntimeStatus.DynamicEnding"/>
     /// <remarks>Also null from a service that is too old to say.</remarks>
     public DynamicEnding? DynamicEnding { get; init; }
+
+    /// <summary>
+    /// The service's record on the disk. Null from a service that writes none, also from one that is
+    /// too old to say.
+    /// </summary>
+    public RecordStatus? Record { get; init; }
+
+    /// <summary>How fast the fans really turn.</summary>
+    /// <remarks>Null from a service that does not read it.</remarks>
+    public FanSpeed? FanSpeed { get; init; }
 }
 
 internal static class RuntimeIpcDtoMapper
@@ -306,7 +316,8 @@ internal static class RuntimeIpcDtoMapper
         PerformanceChange = status.PerformanceChange,
         StopWouldHandOver = status.StopWouldHandOver,
         FixedProtection = status.FixedProtection,
-        DynamicEnding = status.DynamicEnding
+        DynamicEnding = status.DynamicEnding,
+        FanSpeed = status.FanSpeed
     };
 
     internal static PerformanceStateDto ToDto(PerformanceState state) => new(

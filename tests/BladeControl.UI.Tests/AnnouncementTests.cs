@@ -66,9 +66,9 @@ public sealed class AnnouncementTests
         ear.Client.RejectReadsWith = null;
 
         ear.Shell.Monitoring.ClearCommand.Execute(null);
-        ear.Expect("History cleared.");
+        ear.Expect("Charts cleared.");
         ear.Shell.Monitoring.ClearCommand.Execute(null);
-        ear.Expect("History cleared.");
+        ear.Expect("Charts cleared.");
 
         // Only this one read fails; the connection itself has not noticed anything.
         ear.Client.IsOnline = false;
@@ -208,6 +208,63 @@ public sealed class AnnouncementTests
         ear.ExpectNothing();
         ear.State.Visibility = Visibility.Visible;
         ear.Expect(ear.Shell.FirstLine.Message.FullText);
+    });
+
+    /// <summary>
+    /// The end of the app's own press, and a record that fails by itself. Nothing else of it is news.
+    /// </summary>
+    [TestMethod]
+    public void TheRecordIsSpokenAfterAPressAndWhenItFailsByItself() => Listen(ear =>
+    {
+        RecordViewModel record = ear.Shell.Settings.Record;
+        var turningOn = new RecordStatus(true, false);
+
+        // The answer only says that the service knows it. Nothing is on the disk yet.
+        ear.Client.RecordWhenOn = turningOn;
+        record.Box = true;
+        ear.ExpectNothing();
+        Say(new RecordStatus(true, true, ear.Client.Now, ear.Client.Now));
+        ear.Expect("The record is on.");
+        record.Box = false;
+        ear.Expect("The record is off.");
+
+        // Somebody else pressed it.
+        Say(new RecordStatus(true, true, ear.Client.Now, ear.Client.Now));
+        ear.ExpectNothing();
+
+        // It fails by itself. A second reason is no news, and neither is that it works again.
+        Say(NotRecording(RecordStatus.DiskFull));
+        ear.Expect("Not recording: less than 500 MB are free on the disk.");
+        Say(NotRecording(RecordStatus.DiskSilent));
+        ear.ExpectNothing();
+        Say(new RecordStatus(true, true, ear.Client.Now, ear.Client.Now));
+        ear.ExpectNothing();
+        Say(NotRecording(RecordStatus.DiskSilent));
+        ear.Expect("Not recording: the disk does not answer.");
+
+        // Pressed, and it fails: one sentence.
+        record.TryAgainCommand.Execute(null);
+        ear.ExpectNothing();
+        Say(NotRecording(RecordStatus.Refused));
+        ear.Expect("Not recording: Windows refuses it.");
+
+        ear.Client.RefusesRecordWith = "The service is busy.";
+        for (int time = 0; time < 2; time++)
+        {
+            record.TryAgainCommand.Execute(null);
+            ear.Expect("Could not turn the record on. The service is busy.");
+        }
+
+        record.Box = false;
+        ear.Expect("Could not turn the record off. The service is busy.");
+
+        static RecordStatus NotRecording(string whyNot) => new(true, false, WhyNot: whyNot);
+
+        void Say(RecordStatus news)
+        {
+            ear.Client.Status = ear.Client.Status with { Record = news };
+            ear.Poll();
+        }
     });
 
     private static RuntimeStatusDto Emergency => RuntimeUiSampleData.Status(

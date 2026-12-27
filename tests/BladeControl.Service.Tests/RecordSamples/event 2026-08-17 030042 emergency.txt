@@ -1,0 +1,21 @@
+BladeControl record, format 1. One line per thing, oldest first.
+service 0.2.1-test+0123456789ab  |  Windows 10.0.22631, started 2026-08-14 08:02  |  service started 2026-08-17 03:00  |  times: clock of this PC, +03:00
+C Celsius, W watts, % load, MHz clock, rpm = asked for, unless the line says measured. "-" = the sensor gave nothing. #n = number of the event.
+order = asked by a person or program, razer = command to the laptop and its answer, decide = what the service chose
+2026-08-17 03:00:00.000  host    recording
+2026-08-17 03:00:00.750  host    ready. State Stopped. Both zones Custom + Auto. GPU NVIDIA GeForce RTX 4080 Laptop GPU
+2026-08-17 03:00:05.750  order   Dynamic, curve default
+2026-08-17 03:00:05.750  answer  taken, after 310 ms, from app
+2026-08-17 03:00:05.750  event   Dynamic has the fans. Session 0a1b2c3d. | #1
+2026-08-17 03:00:40.750  temp    CPU 88.0 C core 91.0 C 44 W 48 % 3520 MHz | GPU 60.0 C 30 W - % | read 212 ms | #2
+2026-08-17 03:00:41.250  temp    CPU 92.0 C core 95.0 C 46 W 52 % 3680 MHz | GPU 62.0 C 31 W - % | read 212 ms | #3
+2026-08-17 03:00:41.250  decide  CPU 92.0 C asks for full fans. | 5000 rpm | #4
+2026-08-17 03:00:41.250  razer   0D01 set fan 1 to 5000 rpm | sent 00 01 32 | got 00 01 32 | #5
+2026-08-17 03:00:41.250  razer   0D01 set fan 2 to 5000 rpm | sent 00 02 32 | no answer | #6
+2026-08-17 03:00:42.250  slow    a cycle was 130 ms late | #7
+2026-08-17 03:00:42.750  temp    CPU 100.0 C core 103.0 C 50 W 60 % 4000 MHz | GPU 64.0 C 32 W - % | read 212 ms | #8
+2026-08-17 03:00:42.750  razer   0D02 set zone 1 to Balanced + Auto | sent 00 01 00 00 | got 00 01 00 00 | #9
+2026-08-17 03:00:42.750  TROUBLE emergency: CPU 100.0 C, at or above 100 C. The laptop has the fans. Locked. | #10
+2026-08-17 03:01:12.750  order   not valid
+2026-08-17 03:01:12.750  answer  taken, after 3 ms, from app
+2026-08-17 03:05:42.750  end     end of this file: The 5 minutes after the trouble are over.

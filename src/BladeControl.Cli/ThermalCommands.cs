@@ -475,7 +475,7 @@ internal static partial class Program
                         output.WriteLine(
                             $"Runtime event retention gap: oldest available sequence is " +
                             $"#{batch.OldestAvailableSequence}; earlier events are no " +
-                            "longer retained.");
+                            "longer in the service's memory.");
                     }
                 },
                 stopping: verbose
