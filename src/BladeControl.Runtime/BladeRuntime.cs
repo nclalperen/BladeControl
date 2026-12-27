@@ -1618,7 +1618,8 @@ public sealed class BladeRuntime : IAsyncDisposable
             }
 
             int moreTries = FanSpeedReader.MoreTries;
-            while (!TryReadFanSpeed(nextCycle) &&
+            while (!_serviceEndStopRequested &&
+                   !TryReadFanSpeed(nextCycle) &&
                    moreTries-- > 0 &&
                    nextCycle - _clock.MonotonicNow >=
                        FanSpeedReader.BetweenTries + FanSpeedReader.LongestExchange)
@@ -1654,9 +1655,9 @@ public sealed class BladeRuntime : IAsyncDisposable
     {
         try
         {
-            if (!_operationGate.Wait(20))
+            if (!_operationGate.Wait(0))
             {
-                return false;
+                return true;
             }
 
             try
