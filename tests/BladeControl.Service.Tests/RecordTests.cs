@@ -1450,14 +1450,15 @@ public sealed class RecordTests
         StringAssert.EndsWith(
             lines[^4],
             "razer   0D82 ask zone 1 | sent 00 01 00 00 | " +
-            "answer to another request, got 00 01 04 01 | #2");
+            "answer to another request (0D82), got 00 01 04 01 | #2");
         StringAssert.EndsWith(
             lines[^3],
-            "razer   0D81 ask fan 1 | sent 00 01 00 | answer to another request, got 00 01 32 | #3");
+            "razer   0D81 ask fan 1 | sent 00 01 00 | " +
+            "answer to another request (0D81), got 00 01 32 | #3");
         StringAssert.EndsWith(
             lines[^2],
             "razer   0D87 ask CPU level | sent 00 01 00 | " +
-            "answer to another request, got 00 01 03 | #4");
+            "answer to another request (0D87), got 00 01 03 | #4");
 
         void Take(byte command, byte[] sent, byte[] got, byte answerTo) =>
             rig.Record.Take(new ProtocolExchangeEvent(
@@ -1465,6 +1466,42 @@ public sealed class RecordTests
                 rig.Clock.UtcNow,
                 "exchange",
                 RecordRig.Trace(command, sent, got, answerTo)));
+    }
+
+    /// <summary>Another program may have asked for the serial number.</summary>
+    [TestMethod]
+    [DataRow((byte)2, "answer to another request (0082)")]
+    [DataRow((byte)1, "answer to another command (0082)")]
+    public async Task TheBytesOfAnAnswerOfAnotherClassStayOut(byte answerTo, string words)
+    {
+        await using var rig = new RecordRig();
+        rig.Record.Take(new ProtocolExchangeEvent(
+            rig.NextNumber,
+            rig.Clock.UtcNow,
+            "exchange",
+            RecordRig.Trace(0x82, [0, 1, 0, 0], [0x42, 0x59, 0x31, 0x32], answerTo, answerClass: 0)));
+        rig.Record.Round();
+
+        StringAssert.EndsWith(
+            rig.Disk.All().Split("\r\n")[^2],
+            $"razer   0D82 ask zone 1 | sent 00 01 00 00 | {words} | #1");
+    }
+
+    /// <summary>A busy laptop can send the question back, and its zeros are no mode.</summary>
+    [TestMethod]
+    public async Task AnAnswerThatIsNoSuccessGivesNoValues()
+    {
+        await using var rig = new RecordRig();
+        rig.Record.Take(new ProtocolExchangeEvent(
+            rig.NextNumber,
+            rig.Clock.UtcNow,
+            "exchange",
+            RecordRig.Trace(0x82, [0, 1, 0, 0], [0, 1, 0, 0], status: 1)));
+        rig.Record.Round();
+
+        StringAssert.EndsWith(
+            rig.Disk.All().Split("\r\n")[^2],
+            "razer   0D82 ask zone 1 | sent 00 01 00 00 | got 00 01 00 00, status 01 | #1");
     }
 
     [TestMethod]

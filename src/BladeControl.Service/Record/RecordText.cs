@@ -258,11 +258,25 @@ internal class RecordText
         const byte success = 2;
         byte status = exchange.HasResponse ? exchange.ResponseReport.Span[1] : success;
         string answer = exchange.HasResponse ? $"got {Hex(got)}" : "no answer";
-        if (exchange.AnswersAnotherRequest)
+        if (exchange.HasResponse)
         {
-            // Its bytes are no values for what was asked here.
-            answer = $"answer to another request, {answer}";
-            got = [];
+            byte group = exchange.ResponseReport.Span[7];
+            byte command = exchange.ResponseReport.Span[8];
+            bool sameClass = group == exchange.CommandClass;
+            bool another = exchange.AnswersAnotherRequest;
+            if (another || !sameClass)
+            {
+                // An answer of another class can hold the serial number, so its bytes stay out.
+                answer = (another ? "answer to another request" : "answer to another command") +
+                    Invariant($" ({group:X2}{command:X2})") +
+                    (sameClass ? $", {answer}" : string.Empty);
+            }
+
+            if (another || !sameClass || status != success)
+            {
+                // Its bytes are no values for what was asked here.
+                got = [];
+            }
         }
 
         return Invariant($"{exchange.CombinedCommand:X4} {Words(exchange.CommandId, sent, got)}") +
