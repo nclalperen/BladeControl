@@ -23,6 +23,15 @@ internal sealed class FanSpeedReader
     internal static readonly TimeSpan LongestExchange = TimeSpan.FromMilliseconds(60);
 
     /// <summary>
+    /// How long after a try the next one comes, when somebody else had the gate after the cycle. A
+    /// question for the status is over by then. Windows can make twice as much of it.
+    /// </summary>
+    internal static readonly TimeSpan BetweenTries = TimeSpan.FromMilliseconds(15);
+
+    /// <summary>How many more tries there are after one cycle.</summary>
+    internal const int MoreTries = 2;
+
+    /// <summary>
     /// How long fan 1 waits for fan 2. The fans change by about 40 RPM a second, so later the two
     /// would not belong together.
     /// </summary>
@@ -76,6 +85,13 @@ internal sealed class FanSpeedReader
         }
     }
 
+    /// <summary>Whether a fan may be asked at this time, as far as the rules here say.</summary>
+    /// <remarks>
+    /// The only member that may be asked without the gate, and then only to decide whether a try is
+    /// worth it. While a session runs, nobody but its loop writes the two times. If it has just
+    /// ended, a look may be writing them at this moment. The answer can then be wrong but do no
+    /// harm, because it is asked again once the gate is held.
+    /// </remarks>
     internal bool IsDue(TimeSpan now) =>
         !(now < _pausedUntil) &&
         !(now - _lastAskedAt < Interval);
