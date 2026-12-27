@@ -255,7 +255,7 @@ public sealed class ModeChangeDuringDynamicTests
 
             await bench.PollFor(3);
             bench.AssertDynamicRunsIn("Silent");
-            Assert.AreEqual(readings + 1, bench.Client.PerformanceStateRequestCount);
+            Assert.AreEqual(readings + 2, bench.Client.PerformanceStateRequestCount, "Two equal answers.");
         }
     }
 

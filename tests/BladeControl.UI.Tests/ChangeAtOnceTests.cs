@@ -81,17 +81,17 @@ public sealed class ChangeAtOnceTests
         await bench.PollAsync(4);
         bench.Service.ConfirmLimits();
         await bench.PollAsync(4);
-        Assert.AreEqual(1, bench.Service.Readings);
+        Assert.AreEqual(2, bench.Service.Readings);
         Assert.IsFalse(bench.HasEveryLine, "The old ones are still being fetched.");
 
         bench.Service.ChangeOutside("Silent");
         bench.Service.ConfirmLimits();
         await bench.PollAsync(2);
         Assert.AreEqual("Silent", bench.ModeInUse);
-        Assert.AreEqual(2, bench.Service.Readings);
+        Assert.AreEqual(4, bench.Service.Readings);
 
         await bench.CatchUpAsync();
-        Assert.AreEqual(2, bench.Service.Readings);
+        Assert.AreEqual(4, bench.Service.Readings);
     }
 
     [TestMethod]
