@@ -121,6 +121,8 @@ public sealed class StatusRenderingTests
     [DataRow("Faulted", "Pause", "BladeControl was interrupted")]
     [DataRow("Stopped", "OutsideChange", "the mode or a level was changed outside BladeControl")]
     [DataRow("Faulted", "OutsideChange", "the mode or a level was changed outside BladeControl")]
+    [DataRow("Stopped", "Emergency", "the CPU or the GPU got so hot that the laptop had to take over")]
+    [DataRow("Faulted", "Emergency", "the CPU or the GPU got so hot that the laptop had to take over")]
     public void WhyDynamicEndedIsShown(string state, string because, string shown)
     {
         string report = Render(Status(state) with

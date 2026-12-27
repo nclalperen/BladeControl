@@ -198,6 +198,15 @@ public sealed class BladeRuntime : IAsyncDisposable
     private readonly StandstillWatch _standstills = new();
     private readonly StandstillReport _standstillReport = new();
     private readonly LockJudge _lockJudge;
+
+    /// <summary>
+    /// Whether heat that hands the fans to the laptop also locks fan control when Dynamic was on.
+    /// This is the one place to change that. It never locks after Fixed.
+    /// </summary>
+    internal const bool HeatLocksDynamicByDefault = true;
+
+    /// <summary><see cref="HeatLocksDynamicByDefault"/>, unless a test asks for the other way.</summary>
+    private readonly bool _heatLocksDynamic;
     private IDisposable? _beat;
     private IRuntimeOwnershipLease? _hostLease;
     private ThermalRuntimeController? _controller;
@@ -446,7 +455,8 @@ public sealed class BladeRuntime : IAsyncDisposable
         TimeSpan? controlPeriod = null,
         TimeSpan? watchdogInterval = null,
         int eventCapacity = 2048,
-        IEmergencyLock? emergencyLock = null)
+        IEmergencyLock? emergencyLock = null,
+        bool heatLocksDynamic = HeatLocksDynamicByDefault)
     {
         _controlTelemetry = controlTelemetry ??
             throw new ArgumentNullException(nameof(controlTelemetry));
@@ -455,6 +465,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         _hardware = hardware ?? throw new ArgumentNullException(nameof(hardware));
         _ownershipGate = ownershipGate ?? throw new ArgumentNullException(nameof(ownershipGate));
         _emergencyLock = emergencyLock;
+        _heatLocksDynamic = heatLocksDynamic;
         _clock = clock ?? new SystemRuntimeClock();
         _profile = profile ?? BuiltInThermalProfiles.Default;
         _watchdogInterval = watchdogInterval ?? DefaultWatchdogInterval;
@@ -914,7 +925,7 @@ public sealed class BladeRuntime : IAsyncDisposable
     {
         if (_found is
             {
-                Excuse: null or { IsHeatInFixed: true },
+                Excuse: null or { IsHeat: true },
                 Trouble: { Kind: ThermalTroubleKind.Heat } trouble
             } &&
             _controller!.ReadBeforeTheHandover is { } read &&
@@ -3396,13 +3407,14 @@ public sealed class BladeRuntime : IAsyncDisposable
 
         // Also a Fixed that only may be on, which no controller watches.
         bool isFixed = _controller?.Fixed is not null || _standaloneManualOriginal is not null;
+        bool heatLocksHere = _heatLocksDynamic && !isFixed;
         LockExcuse? excuse = _lockJudge.Excuse(
             kind,
             began,
             _clock.MonotonicNow,
             _clock.UtcNow,
             _sessionGpuLimits?.SustainedEmergencyCelsius ?? double.PositiveInfinity,
-            heatLocks: !isFixed);
+            heatLocks: heatLocksHere);
         if (excuse is null && comesFromOutsideChange)
         {
             excuse = _lockJudge.ExcuseAfterAnOutsideChange(
@@ -3412,8 +3424,8 @@ public sealed class BladeRuntime : IAsyncDisposable
         }
 
         // Asked last, because the other two say more about what happened.
-        bool isHeatInFixed = (kind == ThermalTroubleKind.Heat || isOnlyHeat) && isFixed;
-        return excuse ?? (isHeatInFixed ? LockExcuse.HeatInFixed : null);
+        bool isHeat = kind == ThermalTroubleKind.Heat || isOnlyHeat;
+        return excuse ?? (isHeat && !heatLocksHere ? LockExcuse.Heat : null);
 
         static TimeSpan Earlier(TimeSpan began, TimeSpan? since) =>
             since is { } first && first < began ? first : began;
@@ -3439,7 +3451,7 @@ public sealed class BladeRuntime : IAsyncDisposable
         bool laptopHasTheFans,
         string reason)
     {
-        if (excuse.IsOutsideChange || excuse.IsHeatInFixed)
+        if (excuse.IsOutsideChange || excuse.IsHeat)
         {
             // Many reasons are worded for a refused start. Here the laptop was written to.
             reason = WithoutNothingWasSent(reason);

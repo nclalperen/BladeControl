@@ -1,11 +1,12 @@
 using BladeControl.Razer;
 using BladeControl.Runtime;
+using BladeControl.Thermal;
 
 namespace BladeControl.Runtime.Tests;
 
 /// <summary>
 /// A processor that touches its limit for a moment ends nothing. Heat that lasts still gives the fans
-/// back to the laptop at once. It locks Dynamic, but not Fixed.
+/// back to the laptop at once. It locks Dynamic, unless the switch for that is off, but not Fixed.
 /// </summary>
 public abstract class LastingHeatCases
 {
@@ -102,7 +103,9 @@ public abstract class LastingHeatCases
         rig.AssertHandedOver(reason);
     }
 
-    /// <summary>What comes after it: a lock for Dynamic, and nothing for Fixed.</summary>
+    /// <summary>
+    /// What comes after it: a lock for Dynamic, and nothing for Fixed or with the switch off.
+    /// </summary>
     [DataTestMethod]
     [DataRow(100.0, 50.0, 10)]
     [DataRow(50.0, 77.0, 3)]
@@ -117,11 +120,12 @@ public abstract class LastingHeatCases
         _ = await rig.Runtime.StopThermalControlAsync();
         Kind.AssertEndedByHeat(rig.Runtime);
 
-        await rig.AssertOnlyDynamicIsLocked();
+        await rig.AssertLockedOnlyWhereHeatLocks();
     }
 
     /// <summary>
-    /// That is a fault for both. A Stop that works leaves Dynamic locked and Fixed free.
+    /// That is a fault for all. A Stop that works opens no lock, and there is one only where heat
+    /// locks.
     /// </summary>
     [DataTestMethod]
     [DataRow(100.0, 50.0, 10)]
@@ -144,7 +148,7 @@ public abstract class LastingHeatCases
         Assert.IsTrue((await rig.Runtime.StopThermalControlAsync())!.Succeeded);
 
         Kind.AssertEndedByHeat(rig.Runtime);
-        await rig.AssertOnlyDynamicIsLocked();
+        await rig.AssertLockedOnlyWhereHeatLocks();
 
         void AssertIsAFault()
         {
@@ -153,9 +157,10 @@ public abstract class LastingHeatCases
             Assert.IsTrue(status.StopWouldHandOver);
             Assert.IsFalse(rig.Runtime.TriesByItself, "The laptop did not sleep.");
             Assert.IsNotNull(status.LastFailureReason);
-            Assert.AreEqual(!Kind.IsFixed, status.EmergencyStatus is not null);
-            Assert.AreEqual(!Kind.IsFixed, rig.IsSaved);
+            Assert.AreEqual(Kind.HeatLocks, status.EmergencyStatus is not null);
+            Assert.AreEqual(Kind.HeatLocks, rig.IsSaved);
             Assert.AreEqual(Kind.IsFixed ? "Emergency" : null, status.FixedProtection.EndedBecause);
+            Assert.AreEqual(Kind.HeatLocks ? null : "Emergency", Kind.EndedBecause(rig.Runtime));
         }
     }
 
@@ -169,7 +174,9 @@ public abstract class LastingHeatCases
         {
             _kind = kind;
             (_parts.Telemetry.FixedCpuTemperature, _parts.Telemetry.FixedGpuTemperature) = (60, 50);
-            Runtime = _parts.CreateRuntime(emergencyLock: _lock);
+            Runtime = _parts.CreateRuntime(
+                emergencyLock: _lock,
+                heatLocksDynamic: kind.HeatLocksDynamic);
         }
 
         internal BladeRuntime Runtime { get; }
@@ -211,14 +218,14 @@ public abstract class LastingHeatCases
             Assert.AreEqual(1, _parts.Hardware.AutoAttempts);
             Assert.IsTrue(_parts.Hardware.ModeState.IsKnownAuto);
             _kind.AssertEndedByHeat(Runtime);
-            if (_kind.IsFixed)
+            if (!_kind.HeatLocks)
             {
                 Assert.IsNull(_lock.Reason);
                 string line = Runtime.GetStatus().RecentEvents
                     .OfType<SessionStoppedEvent>()
                     .Single()
                     .Message;
-                StringAssert.StartsWith(line, SessionKind.HeatEndedFixed);
+                StringAssert.StartsWith(line, _kind.HeatEndedIt);
                 StringAssert.Contains(line, reason);
             }
             else
@@ -229,11 +236,11 @@ public abstract class LastingHeatCases
         }
 
         /// <summary>For this service and for the next one, once the laptop is cool again.</summary>
-        internal async Task AssertOnlyDynamicIsLocked()
+        internal async Task AssertLockedOnlyWhereHeatLocks()
         {
             (_parts.Telemetry.FixedCpuTemperature, _parts.Telemetry.FixedGpuTemperature) = (50, 45);
-            Assert.AreEqual(!_kind.IsFixed, IsSaved);
-            if (!_kind.IsFixed)
+            Assert.AreEqual(_kind.HeatLocks, IsSaved);
+            if (_kind.HeatLocks)
             {
                 Assert.ThrowsException<RuntimeOwnershipException>(
                     () => SessionKind.Fixed.Start(Runtime));
@@ -246,6 +253,7 @@ public abstract class LastingHeatCases
             RuntimeStatus status = Runtime.GetStatus();
             Assert.IsTrue(status.FixedProtection.IsWatching);
             Assert.IsNull(status.FixedProtection.EndedBecause, "The old ending is over.");
+            Assert.IsNull(status.DynamicEnding, "The old ending is over.");
             Assert.IsNull(status.EmergencyStatus);
             Assert.IsTrue(Runtime.ApplyFanProfile(FanControlProfile.Auto).Succeeded, "Firmware.");
             SessionKind.Dynamic.Start(Runtime);
@@ -257,7 +265,7 @@ public abstract class LastingHeatCases
         public ValueTask DisposeAsync() => Runtime.DisposeAsync();
     }
 
-    private sealed class SavedLock : IEmergencyLock
+    private protected sealed class SavedLock : IEmergencyLock
     {
         internal string? Reason { get; private set; }
 
@@ -272,6 +280,81 @@ public abstract class LastingHeatCases
 public sealed class LastingHeatTests : LastingHeatCases
 {
     private protected override SessionKind Kind => SessionKind.Dynamic;
+
+    /// <summary>The runtime is built here as the service builds it: nobody mentions the switch.</summary>
+    [TestMethod]
+    public async Task WithoutTheParameterHeatLocksDynamic()
+    {
+        RuntimeLifecycleTests.RuntimeRig parts = new();
+        (parts.Telemetry.FixedCpuTemperature, parts.Telemetry.FixedGpuTemperature) = (60, 50);
+        SavedLock saved = new();
+        await using BladeRuntime runtime = new(
+            parts.Telemetry,
+            parts.Telemetry,
+            parts.Hardware,
+            new SharedTestOwnershipGate(),
+            parts.Clock,
+            emergencyLock: saved);
+        runtime.StartThermalControl();
+        parts.Telemetry.FixedCpuTemperature = 100;
+
+        await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 10);
+
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, runtime.State);
+        StringAssert.Contains(saved.Reason, "CPU Package temperature held at or above 95 C");
+        parts.Telemetry.FixedCpuTemperature = 50;
+        Assert.ThrowsException<RuntimeOwnershipException>(runtime.StartThermalControl);
+    }
+}
+
+/// <summary>With Dynamic and the switch for its lock off.</summary>
+[TestClass]
+public sealed class SwitchedOffLastingHeatTests : LastingHeatCases
+{
+    private protected override SessionKind Kind => SessionKind.DynamicWithoutTheLock;
+
+    /// <summary>Nothing is locked, but a start still needs a laptop that is cool enough.</summary>
+    [TestMethod]
+    public async Task ALaptopThatIsStillHotRefusesTheNextStart()
+    {
+        RuntimeLifecycleTests.RuntimeRig parts = new();
+        (parts.Telemetry.FixedCpuTemperature, parts.Telemetry.FixedGpuTemperature) = (60, 50);
+        await using BladeRuntime runtime = parts.CreateRuntime(heatLocksDynamic: false);
+        runtime.StartThermalControl();
+        parts.Telemetry.FixedCpuTemperature = 100;
+        await runtime.RunScheduledAsync(CancellationToken.None, maximumCycles: 10);
+        Kind.AssertEndedByHeat(runtime);
+        int operations = parts.Hardware.Operations.Count;
+
+        Assert.ThrowsException<ThermalPreflightException>(runtime.StartThermalControl);
+
+        Assert.AreEqual(operations, parts.Hardware.Operations.Count, "Nothing was written.");
+        Kind.AssertEndedByHeat(runtime);
+        parts.Telemetry.FixedCpuTemperature = 50;
+        runtime.StartThermalControl();
+        Assert.AreEqual(RuntimeState.Running, runtime.State);
+        Assert.IsNull(runtime.GetStatus().DynamicEnding, "The old ending is over.");
+    }
+
+    /// <summary>Other trouble can have saved it, or a service from before the switch.</summary>
+    [TestMethod]
+    public async Task ASavedLockStillLocksTheNextStart()
+    {
+        const string Reason = "an emergency from before";
+        RuntimeLifecycleTests.RuntimeRig parts = new();
+        SavedLock saved = new();
+        saved.Save(Reason);
+        await using BladeRuntime next = parts.CreateRuntime(
+            emergencyLock: saved,
+            heatLocksDynamic: false);
+
+        Assert.IsTrue(next.InitializeHost());
+
+        Assert.AreEqual(RuntimeState.EmergencyHandoff, next.State);
+        StringAssert.Contains(next.GetStatus().EmergencyStatus, Reason);
+        Assert.ThrowsException<RuntimeOwnershipException>(() => SessionKind.Fixed.Start(next));
+        Assert.ThrowsException<RuntimeOwnershipException>(() => Kind.Start(next));
+    }
 }
 
 /// <summary>With a Fixed of 2000 RPM on both fans.</summary>
