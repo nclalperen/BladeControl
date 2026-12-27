@@ -797,7 +797,7 @@ Nothing compares the pictures. The job fails if a window does not draw, if the s
 that applies something is not whole and in view, also in 13 mixes of choices and refusals. It also fails
 if the panel says anything about a limit that the state does not allow. It fails too
 if an edge of a button or a frame is cut off, which half a pixel can do at 150 %, or if Stop test is not whole,
-open and in view while a stress test runs. In ten states it goes through
+open and in view while a stress test runs. In eleven states it goes through
 both windows with the Tab and arrow keys, and fails if a control is not reached, if the mark around it
 is missing or out of view, or if a key alone sends Runtime Core anything. The same artifact has
 `names.md`, which lists every control a screen reader would announce with no name, a bare symbol,
