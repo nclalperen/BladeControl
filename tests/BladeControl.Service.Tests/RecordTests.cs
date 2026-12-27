@@ -603,7 +603,7 @@ public sealed class RecordTests
     [TestMethod]
     public async Task TheEndOfTheServiceIsNoTroubleAndItsLastLineSaysSo()
     {
-        await using var rig = new RecordRig(withRecord: false);
+        await using var rig = new RecordRig(withRecord: false) { HostEndsTheRuntime = true };
         using var stop = new CancellationTokenSource();
         rig.Record.Gpu("Made-up GPU");
         Task<int> serving = RuntimeWindowsHost.ServeAsync(
@@ -627,7 +627,7 @@ public sealed class RecordTests
     [TestMethod]
     public async Task AStartThatFailsIsAFault()
     {
-        await using var rig = new RecordRig(withRecord: false);
+        await using var rig = new RecordRig(withRecord: false) { HostEndsTheRuntime = true };
         rig.Hardware.AutoSucceeds = false;
         rig.Hardware.SetMode(RazerPerformanceMode.Balanced, RazerFanMode.Manual);
 

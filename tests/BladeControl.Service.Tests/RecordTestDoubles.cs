@@ -328,6 +328,9 @@ internal sealed class RecordRig : IAsyncDisposable
 
     internal RuntimeRecord Record { get; }
 
+    /// <summary>Set when the host has the runtime, because it closes it itself.</summary>
+    internal bool HostEndsTheRuntime { get; init; }
+
     internal long NextNumber => ++_number;
 
     /// <summary>Asks as the pipe server does, in front of the record.</summary>
@@ -433,8 +436,12 @@ internal sealed class RecordRig : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Disk.Answer();
-        await Dispatcher.DisposeAsync();
-        await Runtime.DisposeAsync();
+        if (!HostEndsTheRuntime)
+        {
+            await Dispatcher.DisposeAsync();
+            await Runtime.DisposeAsync();
+        }
+
         Record.Dispose();
     }
 }
