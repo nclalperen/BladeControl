@@ -547,7 +547,9 @@ lower then, and stays while both fans have one speed, also when heat has raised 
 fans it is lower still, because the sentence at the top is longer then. It goes with two speeds, because the
 second slider takes the room, and while a sentence under the modes says why they are locked, as on a laptop
 too warm for a change. While Custom is in use and Fixed is open there is no graph in the small panel and none in
-the smallest full window: the line with the levels and the sentence under the slider take the room.
+the smallest full window: the line with the levels and the sentence under the slider take the room. The strip of a
+[stress test](#stress-test) takes room too: while one runs, and while its end still stands there, the graph can
+go with one speed as well.
 
 Only one part is open at a time: the Custom levels, the Fixed speed, or Dynamic. The one asked for
 last opens, and the other becomes one line with a button that opens it. A running [stress test](#stress-test)
