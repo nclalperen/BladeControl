@@ -2082,15 +2082,16 @@ the change back to Balanced. One run is no proof that the runtime costs nothing;
 would need explaining. Not tried: a restart of Windows.
 
 **Then one long session of Dynamic,** 2 hours and 41 minutes on the same build, cool and without load: 37
-slow cycles in 19,277, one missed control period, no fault. It showed two things no short session had.
-First, readings got slower for a while: of about 450 there 10 took 0.6 seconds or more, the longest 988 ms;
-of the other 18,800 one did, 744 ms. The service's record said "the screen is off" there, and so did I at
-first. Windows' own log says that it was standby, once on battery. Dynamic had run on in it, with no gap
-longer than 1.1 seconds, and the fans had gone on turning. Second, the fans stayed loud. One CPU reading of
-96 °C, between 65 and 66 °C, sent them to 5,000 RPM as it should, but at about 46 °C Dynamic still asked for
-4,200, where the curve asks for 3,000. A lower speed needs 3 °C of cooling since the last write, and every
-step down of 100 RPM is a write, so each step costs another 3 °C. The rule is the same in 0.2.0. It errs on
-the loud side, and a cooling rule is not changed at the end of a release, so 0.2.1 only names it.
+slow cycles in 19,277, one of them started a little more than half a second late, no fault. It showed two
+things no short session had. First, readings got slower for a while: of about 450 there 10 took 0.6 seconds
+or more, the longest 988 ms; of the other 18,800 one did, 744 ms. The service's record said "the screen is
+off" there, and so did I at first. Windows' own log says that it was standby, once on battery. Dynamic had
+run on in it, with no gap longer than 1.1 seconds, and the fans had gone on turning. Second, the fans stayed
+loud. One CPU reading of 96 °C, between 65 and 66 °C, sent them to 5,000 RPM as it should, but at about 46
+°C Dynamic still asked for 4,200, where the curve asks for 3,000. A lower speed needs 3 °C of cooling since
+the last write, and every step down of 100 RPM is a write, so each step costs another 3 °C. The rule is the
+same in 0.2.0. It errs on the loud side, and a cooling rule is not changed at the end of a release, so 0.2.1
+only names it.
 
 **Two real sleeps, and Dynamic on a busy laptop,** the same day. With the laptop in control of its fans it
 slept for 46 seconds and for 17 minutes. After some seconds the service stood still; it noticed that by its

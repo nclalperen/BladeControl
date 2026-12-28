@@ -204,11 +204,13 @@ the first one is about 1.9 s. In one earlier reading of 909 ms more than half of
 read, not to the CPU read as in the table above. Any future redesign should rest on a distribution, not on a
 single snapshot.
 
-**On a busy laptop, and in Windows' standby, reading the temperatures takes longer.** With other programs
-using most of the processor the slowest reading took 0.88 seconds, in standby just under one second.
-BladeControl then looks at the temperatures a little less often than twice a second, and the real fan speed
+**On a busy laptop, and in Windows' standby, reading the temperatures can take longer.** With other programs
+using most of the processor the slowest reading took 0.88 seconds, on a calm laptop with Windows locked 0.84
+seconds, and in standby just under one second. On average BladeControl still looked at the temperatures
+twice a second, but less evenly: in standby up to 1.1 seconds lay between two readings. The real fan speed
 can be missing for more than a minute. A single reading of more than 2 seconds ends Dynamic or Fixed and
-locks fan control until Windows restarts. That was never seen.
+normally locks fan control until Windows restarts. If BladeControl itself was paused at that time, by a
+sleep or a very busy laptop, it normally locks nothing. A reading that slow was never seen.
 
 ---
 
@@ -225,9 +227,9 @@ BladeControl* below. If you want to be sure who controls the fans during a sleep
 first, for example before closing the lid.
 
 **What was seen.** With the laptop in control of its fans, BladeControl was observed on one laptop across
-two real sleeps, of about 40 seconds and about 17 minutes. The service went on by itself, gave the laptop no
+two real sleeps, of about 45 seconds and about 17 minutes. The service went on by itself, gave the laptop no
 order, and showed a new fan speed about 25 seconds after waking. With Dynamic on, Windows went into standby
-twice by chance, for 3 minutes 20 seconds, on battery, and for 27 seconds. BladeControl was not paused in
+twice by chance, for 3 minutes 20 seconds, on battery, and for 28 seconds. BladeControl was not paused in
 it: Dynamic read the temperatures at least every 1.1 seconds and kept control of the fans, so they went on
 turning in standby. **A longer sleep with Dynamic on, one that pauses BladeControl, and any sleep with Fixed
 on were not tried.** That was tested with a simulated laptop only.
@@ -427,8 +429,8 @@ comes while one of them is on is in the [safety model](safety-model.md).
 
 Each step down of 100 RPM needs another 3 °C of cooling. On one laptop a single CPU reading of 96 °C raised
 the fans to 5,000 RPM; more than two and a half hours later, at about 46 °C, Dynamic still asked for 4,200
-RPM, where its curve asks for 3,000. The fans are then louder than needed, never too slow. Choosing Firmware
-and then Dynamic again starts it from the beginning.
+RPM, where its curve asks for 3,000. The fans are then louder than needed, never too slow. Pressing Stop and
+then starting Dynamic again starts it from the beginning.
 
 Version 0.2.0 does the same. It is not repaired in 0.2.1.
 
@@ -734,8 +736,8 @@ release cycle for a layering improvement with no safety consequence.
     with a change to Silent and back. The laptop had its fans back afterwards each time. The CPU was
     at 63 °C at most.
   - Dynamic ran for 2 hours and 41 minutes in one session, on a cool laptop without load (the CPU at about
-    46 °C, one single reading of 96 °C). It missed one control period, and the laptop had its fans back
-    afterwards.
+    46 °C, one single reading of 96 °C). Once it ran a little more than half a second late, and it caught
+    up. The laptop had its fans back afterwards.
   - Dynamic for 38 minutes in one session. At first other programs used most of the processor. In the first
     seven minutes the CPU was mostly at about 70 to 75 °C, with nine single readings of 90 °C or more, the
     highest 97 °C; later it was at about 45 to 50 °C. The GPU was at 61 °C at most. The control ran up to 2

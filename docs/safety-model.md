@@ -29,7 +29,7 @@ Nobody watches in these cases:
 - a Fixed that was set with the command line tool (`fan apply fixed`) while the service is stopped.
 - fans that the service left in Manual, from Fixed or from Dynamic, until it starts again and tries to
   give them back. That happens after a crash, and after an orderly end whose handover failed.
-- whatever is on while the laptop sleeps.
+- whatever is on while a sleep pauses BladeControl.
 
 Only the first of these can be read in the status.
 
@@ -760,12 +760,12 @@ clock excuses nothing else (`AClockThatIsSetForwardInsideAReadingDoesNotLock`,
 All this was tested with a simulated clock, simulated sensors and a simulated laptop.
 
 With the laptop in control of its fans, BladeControl was observed on one laptop across two real sleeps, of
-about 40 seconds and about 17 minutes. The service went on by itself, gave the laptop no order, and showed
-a new fan speed about 25 seconds after waking. With Dynamic on, Windows went into standby twice by chance,
-for 3 minutes 20 seconds, on battery, and for 27 seconds. BladeControl was not paused in it: Dynamic read
-the temperatures at least every 1.1 seconds and kept control of the fans, so they went on turning in
-standby. **A longer sleep with Dynamic on, one that pauses BladeControl, and any sleep with Fixed on were
-not tried.** That was tested with a simulated laptop only.
+about 45 seconds and about 17 minutes. The service went on by itself, gave the laptop no order, and showed a
+new fan speed about 25 seconds after waking. With Dynamic on, Windows went into standby twice by chance, for
+3 minutes 20 seconds, on battery, and for 28 seconds. BladeControl was not paused in it: Dynamic read the
+temperatures at least every 1.1 seconds and kept control of the fans, so they went on turning in standby.
+**A longer sleep with Dynamic on, one that pauses BladeControl, and any sleep with Fixed on were not
+tried.** That was tested with a simulated laptop only.
 
 ### A change from outside does not lock
 
@@ -911,16 +911,15 @@ simulated laptop only.
 
 ## Known limitations
 
-- **Acquisition and actuation share a thread.** A newly observed critical temperature can wait behind
-  an in-flight fan write, and a reading takes time itself. On the reference machine one reading took
-  up to about 0.9 seconds; sometimes most of it was for the CPU, sometimes more than half for the GPU.
-  In one run two readings were 1.4 seconds apart; right after it another program kept the laptop very
-  busy. In a run that began on a quiet laptop it was up to 1.2 seconds. So where a single critical
-  reading hands the fans back, it can come 1.4 seconds after the one before it. These are the longest
-  times that were seen, not an upper limit. A handoff that needs several readings takes longer still.
-  Three more things hold up a reading: a question from the app or the command line, a change of the
-  mode or the Custom levels, and, while Fixed is on, a press of Fixed or Firmware, which can take a
-  few seconds (see *Fixed* above). For the questions see *Scheduler* in [known
+- **Acquisition and actuation share a thread.** A newly observed critical temperature can wait behind an
+  in-flight fan write, and a reading takes time itself. On the reference machine one reading took up to
+  about 1.2 seconds; sometimes most of it was for the CPU, sometimes more than half for the GPU. In two runs
+  two readings were 1.4 and 1.5 seconds apart, both times while the mode was being changed. Without a change
+  it was up to 1.2 seconds. So where a single critical reading hands the fans back, it can come 1.5 seconds
+  after the one before it. These are the longest times that were seen, not an upper limit. A handoff that
+  needs several readings takes longer still. Three more things hold up a reading: a question from the app or
+  the command line, a change of the mode or the Custom levels, and, while Fixed is on, a press of Fixed or
+  Firmware, which can take a few seconds (see *Fixed* above). For the questions see *Scheduler* in [known
   limitations](known-limitations.md). Firmware slowdown and shutdown remain the backstop.
 - **One validated machine.** See the hardware scope in the README. Everything above is validated
   on a single Razer Blade 16 (RZ09-0483).
