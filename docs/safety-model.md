@@ -837,12 +837,52 @@ All this was tested with a simulated laptop, not on a warm one.
 
 ---
 
+## The stress test
+
+The stress test makes heat on purpose. It is not part of fan control: it only asks the service for its
+state, the temperatures and the mode. It never writes to the fans, a mode or a level, and everything
+above goes on as without it.
+
+- **Who starts it.** Only a person, with Start test in the app or with the command `stress`. It does not
+  start on battery, with Windows locked, without the service, in a fault or an emergency, with a Fixed
+  that nobody watches, with CPU Boost, without both temperatures, or with the CPU at 80 °C or the GPU at
+  70 °C or more. In Silent with Fixed the GPU has to be below 67 °C.
+- **Where the load lives.** In a program of its own, never in the service. Its threads have the lowest
+  priority. The load needs a new permission at least once a second; without one it stops by itself. When
+  the app or the command that started it ends, whatever the reason, Windows ends the load with it.
+- **What heat does.** The load grows step by step. From 85 °C on the CPU it grows no more, from 88 °C it
+  goes down, and one reading of 93 °C ends the test. That is 5 and 2 °C below the temperature where
+  Dynamic and Fixed go to 5000 RPM, and 2 °C below the one that hands the fans back if it stays. The
+  same distances count for the GPU, from its own limits.
+- **What else ends it.** Its time is over, someone stops it, the laptop goes to battery, sleeps or is
+  locked, the user signs out, the mode, the levels or the kind of fan control change (a new speed for a
+  Fixed that is on does not), Dynamic or Fixed ends, a fault or an emergency, a missing temperature, a
+  reading that took more than 1.5 seconds, or 2 seconds without an answer of the service. It also ends
+  when the app has not been heard for 3 seconds, or none of its windows is on the screen for some
+  seconds.
+
+**It is no promise.** A chip can heat up faster than the next reading comes, so a test can still bring
+Dynamic or Fixed to its limits, and in Dynamic such an emergency locks as always. Full strength is one
+thread for each core. It is not the hottest load that is possible, and a good test does not prove that
+the cooling is enough for every program.
+
+**What was tried.** On one Blade 16 with an i9-13950HX, on mains, in Balanced, with the laptop in
+control of its fans: load on the processor only, 2 minutes. The CPU was at about 75 °C, at most 79 °C in
+single readings. After the app was ended at full strength the load was gone within 0.2 seconds; after
+the program that had started it was frozen at 10 % strength, after 2.8 seconds; that one was measured
+with a test build on .NET 8. **Not tried on a laptop:** the load with Dynamic on, with Fixed on, in
+Silent and in Custom, a test that heat ends, and a sleep during a test. Those rules were tested with
+simulated temperatures only.
+
+---
+
 ## What the software will not claim
 
-- **`0x0D81` is not a tachometer.** It returns the commanded target echoed back. Actual physical
-  fan RPM is not available on the validated hardware through any read-only source examined, and
-  the product reports it as unavailable rather than presenting a number that would agree with
-  itself whatever the fans were doing.
+- **`0x0D81` is not a tachometer.** It returns the commanded target echoed back. Where the product shows
+  it, it calls it the reported fan state, never the real speed. The real speed comes from another
+  question, `0x0D88`. It is only shown: no rule of Dynamic, Fixed or the watchdog uses it. So if the
+  laptop accepts a speed and a fan does not follow, none of them notices. The temperatures still count:
+  heat raises the fans and hands them back as described above.
 - **The status report labels history as history**
   (`StoppedRuntimeStatusLabelsDiagnosticValuesAsHistorical`). While neither Dynamic runs nor Fixed is
   watched, it normally presents the last thing observed. The app's windows may show fresh temperatures
