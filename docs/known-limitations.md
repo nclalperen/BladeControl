@@ -2,9 +2,9 @@
 
 Stated plainly, because a limitation you find in the code is worse than one you were told.
 
-What this page says about tries on a real laptop is as of 28 December 2026. The newest build tried there
-is a test version of 0.2.1, build `91ee59e47302`. One session of Dynamic lasted 2 hours and 41 minutes
-there, and another 38 minutes; everything else was short. Most of the tries were made with earlier versions.
+What this page says about tries on a real laptop is as of 29 December 2026. The newest build tried there is
+a test version of 0.2.1, build `91ee59e47302`. One session of Dynamic lasted 2 hours and 41 minutes there,
+and another 38 minutes; everything else was short. Most of the tries were made with earlier versions.
 
 ---
 
@@ -438,6 +438,18 @@ Version 0.2.0 does the same. It is not repaired in 0.2.1.
 
 ---
 
+## The CPU can stay at 95 °C or more for longer than five seconds, even when little of it is in use
+
+On one laptop, in Balanced and with the laptop in control of its fans, that happened 29 times in one
+evening, mostly with less than 20 % of the processor in use, once for about half a minute. Dynamic ends when
+ten readings in a row, about five seconds, are at 95 °C or more, and then fan control is locked until you
+restart Windows. Fixed ends too, but locks nothing. Dynamic asks for full fans from 90 °C on; whether that
+is enough in such moments was not tried.
+
+Version 0.2.0 has the same rule. It is not changed in 0.2.1.
+
+---
+
 ## Fixed watches the temperatures, within limits
 
 Fixed reads the same temperatures as Dynamic and hands the fans back at the same ones. The graphics
@@ -733,9 +745,9 @@ release cycle for a layering improvement with no safety consequence.
 - **BladeControl brings its own copy of .NET 10.** Updating .NET on your computer does not change it.
   Faults that Microsoft repairs in .NET later are repaired here only by a newer version of
   BladeControl. BladeControl itself never goes online.
-- **On .NET 10 BladeControl has been tried only on one laptop and one day, 28 December 2026.**
-  The other tries on a real laptop that this page names were made with .NET 8. What was tried on .NET 10,
-  with a test version of 0.2.1:
+- **On .NET 10 BladeControl has been tried only on one laptop, on 28 and 29 December 2026.** The other tries
+  on a real laptop that this page names were made with .NET 8. What was tried on .NET 10, with a test
+  version of 0.2.1:
   - It was installed over a test version with .NET 8. Windows asked for no restart, and the service ran.
   - Fixed at 3,500 RPM for about a minute and a half, and Dynamic for about five minutes, both in Balanced
     with a change to Silent and back. The laptop had its fans back afterwards each time. The CPU was
@@ -751,13 +763,14 @@ release cycle for a layering improvement with no safety consequence.
   - Fixed at 5,000 and 4,500 RPM for about three minutes, half of that with load on the processor.
   - Two sleeps with the laptop in control of its fans, and two short standbys with Dynamic on, see
     [above](#bladecontrol-does-nothing-before-a-sleep).
+  - A restart of Windows with the laptop in control of its fans, see *The service's record* below.
   - The stress test on the processor, several times for up to 2 minutes, see
     [above](#the-stress-test-has-been-tried-only-in-part).
 
   Not tried on .NET 10: a sleep that pauses BladeControl while Dynamic is on, and any sleep with Fixed on;
-  Fixed for more than about three minutes, a restart of Windows, an emergency or a laptop that stays hot, a
-  session in Custom, a change of the mode made outside BladeControl, an update from 0.2.0 on a laptop, and an
-  uninstall there.
+  Fixed for more than about three minutes, a restart of Windows with Dynamic or Fixed on, an emergency or a
+  laptop that stays hot, a session in Custom, a change of the mode made outside BladeControl, an update from
+  0.2.0 on a laptop, and an uninstall there.
 
 ---
 
@@ -789,14 +802,18 @@ release cycle for a layering improvement with no safety consequence.
   discovery had no usable limits; about seven seconds later the limits were confirmed. A change from
   outside, a hot GPU, and several discoveries in a row without usable limits are tested only against a
   simulated controller and simulated limits.
-- **The service's record has been tried on one laptop, but not across a restart of Windows.** On 27 December
-  2026 a test version wrote it during two short sessions of Dynamic, about five minutes each, and one of
-  Fixed of about a minute and a half. It grew by about 1.5 MB an hour while one of them was on, so 30 MB
-  would be about 20 hours. With the record switched off, nothing was written. **Save the record** was tried
-  twice, once with four seconds in it and once with ten minutes. On 28 December 2026, on .NET 10, the record
-  was on for more than six hours, through two sleeps, and took about 5 MB. Not tried on a laptop: whether
-  the last lines are there after a restart of Windows or a crash, and the file that an emergency or other
-  trouble gets.
+- **The service's record has been tried on one laptop.** On 27 December 2026 a test version wrote it during
+  two short sessions of Dynamic, about five minutes each, and one of Fixed of about a minute and a half. It
+  grew by about 1.5 MB an hour while one of them was on, so 30 MB would be about 20 hours. With the record
+  switched off, nothing was written. **Save the record** was tried twice, once with four seconds in it and
+  once with ten minutes. On 28 December 2026, on .NET 10, the record was on for more than six hours, through
+  two sleeps, and took about 5 MB. On 29 December 2026 Windows was restarted with the record on and the
+  laptop in control of its fans. The old file went on until the service ended, and a new one began by
+  itself. The service was ready about two and a half minutes after Windows had started; until then the app
+  cannot reach it. No fault was reported. Afterwards the laptop was in Custom, although Balanced had been
+  on: the service found it so at its first question and had not changed it. Look at the mode after a
+  restart. Not tried: whether the last lines are there after a crash. Also not tried: the file that an
+  emergency or other trouble gets.
 - The portable zip's UI and runtime executables have been launched, but only on a machine that
   already had the MSI installed. The newly added CLI has had its `--help` path exercised from
   the publish tree, not from an unpacked archive on a clean machine. Nothing here proves any of

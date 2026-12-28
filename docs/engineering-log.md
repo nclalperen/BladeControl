@@ -2079,7 +2079,7 @@ change to Silent and back; the fans were back with the laptop each time. Dynamic
 the longest 1,484 ms. The same script on the last .NET 8 test version, `3a97625`, had 13 and 14, the longest
 1,238 ms; on earlier .NET 8 builds it had 10 to 16, the longest 1,304 ms. The longest one on .NET 10 fell on
 the change back to Balanced. One run is no proof that the runtime costs nothing; it shows no difference that
-would need explaining. Not tried: a restart of Windows.
+would need explaining.
 
 **Then one long session of Dynamic,** 2 hours and 41 minutes on the same build, cool and without load: 37
 slow cycles in 19,277, no fault. After the longest one the next cycle started a little more than half a
@@ -2105,6 +2105,16 @@ readings of up to 0.84 seconds. Why is not known. The real fan speed is asked on
 so nobody asked for more than a minute, and the number grew 79 seconds old. The control itself kept looking,
 on average still every half second. Once Dynamic had started, no two readings lay more than 0.91 seconds
 apart.
+
+**A restart of Windows, and a CPU that is hot with little to do.** On 29 December Windows was restarted with
+the record on and the laptop in control of its fans. The service wrote its record to the end, began a new
+one by itself, and was ready 2 minutes and 33 seconds after Windows had started. The laptop was in Custom
+then, not in Balanced as before; the service had sent nothing that changes the mode. What set it is not
+known. The record of the evening before had something that matters more. Between 17:48 and 00:12 the CPU was
+at 95 °C or more at every reading for five seconds or longer 29 times, 28 of them with 4 to 17 % of the
+processor in use, once for 32.6 seconds. With the laptop in control the record holds a reading about every
+1.7 seconds, so what lay between them is not known. Ten readings in a row at that temperature end Dynamic
+and lock it. That rule came with 0.2.0 and stays in 0.2.1.
 
 **The stress test, processor only.** Full strength was reached from the command line and several times from
 the app, in Balanced with the laptop in control of the fans. The CPU was at about 75 °C, at most 79 °C in

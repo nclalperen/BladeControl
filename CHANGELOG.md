@@ -31,31 +31,31 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   4,500 RPM, Silent and Custom, an app that hangs, Exit, and an end by heat or by a sleep. The known
   limitations [say more](docs/known-limitations.md#the-stress-test-has-been-tried-only-in-part).
 - **The service can write a record of what it does**: readings, commands to the laptop, decisions, orders
-  and trouble, as plain text. It is still there after a crash or a restart of Windows, and trouble gets
-  a file of its own, with what came before and after it. The switch is **Write a record to disk** in
-  Settings, under RECORD. In a release it is off until you tick it, in a test build it is on. The record
-  is in `C:\ProgramData\BladeControl` and never takes more than 50 MB. Every user of the PC can read it.
-  It holds the real fan speed for as long as the service asks the laptop for it, but not which programs
-  were running. An uninstall leaves it, and deleting it needs administrator rights.
-  **Save the record**, below the switch, puts the last trouble and the last ten minutes into one file in
-  `%LocalAppData%\BladeControl\records`, where the newest five stay. Read a file before you share it.
-  On one laptop the record grew by about 1.5 MB an hour while Dynamic or Fixed was on. Not tried on a laptop
-  yet: a restart of Windows, a crash or an emergency while it is on.
-  [The record](docs/runtime-core-v1.md#the-record) has the details.
+  and trouble, as plain text. It is still there after a crash or a restart of Windows, and trouble gets a
+  file of its own, with what came before and after it. The switch is **Write a record to disk** in Settings,
+  under RECORD. In a release it is off until you tick it, in a test build it is on. The record is in
+  `C:\ProgramData\BladeControl` and never takes more than 50 MB. Every user of the PC can read it. It holds
+  the real fan speed for as long as the service asks the laptop for it, but not which programs were running.
+  An uninstall leaves it, and deleting it needs administrator rights. **Save the record**, below the switch,
+  puts the last trouble and the last ten minutes into one file in `%LocalAppData%\BladeControl\records`,
+  where the newest five stay. Read a file before you share it. On one laptop the record grew by about 1.5 MB
+  an hour while Dynamic or Fixed was on. A restart of Windows with the record on went well there. Not tried
+  on a laptop yet: a crash or an emergency while it is on. [The record](docs/runtime-core-v1.md#the-record)
+  has the details.
 - **A script for testing the fans of the RZ09-0483 step by step**, in `tools/fan-run`, for people who
   build BladeControl. It is not part of the installer. Its README names the risk first.
 
 ### Changed
 
-- **BladeControl now uses .NET 10**, because Microsoft stopped supporting .NET 8 on 10 November 2026.
-  You have nothing to install: BladeControl still brings its own copy. Building it yourself now needs
-  the .NET 10 SDK that `global.json` names. A test version with .NET 10 was tried on one laptop on
-  28 December 2026. It was installed over a test version with .NET 8, without a restart. Fixed for up to
-  about three minutes and Dynamic for up to 2 hours and 41 minutes ran without a fault, and the laptop had its
-  fans back afterwards. Two sleeps with the laptop in control of its fans went well. The stress test on the
-  processor ran too. Not tried on .NET 10: a sleep that pauses BladeControl while Dynamic is on, any sleep with
-  Fixed on, a longer session of Fixed, a restart of Windows, a laptop that stays hot, a session in Custom, and
-  an update from 0.2.0 on a laptop.
+- **BladeControl now uses .NET 10**, because Microsoft stopped supporting .NET 8 on 10 November 2026. You
+  have nothing to install: BladeControl still brings its own copy. Building it yourself now needs the .NET
+  10 SDK that `global.json` names. A test version with .NET 10 was tried on one laptop on 28 and 29 December
+  2026. It was installed over a test version with .NET 8, without a restart. Fixed for up to about three
+  minutes and Dynamic for up to 2 hours and 41 minutes ran without a fault, and the laptop had its fans back
+  afterwards. Two sleeps and a restart of Windows, with the laptop in control of its fans, went well. The
+  stress test on the processor ran too. Not tried on .NET 10: a sleep that pauses BladeControl while Dynamic
+  is on, any sleep with Fixed on, a longer session of Fixed, a restart of Windows with Dynamic or Fixed on,
+  a laptop that stays hot, a session in Custom, and an update from 0.2.0 on a laptop.
 - **Beside Apply Fixed the app says that the fans need time**: from 2,000 to 5,000 RPM can take more than a
   minute. In Custom, with Fixed below 3,800 RPM, it also says that the fans may stay near 3,800 RPM and that
   Firmware can be quieter. That was measured on one laptop, with CPU Medium and GPU Low.
