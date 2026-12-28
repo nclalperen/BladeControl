@@ -436,9 +436,14 @@ answer is (`AForeignAnswerToAnOrderIsRefusedAtOnce`).
 
 The real fan speed is the exception: it is only shown, so it is asked once. While Dynamic or Fixed is
 on, one fan is asked after a control cycle that leaves time for it, at most every 2 seconds. Otherwise
-both are asked right after the performance state was read for the app or the command line. After a
-foreign answer the last good speed stays, with its age. An empty answer reads as 0 RPM. That is shown
-only when both fans read 0 twice in a row, 2 to 60 seconds apart
+both are asked right after the performance state was read for the app or the command line. Then too it is
+at most every 2 seconds. An answer that took longer than 60 ms, or three failed questions in a row, stop
+the asking for 30 seconds (`OneSlowExchangePausesTheReading`,
+`ThreeFailuresInARowPauseTheReadingForThirtySeconds`). After a sleep or another standstill nothing is
+asked for 15 seconds, and a speed from before a sleep is forgotten. An error with this number never ends
+Dynamic or Fixed. A question that hangs holds up the control loop like any other question to the laptop.
+After a foreign answer the last good speed stays, with its age. An empty answer reads as 0 RPM. That is
+shown only when both fans read 0 twice in a row, 2 to 60 seconds apart
 (`TwoReadingsOfZeroMustLieTwoToSixtySecondsApart`).
 
 - **A foreign answer** belongs to another request, normally of another program: its checksum is right,

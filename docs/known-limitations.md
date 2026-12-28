@@ -44,7 +44,8 @@ Nothing in the cooling depends on it:** no fan speed, no warning, no lock.
 
 - While Dynamic or Fixed is on, one fan about every 2 seconds, and only when the control has time left.
 - Otherwise both fans, right after the app or the command line has asked for the performance mode. An open
-  window does that about every ten seconds. With the app closed nobody asks.
+  window does that about every ten seconds, and a running stress test about every five. With the app closed
+  and no command running nobody asks.
 - Not in an emergency, a fault, a start or a stop.
 - After an answer that took more than 60 milliseconds, or three failed ones in a row, the service does not
   ask for 30 seconds.
@@ -476,9 +477,10 @@ and it changes no fan speed and no mode.
 - no BladeControl window on the screen for about five seconds, or an app that is closed, crashes or
   stands still.
 
-It does not start with the CPU at 80 °C or more or the graphics card at 70 °C or more, in some modes lower.
-The load on the processor does not start with the CPU on Boost. If BladeControl cannot confirm that the
-load is gone, it says so in red: save your work and restart Windows then.
+It does not start with the CPU at 80 °C or more or the graphics card at 70 °C or more. With Fixed on, in
+Silent and in Custom with the GPU on Low, the graphics card has to be below 67 °C. The load on the processor
+does not start with the CPU on Boost. If BladeControl cannot confirm that the load is gone, it says so in
+red: save your work and restart Windows then.
 
 **What was tried,** on one laptop, on 27 and 28 December 2026, with test versions, always in Balanced with
 the laptop in control of the fans, and only with load on the processor:
@@ -700,7 +702,7 @@ release cycle for a layering improvement with no safety consequence.
     with a change to Silent and back. The laptop had its fans back afterwards each time. The CPU was
     at 63 °C at most.
   - The stress test on the processor, several times for up to 2 minutes, see
-    [below](#the-stress-test-has-been-tried-only-in-part).
+    [above](#the-stress-test-has-been-tried-only-in-part).
 
   Not tried on .NET 10: **Save the record**, a sleep, a session of more than about five minutes, a restart of
   Windows, an emergency or a hot laptop, a session in Custom, a change of the mode made outside BladeControl,

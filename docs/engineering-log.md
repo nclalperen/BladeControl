@@ -2076,9 +2076,10 @@ of each were over 15.
 **.NET 10 on the laptop,** on 28 December 2026, build `91ee59e47302`. Installed over a .NET 8 test version
 without a restart. Fixed at 3,500 RPM for a minute and a half and Dynamic for five minutes, each with a change
 to Silent and back; the fans were back with the laptop each time. Dynamic had 12 slow cycles in 611, the
-longest 1,484 ms. The same script on .NET 8 had 13 and 14, the longest 1,238 ms. The longest one
-on .NET 10 fell on the change back to Balanced. One run is no proof that the runtime costs nothing; it shows
-no difference that would need explaining. Not tried: a sleep, a long session, a restart of Windows.
+longest 1,484 ms. The same script on the last .NET 8 test version, `3a97625`, had 13 and 14, the
+longest 1,238 ms; on earlier .NET 8 builds it had 10 to 16, the longest 1,304 ms. The longest one on .NET 10
+fell on the change back to Balanced. One run is no proof that the runtime costs nothing; it shows no
+difference that would need explaining. Not tried: a sleep, a long session, a restart of Windows.
 
 **The stress test, processor only.** Full strength was reached twice from the command line and several times
 from the app, in Balanced with the laptop in control of the fans. The CPU was at about 75 °C, at most 79 °C
@@ -2087,9 +2088,9 @@ seconds. In the tries with a frozen app and with Exit the load had not begun yet
 its end. A frozen command line tool did, at 10 % strength on .NET 8: the load was gone after 2.8 seconds. The
 load on the graphics card has never run on a laptop.
 
-**Two more instrument errors, for the collection.** Both long runs at full strength ended early, after
-about three and a half minutes or a little more, and both looked like a fault of the product. The first time
-the test script could not write its own log, very likely because a second program was reading that file at
-the moment. The second time the script itself stood still for about seven seconds and then took the silence
+**Two more instrument errors, for the collection.** Both long runs up to full strength ended early,
+about three and a half minutes after their start or a little later, with about two and a half and about two
+minutes at full strength, and both looked like a fault of the product. The first time the test script could
+not write its own log, very likely because a second program was reading that file at the moment. The second time the script itself stood still for about seven seconds and then took the silence
 for the service's; the service's own record had fresh temperatures all through it. What held the script is
 not known. So a whole test of five minutes at full strength still has not been seen.
