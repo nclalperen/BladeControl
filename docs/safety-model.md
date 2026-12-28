@@ -173,13 +173,15 @@ described in *Giving ownership back*.
 | ≤ 85 °C × 3 samples | release the override |
 | ≥ 95 °C × 10 samples in a row | hand back to firmware Auto |
 
-Ten samples are normally about five seconds. This CPU jumps to its limit under ordinary work and is
-cool again with the next sample, so a short jump raises the fans and ends nothing
-(`ARecordedLoadWithShortJumpsRaisesTheFansAndEndsNothing`). One good sample below 95 °C starts the count
-again (`OneCoolerReadingStartsTheCountAgain`). At 100 °C the CPU slows itself down. BladeControl has no
-rule of its own there: such a sample counts like one at 95 °C
-(`OnlyTenHotReadingsInARowGiveTheFansBack`). Waiting costs little, because full speed is asked for from
-90 °C on, with the first sample. The GPU does not jump like that and keeps its shorter counts.
+Ten samples are normally about five seconds. This CPU jumps to its limit under ordinary work and is often
+cool again with the next sample. Such a short jump raises the fans and ends nothing
+(`ARecordedLoadWithShortJumpsRaisesTheFansAndEndsNothing`). It can also stay there longer, even with little
+of the processor in use: see *The CPU can stay at 95 °C or more* in [known
+limitations](known-limitations.md). One good sample below 95 °C starts the count again
+(`OneCoolerReadingStartsTheCountAgain`). At 100 °C the CPU slows itself down. BladeControl has no rule of
+its own there: such a sample counts like one at 95 °C (`OnlyTenHotReadingsInARowGiveTheFansBack`). Waiting
+costs little, because full speed is asked for from 90 °C on, with the first sample. The GPU does not jump
+like that and keeps its shorter counts.
 
 The GPU ladder is **not one table**. Its thresholds are derived from the thermal target the
 driver is currently enforcing, and that target follows the performance mode, so the mode in

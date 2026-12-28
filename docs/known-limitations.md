@@ -816,7 +816,10 @@ release cycle for a layering improvement with no safety consequence.
   cannot reach it. No fault was reported. Afterwards the laptop was in Custom, although Balanced had been
   on: the service found it so at its first question and had not changed it. Look at the mode after a
   restart. Not tried: whether the last lines are there after a crash. Also not tried: the file that an
-  emergency or other trouble gets.
+  emergency or other trouble gets. When the service ends, for example at a restart of Windows, the record
+  can say twice "Thermal session stopped; firmware Auto was established before the performance state was
+  restored to ...", although Dynamic had ended hours before. It is only a repeated sentence: it tells once
+  more how that earlier session ended, with the mode of that time. The laptop got no order.
 - The portable zip's UI and runtime executables have been launched, but only on a machine that
   already had the MSI installed. The newly added CLI has had its `--help` path exercised from
   the publish tree, not from an unpacked archive on a clean machine. Nothing here proves any of
