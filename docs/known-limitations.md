@@ -485,9 +485,10 @@ the load is gone, it says so in red: save your work and restart Windows then.
 **What was tried,** on one laptop, on 27 and 28 December 2026, with test versions, always in Balanced with
 the laptop in control of the fans, and only with load on the processor:
 
-- From the command line, up to full strength twice. Full strength came after about 75 seconds and was
-  held for about two and a half and about two minutes. Then our own test script ended the load, both times
-  because of a fault in the script. The CPU was at 78 °C at most, the GPU at 64 °C.
+- From the command line, two runs that were to go up to full strength. In the second, full strength came
+  after about 75 seconds and was held for a little over two minutes. In the first, load ran for almost four
+  minutes, but its strength was not recorded. Our own test script ended both too early, because of faults in
+  the script. The CPU was at 78 °C at most, the GPU at 64 °C.
 - From the app, on .NET 10, the whole 2 minutes three times. The CPU was at about 75 °C at full strength, at
   most 79 °C in single readings.
 - These ended the load as they should: the time, Stop test in the small panel, both windows closed, a locked
@@ -517,7 +518,7 @@ core. The processor of the laptop above has 24 cores and 32 logical processors, 
 76 %. Another processor shows another number.
 
 **A test that goes well does not show that the heat protection works.** At full strength the CPU
-stayed below the temperatures at which BladeControl acts.
+stayed below the temperatures at which BladeControl's heat protection acts.
 
 **While Dynamic or Fixed is on and every reading takes 0.8 seconds or more, the test does not notice a change
 of the mode or the levels made outside BladeControl.** The limits for heat still count then.
