@@ -2047,3 +2047,47 @@ the only reason the fix got questioned at all. Had I gone straight to the thread
 specified, it was justified, it was the obvious next task — I would have delivered a
 several-hundred-line change to the most safety-critical loop in the product, measured the
 overruns gone, and reported a latency improvement that the arithmetic says does not exist.
+
+---
+
+## The real fan speed was one command away, and the first try found what the tests had missed
+
+This log says several times that no read-only source gives the speed of the fans. That was true of the
+four sources examined, and it was read as if there were no other. There is one: Razer `0x0D88`, a
+question for each fan. Other open projects for this model use it. Unlike `0x0D81` it moves with the fan.
+
+**What was checked before it was believed.** On the reference machine, in Balanced, 75 seconds of Fixed
+at 5,000 RPM gave 4,900 on both fans, and two minutes at 2,000 gave 1,900. In between the number climbs by
+roughly 35 to 55 RPM a second, which no echo of a command would do. In Custom with CPU Medium and GPU Low,
+2,000, 2,500, 3,000 and 3,500 all ended near 3,800: the laptop has a floor there that `0x0D81` never
+showed. What is still **unproven** is the scale itself. No other instrument has measured the fans.
+
+**It is shown and decides nothing.** One question costs about 30 ms, and a control cycle has little to
+spare, so the service asks one fan after a cycle, about every two seconds, and only with 60 ms left. Whatever
+goes wrong there ends as a missing number and never reaches the control loop.
+
+**The first build was not good enough, and the simulated laptop had said it was.** On `ae5af55` the number
+was 11.5 seconds old in the middle of a Dynamic session, and over 15 seconds in 53 of 152 looks. A client that
+asks for the status every half second gets its turn the moment a cycle ends, and the reader, which
+never waits in line, found the door closed each time. `f5d6416` gives it two more tries 15 ms apart. In the
+next Dynamic sessions the middle age was about 5 seconds, and with the same watcher only the first two looks
+of each were over 15.
+
+**.NET 10 on the laptop,** on 28 December 2026, build `91ee59e47302`. Installed over a .NET 8 test version
+without a restart. Fixed at 3,500 RPM for a minute and a half and Dynamic for five minutes, each with a change
+to Silent and back; the fans were back with the laptop each time. Dynamic had 12 slow cycles in 611, the
+longest 1,484 ms. The same script on .NET 8 had 13 and 14, the longest 1,238 ms. The longest one
+on .NET 10 fell on the change back to Balanced. One run is no proof that the runtime costs nothing; it shows
+no difference that would need explaining. Not tried: a sleep, a long session, a restart of Windows.
+
+**The stress test, processor only.** Full strength was reached twice from the command line and several times from
+the app, in Balanced with the laptop in control of the fans, with the CPU at 79 °C at most. The app ended
+by force at full strength left the load running for 163 ms. The load on the graphics card has never run on a
+laptop.
+
+**Two more instrument errors, for the collection.** Both long runs at full strength ended early, after
+about three and a half minutes or a little more, and both looked like a fault of the product. The first time
+the test script could not write its own log, very likely because a second program was reading that file at
+the moment. The second time the script itself stood still for about seven seconds and then took the silence
+for the service's; the service's own record had fresh temperatures all through it. What held the script is
+not known. So a whole test of five minutes at full strength still has not been seen.
