@@ -75,8 +75,9 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 - **An answer without values no longer shows a wrong mode.** The laptop sometimes answers a question that
   way, and it reads as Balanced, as the laptop's own fan control or as the level Low. The app could show that
   for about ten seconds. Now an answer that differs from the last one has to come twice. The service
-  asked once more in 0.2.0 already, in the regular check and around a fan write. Now it does so wherever such
-  an answer would refuse or end something. Tested with a simulated laptop only.
+  asked once more in 0.2.0 already, in the regular check and around a fan write. Now it also does so at a
+  start, at a change of the mode and when the fans are given back, if it last knew something else there.
+  Tested with a simulated laptop only.
 - **The tick at the performance mode no longer goes away for a moment** some seconds after a start of Dynamic
   or Fixed or a change of the mode. Tested with a simulated laptop only.
 
