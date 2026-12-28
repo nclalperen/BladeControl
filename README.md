@@ -121,10 +121,10 @@ with `Escape`.
 │ ┌──────────────────────────────────┐ │
 │ │ The laptop controls the fans.    │ │
 │ └──────────────────────────────────┘ │
-│  CPU         GPU         Fan target  │
-│  61.5 °C     52.0 °C     Auto        │
-│  34.2 W,     21.7 W,     the laptop  │
-│  13 % busy   4 % busy    decides     │
+│  CPU        GPU       Fan speed, RPM │
+│  61.5 °C    52.0 °C   2,000 / 1,800  │
+│  34.2 W,    21.7 W,   the laptop     │
+│  13 % busy  4 % busy  decides        │
 │ CPU ────●─────────┃slows down at 100 │
 │ GPU ──◆─────────┃  slows down at 89  │
 │ ──────────────────────────────────── │
@@ -143,12 +143,15 @@ with `Escape`.
 It is always 692 px high; on a screen with less room its middle part scrolls. The white mark on each
 line is where the chip slows itself down or, while Dynamic runs or Fixed is on, where the laptop takes
 the fans over if the chip stays there. The numbers come from the service, and without one the panel can
-say "not known" or, for the GPU and the fan target, "reading" while the answer is on its way. The fan
-target is the column worth explaining. **BladeControl has no measured fan speed** — the controller's
-fan register echoes the last commanded target, LibreHardwareMonitor exposes no fan sensors, NVML
-reports fan speed unavailable, and `Win32_Fan` leaves its speed fields empty. So the panel shows the
-*target* under Fixed and Dynamic, labelled as a target, and under firmware Auto it shows no number:
-there is no BladeControl target then, and the last one is a leftover from a mode you have already left.
+say "not known" or, for the GPU, "reading" while the answer is on its way.
+
+**The fan speed is how fast the two fans really turn**, as the laptop reports it, in steps of 100 RPM.
+Under Fixed and Dynamic the speed that was asked for stands small below it, as "target". The two differ
+while the fans gain or lose speed, which can take more than a minute, and in Custom the fans can stay
+faster than a low target. When there is no number younger
+than 15 seconds, a dash stands there. The number is only shown: nothing in the cooling depends on it.
+[The known limitations](docs/known-limitations.md#the-real-fan-speed-is-only-shown) say where it comes
+from and what is not known about it.
 
 One fan control is offered, not two, unless the fans were given different speeds. Only the full
 window has **Link fans** to set them apart. The machine has
@@ -156,8 +159,15 @@ two fans and the runtime addresses and verifies each zone separately, but settin
 easy way to desynchronise them.
 
 The **full window** has the same panel on its right side, and beside it one sheet with Curve, Charts,
-Diagnostics and Settings below each other — same shell, same connection, created only when asked for.
-Both share one runtime connection and one polling loop.
+Stress test, Diagnostics and Settings below each other — same shell, same connection, created only when
+asked for. Both share one runtime connection and one polling loop.
+
+**The stress test** puts load on the laptop for 2, 5 or 10 minutes, so that you can see how warm it gets
+and hear what the fans do. It begins only when somebody presses **Start test**, or types `stress` in the
+command line tool. The load grows step by step, holds back when the laptop gets hot, and ends by itself.
+**Stop test** is in both windows. The load on the processor was tried on one laptop, in Balanced with the
+laptop in control of the fans. The load on the graphics card has never run on a real laptop.
+[The known limitations](docs/known-limitations.md#the-stress-test-has-been-tried-only-in-part) say more.
 
 ### Performance levels
 
@@ -216,7 +226,9 @@ Stated plainly, because the alternative is implying precision that does not exis
   They are reported as *firmware-reported fan state and value*, labelled as such throughout the
   interface, and never presented as "actual RPM". Whether they correspond to a measured
   tachometer reading has not been established on the reference platform. See
-  [docs/protocol/max-fan-research.md](docs/protocol/max-fan-research.md).
+  [docs/protocol/max-fan-research.md](docs/protocol/max-fan-research.md). The real speed that the app
+  shows comes from another read command, `0x0D88`; see
+  [the known limitations](docs/known-limitations.md#the-real-fan-speed-is-only-shown).
 - **After a thermal session stops**, watchdog, telemetry-health and scheduler readings describe
   the finished session, not current firmware state. The interface relabels them as last-session
   observations and mutes them, so a successfully stopped session does not read as a live fault.
@@ -269,7 +281,8 @@ Stop the installed service first — only one host may own the hardware.
 | `BladeControl.Ipc` | Pipe endpoint identity and access-control policy |
 | `BladeControl.Service` | Windows service host — the sole hardware owner |
 | `BladeControl.UI` | WPF compact panel and full window |
-| `BladeControl.Cli` | Diagnostics and development command line |
+| `BladeControl.Stress` | The load of the stress test, and the guard that ends it |
+| `BladeControl.Cli` | Diagnostics and development command line; also runs the stress test for the app |
 | `installer/` | WiX 5 MSI |
 
 ## Documentation

@@ -112,8 +112,9 @@ parts there cannot be complete.
 
 ## The real speed
 
-The speed that the service shows is the one it asked for, not a measured one. This folder holds no program that measures.
-If you have one, name it with `-Reader` and its SHA-256 with `-ReaderSha256`; any other file is refused. It has to define
+The script writes down the speed that was asked for, not a measured one. It does not use the real speed that a service
+newer than 0.2.0 reads, and this folder holds no program that measures. If you have one, name it with `-Reader` and its
+SHA-256 with `-ReaderSha256`; any other file is refused. It has to define
 
 ```
 function Invoke-FanReading([Diagnostics.Stopwatch]$SinceAuto, [scriptblock]$OnLine)

@@ -2,8 +2,9 @@
 
 Stated plainly, because a limitation you find in the code is worse than one you were told.
 
-What this page says about tries on a real laptop is as of 27 December 2026, before the finished
-installer of 0.2.0 was tried there. The release page of 0.2.0 says what that try showed.
+What this page says about tries on a real laptop is as of 28 December 2026. The newest build tried there
+is a test version of 0.2.1, build `91ee59e47302`, and it was tried only in short sessions. Most of the
+tries were made with earlier versions.
 
 ---
 
@@ -33,12 +34,51 @@ fuzzes undocumented commands.
 
 ---
 
-## Physical fan RPM is not available
+## The real fan speed is only shown
 
-`0x0D81` returns the **commanded target echoed back**. It is not a tachometer, and the product
-does not present it as one — it is labelled *firmware-reported fan state* everywhere it appears.
+The service reads how fast both fans really turn with the Razer command `0x0D88`. It is a question only
+and changes nothing on the laptop. The laptop answers in steps of 100 RPM. **The number is only shown.
+Nothing in the cooling depends on it:** no fan speed, no warning, no lock.
 
-Four read-only sources were examined on the validated hardware:
+**When it is read**
+
+- While Dynamic or Fixed is on, one fan about every 2 seconds, and only when the control has time left.
+- Otherwise both fans, right after the app or the command line has asked for the performance mode. An open
+  window does that about every ten seconds. With the app closed nobody asks.
+- Not in an emergency, a fault, a start or a stop.
+- After an answer that took more than 60 milliseconds, or three failed ones in a row, the service does not
+  ask for 30 seconds.
+
+**How old it can be.** On one laptop, with Dynamic or Fixed on, the number was normally about 5 or 6 seconds
+old. The app shows none that is older than 15 seconds. Diagnostics and `runtime status --verbose` say how
+old it is.
+
+**When a dash stands there.** Then the app has no number younger than 15 seconds: right after the start,
+after a sleep, in an emergency or a fault, or when the laptop gave no usable answer. One answer of "both fans
+stand still" does not count either; it takes two in a row. On a cool laptop the fans can really stand
+still in Balanced, and 0 is then the right number.
+
+**What was measured,** on one cool laptop, on 27 December 2026:
+
+- In Balanced, the fans were at 4,900 RPM after 75 seconds of Fixed at 5,000, and at 1,900 RPM after two
+  minutes of Fixed at 2,000.
+- In Balanced, the fans gained and lost roughly 35 to 55 RPM a second. From standing still to 3,300 RPM took
+  about 65 seconds.
+
+**What is not known**
+
+- Whether the number is right: no other instrument has measured the fans.
+- Which of the two is the left fan and which the right one.
+- How the fans follow on a hot laptop.
+- Whether an old number is really dropped after a sleep. That was tested with a simulated laptop only.
+
+`0x0D81`, which BladeControl also reads, returns the **commanded target echoed back**. It is not a
+tachometer, and the product does not present it as one — it is labelled *firmware-reported fan state*
+everywhere it appears. Presenting it as the real speed was specifically rejected: it equals the commanded
+target by construction, so it would agree with itself whatever the fans were physically doing, including not
+spinning at all.
+
+These four sources were examined on the same laptop, and none of them gives the real speed:
 
 | Source | Result |
 |---|---|
@@ -46,10 +86,6 @@ Four read-only sources were examined on the validated hardware:
 | NVML / `nvidia-smi` `fan.speed` | `[N/A]` — the GPU fan is EC-controlled, not driver-controlled |
 | WMI `Win32_Fan` | two cooling devices present, speed fields empty |
 | Razer HID `0x0D81` | the commanded target |
-
-Actual RPM is therefore reported as **unavailable**. Presenting `0x0D81` as RPM was specifically
-rejected: it equals the commanded target by construction, so it would agree with itself whatever
-the fans were physically doing, including not spinning at all.
 
 ---
 
@@ -221,7 +257,8 @@ RTX 4090 Laptop GPU here has a total graphics power near 150 W. This is the driv
 marshalling, and it is rare — 38 later samples were all plausible — which is precisely the
 dangerous shape: a metric that is usually right and occasionally absurd.
 
-That is the same judgement already reached about [fan RPM](#physical-fan-rpm-is-not-available):
+That is the same judgement already reached about the
+[fan speed that the firmware reports](#the-real-fan-speed-is-only-shown):
 a number that looks like a measurement and is not one is worse than an honest dash. A
 plausibility gate now reads NVML's current power-management limit once when the provider opens
 and marks a successful sample above that limit plus a 25% transient margin as invalid. The raw
@@ -385,10 +422,16 @@ emergency. The new rule itself was tested with a simulated laptop only.
   BladeControl does not know, Fixed is refused. Firmware and the performance modes still work.
 - **A low Fixed speed can end by heat.** Heat raises both fans to 5,000 RPM first, but for the
   graphics card only 5 °C lie between that and the temperature that ends Fixed, and for the processor
-  10 readings in a row of 95 °C or more, about five seconds, are enough. BladeControl does not measure
-  how fast the fans really turn. It asks for 5,000 RPM at once, but the fans need time to get there,
-  and a sudden load can heat a chip faster than any fan speeds up. Nothing is locked then, and Fixed
-  can be chosen again once the laptop is cool enough.
+  10 readings in a row of 95 °C or more, about five seconds, are enough. BladeControl asks for 5,000 RPM
+  at once and does not check whether the fans get there: it reads
+  [their real speed](#the-real-fan-speed-is-only-shown) only to show it. The fans need time. On one laptop,
+  in Balanced, they were at about 3,100 and 3,200 RPM 30 seconds after they had been told to go from 2,000
+  to 5,000 RPM. A sudden load can heat a chip faster than any fan speeds up. Nothing is locked then, and
+  Fixed can be chosen again once the laptop is cool enough.
+- **In Custom the fans can stay faster than a low Fixed speed.** On one laptop, in Custom with CPU Medium
+  and GPU Low, speeds of 2,000, 2,500, 3,000 and 3,500 RPM all ended near 3,800 RPM. Dynamic has no say in
+  that either: while it asked for 3,100 RPM there, the fans stayed at 3,800. Firmware can be quieter. The
+  other levels of Custom were not measured.
 - **Right after Fixed is chosen in Custom with the GPU on Medium or High, the lowest graphics limits
   count,** normally for about five seconds, until the driver has named the higher ones a second
   time. Until then the fans go to 5,000 RPM at GPU 72 °C, and three readings of 77 °C or one of
@@ -412,6 +455,69 @@ emergency. The new rule itself was tested with a simulated laptop only.
   service is stopped. It sets the speeds and ends, and then nobody looks at the temperatures.
 - **Fixed keeps reading the sensors.** Two readings a second can keep the graphics card awake and
   use more battery. This has not been measured.
+
+---
+
+## The stress test has been tried only in part
+
+The stress test puts load on the laptop on purpose. It begins only when somebody presses **Start test** in
+the full window or types `stress` in the command line tool. It needs the running service and the charger,
+and it changes no fan speed and no mode.
+
+**What ends it:** the chosen time, **Stop test** or Ctrl+C, and by itself:
+
+- heat: one CPU reading of 93 °C or more. From 88 °C on it already takes load away. For the graphics card
+  the two limits follow the performance mode, for example 87 °C and 85 °C in Balanced without Fixed;
+- temperatures that are missing or come too slowly, and a service that does not answer;
+- a change of the performance mode, the levels or the cooling, an emergency or a fault. A new speed for a
+  Fixed that is on does not end it;
+- battery, a sleep, a locked Windows or a sign-out;
+- no BladeControl window on the screen for about five seconds, or an app that is closed, crashes or
+  stands still.
+
+It does not start with the CPU at 80 °C or more or the graphics card at 70 °C or more, in some modes lower,
+and not with the CPU on Boost. If BladeControl cannot confirm that the load is gone, it says so in red:
+save your work and restart Windows then.
+
+**What was tried,** on one laptop, on 27 and 28 December 2026, with test versions, always in Balanced with
+the laptop in control of the fans, and only with load on the processor:
+
+- From the command line, up to full strength twice. Full strength came after about 75 seconds and was
+  held for about two and a half and about two minutes. Then our own test script ended the load, both times
+  because of a fault in the script. The CPU was at 78 °C at most, the GPU at 64 °C.
+- From the app, on .NET 10, the whole 2 minutes three times. Over all these tries the highest CPU
+  reading at full strength was 79 °C.
+- These ended the load as they should: the time, Stop test in the small panel, both windows closed, a locked
+  Windows, the charger pulled out, and the app ended by force. After the app was ended by force at full
+  strength, the load was gone in less than 0.2 seconds.
+- When the command line tool that had started the test was made to stand still at a tenth of the full
+  strength, the load was gone after about 3 seconds. That was on .NET 8. In the app, standing still and Exit
+  ended the test too, but both came so early that there was hardly any load yet.
+- One CPU reading of 88 °C, at a tenth of the full strength, took the load away for a moment, and then the
+  test went on.
+
+**What was not tried on a laptop:**
+
+- **The load on the graphics card. It has never run on a real laptop**, and neither has the test's own
+  reading of the card's temperature. BladeControl refuses this load when it is not sure that Windows would
+  free the graphics card if it hangs. Windows does that unless somebody has changed its settings `TdrLevel`
+  or `TdrDebugMode`. It also refuses it without exactly one suitable NVIDIA card.
+- An end by heat, by missing temperatures or by a sleep.
+- An app that stands still, and Exit, while the load is strong.
+- A change of the mode or the cooling during a test.
+- Any load while Dynamic or Fixed is on, or in Silent or Custom. With Dynamic there was only a dry run, which
+  checks everything and makes no load.
+- A whole test of 5 or 10 minutes at full strength.
+
+**About three quarters of processor use at full strength is meant so.** The load puts one thread on each
+core. The processor of the laptop above has 24 cores and 32 logical processors, so Windows shows about
+76 %. Another processor shows another number.
+
+**A test that goes well does not show that the heat protection works.** In these tries the CPU stayed
+below the temperatures at which BladeControl acts.
+
+**While Dynamic or Fixed is on and every reading takes 0.8 seconds or more, the test does not notice a change
+of the mode or the levels made outside BladeControl.** The limits for heat still count then.
 
 ---
 
@@ -581,8 +687,20 @@ release cycle for a layering improvement with no safety consequence.
   as status and diagnostic commands.
 - **BladeControl brings its own copy of .NET 10.** Updating .NET on your computer does not change it.
   Faults that Microsoft repairs in .NET later are repaired here only by a newer version of
-  BladeControl. BladeControl itself never goes online. The tries on a real laptop that this page
-  names were made with .NET 8; on .NET 10 there has been none yet.
+  BladeControl. BladeControl itself never goes online.
+- **On .NET 10 BladeControl has been tried only in short sessions, on one laptop and one day,
+  28 December 2026.** The other tries on a real laptop that this page names were made with .NET 8. What was
+  tried on .NET 10, with a test version of 0.2.1:
+  - It was installed over a test version with .NET 8. Windows asked for no restart, and the service ran.
+  - Fixed at 3,500 RPM for about a minute and a half, and Dynamic for about five minutes, both in Balanced
+    with a change to Silent and back. The laptop had its fans back afterwards each time. The CPU was
+    at 63 °C at most.
+  - The stress test on the processor, several times for up to 2 minutes, see
+    [below](#the-stress-test-has-been-tried-only-in-part).
+
+  Not tried on .NET 10: **Save the record**, a sleep, a session of more than about five minutes, a restart of
+  Windows, an emergency or a hot laptop, a session in Custom, a change of the mode made outside BladeControl,
+  an update from 0.2.0 on a laptop, and an uninstall there.
 
 ---
 
@@ -605,16 +723,22 @@ release cycle for a layering improvement with no safety consequence.
   100 °C. The new last step, 10 readings in a row of 95 °C or more, and the GPU ladders are tested only
   against synthetic samples.
 - **Deriving the GPU limits again during a session has been seen only on a cool laptop**, with the GPU
-  at 57 °C or less, in earlier builds and test versions of this one, and only for changes made through
+  at 57 °C or less, in earlier builds and test versions, and only for changes made through
   BladeControl: with Dynamic, Balanced to Silent five times and Silent to Balanced three times, and
-  with Fixed once each. The session went on each time. With Fixed also once from Custom to Balanced, on
+  with Fixed once each. The session went on each time. On 27 and 28 December 2026 test versions of 0.2.1
+  made both changes again, more than once with Dynamic and with Fixed and once each on .NET 10, and the
+  session went on there too. With Fixed also once from Custom to Balanced, on
   27 December 2026: the new limits were there at once, and three seconds later the CPU ended that
   Fixed, under the old rule for heat. At one of these changes to Silent the first discovery had no
   usable limits; about seven seconds later the limits were confirmed. A change from outside, a hot GPU,
   and several discoveries in a row without usable limits are tested only against a simulated controller
   and simulated limits.
-- The service's record has not been tried on a laptop yet: how fast it grows, and whether its last lines
-  are there after a restart of Windows.
+- **The service's record has been tried on one laptop, but not across a restart of Windows.** On
+  27 December 2026 a test version wrote it during two short sessions of Dynamic, about five minutes each,
+  and one of Fixed of about a minute and a half. It grew by about 1.5 MB an hour while one of them was on,
+  so 30 MB would be about 20 hours. With the record switched off, nothing was written. **Save the record**
+  was tried once, with four seconds in it. Not tried on a laptop: whether the last lines are there after a
+  restart of Windows or a crash, and the file that an emergency or other trouble gets.
 - The portable zip's UI and runtime executables have been launched, but only on a machine that
   already had the MSI installed. The newly added CLI has had its `--help` path exercised from
   the publish tree, not from an unpacked archive on a clean machine. Nothing here proves any of

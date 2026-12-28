@@ -156,7 +156,7 @@ fields in status. It should report at least:
 The values must originate from the server process so Diagnostics can identify the host
 that actually answered the pipe and can report UI/runtime mismatches accurately.
 
-## 5. Preserve firmware fan-report semantics; add tach only if validated
+## 5. Keep the firmware's fan report apart from the real fan speed
 
 > **Status: satisfied for the real speed.** The status has a typed field of its own for it, `FanSpeed`:
 > the speed of each fan from the Razer `0x0D88` report, how old that reading is, and a fixed word when the
