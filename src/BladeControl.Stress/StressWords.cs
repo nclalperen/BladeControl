@@ -134,5 +134,8 @@ public enum StressRefusal
     /// <summary>Windows would not free a graphics card that hangs.</summary>
     GraphicsRescueOff,
     Sleep,
-    Locked
+    Locked,
+
+    /// <summary>This version puts no load on any graphics card.</summary>
+    GraphicsLoadOff
 }

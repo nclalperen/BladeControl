@@ -23,7 +23,7 @@ internal sealed class StressCommand(
     TextWriter error)
 {
     internal const string Usage =
-        "BladeControl.Cli stress cpu|gpu|both [--minutes 1-15] [--load 10-100] [--dry-run]";
+        "BladeControl.Cli stress cpu [--minutes 1-15] [--load 10-100] [--dry-run]";
 
     internal const int RanToItsEnd = 0;
     internal const int NotStartedOrFailed = 1;
@@ -34,6 +34,9 @@ internal sealed class StressCommand(
 
     private static readonly TimeSpan BetweenLooks = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan BetweenBeats = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>Only a test of what lies behind it says something else.</summary>
+    internal bool GraphicsLoadIsOff { get; init; } = GraphicsLoadSwitch.IsOff;
 
     internal int Run(string[] args)
     {
@@ -48,6 +51,12 @@ internal sealed class StressCommand(
             error.WriteLine(wrong);
             error.WriteLine($"Expected: {Usage}");
             return WrongUsage;
+        }
+
+        if (GraphicsLoadIsOff && request!.Load != StressLoadKind.Cpu)
+        {
+            error.WriteLine(StressTexts.Describe(new StressRefused(StressRefusal.GraphicsLoadOff)));
+            return NotStartedOrFailed;
         }
 
         output.WriteLine(StressTexts.Title(request!));
@@ -207,9 +216,10 @@ internal sealed class StressCommand(
     {
         output.WriteLine(Usage);
         output.WriteLine();
-        output.WriteLine("  Puts load on the laptop, so you can see what the fans do. Needs the running");
-        output.WriteLine("  service and mains power. Starts gently, holds back when it gets hot, and stops");
-        output.WriteLine("  by itself. Ctrl+C stops it at once. It changes no fan speed and no mode.");
+        output.WriteLine("  Puts load on the processor, so you can see what the fans do. Needs the");
+        output.WriteLine("  running service and mains power. Starts gently, holds back when it gets hot,");
+        output.WriteLine("  and stops by itself. Ctrl+C stops it at once. It changes no fan speed and no");
+        output.WriteLine($"  mode. {GraphicsLoadSwitch.WhyOff}");
         output.WriteLine();
         output.WriteLine("  --minutes N   how long, 5 without it");
         output.WriteLine("  --load N      never more than N percent, 100 without it");
@@ -279,7 +289,7 @@ internal sealed class StressCommand(
 
         if (load is null)
         {
-            wrong = "What to put load on is missing: cpu, gpu or both.";
+            wrong = "What to put load on is missing: cpu.";
             return false;
         }
 

@@ -19,7 +19,15 @@ public sealed class RealCardGateTests
                 RealCardGate.Refusal, RealCardGate.WhyShutFor(other, GraphicsRescueState.On));
         }
 
-        Assert.AreEqual(RealCardGate.Refusal, RealCardGate.WhyShut());
+    }
+
+    /// <summary>Whatever the program and the setting of Windows: the door asks the switch first.</summary>
+    [TestMethod]
+    public void InThisVersionTheDoorIsShutForEverybody()
+    {
+        Assert.IsTrue(GraphicsLoadSwitch.IsOff);
+        Assert.AreEqual(
+            "Load on the graphics card is switched off in this version.", RealCardGate.WhyShut());
     }
 
     [TestMethod]
@@ -40,12 +48,12 @@ public sealed class RealCardGateTests
     public void TheLoadOfTheProductRefusesInATest()
     {
         using var load = new GraphicsStressLoad(Cards.Watched);
-        Assert.AreEqual(RealCardGate.Refusal, load.WhyNotPossible());
+        Assert.AreEqual(GraphicsLoadSwitch.WhyOff, load.WhyNotPossible());
 
         load.Start(TimeSpan.FromMinutes(1));
 
         Assert.IsTrue(load.WaitUntilGone(TimeSpan.FromSeconds(60)));
-        Assert.AreEqual(RealCardGate.Refusal, load.Report.Fault);
+        Assert.AreEqual(GraphicsLoadSwitch.WhyOff, load.Report.Fault);
     }
 
     [TestMethod]
@@ -54,7 +62,7 @@ public sealed class RealCardGateTests
         // The pointer leads nowhere: whoever used it would crash.
         GraphicsLoadException exception = Assert.ThrowsException<GraphicsLoadException>(() =>
             Direct3DDevice.OpenRealCard(GraphicsLibraries.OfWindows, 1));
-        Assert.AreEqual(RealCardGate.Refusal, exception.Message);
+        Assert.AreEqual(GraphicsLoadSwitch.WhyOff, exception.Message);
 
         _ = Assert.ThrowsException<ArgumentOutOfRangeException>(() =>
             Direct3DDevice.OpenRealCard(GraphicsLibraries.OfWindows, 0));

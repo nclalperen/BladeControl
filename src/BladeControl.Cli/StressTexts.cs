@@ -92,6 +92,7 @@ internal static class StressTexts
             "Install BladeControl again.",
         StressRefusal.CpuBoost =>
             "The test does not run with CPU Boost. Apply another CPU level first.",
+        StressRefusal.GraphicsLoadOff => GraphicsLoadSwitch.WhyOff,
         StressRefusal.GraphicsRescueOff =>
             "BladeControl puts no load on the graphics card here, because it is not sure that " +
             "Windows would free the card if it hangs.",

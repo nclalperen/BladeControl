@@ -43,6 +43,43 @@ public sealed class StressCommandTests
         }
     }
 
+    /// <summary>Nothing is started or asked, and no word is about a restart or this card.</summary>
+    [TestMethod]
+    public void LoadOnTheGraphicsCardIsSwitchedOff()
+    {
+        foreach (string line in new[] { "gpu", "both", "gpu --dry-run", "BOTH --minutes 1 --dry-run" })
+        {
+            var desk = new Desk { GraphicsLoadIsOff = true };
+
+            Assert.AreEqual(1, desk.Run(line), line);
+
+            Assert.AreEqual(0, desk.Starts);
+            Assert.AreEqual(0, desk.MarksRead);
+            Assert.AreEqual(string.Empty, desk.Output.ToString());
+            Assert.AreEqual(
+                "Load on the graphics card is switched off in this version.",
+                Lines(desk.Error).Single());
+        }
+
+        Assert.IsTrue(GraphicsLoadSwitch.IsOff);
+    }
+
+    [TestMethod]
+    public void TheHelpOffersNoLoadOnTheGraphicsCard()
+    {
+        Assert.AreEqual(
+            "BladeControl.Cli stress cpu [--minutes 1-15] [--load 10-100] [--dry-run]",
+            StressCommand.Usage);
+        var help = new Desk();
+        _ = help.Run("--help");
+        StringAssert.Contains(
+            help.Output.ToString(), "Load on the graphics card is switched off in this version.");
+
+        var nothing = new Desk();
+        _ = nothing.Run("--minutes 5");
+        Assert.AreEqual("What to put load on is missing: cpu.", Lines(nothing.Error)[0]);
+    }
+
     [DataTestMethod]
     [DataRow("cpu", StressLoadKind.Cpu, 5, 100, false)]
     [DataRow("gpu --minutes 1 --load 10", StressLoadKind.Gpu, 1, 10, false)]
@@ -395,6 +432,11 @@ public sealed class StressCommandTests
 
         internal StressMarks? Marks { get; init; } = new(StressFans.Dynamic, 88, 85, 93, 87);
 
+        /// <summary>Off here only for what lies behind the switch.</summary>
+        internal bool GraphicsLoadIsOff { get; init; }
+
+        internal int MarksRead { get; private set; }
+
         internal double StopAskedAt { get; init; } = double.MaxValue;
 
         internal int Starts { get; private set; }
@@ -409,7 +451,11 @@ public sealed class StressCommandTests
                 Starts++;
                 return Child;
             },
-            () => Marks,
+            () =>
+            {
+                MarksRead++;
+                return Marks;
+            },
             () => _clock.Seconds >= StopAskedAt,
             _clock,
             by =>
@@ -419,7 +465,10 @@ public sealed class StressCommandTests
                 Assert.IsTrue(_clock.Seconds < 1200, "It does not come to an end.");
             },
             Output,
-            Error).Run(line.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+            Error)
+        {
+            GraphicsLoadIsOff = GraphicsLoadIsOff
+        }.Run(line.Split(' ', StringSplitOptions.RemoveEmptyEntries));
     }
 
     private sealed class StandStillClock : TimeProvider

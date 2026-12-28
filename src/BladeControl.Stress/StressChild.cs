@@ -99,6 +99,16 @@ public sealed class StressChild
         }
 
         StressRequest request = order.Request;
+
+        // Before everything else, and for a dry run too: there is no such test in this version.
+        if (request.IncludesGpu &&
+            never.TryGetValue(StressLoadKind.Gpu, out StressRefused? off) &&
+            off.Reason == StressRefusal.GraphicsLoadOff)
+        {
+            owner.Finish(StressLines.Refused(off), LastWordWithin);
+            return;
+        }
+
         foreach (StressLoadKind part in Parts)
         {
             // A dry run opens no graphics card and puts no load on it, so nothing about the card

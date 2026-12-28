@@ -170,6 +170,59 @@ public sealed class StressChildTests
         Assert.AreEqual(0, graphics.LoadsCreated);
     }
 
+    /// <summary>
+    /// In this version every order for the card is refused, a dry run too, for one reason, and before
+    /// anybody asks about the rescue or the card.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(StressLoadKind.Gpu, false)]
+    [DataRow(StressLoadKind.Gpu, true)]
+    [DataRow(StressLoadKind.Both, false)]
+    [DataRow(StressLoadKind.Both, true)]
+    public void LoadOnTheCardIsSwitchedOff(StressLoadKind load, bool dryRun)
+    {
+        foreach (GraphicsRescueState rescue in Enum.GetValues<GraphicsRescueState>())
+        {
+            var graphics = new PretendGraphics { Rescue = rescue };
+            var machine = new PretendMachine();
+            machine.Signals = new MachineSignals(GraphicsRescueOff: GraphicsJoin.IsOff(rescue));
+            using var child = new ChildHere(new StressLoads(graphics), machine);
+            Assert.IsTrue(child.Read<ChildWord.Hello>().Said.NeverHere.Contains(
+                new StressNever(StressLoadKind.Gpu, StressRefusal.GraphicsLoadOff)));
+
+            child.Send(StressLines.Go(new StressRequest(load, TimeSpan.FromMinutes(1)), dryRun));
+
+            Assert.AreEqual(
+                new StressRefused(StressRefusal.GraphicsLoadOff),
+                child.Read<ChildWord.Refused>().Said);
+            child.WaitForTheEnd();
+            Assert.AreEqual(0, graphics.RescueReads);
+            Assert.AreEqual(0, graphics.Looks);
+            Assert.AreEqual(0, graphics.LoadsCreated);
+            Assert.AreEqual(0, graphics.ThermometersCreated);
+            Assert.AreEqual(0, child.Turn.Taken);
+        }
+    }
+
+    /// <summary>The processor's test does not hear of it.</summary>
+    [TestMethod]
+    public void ADryRunOnTheProcessorStartsAsBefore()
+    {
+        var graphics = new PretendGraphics();
+        using var child = new ChildHere(new StressLoads(graphics));
+        _ = child.Read<ChildWord.Hello>();
+
+        child.Send(StressLines.Go(OneMinute, dryRun: true));
+        StressState state = child.Read<ChildWord.State>().Said;
+        child.Send(StressLines.Stop(StressStopRequest.User));
+
+        Assert.AreEqual(StressEndReason.StoppedByUser, child.Read<ChildWord.Ended>().Said.Reason);
+        child.WaitForTheEnd();
+        Assert.IsNotNull(state.CpuStrength);
+        Assert.IsNull(state.GpuStrength);
+        Assert.AreEqual(0, graphics.LoadsCreated);
+    }
+
     /// <summary>Off and not known both refuse, before anybody even looks at the card.</summary>
     [DataTestMethod]
     [DataRow(GraphicsRescueState.Off, StressLoadKind.Gpu)]
@@ -213,7 +266,7 @@ public sealed class StressChildTests
             var graphics = new PretendGraphics { Rescue = rescue, WhyNot = "It is not there." };
             var machine = new PretendMachine();
             machine.Signals = new MachineSignals(GraphicsRescueOff: GraphicsJoin.IsOff(rescue));
-            using var child = new ChildHere(new StressLoads(graphics), machine);
+            using var child = new ChildHere(BehindTheSwitch(graphics), machine);
             Assert.AreEqual(1, child.Read<ChildWord.Hello>().Said.NeverHere.Count);
 
             child.Send(StressLines.Go(new StressRequest(load, TimeSpan.FromMinutes(1)), true));
@@ -233,7 +286,7 @@ public sealed class StressChildTests
     public void ARealOrderGetsTheCardsLoadAndThermometer()
     {
         var graphics = new PretendGraphics();
-        using var child = new ChildHere(new StressLoads(graphics));
+        using var child = new ChildHere(BehindTheSwitch(graphics));
         Assert.AreEqual(0, child.Read<ChildWord.Hello>().Said.NeverHere.Count);
 
         child.Send(StressLines.Go(
@@ -277,12 +330,16 @@ public sealed class StressChildTests
         Assert.IsNull(thermometer.Celsius);
     }
 
+    /// <summary>What counts again on the day the load comes back stays tested.</summary>
+    private static StressLoads BehindTheSwitch(PretendGraphics graphics) =>
+        new(graphics) { GraphicsLoadIsOff = false };
+
     private static StressRefused AssertRefused(
         PretendGraphics graphics,
         StressLoadKind load,
         StressRefusal reason)
     {
-        using var child = new ChildHere(new StressLoads(graphics));
+        using var child = new ChildHere(BehindTheSwitch(graphics));
         CollectionAssert.AreEqual(
             new[] { new StressNever(StressLoadKind.Gpu, reason) },
             child.Read<ChildWord.Hello>().Said.NeverHere.ToArray());
@@ -321,7 +378,20 @@ public sealed class StressChildTests
     /// <summary>A graphics card that nobody can heat.</summary>
     private sealed class PretendGraphics : IGraphicsPart
     {
-        public GraphicsRescueState Rescue { get; init; } = GraphicsRescueState.On;
+        private readonly GraphicsRescueState _rescue = GraphicsRescueState.On;
+
+        public GraphicsRescueState Rescue
+        {
+            get
+            {
+                RescueReads++;
+                return _rescue;
+            }
+
+            init => _rescue = value;
+        }
+
+        internal int RescueReads { get; private set; }
 
         internal string? WhyNot { get; init; }
 

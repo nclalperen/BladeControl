@@ -210,7 +210,7 @@ internal static partial class Program
         Console.WriteLine(
             "  thermal run is IPC-only and requires an already-running Runtime Core host.");
         Console.WriteLine(
-            "  stress puts load on the laptop and stops by itself. stress --help says more.");
+            "  stress puts load on the processor and stops by itself. stress --help says more.");
     }
 
     private static int RunProbe(bool verbose)

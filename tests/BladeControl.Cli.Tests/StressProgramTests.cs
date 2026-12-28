@@ -56,9 +56,9 @@ public sealed class StressProgramTests
         Assert.IsTrue(possible.Any(sentence => error.StartsWith(sentence, StringComparison.Ordinal)), error);
     }
 
-    /// <summary>Only ever as a dry run: this program is the one that may open a real card.</summary>
+    /// <summary>Only ever ordered as a dry run here, whatever the program would say.</summary>
     [TestMethod]
-    public void ADryRunSaysThatThereIsNoGraphicsCardForARealTest()
+    public void LoadOnTheGraphicsCardIsSwitchedOff()
     {
         foreach (string load in new[] { "gpu", "both" })
         {
@@ -67,11 +67,9 @@ public sealed class StressProgramTests
             TestContext.WriteLine(output);
             TestContext.WriteLine(error);
             Assert.AreEqual(1, exitCode);
-            StringAssert.Contains(
-                output,
-                "A real test would be refused: " +
-                "BladeControl can't put load on this graphics card.");
-            Assert.IsFalse(error.Contains("graphics card", StringComparison.Ordinal), error);
+            Assert.AreEqual(string.Empty, output);
+            Assert.AreEqual(
+                "Load on the graphics card is switched off in this version.", error.Trim());
         }
     }
 
@@ -87,7 +85,7 @@ public sealed class StressProgramTests
             TestContext.WriteLine(hello.Result!);
             StringAssert.StartsWith(hello.Result, """{"type":"hello","protocol":1,"version":""");
             StringAssert.Contains(
-                hello.Result, """{"load":"Gpu","reason":"NoSuitableGraphicsCard"}""");
+                hello.Result, """{"load":"Gpu","reason":"GraphicsLoadOff"}""");
 
             var watch = Stopwatch.StartNew();
             child.StandardInput.Close();

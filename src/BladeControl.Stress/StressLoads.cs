@@ -23,6 +23,9 @@ internal interface IStressLoads
 /// <summary>The real loads.</summary>
 internal sealed class StressLoads(IGraphicsPart graphics) : IStressLoads
 {
+    /// <summary>Only a test of what lies behind it says something else.</summary>
+    internal bool GraphicsLoadIsOff { get; init; } = GraphicsLoadSwitch.IsOff;
+
     public StressRefused? WhyNever(StressLoadKind part)
     {
         if (part == StressLoadKind.Cpu)
@@ -33,7 +36,14 @@ internal sealed class StressLoads(IGraphicsPart graphics) : IStressLoads
                 : null;
         }
 
-        // First, and without a look at the card. What is not known counts like off.
+        // Before the rescue and the card: neither matters for a load that does not exist, and nobody
+        // shall change a setting of Windows for it.
+        if (GraphicsLoadIsOff)
+        {
+            return new StressRefused(StressRefusal.GraphicsLoadOff);
+        }
+
+        // Next, and without a look at the card. What is not known counts like off.
         if (graphics.Rescue != GraphicsRescueState.On)
         {
             return new StressRefused(
