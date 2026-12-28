@@ -477,10 +477,10 @@ and it changes no fan speed and no mode.
 - no BladeControl window on the screen for about five seconds, or an app that is closed, crashes or
   stands still.
 
-It does not start with the CPU at 80 °C or more or the graphics card at 70 °C or more. With Fixed on, in
-Silent and in Custom with the GPU on Low, the graphics card has to be below 67 °C. The load on the processor
-does not start with the CPU on Boost. If BladeControl cannot confirm that the load is gone, it says so in
-red: save your work and restart Windows then.
+It does not start with the CPU at 80 °C or more or the graphics card at 70 °C or more. While Fixed is on,
+the graphics card has to be below 67 °C in Silent, in Custom with the GPU on Low, and when its own limits are
+not known. The load on the processor does not start with the CPU on Boost. If BladeControl cannot confirm that
+the load is gone, it says so in red: save your work and restart Windows then.
 
 **What was tried,** on one laptop, on 27 and 28 December 2026, with test versions, always in Balanced with
 the laptop in control of the fans, and only with load on the processor:

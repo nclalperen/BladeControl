@@ -848,10 +848,11 @@ The stress test makes heat on purpose. It is not part of fan control: it only as
 state, the temperatures and the mode. It never writes to the fans, a mode or a level, and everything
 above goes on as without it.
 
-- **Who starts it.** Only a person, with Start test in the app or with the command `stress`. It does not
-  start on battery, with Windows locked, without the service, in a fault or an emergency, with a Fixed
-  that nobody watches, with CPU Boost, without both temperatures, or with the CPU at 80 °C or the GPU at
-  70 °C or more. In Silent with Fixed the GPU has to be below 67 °C.
+- **Who starts it.** Only a person, with Start test in the app or with the command `stress`. It does
+  not start on battery, with Windows locked, without the service, in a fault or an emergency, with a
+  Fixed that nobody watches, without both temperatures, or with the CPU at 80 °C or the GPU at 70 °C or
+  more. The load on the processor does not start with CPU Boost either. While Fixed is on, the GPU has
+  to be below 67 °C in Silent, in Custom with the GPU on Low, and when its own limits are not known.
 - **Where the load lives.** In a program of its own, never in the service. Its threads have the lowest
   priority. The load needs a new permission at least once a second; without one it stops by itself. When
   the app or the command that started it ends, whatever the reason, Windows ends the load with it.
@@ -872,12 +873,13 @@ thread for each core. It is not the hottest load that is possible, and a good te
 the cooling is enough for every program.
 
 **What was tried.** On one Blade 16 with an i9-13950HX, on mains, in Balanced, with the laptop in
-control of its fans: load on the processor only, 2 minutes. The CPU was at about 75 °C, at most 79 °C in
-single readings. After the app was ended at full strength the load was gone within 0.2 seconds; after
-the program that had started it was frozen at 10 % strength, after 2.8 seconds; that one was measured
-with a test build on .NET 8. **Not tried on a laptop:** the load with Dynamic on, with Fixed on, in
-Silent and in Custom, a test that heat ends, and a sleep during a test. Those rules were tested with
-simulated temperatures only.
+control of its fans: load on the processor only, 2 minutes. The CPU was at about 75 °C, at most 79 °C
+in single readings. After the app was ended at full strength the load was gone within 0.2 seconds;
+after the command line tool that had started it was frozen at 10 % strength, after 2.8 seconds; that
+one was measured with a test build on .NET 8. **Not tried on a laptop:** the load with Dynamic on, with
+Fixed on, in Silent and in Custom, a test that heat or missing temperatures end, a change of the mode
+or the cooling during a test, a sleep during a test, and an app that stands still, or Exit, while there
+is load. Those rules were tested with a simulated laptop only.
 
 ---
 
