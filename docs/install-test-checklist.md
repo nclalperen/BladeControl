@@ -12,8 +12,8 @@ Cold-boot autostart has been run there too. All of these runs were made with ear
 second start in step 5 is new. It was tried there with a test version: each time only one app was open
 and its window came to the front. The icons in the notification area were not counted. A run on a
 clean machine that has never had BladeControl installed has not been tried. All of this is as of
-26 December 2026, before the finished installer of 0.2.0 was tried on that laptop. The release page of
-0.2.0 says what that try showed.
+29 December 2026, before the finished installer of 0.2.1 was tried on that laptop. The release page of
+0.2.1 says what that try showed.
 
 ## Where to run this
 

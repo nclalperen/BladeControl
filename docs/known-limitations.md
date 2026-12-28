@@ -2,9 +2,10 @@
 
 Stated plainly, because a limitation you find in the code is worse than one you were told.
 
-What this page says about tries on a real laptop is as of 29 December 2026. The newest build tried there is
-a test version of 0.2.1, build `91ee59e47302`. One session of Dynamic lasted 2 hours and 41 minutes there,
-and another 38 minutes; everything else was short. Most of the tries were made with earlier versions.
+What this page says about tries on a real laptop is as of 29 December 2026, before the finished installer
+of 0.2.1 was tried there. The release page of 0.2.1 says what that try showed. The newest build before that
+try is a test version of 0.2.1, build `91ee59e47302`. One session of Dynamic lasted 2 hours and 41 minutes
+there, and another 38 minutes; everything else was short. Most of the tries were made with earlier versions.
 
 ---
 
@@ -158,7 +159,7 @@ Consequences, measured rather than assumed:
   apply) remain in force throughout and are not BladeControl's to defeat. They are the backstop; the ladder above is the first line, not the
   only one.
 
-**This is accepted for v0.2.0 and documented rather than fixed.** What follows is the
+**This is accepted for v0.2.1 and documented rather than fixed.** What follows is the
 distribution data this paragraph used to promise and could not deliver: the per-provider split
 was measured inside the Windows session from the start and discarded every cycle, so only the
 aggregate was ever visible. It is now recorded and surfaced. Over 86 consecutive control cycles

@@ -6,6 +6,11 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 ## [Unreleased]
 
+## [0.2.1] — 2026-12-29
+
+The real speed of the fans, a stress test for the processor, a record of what the service does, .NET 10,
+and a repair of the menu of the icon by the clock.
+
 ### Added
 
 - **Both windows show how fast each fan really turns**, in RPM, with the speed that was asked for small
@@ -82,6 +87,12 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   Tested with a simulated laptop only.
 - **The tick at the performance mode no longer goes away for a moment** some seconds after a start of Dynamic
   or Fixed or a change of the mode. Tested with a simulated laptop only.
+
+### Known
+
+- What was not tried on a real laptop stands beside the entries above and in the
+  [release notes](docs/release-notes-v0.2.1.md), under *How this was tested*. All of it was written before
+  the finished installer was tried on the laptop. The release page says what that try showed.
 
 ## [0.2.0] — 2026-12-27
 
@@ -841,7 +852,8 @@ work; everything below is packaging, hosting and distribution.
 - **The GPU thermal ladders have never run live.** The GPU stayed at or below 48 C throughout,
   and manufacturing a thermal emergency to reach them is deliberately out of scope.
 
-[Unreleased]: https://github.com/nclalperen/BladeControl/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/nclalperen/BladeControl/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/nclalperen/BladeControl/releases/tag/v0.2.1
 [0.2.0]: https://github.com/nclalperen/BladeControl/releases/tag/v0.2.0
 [0.1.7]: https://github.com/nclalperen/BladeControl/releases/tag/v0.1.7
 [0.1.6]: https://github.com/nclalperen/BladeControl/releases/tag/v0.1.6
