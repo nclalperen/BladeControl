@@ -505,8 +505,8 @@ emergency. The new rule itself was tested with a simulated laptop only.
 ## The stress test has been tried only in part
 
 The stress test puts load on the laptop on purpose. It begins only when somebody presses **Start test** in
-the full window or types `stress` in the command line tool. It needs the running service and the charger,
-and it changes no fan speed and no mode.
+the full window or types `stress cpu` in the command line tool. It needs the running service and the
+charger, and it changes no fan speed and no mode.
 
 **What ends it:** the chosen time, **Stop test** or Ctrl+C, and by itself:
 
@@ -769,6 +769,8 @@ release cycle for a layering improvement with no safety consequence.
     [above](#bladecontrol-does-nothing-before-a-sleep).
   - A restart of Windows with the laptop in control of its fans, see *The service's record* below.
   - The stress test on the processor, several times for up to 2 minutes, see
+    [above](#the-stress-test-has-been-tried-only-in-part).
+  - Load on the graphics card, on 29 December 2026. It is switched off in this version, see
     [above](#the-stress-test-has-been-tried-only-in-part).
 
   Not tried on .NET 10: a sleep that pauses BladeControl while Dynamic is on, and any sleep with Fixed on;

@@ -163,12 +163,13 @@ Stress test, Diagnostics and Settings below each other — same shell, same conn
 asked for. Both share one runtime connection and one polling loop.
 
 **The stress test** puts load on the laptop for 2, 5 or 10 minutes, so that you can see how warm it gets and
-hear what the fans do. It begins only when somebody presses **Start test**, or types `stress` in the command
-line tool. The load grows step by step, holds back when the laptop gets hot, and ends by itself. **Stop
-test** is in both windows. The load on the processor was tried on one laptop, for 2 minutes, in Balanced
-with the laptop in control of the fans. The CPU was at about 75 °C, at most 79 °C in single readings. With
-Fixed at 5,000 RPM it ran for 84 seconds. There is no load on the graphics card in this version. [The known
-limitations](docs/known-limitations.md#the-stress-test-has-been-tried-only-in-part) say more.
+hear what the fans do. It begins only when somebody presses **Start test**, or types `stress cpu` in the
+command line tool. The load grows step by step, holds back when the laptop gets hot, and ends by itself.
+**Stop test** is in both windows. The load on the processor was tried on one laptop, for 2 minutes, in
+Balanced with the laptop in control of the fans. The CPU was at about 75 °C, at most 79 °C in single
+readings. With Fixed at 5,000 RPM it ran for 84 seconds. There is no load on the graphics card in this
+version. [The known limitations](docs/known-limitations.md#the-stress-test-has-been-tried-only-in-part) say
+more.
 
 ### Performance levels
 
