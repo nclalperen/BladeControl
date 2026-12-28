@@ -727,8 +727,9 @@ release cycle for a layering improvement with no safety consequence.
   while Dynamic ran. The clicks were made by a program, not by hand, and the service got no order. Stop in
   the full window worked. The cause was not found. On 28 December 2026 one such click worked, with a newer
   test version. Shortly before, Dynamic was thought to be stopped there, but it ran on, and no order had
-  reached the service; whether the button was hit is not known. After Stop, check that the app no longer
-  shows Dynamic as on. If it still does, use Stop in the full window.
+  reached the service; whether the button was hit is not known. After Stop, wait a few seconds and read the
+  first line. If it still says "Dynamic controls the fans.", use Stop in the full window. Closing the small
+  panel does not stop Dynamic.
 - **BladeControl brings its own copy of .NET 10.** Updating .NET on your computer does not change it.
   Faults that Microsoft repairs in .NET later are repaired here only by a newer version of
   BladeControl. BladeControl itself never goes online.
