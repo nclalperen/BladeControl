@@ -52,7 +52,8 @@ Nothing in the cooling depends on it:** no fan speed, no warning, no lock.
 
 **How old it can be.** On one laptop, with Dynamic or Fixed on, the number was normally about 5 or 6 seconds
 old. While other programs used most of the processor, it was up to 79 seconds old. The app shows none that
-is older than 15 seconds. Diagnostics and `runtime status --verbose` say how old it is.
+is older than 15 seconds; up to then Diagnostics says how old it is. `runtime status --verbose` shows older
+ones too, with their age.
 
 **When a dash stands there.** Then the app has no number younger than 15 seconds: right after the start,
 after a sleep, in an emergency or a fault, when the laptop gave no usable answer, or when the laptop is so
@@ -137,12 +138,13 @@ Consequences, measured rather than assumed:
   mode change while Dynamic ran. For the steps that need several readings in a row this is comfortable:
   three for the GPU, and ten of 95 °C or more for the CPU, which is about five seconds. No single CPU
   reading is an emergency any more; the CPU slows itself down at 100 °C. Apart from a change of the mode or
-  a level made outside BladeControl, only one step hands the fans back after a single reading: the GPU's own
-  hardware-shutdown-minus-one-degree point, which is 79 °C in Silent and in Custom with the GPU on Low, and
-  91 °C in Balanced and in Custom with the GPU on Medium or High (see [mode-dependent GPU
-  limits](#thermal-control-runs-in-the-mode-you-chose-and-follows-it) below). There it can mean more than a
-  second of delay against 1 °C of margin below the hardware shutdown point, in whichever mode the session is
-  running.
+  a level made outside BladeControl, only one step hands the fans back because of the heat in a single
+  reading: the GPU's own hardware-shutdown-minus-one-degree point, which is 79 °C in Silent and in Custom
+  with the GPU on Low, and 91 °C in Balanced and in Custom with the GPU on Medium or High (see
+  [mode-dependent GPU limits](#thermal-control-runs-in-the-mode-you-chose-and-follows-it) below). There it
+  can mean more than a second of delay against 1 °C of margin below the hardware shutdown point, in
+  whichever mode the session is running. A single reading that takes more than 2 seconds also ends Dynamic
+  or Fixed, see below.
 - **A question to the service can delay the next reading**, of Dynamic or of a watched Fixed, by as
   long as its answer takes. The service answers one at a time, so a reading that is due waits for
   one at most. Since a waiting question no longer has to let a late loop catch up first, this can
@@ -722,9 +724,11 @@ release cycle for a layering improvement with no safety consequence.
   command surface is not read-only: it includes direct hardware writes and self-tests as well
   as status and diagnostic commands.
 - **Two clicks on Stop in the small panel did nothing.** That was on 27 December 2026, in a test version,
-  while Dynamic ran. The clicks were made by a program, not by hand, and the service got no order. Stop in the
-  full window worked. The cause was not found. On 28 December 2026 one such click worked, with a newer test
-  version. If Stop ever does nothing, use the one in the full window.
+  while Dynamic ran. The clicks were made by a program, not by hand, and the service got no order. Stop in
+  the full window worked. The cause was not found. On 28 December 2026 one such click worked, with a newer
+  test version. Shortly before, Dynamic was thought to be stopped there, but it ran on, and no order had
+  reached the service; whether the button was hit is not known. After Stop, check that the app no longer
+  shows Dynamic as on. If it still does, use Stop in the full window.
 - **BladeControl brings its own copy of .NET 10.** Updating .NET on your computer does not change it.
   Faults that Microsoft repairs in .NET later are repaired here only by a newer version of
   BladeControl. BladeControl itself never goes online.
