@@ -441,8 +441,9 @@ Version 0.2.0 does the same. It is not repaired in 0.2.1.
 ## The CPU can stay at 95 °C or more for longer than five seconds, even when little of it is in use
 
 On one laptop, in Balanced and with the laptop in control of its fans, that happened 29 times in one
-evening, mostly with less than 20 % of the processor in use, once for about half a minute. Dynamic ends when
-ten readings in a row, about five seconds, are at 95 °C or more, and then fan control is locked until you
+evening, mostly with less than 20 % of the processor in use, once for about half a minute. The temperature
+was read only about every 1.7 seconds there, so it may have been lower in between. Dynamic ends when ten
+readings in a row, about five seconds, are at 95 °C or more, and then fan control is locked until you
 restart Windows. Fixed ends too, but locks nothing. Dynamic asks for full fans from 90 °C on; whether that
 is enough in such moments was not tried.
 
@@ -774,8 +775,9 @@ release cycle for a layering improvement with no safety consequence.
     [above](#the-stress-test-has-been-tried-only-in-part).
 
   Not tried on .NET 10: a sleep that pauses BladeControl while Dynamic is on, and any sleep with Fixed on;
-  Fixed for more than about three minutes, a restart of Windows with Dynamic or Fixed on, an emergency, Dynamic or Fixed on a laptop that stays hot, a session in Custom, a change of the mode made outside BladeControl, an update from
-  0.2.0 on a laptop, and an uninstall there.
+  Fixed for more than about three minutes, a restart of Windows with Dynamic or Fixed on, an emergency,
+  Dynamic or Fixed on a laptop that stays hot, a session in Custom, a change of the mode made outside
+  BladeControl, an update from 0.2.0 on a laptop, and an uninstall there.
 
 ---
 

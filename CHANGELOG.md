@@ -54,7 +54,8 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   minutes and Dynamic for up to 2 hours and 41 minutes ran without a fault, and the laptop had its fans back
   afterwards. Two sleeps and a restart of Windows, with the laptop in control of its fans, went well. The
   stress test on the processor ran too. Not tried on .NET 10: a sleep that pauses BladeControl while Dynamic
-  is on, any sleep with Fixed on, a longer session of Fixed, a restart of Windows with Dynamic or Fixed on, Dynamic or Fixed on a laptop that stays hot, a session in Custom, and an update from 0.2.0 on a laptop.
+  is on, any sleep with Fixed on, a longer session of Fixed, a restart of Windows with Dynamic or Fixed on,
+  Dynamic or Fixed on a laptop that stays hot, a session in Custom, and an update from 0.2.0 on a laptop.
 - **Beside Apply Fixed the app says that the fans need time**: from 2,000 to 5,000 RPM can take more than a
   minute. In Custom, with Fixed below 3,800 RPM, it also says that the fans may stay near 3,800 RPM and that
   Firmware can be quieter. That was measured on one laptop, with CPU Medium and GPU Low.
