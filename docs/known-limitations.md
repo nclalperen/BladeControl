@@ -739,10 +739,10 @@ release cycle for a layering improvement with no safety consequence.
     46 °C, one single reading of 96 °C). Once it ran a little more than half a second late, and it caught
     up. The laptop had its fans back afterwards.
   - Dynamic for 38 minutes in one session. At first other programs used most of the processor. In the first
-    seven minutes the CPU was mostly at about 70 to 75 °C, with nine single readings of 90 °C or more, the
-    highest 97 °C; later it was at about 45 to 50 °C. The GPU was at 61 °C at most. The control ran up to 2
-    seconds late, nearly only in those seven minutes, but it caught up and left out no reading. It did not
-    end and locked nothing.
+    seven minutes the CPU was mostly at about 70 to 75 °C, with nine readings of 90 °C or more, never more
+    than two in a row, the highest 97 °C; later it was at about 45 to 50 °C. The GPU was at 61 °C at most.
+    The control ran up to 2 seconds late, but it caught up and left out no reading. It was half a second or
+    more late nearly only in those seven minutes. It did not end and locked nothing.
   - Fixed at 5,000 and 4,500 RPM for about three minutes, half of that with load on the processor.
   - Two sleeps with the laptop in control of its fans, and two short standbys with Dynamic on, see
     [above](#bladecontrol-does-nothing-before-a-sleep).

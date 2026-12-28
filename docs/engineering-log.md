@@ -2082,28 +2082,29 @@ the change back to Balanced. One run is no proof that the runtime costs nothing;
 would need explaining. Not tried: a restart of Windows.
 
 **Then one long session of Dynamic,** 2 hours and 41 minutes on the same build, cool and without load: 37
-slow cycles in 19,277, one of them started a little more than half a second late, no fault. It showed two
-things no short session had. First, readings got slower for a while: of about 450 there 10 took 0.6 seconds
-or more, the longest 988 ms; of the other 18,800 one did, 744 ms. The service's record said "the screen is
-off" there, and so did I at first. Windows' own log says that it was standby, once on battery. Dynamic had
-run on in it, with no gap longer than 1.1 seconds, and the fans had gone on turning. Second, the fans stayed
-loud. One CPU reading of 96 °C, between 65 and 66 °C, sent them to 5,000 RPM as it should, but at about 46
-°C Dynamic still asked for 4,200, where the curve asks for 3,000. A lower speed needs 3 °C of cooling since
-the last write, and every step down of 100 RPM is a write, so each step costs another 3 °C. The rule is the
-same in 0.2.0. It errs on the loud side, and a cooling rule is not changed at the end of a release, so 0.2.1
-only names it.
+slow cycles in 19,277, no fault. After the longest one the next cycle started a little more than half a
+second late. It showed two things no short session had. First, readings got slower for a while: of about 450
+there 10 took 0.6 seconds or more, the longest 988 ms; of the other 18,800 one did, 744 ms. The service's
+record said "the screen is off" there, and so did I at first. Windows' own log says that it was standby,
+once on battery. Dynamic had run on in it, with no gap longer than 1.1 seconds, and the fans had gone on
+turning. Second, the fans stayed loud. One CPU reading of 96 °C, between 65 and 66 °C, sent them to 5,000
+RPM as it should, but at about 46 °C Dynamic still asked for 4,200, where the curve asks for 3,000. A lower
+speed needs 3 °C of cooling since the last write, and every step down of 100 RPM is a write, so each step
+costs another 3 °C. The rule is the same in 0.2.0. It errs on the loud side, and a cooling rule is not
+changed at the end of a release, so 0.2.1 only names it.
 
 **Two real sleeps, and Dynamic on a busy laptop,** the same day. With the laptop in control of its fans it
 slept for 46 seconds and for 17 minutes. After some seconds the service stood still; it noticed that by its
 own beat and went on by itself. Windows never told it about the sleep, only about the screen, so the power
 messages that were meant to show a sleep showed nothing here. Then Dynamic ran for 38 minutes, at first
 while other programs used most of the processor. A reading took longer than usual, a cycle no longer fitted
-into its half second, and the loop ran one after the other: 354 slow cycles in 4,621, 331 missed periods
-(counted for every late cycle; none was left out), the slowest reading 878 ms. But 188 of the slow cycles
-came after the first eight minutes, when the laptop was calm and Windows was locked, with readings of up to
-0.84 seconds. Why is not known. The real fan speed is asked only when a cycle leaves time, so nobody asked
-for more than a minute, and the number grew 79 seconds old. The control itself kept looking, on average
-still every half second. Once Dynamic had started, no two readings lay more than 0.91 seconds apart.
+into its half second, and the loop ran one after the other: 354 slow cycles in 4,621, 331 missed periods (a
+cycle that starts 1.5 seconds late counts as three; no cycle was left out), the slowest reading 878 ms. But
+188 of the slow cycles came after about eight minutes, when the laptop was calm and Windows was locked, with
+readings of up to 0.84 seconds. Why is not known. The real fan speed is asked only when a cycle leaves time,
+so nobody asked for more than a minute, and the number grew 79 seconds old. The control itself kept looking,
+on average still every half second. Once Dynamic had started, no two readings lay more than 0.91 seconds
+apart.
 
 **The stress test, processor only.** Full strength was reached from the command line and several times from
 the app, in Balanced with the laptop in control of the fans. The CPU was at about 75 °C, at most 79 °C in
