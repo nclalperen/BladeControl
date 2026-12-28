@@ -38,6 +38,9 @@ public sealed partial class WpfViewSmokeTests
     [TestMethod]
     public void AGreyChoiceSaysWhy() => AssertPassed("Stress grey");
 
+    [TestMethod]
+    public void TheGraphicsCardIsGreyFromTheStart() => AssertPassed("Stress off");
+
     private static void AssertWithoutATestNothingIsThere() => WithBothWindows(null, (full, compact, shell) =>
     {
         Assert.IsNull(shell.Stress);
@@ -193,7 +196,7 @@ public sealed partial class WpfViewSmokeTests
 
     private static void AssertArrowsAndTabStartNothing()
     {
-        StressTest test = ToldTest();
+        StressTest test = ToldTest(switchedOff: []);
         WithBothWindows(test, (full, _, shell) =>
         {
             StressTestViewModel page = shell.Stress!;
@@ -240,7 +243,8 @@ public sealed partial class WpfViewSmokeTests
             {
                 NeverHere = [new StressNeverHere(StressLoad.Gpu, StressRefusal.GraphicsRescueOff)]
             },
-            AppVersion.Own.Whole);
+            AppVersion.Own.Whole,
+            switchedOff: []);
         WithBothWindows(test, (full, _, shell) =>
         {
             shell.Stress!.IsBoth = true;
@@ -285,7 +289,70 @@ public sealed partial class WpfViewSmokeTests
         static string HelpOf(UIElement element) => PeerOf(element).GetHelpText();
     }
 
-    private static StressTest ToldTest() => new(() => new MadeUpStressTest(), AppVersion.Own.Whole);
+    /// <summary>As someone finds it who opens the place, while a test runs, and after it.</summary>
+    private static void AssertTheGraphicsCardIsOff()
+    {
+        const string off = "Load on the graphics card is switched off in this version.";
+        StressTest test = ToldTest();
+        WithBothWindows(test, (full, compact, shell) =>
+        {
+            shell.Show(shell.Stress!);
+            AssertOff("at rest", isRunning: false);
+
+            Click(full, "Start test");
+            test.Beat();
+            Assert.AreEqual(StressLoad.Cpu, test.Load);
+            AssertOff("while it runs", isRunning: true);
+
+            Click(compact, "Stop test");
+            test.Beat();
+            test.Beat();
+            AssertOff("after it", isRunning: false);
+
+            void AssertOff(string when, bool isRunning)
+            {
+                Settle(full);
+                Settle(compact);
+                Assert.AreEqual(isRunning, test.IsRunning, when);
+                StressTestView place = View<StressTestView>(full);
+                ChoiceButton[] choices = [.. AllDescendants(place).OfType<ChoiceButton>()];
+                ChoiceButton cpu = choices.Single(item => NameOf(item) == "CPU");
+                Assert.AreEqual(!isRunning, cpu.IsEnabled, when);
+                Assert.IsTrue(cpu.IsChecked, when);
+                foreach (string name in new[] { "GPU", "CPU and GPU" })
+                {
+                    ChoiceButton choice = choices.Single(item => NameOf(item) == name);
+                    Assert.IsTrue(choice is { IsEnabled: false, IsChecked: false }, $"{name}, {when}");
+                    Assert.AreEqual(off, PeerOf(choice).GetHelpText(), $"{name}, {when}");
+                    Assert.AreEqual(off, choice.ToolTip, $"{name}, {when}");
+                    Assert.IsTrue(ToolTipService.GetShowOnDisabled(choice), $"{name}, {when}");
+                }
+
+                Assert.AreEqual(
+                    1,
+                    AllDescendants(place).OfType<TextBlock>().Count(text => text.IsVisible && text.Text == off),
+                    when);
+                foreach (FrameworkElement part in new FrameworkElement[]
+                {
+                    place, View<StressStripView>(full), View<StressStripView>(compact)
+                }.SelectMany(AllDescendants).OfType<FrameworkElement>())
+                {
+                    string words = string.Join(
+                        ' ',
+                        (part as TextBlock)?.Text,
+                        part.ToolTip as string,
+                        AutomationProperties.GetHelpText(part));
+                    foreach (string wrong in new[] { "TdrLevel", "restart", "this graphics card" })
+                    {
+                        Assert.IsFalse(words.Contains(wrong, StringComparison.OrdinalIgnoreCase), words);
+                    }
+                }
+            }
+        });
+    }
+
+    private static StressTest ToldTest(IReadOnlyList<StressNeverHere>? switchedOff = null) =>
+        new(() => new MadeUpStressTest(), AppVersion.Own.Whole, switchedOff);
 
     private static ListBox Words(Window full) => AllDescendants(full).OfType<ListBox>()
         .Single(item => NameOf(item) == "Pages");

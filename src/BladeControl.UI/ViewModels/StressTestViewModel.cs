@@ -101,8 +101,8 @@ public sealed class StressTestViewModel : PageViewModel, IDisposable
     public string? WhileItRuns => _isRunning ? LockReason : null;
 
     /// <summary>
-    /// What this laptop can never run, for under the choices. Null when <see cref="Reason"/> says it, and
-    /// when nothing is grey for good.
+    /// Why something can never be tested here, for under the choices. Null when <see cref="Reason"/> says
+    /// it, and when nothing is grey for good.
     /// </summary>
     public string? NeverHereNote { get; private set; }
 
@@ -123,7 +123,10 @@ public sealed class StressTestViewModel : PageViewModel, IDisposable
 
     public StatusTone LastTone { get; private set; }
 
-    /// <summary>Starts nothing. What this laptop can never run is known after the first press.</summary>
+    /// <summary>
+    /// Starts nothing. What this version has switched off is known without a program, and a processor that
+    /// does not suit after the first press.
+    /// </summary>
     public override void Activate() => Refresh();
 
     public override void Refresh()

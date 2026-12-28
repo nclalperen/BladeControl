@@ -95,6 +95,8 @@ public sealed class StressTestWordsTests
         [StressRefusal.GraphicsRescueOff] =
             "BladeControl puts no load on the graphics card here, because it is not sure that Windows " +
             "would free the card if it hangs.",
+        [StressRefusal.GraphicsLoadOff] =
+            "Load on the graphics card is switched off in this version.",
         [StressRefusal.CpuBoost] =
             "The test does not run with CPU Boost. Apply another CPU level first.",
         [StressRefusal.Sleep] =
@@ -308,7 +310,7 @@ public sealed class StressTestWordsTests
                     connecting.Connection));
         }
 
-        using StressBench bench = await StressBench.OpenAsync();
+        using StressBench bench = await StressBench.OpenAsync(switchedOff: []);
         Assert.IsNull(Why(bench));
 
         bench.Client.IsOldService = true;
@@ -358,7 +360,7 @@ public sealed class StressTestWordsTests
     [DataRow("Fixed")]
     public async Task FanControlDoesNotLockTheButton(string cooling)
     {
-        using StressBench bench = await StressBench.OpenAsync(cooling);
+        using StressBench bench = await StressBench.OpenAsync(cooling, switchedOff: []);
         Assert.IsNull(StressTestWords.WhyLocked(bench.Test, bench.Connection, StressLoad.Both));
 
         // And what was on at the start is what has ended.

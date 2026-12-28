@@ -256,6 +256,8 @@ public static class StressTestWords
             StressRefusal.GraphicsRescueOff =>
                 "BladeControl puts no load on the graphics card here, because it is not sure that " +
                     "Windows would free the card if it hangs.",
+            StressRefusal.GraphicsLoadOff =>
+                "Load on the graphics card is switched off in this version.",
             StressRefusal.ProgramMissing or StressRefusal.OtherVersion =>
                 "The program for the test is missing, did not start, or is another version. " +
                     "Install BladeControl again.",
@@ -309,7 +311,8 @@ public static class StressTestWords
     }
 
     /// <summary>
-    /// What this laptop can never run, as far as a child has said it. Both together need each of them.
+    /// Why this can never run here, or null. Both together need each of them. The first reason is said, and
+    /// that is what this version has switched off, whatever a child says of the laptop.
     /// </summary>
     public static string? WhyNeverHere(StressTest test, RuntimeConnection connection, string load)
     {

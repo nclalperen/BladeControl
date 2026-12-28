@@ -12,7 +12,7 @@ public sealed partial class StressStripTests
     [TestMethod]
     public async Task TheStripFollowsTheTest()
     {
-        using StressBench bench = await StressBench.OpenAsync();
+        using StressBench bench = await StressBench.OpenAsync(switchedOff: []);
         StressStripViewModel strip = bench.Strip;
         Assert.IsFalse(strip.IsShown);
 

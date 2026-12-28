@@ -26,7 +26,7 @@ public sealed class StressDiagnosticsTests
     public async Task EveryStateHasItsLine()
     {
         CultureInfo before = CultureInfo.CurrentCulture;
-        using StressBench bench = await StressBench.OpenAsync();
+        using StressBench bench = await StressBench.OpenAsync(switchedOff: []);
         try
         {
             // The numbers are the same in every country.

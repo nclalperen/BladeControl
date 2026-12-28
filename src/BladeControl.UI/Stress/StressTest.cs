@@ -42,7 +42,10 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
 
     private const int FullStrength = 100;
 
-    /// <summary>Before its first word the program is searched for viruses and asks the graphics card.</summary>
+    /// <summary>
+    /// Before its first word the program is searched for viruses. In a version with load on the graphics card
+    /// it also looks for the card then.
+    /// </summary>
     private const int BeatsForHello = 30;
     private const int BeatsForFirstAnswer = 20;
     private const int BeatsWithoutLine = 6;
@@ -89,11 +92,22 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
 
     /// <param name="create">Makes a new child. It does not start it.</param>
     /// <param name="version">This app's own version, commit included. A child of another one is refused.</param>
-    public StressTest(Func<IStressTestChild> create, string version)
+    /// <param name="switchedOff">
+    /// What never starts, whatever a child says. Left out, it is <see cref="OffInThisVersion"/>.
+    /// </param>
+    public StressTest(
+        Func<IStressTestChild> create,
+        string version,
+        IReadOnlyList<StressNeverHere>? switchedOff = null)
     {
         _create = create ?? throw new ArgumentNullException(nameof(create));
         _version = version ?? throw new ArgumentNullException(nameof(version));
+        NeverHere = [.. switchedOff ?? OffInThisVersion];
     }
+
+    /// <summary>What this version has switched off on every laptop. No child is asked about it.</summary>
+    public static IReadOnlyList<StressNeverHere> OffInThisVersion { get; } =
+        [new StressNeverHere(StressLoad.Gpu, StressRefusal.GraphicsLoadOff)];
 
     /// <summary>Raised on the window's thread after everything that may have changed something.</summary>
     public event Action? Changed;
@@ -128,11 +142,11 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
     public StressRefused? Refusal { get; private set; }
 
     /// <summary>
-    /// What this laptop can never run, as far as a child has said it. It only grows until the app closes:
-    /// after a change of the setting for the graphics card Windows has to be restarted, and no child can
-    /// see whether that was done.
+    /// What cannot run here: first what is switched off, known before any child, and behind it what a child
+    /// has said of this laptop. It only grows until the app closes: after a change of the setting for the
+    /// graphics card Windows has to be restarted, and no child can see whether that was done.
     /// </summary>
-    public IReadOnlyList<StressNeverHere> NeverHere { get; private set; } = [];
+    public IReadOnlyList<StressNeverHere> NeverHere { get; private set; }
 
     /// <summary>Started, and nothing was heard of the load yet.</summary>
     public bool IsStarting => IsRunning && State is null && !IsOver && !IsStopping;
@@ -156,8 +170,8 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
     private bool IsOver => End is not null || Refusal is not null || _unproven is not null;
 
     /// <summary>
-    /// Does nothing while one runs, while the last one may still make a load, and for what this laptop can
-    /// never run.
+    /// Does nothing while one runs, while the last one may still make a load, and for what
+    /// <see cref="NeverHere"/> names.
     /// </summary>
     /// <param name="load">One of <see cref="StressLoad"/>.</param>
     /// <param name="minutes">For how long.</param>
@@ -437,9 +451,12 @@ public sealed class StressTest : ObservableObject, IEndsBeforeAChange, IDisposab
     {
         StressNeverHere[] news =
         [
-            .. neverHere.Where(never =>
-                never.Reason is StressRefusal.GraphicsRescueOff or StressRefusal.NoSuitableProcessor &&
-                !NeverHere.Contains(never))
+            .. neverHere
+                .Where(never => never.Reason is
+                    StressRefusal.GraphicsLoadOff or
+                    StressRefusal.GraphicsRescueOff or
+                    StressRefusal.NoSuitableProcessor)
+                .Except(NeverHere)
         ];
         if (news.Length > 0)
         {

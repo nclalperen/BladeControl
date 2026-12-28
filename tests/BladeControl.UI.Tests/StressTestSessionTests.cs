@@ -12,7 +12,7 @@ public sealed class StressTestSessionTests
     [DataRow(StressTest.Protocol, "0.2.0-test+ba9876543210", false)]
     public void GoIsSentOnlyAfterTheRightHello(int protocol, string version, bool isRight)
     {
-        var script = new StressScript();
+        var script = new StressScript(switchedOff: []);
         script.Test.Start(StressLoad.Both, 10);
         script.Beat(3);
         Assert.IsTrue(script.Test.IsStarting);
@@ -395,7 +395,7 @@ public sealed class StressTestSessionTests
     [TestMethod]
     public async Task AGreyCardStaysGreyUntilTheAppCloses()
     {
-        using StressBench bench = await StressBench.OpenAsync();
+        using StressBench bench = await StressBench.OpenAsync(switchedOff: []);
         var never = new StressNeverHere(StressLoad.Gpu, StressRefusal.GraphicsRescueOff);
         bench.Test.Start(StressLoad.Gpu, 5);
         bench.Script.Child.Say(ScriptedStressChild.Hello() with { NeverHere = [never] });
@@ -438,7 +438,7 @@ public sealed class StressTestSessionTests
     [TestMethod]
     public void NothingStartsWhileTheLoadIsNotConfirmedGone()
     {
-        var script = new StressScript();
+        var script = new StressScript(switchedOff: []);
         ScriptedStressChild child = script.Run();
         script.Test.Start(StressLoad.Gpu, 2);
         Assert.AreEqual(1, script.ChildrenMade, "While one runs.");
@@ -465,7 +465,8 @@ public sealed class StressTestSessionTests
     {
         using var test = new StressTest(
             () => new MadeUpStressTest { Version = ScriptedStressChild.Version },
-            ScriptedStressChild.Version);
+            ScriptedStressChild.Version,
+            load == StressLoad.Cpu ? StressTest.OffInThisVersion : []);
         test.Start(load, 2);
         AssertAt(StressPhase.Climbing, 7, 7, 120);
         Beat(26);

@@ -94,7 +94,11 @@ internal sealed class StressScript
 {
     private readonly List<ScriptedStressChild> _children = [];
 
-    internal StressScript(Func<ScriptedStressChild>? create = null)
+    /// <param name="create">Makes a child that is not the ordinary one.</param>
+    /// <param name="switchedOff">Empty for a test that puts load on the graphics card too.</param>
+    internal StressScript(
+        Func<ScriptedStressChild>? create = null,
+        IReadOnlyList<StressNeverHere>? switchedOff = null)
     {
         Test = new StressTest(
             () =>
@@ -103,7 +107,8 @@ internal sealed class StressScript
                 _children.Add(child);
                 return child;
             },
-            ScriptedStressChild.Version);
+            ScriptedStressChild.Version,
+            switchedOff);
     }
 
     internal StressTest Test { get; }
@@ -151,8 +156,9 @@ internal sealed class StressBench : IDisposable
 {
     private long _ticks = new DateTimeOffset(2026, 12, 27, 12, 0, 0, TimeSpan.Zero).UtcTicks;
 
-    internal StressBench(bool hasTest = true)
+    internal StressBench(bool hasTest = true, IReadOnlyList<StressNeverHere>? switchedOff = null)
     {
+        Script = new StressScript(switchedOff: switchedOff);
         Connection = new RuntimeConnection(
             Client,
             new ImmediateUiDispatcher(),
@@ -170,7 +176,7 @@ internal sealed class StressBench : IDisposable
 
     internal FakeRuntimeUiClient Client { get; } = new();
 
-    internal StressScript Script { get; } = new();
+    internal StressScript Script { get; }
 
     internal StressTest Test => Script.Test;
 
@@ -188,9 +194,14 @@ internal sealed class StressBench : IDisposable
         Client.StartThermalRequests.Count + Client.StopThermalRequestCount;
 
     /// <param name="cooling">"Firmware", "Fixed" or "Dynamic".</param>
-    internal static async Task<StressBench> OpenAsync(string cooling = "Firmware", bool hasTest = true)
+    /// <param name="hasTest">False for an app without a stress test.</param>
+    /// <param name="switchedOff">Empty for a test that puts load on the graphics card too.</param>
+    internal static async Task<StressBench> OpenAsync(
+        string cooling = "Firmware",
+        bool hasTest = true,
+        IReadOnlyList<StressNeverHere>? switchedOff = null)
     {
-        var bench = new StressBench(hasTest);
+        var bench = new StressBench(hasTest, switchedOff);
         if (cooling != "Firmware")
         {
             string mode = bench.Client.PerformanceState.Mode.Zone1PerformanceMode;

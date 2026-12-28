@@ -585,15 +585,16 @@ no samples. The panel's own graph does not depend on it. Hiding or exiting the G
 The load is made by a program of its own, `Diagnostics\BladeControl.Cli.exe` in the folder of the app. It has
 to be of the same version; a missing one, one that does not start and another version give one sentence.
 Nothing starts it before someone presses Start test. After that it can take some seconds until the load begins,
-because the program first asks the service and the graphics card. In the design preview the test is made up,
-and nothing puts a load on the laptop.
+because the program first asks the service. It does not look for the graphics card. In the design preview the
+test is made up, and nothing puts a load on the laptop.
 
 Its place on the sheet, between Charts and Diagnostics, has the choice of CPU, GPU or both, of 2, 5 or 10
-minutes, and Start test. While it cannot start, one sentence above the button says why. All choices are locked while a
-test runs. Beyond that only two things turn one grey: that BladeControl is not sure that Windows would free the graphics card if it hangs, and a processor that
-does not suit. Both are known after the first press; from then on the choice is grey until the app closes, and
-says why too. A graphics card that does not suit, or answered too slowly, is refused after the press, and the
-next press asks it again. Below them stands how the last test ended.
+minutes, and Start test. This version tests only the CPU: load on the graphics card is switched off. So GPU and
+"CPU and GPU" are grey from the start, without a connection and before any press too. One sentence under the
+choices says why, and it is also the hint of both. While a test cannot start, one sentence above the button
+says why. All choices are locked while a test runs. That a processor does not suit is known only after the first
+press; from then on CPU is grey too until the app closes, and says why. Below them stands how the last test
+ended.
 
 While a test runs, a strip in the panel of both windows says how much time is left, how strong the load is,
 and what holds it back, with Stop test beside it. Start test takes an older message out of the panel, as any

@@ -22,7 +22,7 @@ public abstract record StressMessage;
 /// <summary>The first line. The child makes no load before it was told to.</summary>
 /// <param name="Protocol">Which form the messages have.</param>
 /// <param name="Version">Which build the child is, commit included.</param>
-/// <param name="NeverHere">What this laptop can never run. Empty when all is possible.</param>
+/// <param name="NeverHere">What cannot run, on this laptop or in this version. Empty when all is possible.</param>
 public sealed record StressHello(
     int Protocol,
     string Version,
@@ -153,6 +153,12 @@ public static class StressRefusal
     public const string NoSuitableProcessor = "NoSuitableProcessor";
     public const string NoSuitableGraphicsCard = "NoSuitableGraphicsCard";
     public const string GraphicsRescueOff = "GraphicsRescueOff";
+
+    /// <summary>
+    /// This version puts no load on a graphics card. The app knows it before any child says so.
+    /// </summary>
+    public const string GraphicsLoadOff = "GraphicsLoadOff";
+
     public const string CpuBoost = "CpuBoost";
     public const string Sleep = "Sleep";
     public const string Locked = "Locked";

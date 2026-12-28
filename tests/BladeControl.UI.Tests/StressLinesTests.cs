@@ -1,6 +1,8 @@
 using System.IO;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using BladeControl.UI.Ipc;
+using BladeControl.UI.Services;
 using BladeControl.UI.Stress;
 
 namespace BladeControl.UI.Tests;
@@ -61,6 +63,16 @@ public sealed partial class StressLinesTests
             new StressState("Resting", 0, null, null, 100, 5, "Noise", null, null),
             StressLines.Read(
                 """{"type":"state","phase":"Resting","strength":0,"wantedStrength":100,"secondsLeft":5,"heldBackBy":"Noise","fans":[1,2]}"""));
+    }
+
+    /// <summary>The program names it in the same words as the app, which has it without any program.</summary>
+    [TestMethod]
+    public void WhatIsSwitchedOffHasTheSameWordsInTheLine()
+    {
+        var hello = StressLines.Read(
+            """{"type":"hello","protocol":1,"version":"0.2.1+0123","neverHere":[{"load":"Gpu","reason":"GraphicsLoadOff"}]}""")
+            as StressHello;
+        Assert.AreEqual(StressTest.OffInThisVersion.Single(), hello?.NeverHere.Single());
     }
 
     [DataTestMethod]
@@ -183,6 +195,25 @@ public sealed partial class StressLinesTests
         Assert.AreEqual(0, unknown.Length, string.Join(", ", unknown));
     }
 
+    /// <summary>Load on the graphics card comes back on both sides or on none, and both say the same.</summary>
+    [TestMethod]
+    public void TheGraphicsCardIsOffHereAsLongAsItIsInTheProgram()
+    {
+        string source = ReadSource("BladeControl.Stress", "GraphicsLoadSwitch.cs");
+        Match isOff = IsOff().Match(source);
+        Match whyOff = WhyOff().Match(source);
+        Assert.IsTrue(isOff.Success && whyOff.Success, "The switch of the program is written otherwise.");
+        Assert.AreEqual(
+            isOff.Groups["value"].Value == "true",
+            StressTest.OffInThisVersion.Any(never => never.Load == StressLoad.Gpu));
+
+        using var connection = new RuntimeConnection(new FakeRuntimeUiClient(), new ImmediateUiDispatcher());
+        Assert.AreEqual(
+            whyOff.Groups["words"].Value,
+            StressTestWords.WhyNot(
+                new StressRefused(StressRefusal.GraphicsLoadOff, null, null, null), connection));
+    }
+
     /// <summary>So what the tests of the child show about it holds for the app too.</summary>
     [TestMethod]
     public void TheJobIsTheOneOfTheChild() => Assert.AreEqual(
@@ -205,6 +236,12 @@ public sealed partial class StressLinesTests
 
     [GeneratedRegex(@"public enum (?<name>\w+)\s*\{(?<words>[^}]*)\}")]
     private static partial Regex Enums();
+
+    [GeneratedRegex(@"public static bool IsOff => (?<value>true|false);")]
+    private static partial Regex IsOff();
+
+    [GeneratedRegex("""public const string WhyOff = "(?<words>[^"]*)";""")]
+    private static partial Regex WhyOff();
 
     [GeneratedRegex("//[^\n]*")]
     private static partial Regex Comments();

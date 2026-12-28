@@ -23,6 +23,8 @@ public sealed class StressTestPageTests
     private const string OldService =
         "The service is another version. Restart Windows. If this stays, install BladeControl again.";
 
+    private const string Off = "Load on the graphics card is switched off in this version.";
+
     private const string StillEnding = "The last test is still ending.";
 
     /// <summary>The second sentence stands only here, and never in the strip.</summary>
@@ -62,7 +64,7 @@ public sealed class StressTestPageTests
     [TestMethod]
     public async Task OfTwoReasonsTheFirstIsSaid()
     {
-        using var bench = new StressBench();
+        using var bench = new StressBench(switchedOff: []);
         StressTestViewModel page = PageOf(bench);
         AssertLocked(page, "Connecting to the BladeControl service.");
         await bench.PollAsync();
@@ -169,7 +171,7 @@ public sealed class StressTestPageTests
     [TestMethod]
     public async Task AReadingIsNeededOnlyOfWhatIsTested()
     {
-        using StressBench bench = await StressBench.OpenAsync();
+        using StressBench bench = await StressBench.OpenAsync(switchedOff: []);
         StressTestViewModel page = PageOf(bench);
         await BringAsync(bench, "NoGraphics");
         AssertOpen(page);
@@ -188,7 +190,7 @@ public sealed class StressTestPageTests
     [DataRow("press")]
     public async Task ARefusalGoesWithAnotherChoice(string what)
     {
-        using StressBench bench = await StressBench.OpenAsync();
+        using StressBench bench = await StressBench.OpenAsync(switchedOff: []);
         StressTestViewModel page = PageOf(bench);
         page.StartCommand.Execute(null);
         ScriptedStressChild child = bench.Script.Child;
@@ -297,7 +299,7 @@ public sealed class StressTestPageTests
     [TestMethod]
     public async Task WhatIsNeverPossibleIsKnownAfterThePress()
     {
-        using StressBench bench = await StressBench.OpenAsync();
+        using StressBench bench = await StressBench.OpenAsync(switchedOff: []);
         StressTestViewModel page = PageOf(bench);
         page.IsBoth = true;
         for (int visit = 0; visit < 2; visit++)
@@ -354,7 +356,7 @@ public sealed class StressTestPageTests
     public async Task ACardThatDidNotSuitCanBeTriedAgain()
     {
         const string noCard = "BladeControl can't put load on this graphics card.";
-        using StressBench bench = await StressBench.OpenAsync();
+        using StressBench bench = await StressBench.OpenAsync(switchedOff: []);
         StressTestViewModel page = PageOf(bench);
         page.IsGpu = true;
         for (int press = 1; press <= 2; press++)
@@ -382,7 +384,7 @@ public sealed class StressTestPageTests
     [TestMethod]
     public async Task TheEndKeepsItsColourUntilTheNextTest()
     {
-        using StressBench bench = await StressBench.OpenAsync();
+        using StressBench bench = await StressBench.OpenAsync(switchedOff: []);
         StressTestViewModel page = PageOf(bench);
         ScriptedStressChild child = bench.Script.Run(StressLoad.Both, 10);
         Assert.IsNull(page.LastTitle);
@@ -400,6 +402,189 @@ public sealed class StressTestPageTests
         bench.Test.Start(StressLoad.Cpu, 2);
         Assert.IsNull(page.LastTitle);
         Assert.IsNull(page.LastSentence);
+    }
+
+    [TestMethod]
+    public async Task TheGraphicsCardIsOffFromTheFirstMoment()
+    {
+        // Nobody has pressed anything, and the service has not answered yet.
+        using var bench = new StressBench();
+        StressTestViewModel page = PageOf(bench);
+        AssertCardIsOff(page);
+        Assert.IsTrue(page.CanChooseCpu);
+        Assert.IsTrue(page.Is5Minutes);
+        AssertLocked(page, "Connecting to the BladeControl service.");
+
+        await bench.PollAsync();
+        await bench.PollAsync();
+        bench.Shell.Show(page);
+        AssertCardIsOff(page);
+        AssertOpen(page);
+        Assert.IsTrue(page.CanChooseCpu);
+        Assert.IsNull(page.CpuHelp);
+        Assert.AreEqual(0, bench.Script.ChildrenMade, "No program is asked about it.");
+
+        page.StartCommand.Execute(null);
+        bench.Script.Child.Say(ScriptedStressChild.Hello());
+        Assert.AreEqual(new StressGo("Cpu", 300, 100, false), bench.Script.Child.Orders.Single());
+    }
+
+    /// <summary>A keyboard or a screen reader may try what a mouse can't.</summary>
+    [DataTestMethod]
+    [DataRow(StressLoad.Gpu)]
+    [DataRow(StressLoad.Both)]
+    public async Task WhatIsOffCannotBeChosenOrStarted(string load)
+    {
+        using StressBench bench = await StressBench.OpenAsync();
+        StressTestViewModel page = PageOf(bench);
+        if (load == StressLoad.Gpu)
+        {
+            page.IsGpu = true;
+        }
+        else
+        {
+            page.IsBoth = true;
+        }
+
+        AssertCardIsOff(page);
+        bench.Test.Start(load, 5);
+        Assert.AreEqual(0, bench.Script.ChildrenMade);
+        Assert.IsFalse(bench.Test.IsRunning);
+        AssertOpen(page);
+
+        page.StartCommand.Execute(null);
+        Assert.AreEqual(StressLoad.Cpu, bench.Test.Load);
+    }
+
+    /// <summary>Its words are for a version with that load. Nobody has to change Windows for this one.</summary>
+    [DataTestMethod]
+    [DataRow(StressRefusal.GraphicsRescueOff)]
+    [DataRow(StressRefusal.NoSuitableGraphicsCard)]
+    [DataRow(StressRefusal.GraphicsLoadOff)]
+    public async Task WhateverTheProgramSaysOfTheCardTheSentenceStays(string reason)
+    {
+        using StressBench bench = await StressBench.OpenAsync();
+        StressTestViewModel page = PageOf(bench);
+        StressStripViewModel strip = bench.Strip;
+        int looked = 0;
+        bench.Test.Changed += Look;
+        for (int press = 1; press <= 2; press++)
+        {
+            page.StartCommand.Execute(null);
+            Assert.AreEqual(press, bench.Script.ChildrenMade);
+            ScriptedStressChild child = bench.Script.Child;
+            child.Say(ScriptedStressChild.Hello() with
+            {
+                NeverHere = [new StressNeverHere(StressLoad.Gpu, reason)]
+            });
+            child.Say(ScriptedStressChild.State());
+            child.Say(ScriptedStressChild.Ended(StressEndReason.TimeOver));
+            child.Vanish();
+        }
+
+        Assert.IsTrue(looked >= 10, $"Only {looked} looks.");
+        Assert.AreEqual(
+            1,
+            bench.Test.NeverHere.Count(never => never.Reason == StressRefusal.GraphicsLoadOff));
+        AssertOpen(page);
+
+        void Look()
+        {
+            looked++;
+            AssertCardIsOff(page);
+            foreach (string text in new[]
+            {
+                page.CpuHelp, page.GpuHelp, page.BothHelp, page.WhileItRuns, page.NeverHereNote,
+                page.Reason, page.LockReason, page.LastTitle, page.LastSentence,
+                strip.Title, strip.Detail, strip.Announcement
+            }.OfType<string>())
+            {
+                foreach (string wrong in new[] { "TdrLevel", "restart", "this graphics card" })
+                {
+                    Assert.IsFalse(text.Contains(wrong, StringComparison.OrdinalIgnoreCase), text);
+                }
+            }
+        }
+    }
+
+    /// <summary>Also when only the program knows it.</summary>
+    [TestMethod]
+    public async Task WhatTheProgramHasSwitchedOffIsGreyToo()
+    {
+        using StressBench bench = await StressBench.OpenAsync(switchedOff: []);
+        StressTestViewModel page = PageOf(bench);
+        page.IsGpu = true;
+        page.StartCommand.Execute(null);
+        var never = new StressNeverHere(StressLoad.Gpu, StressRefusal.GraphicsLoadOff);
+        bench.Script.Child.Say(ScriptedStressChild.Hello() with { NeverHere = [never, never] });
+        bench.Script.Child.Say(new StressRefused(never.Reason, null, null, null));
+        bench.Script.Child.Vanish();
+
+        Assert.AreEqual(never, bench.Test.NeverHere.Single());
+        Assert.AreEqual(Off, page.Reason);
+        Assert.IsNull(page.NeverHereNote, "The sentence stands once.");
+        Assert.AreEqual($"The test did not start. {Off}", bench.Strip.Announcement);
+        page.Is10Minutes = true;
+        AssertCardIsOff(page);
+        AssertOpen(page);
+    }
+
+    /// <summary>A test of the processor is the same with the graphics card and without it.</summary>
+    [DataTestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task ATestOfTheProcessorDoesNotDependOnTheCard(bool isCardOff)
+    {
+        using StressBench bench = await StressBench.OpenAsync(
+            switchedOff: isCardOff ? StressTest.OffInThisVersion : []);
+        StressTestViewModel page = PageOf(bench);
+        StressStripViewModel strip = bench.Strip;
+        page.StartCommand.Execute(null);
+        Assert.AreEqual("Stress test, CPU", strip.Title);
+        Assert.AreEqual("Starting the test.", strip.Detail);
+        ScriptedStressChild child = bench.Script.Child;
+        child.Say(ScriptedStressChild.Hello());
+        child.Say(ScriptedStressChild.State());
+        Assert.AreEqual("Stress test, CPU: 3:12 left", strip.Title);
+        Assert.AreEqual("At 40 %, still climbing.", strip.Detail);
+        Assert.AreEqual("Stress test started: CPU, 5 minutes.", strip.Announcement);
+        AssertLocked(page, "The test is running. Stop it with Stop test in the panel.");
+        bench.Script.BeatWithAnswers(4);
+        CollectionAssert.AreEqual(
+            new StressOrder[]
+            {
+                new StressGo("Cpu", 300, 100, false),
+                new StressBeat(), new StressBeat(), new StressBeat(), new StressBeat()
+            },
+            child.Orders);
+
+        child.Say(ScriptedStressChild.Ended(StressEndReason.TimeOver));
+        child.Vanish();
+        const string end = "The test ran for 5 minutes. Warmest: CPU 88\u00A0°C, GPU 61\u00A0°C.";
+        Assert.AreEqual(end, strip.Title);
+        Assert.AreEqual("Last test: CPU, 5 min", page.LastTitle);
+        Assert.AreEqual(end, page.LastSentence);
+        AssertOpen(page);
+        Assert.IsTrue(page.CanChooseCpu);
+        bench.Script.Beat(15);
+        Assert.IsTrue(strip.IsShown);
+        bench.Script.Beat();
+        Assert.IsFalse(strip.IsShown);
+        Assert.AreEqual(0, child.Kills);
+    }
+
+    /// <summary>The processor alone, and the one sentence under the choices and at both grey ones.</summary>
+    private static void AssertCardIsOff(StressTestViewModel page)
+    {
+        Assert.IsTrue(page.IsCpu);
+        Assert.IsFalse(page.IsGpu);
+        Assert.IsFalse(page.IsBoth);
+        Assert.IsFalse(page.CanChooseGpu);
+        Assert.IsFalse(page.CanChooseBoth);
+        Assert.AreEqual(Off, page.GpuHelp);
+        Assert.AreEqual(Off, page.BothHelp);
+        Assert.AreEqual(Off, page.NeverHereNote);
+        Assert.AreNotEqual(Off, page.Reason, "The sentence stands once.");
     }
 
     private static StressTestViewModel PageOf(StressBench bench) =>

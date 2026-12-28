@@ -441,6 +441,11 @@ internal static class Program
                         SavePlace(shell.Settings, $"{size}-at-{scale * 100:0}");
                     }
 
+                    if (scenario.ShowsStressScaled && shell.Stress is { } stress)
+                    {
+                        SavePlace(stress, $"{size}-at-{scale * 100:0}");
+                    }
+
                     if (scenario.OpensAnEvent)
                     {
                         SavePlace(shell.Diagnostics, $"{size}-at-{scale * 100:0}");

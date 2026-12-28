@@ -583,6 +583,7 @@ public sealed partial class WpfViewSmokeTests
                 Try("Stress focus", AssertStopTestTakesTheFocusAndGivesItBack);
                 Try("Stress keys", AssertArrowsAndTabStartNothing);
                 Try("Stress grey", AssertTheGreyChoicesSayWhy);
+                Try("Stress off", AssertTheGraphicsCardIsOff);
             }
             catch (Exception exception)
             {

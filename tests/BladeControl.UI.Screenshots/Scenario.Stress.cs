@@ -23,11 +23,18 @@ internal sealed partial record Scenario
     /// </summary>
     public double? MiddleMayScroll { get; init; }
 
+    /// <summary>With <see cref="AlsoScaled"/>, pictures the place of the test at 150 and at 200 % as well.</summary>
+    public bool ShowsStressScaled { get; init; }
+
     private static string[] AllFivePages => ["Fans", "Monitoring", "Stress", "Diagnostics", "Settings"];
 
     /// <summary>
-    /// No field: the fields of two files have no fixed order, and <see cref="All"/> would read null.
+    /// "card-on" is in the names of those with load on the graphics card. This version has that switched off;
+    /// they stay for the longest lines of the panel.
     /// </summary>
+    /// <remarks>
+    /// No field: the fields of two files have no fixed order, and <see cref="All"/> would read null.
+    /// </remarks>
     private static IReadOnlyList<Scenario> StressScenarios =>
     [
         new("stress-rest", null, null, AllFivePages)
@@ -60,39 +67,39 @@ internal sealed partial record Scenario
         },
 
         // The longest lines: both chips, a time of five characters, and the reason why it is held back.
-        new("stress-held-back", SetFixed, (fake, _) => fake.RaiseFixed(), ["Fans", "Stress"])
+        new("stress-held-back-card-on", SetFixed, (fake, _) => fake.RaiseFixed(), ["Fans", "Stress"])
         {
-            Stress = Told,
+            Stress = ToldWithCard,
             Temperatures = (88.0, 71.0),
             Panel = HoldBack,
             AlsoSmallest = true
         },
-        new("stress-two-speeds", SetTwoSpeeds, (fake, _) => fake.RaiseFixed(), ["Fans"])
+        new("stress-two-speeds-card-on", SetTwoSpeeds, (fake, _) => fake.RaiseFixed(), ["Fans"])
         {
-            Stress = Told,
+            Stress = ToldWithCard,
             Temperatures = (88.0, 71.0),
             Panel = HoldBack,
             AlsoSmallest = true,
             AlsoScaled = true
         },
-        new("stress-raised-5000", SetFixedAtMost, (fake, _) => fake.RaiseFixed(), ["Fans"])
+        new("stress-raised-5000-card-on", SetFixedAtMost, (fake, _) => fake.RaiseFixed(), ["Fans"])
         {
-            Stress = Told,
+            Stress = ToldWithCard,
             Temperatures = (88.0, 71.0),
             Panel = HoldBack,
             AlsoSmallest = true,
             AlsoScaled = true
         },
-        new("stress-too-warm", fake => SetDynamic(fake, 5000), null, ["Fans"])
+        new("stress-too-warm-card-on", fake => SetDynamic(fake, 5000), null, ["Fans"])
         {
-            Stress = Told,
+            Stress = ToldWithCard,
             Temperatures = (92.3, 88.4),
             Decision = RuntimeUiSampleData.Decision(5000, 5000, 5000, 5000, "Equal"),
             Panel = HoldBack,
             AlsoSmallest = true
         },
         new(
-            "stress-too-warm-custom-open",
+            "stress-too-warm-custom-open-card-on",
             fake =>
             {
                 SetDynamicInCustom(fake);
@@ -101,7 +108,7 @@ internal sealed partial record Scenario
             null,
             ["Fans"])
         {
-            Stress = Told,
+            Stress = ToldWithCard,
             Temperatures = (92.0, 76.0),
             Decision = RuntimeUiSampleData.Decision(5000, 5000, 5000, 5000, "Equal"),
             Panel = (fake, panel) =>
@@ -112,9 +119,9 @@ internal sealed partial record Scenario
             Applies = "Apply",
             AlsoSmallest = true
         },
-        new("stress-levels-not-measured", SetFixed, null, ["Fans"])
+        new("stress-levels-not-measured-card-on", SetFixed, null, ["Fans"])
         {
-            Stress = Told,
+            Stress = ToldWithCard,
             Verdict = RuntimeUiSampleData.ChangeAllowed with
             {
                 CustomLevelsAllowed =
@@ -161,7 +168,7 @@ internal sealed partial record Scenario
             AlsoSmallest = true
         },
         new(
-            "stress-low-fixed-in-custom",
+            "stress-low-fixed-in-custom-card-on",
             fake =>
             {
                 SetPerformance(fake, "Custom");
@@ -170,14 +177,18 @@ internal sealed partial record Scenario
             null,
             ["Fans"])
         {
-            Stress = Told,
+            Stress = ToldWithCard,
             Panel = HoldBack,
             Applies = "Apply Fixed",
             AlsoScaled = true
         },
-        new("stress-refused-fixed-in-custom", fake => SetPerformance(fake, "Custom"), null, ["Fans", "Stress"])
+        new(
+            "stress-refused-fixed-in-custom-card-on",
+            fake => SetPerformance(fake, "Custom"),
+            null,
+            ["Fans", "Stress"])
         {
-            Stress = Told,
+            Stress = ToldWithCard,
             Panel = (fake, panel) =>
             {
                 HoldBack(fake, panel);
@@ -198,9 +209,13 @@ internal sealed partial record Scenario
 
         // Fixed was refused, chosen again with two speeds, and then a test was started. It took the message
         // away.
-        new("stress-after-refused-fixed", fake => SetPerformance(fake, "Custom"), null, ["Fans", "Stress"])
+        new(
+            "stress-after-refused-fixed-card-on",
+            fake => SetPerformance(fake, "Custom"),
+            null,
+            ["Fans", "Stress"])
         {
-            Stress = Told,
+            Stress = ToldWithCard,
             Panel = (fake, panel) =>
             {
                 RefuseFixed(fake, panel);
@@ -238,9 +253,19 @@ internal sealed partial record Scenario
             Panel = (_, panel) => RunTest(panel, StressLoad.Cpu, 5, beats: 14),
             AlsoSmallest = true
         },
-        new("stress-too-hot", SetDynamic, null, ["Fans", "Stress"])
+
+        // The grey graphics card with its sentence, and the last test below.
+        new("stress-card-off-after-a-test", null, null, ["Stress"])
         {
-            Stress = () => Told(StressEndReason.CpuHeat),
+            Stress = () => Told(StressEndReason.TimeOver),
+            Panel = (_, panel) => RunTest(panel, StressLoad.Cpu, 5, beats: 14),
+            AlsoSmallest = true,
+            AlsoScaled = true,
+            ShowsStressScaled = true
+        },
+        new("stress-too-hot-card-on", SetDynamic, null, ["Fans", "Stress"])
+        {
+            Stress = () => Told(StressEndReason.CpuHeat, switchedOff: []),
             Panel = (_, panel) => RunTest(panel, StressLoad.Both, 10, beats: 14),
             AlsoSmallest = true
         },
@@ -285,14 +310,15 @@ internal sealed partial record Scenario
             AlsoSmallest = true,
             AlsoScaled = true
         },
-        new("stress-no-graphics", null, null, ["Stress"])
+        new("stress-no-graphics-card-on", null, null, ["Stress"])
         {
             Stress = () => new StressTest(
                 () => new MadeUpStressTest
                 {
                     NeverHere = [new StressNeverHere(StressLoad.Gpu, StressRefusal.GraphicsRescueOff)]
                 },
-                AppVersion.Own.Whole),
+                AppVersion.Own.Whole,
+                switchedOff: []),
             Panel = (_, panel) => TestOf(panel).Start(StressLoad.Gpu, 5),
             AlsoSmallest = true
         },
@@ -334,17 +360,28 @@ internal sealed partial record Scenario
     /// <summary>One that ends only when its time is over, or when it is stopped.</summary>
     private static StressTest Told() => new(() => new MadeUpStressTest(), AppVersion.Own.Whole);
 
+    /// <summary>The same with nothing switched off, for load on the graphics card too.</summary>
+    private static StressTest ToldWithCard() => new(
+        () => new MadeUpStressTest(),
+        AppVersion.Own.Whole,
+        switchedOff: []);
+
     /// <summary>One that ends after five seconds.</summary>
     /// <param name="reason">Why it ends.</param>
     /// <param name="loadGone">False for a load of which nobody can say that it is gone.</param>
-    private static StressTest Told(string reason, bool loadGone = true) => new(
+    /// <param name="switchedOff">Empty for load on the graphics card too.</param>
+    private static StressTest Told(
+        string reason,
+        bool loadGone = true,
+        IReadOnlyList<StressNeverHere>? switchedOff = null) => new(
         () => new MadeUpStressTest
         {
             EndsWith = new StressEnded(reason, 5, 27, 88, 61, 93, loadGone, null),
             EndsAfterSeconds = 5,
             DiesWhenKilled = loadGone
         },
-        AppVersion.Own.Whole);
+        AppVersion.Own.Whole,
+        switchedOff);
 
     private static StressTest TestOf(CompactControlViewModel panel) =>
         panel.Connection.RunningTest as StressTest ??

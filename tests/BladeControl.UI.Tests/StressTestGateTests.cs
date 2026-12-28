@@ -39,6 +39,7 @@ public sealed partial class StressTestGateTests
                 selection.IsDesignPreview,
                 Dispatcher.CurrentDispatcher);
             Assert.IsFalse(test.IsRunning);
+            Assert.AreEqual(new StressNeverHere("Gpu", "GraphicsLoadOff"), test.NeverHere.Single());
         }
         finally
         {
