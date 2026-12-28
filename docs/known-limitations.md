@@ -466,8 +466,9 @@ and it changes no fan speed and no mode.
 
 **What ends it:** the chosen time, **Stop test** or Ctrl+C, and by itself:
 
-- heat: one CPU reading of 93 °C or more. From 88 °C on it already takes load away. For the graphics card
-  the two limits follow the performance mode, for example 87 °C and 85 °C in Balanced without Fixed;
+- heat: one CPU reading of 93 °C or more. Before that, from 85 °C the load grows no more, and from 88 °C it
+  goes down. For the graphics card the limits follow the performance mode, for example 82, 85 and 87 °C in
+  Balanced without Fixed;
 - temperatures that are missing or come too slowly, and a service that does not answer;
 - a change of the performance mode, the levels or the cooling, an emergency or a fault. A new speed for a
   Fixed that is on does not end it;
@@ -475,9 +476,9 @@ and it changes no fan speed and no mode.
 - no BladeControl window on the screen for about five seconds, or an app that is closed, crashes or
   stands still.
 
-It does not start with the CPU at 80 °C or more or the graphics card at 70 °C or more, in some modes lower,
-and not with the CPU on Boost. If BladeControl cannot confirm that the load is gone, it says so in red:
-save your work and restart Windows then.
+It does not start with the CPU at 80 °C or more or the graphics card at 70 °C or more, in some modes lower.
+The load on the processor does not start with the CPU on Boost. If BladeControl cannot confirm that the
+load is gone, it says so in red: save your work and restart Windows then.
 
 **What was tried,** on one laptop, on 27 and 28 December 2026, with test versions, always in Balanced with
 the laptop in control of the fans, and only with load on the processor:
@@ -485,14 +486,14 @@ the laptop in control of the fans, and only with load on the processor:
 - From the command line, up to full strength twice. Full strength came after about 75 seconds and was
   held for about two and a half and about two minutes. Then our own test script ended the load, both times
   because of a fault in the script. The CPU was at 78 °C at most, the GPU at 64 °C.
-- From the app, on .NET 10, the whole 2 minutes three times. Over all these tries the highest CPU
-  reading at full strength was 79 °C.
+- From the app, on .NET 10, the whole 2 minutes three times. The CPU was at about 75 °C at full strength, at
+  most 79 °C in single readings.
 - These ended the load as they should: the time, Stop test in the small panel, both windows closed, a locked
   Windows, the charger pulled out, and the app ended by force. After the app was ended by force at full
   strength, the load was gone in less than 0.2 seconds.
 - When the command line tool that had started the test was made to stand still at a tenth of the full
-  strength, the load was gone after about 3 seconds. That was on .NET 8. In the app, standing still and Exit
-  ended the test too, but both came so early that there was hardly any load yet.
+  strength, the load was gone after 2.8 seconds. That was on .NET 8. In the app, standing still and Exit
+  ended the test too, but both came before the load had begun.
 - One CPU reading of 88 °C, at a tenth of the full strength, took the load away for a moment, and then the
   test went on.
 
@@ -503,7 +504,7 @@ the laptop in control of the fans, and only with load on the processor:
   free the graphics card if it hangs. Windows does that unless somebody has changed its settings `TdrLevel`
   or `TdrDebugMode`. It also refuses it without exactly one suitable NVIDIA card.
 - An end by heat, by missing temperatures or by a sleep.
-- An app that stands still, and Exit, while the load is strong.
+- An app that stands still, and Exit, while there is load.
 - A change of the mode or the cooling during a test.
 - Any load while Dynamic or Fixed is on, or in Silent or Custom. With Dynamic there was only a dry run, which
   checks everything and makes no load.
@@ -513,8 +514,8 @@ the laptop in control of the fans, and only with load on the processor:
 core. The processor of the laptop above has 24 cores and 32 logical processors, so Windows shows about
 76 %. Another processor shows another number.
 
-**A test that goes well does not show that the heat protection works.** In these tries the CPU stayed
-below the temperatures at which BladeControl acts.
+**A test that goes well does not show that the heat protection works.** At full strength the CPU
+stayed below the temperatures at which BladeControl acts.
 
 **While Dynamic or Fixed is on and every reading takes 0.8 seconds or more, the test does not notice a change
 of the mode or the levels made outside BladeControl.** The limits for heat still count then.
@@ -685,6 +686,9 @@ release cycle for a layering improvement with no safety consequence.
   CLI under `Diagnostics\`; neither package adds it to the machine-wide `PATH`. The shipped
   command surface is not read-only: it includes direct hardware writes and self-tests as well
   as status and diagnostic commands.
+- **Two clicks on Stop in the small panel did nothing.** That was on 27 December 2026, in a test version,
+  while Dynamic ran. The clicks were made by a program, not by hand, and the service got no order. Stop in the
+  full window worked. The cause was not found. If Stop ever does nothing, use the one in the full window.
 - **BladeControl brings its own copy of .NET 10.** Updating .NET on your computer does not change it.
   Faults that Microsoft repairs in .NET later are repaired here only by a newer version of
   BladeControl. BladeControl itself never goes online.
@@ -718,10 +722,10 @@ release cycle for a layering improvement with no safety consequence.
   fans back to firmware. After a start or a change made in BladeControl that normally locks fan
   control; after a change from outside it normally does not.
 - The GPU thermal ladders have never been exercised live. The GPU stayed at or below 59 °C
-  throughout every session run here, and manufacturing a thermal emergency to reach them is
-  deliberately out of scope. The CPU ladder has been exercised with its old last step, one reading of
-  100 °C. The new last step, 10 readings in a row of 95 °C or more, and the GPU ladders are tested only
-  against synthetic samples.
+  throughout every session run here, and at 64 °C or less in the stress test, which had no session beside
+  it. Manufacturing a thermal emergency to reach the ladders is deliberately out of scope. The CPU ladder
+  has been exercised with its old last step, one reading of 100 °C. The new last step, 10 readings in a row
+  of 95 °C or more, and the GPU ladders are tested only against synthetic samples.
 - **Deriving the GPU limits again during a session has been seen only on a cool laptop**, with the GPU
   at 57 °C or less, in earlier builds and test versions, and only for changes made through
   BladeControl: with Dynamic, Balanced to Silent five times and Silent to Balanced three times, and

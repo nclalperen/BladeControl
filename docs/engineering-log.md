@@ -2080,10 +2080,12 @@ longest 1,484 ms. The same script on .NET 8 had 13 and 14, the longest 1,238 ms.
 on .NET 10 fell on the change back to Balanced. One run is no proof that the runtime costs nothing; it shows
 no difference that would need explaining. Not tried: a sleep, a long session, a restart of Windows.
 
-**The stress test, processor only.** Full strength was reached twice from the command line and several times from
-the app, in Balanced with the laptop in control of the fans, with the CPU at 79 °C at most. The app ended
-by force at full strength left the load running for 163 ms. The load on the graphics card has never run on a
-laptop.
+**The stress test, processor only.** Full strength was reached twice from the command line and several times
+from the app, in Balanced with the laptop in control of the fans. The CPU was at about 75 °C, at most 79 °C
+in single readings. After the app was ended by force at full strength the load was gone in less than 0.2
+seconds. In the tries with a frozen app and with Exit the load had not begun yet, so they show nothing about
+its end. A frozen command line tool did, at 10 % strength on .NET 8: the load was gone after 2.8 seconds. The
+load on the graphics card has never run on a laptop.
 
 **Two more instrument errors, for the collection.** Both long runs at full strength ended early, after
 about three and a half minutes or a little more, and both looked like a fault of the product. The first time

@@ -148,8 +148,8 @@ say "not known" or, for the GPU, "reading" while the answer is on its way.
 **The fan speed is how fast the two fans really turn**, as the laptop reports it, in steps of 100 RPM.
 Under Fixed and Dynamic the speed that was asked for stands small below it, as "target". The two differ
 while the fans gain or lose speed, which can take more than a minute, and in Custom the fans can stay
-faster than a low target. When there is no number younger
-than 15 seconds, a dash stands there. The number is only shown: nothing in the cooling depends on it.
+faster than a low target. When there is no number younger than 15 seconds, a dash stands there. The
+number is only shown: nothing in the cooling depends on it.
 [The known limitations](docs/known-limitations.md#the-real-fan-speed-is-only-shown) say where it comes
 from and what is not known about it.
 
@@ -165,8 +165,9 @@ asked for. Both share one runtime connection and one polling loop.
 **The stress test** puts load on the laptop for 2, 5 or 10 minutes, so that you can see how warm it gets
 and hear what the fans do. It begins only when somebody presses **Start test**, or types `stress` in the
 command line tool. The load grows step by step, holds back when the laptop gets hot, and ends by itself.
-**Stop test** is in both windows. The load on the processor was tried on one laptop, in Balanced with the
-laptop in control of the fans. The load on the graphics card has never run on a real laptop.
+**Stop test** is in both windows. The load on the processor was tried on one laptop, for 2 minutes, in
+Balanced with the laptop in control of the fans. The CPU was at about 75 °C, at most 79 °C in single
+readings. The load on the graphics card has never run on a real laptop.
 [The known limitations](docs/known-limitations.md#the-stress-test-has-been-tried-only-in-part) say more.
 
 ### Performance levels
@@ -224,8 +225,9 @@ Stated plainly, because the alternative is implying precision that does not exis
 
 - **Firmware-reported fan values (`0x0D81`) are not claimed to be physical tachometer RPM.**
   They are reported as *firmware-reported fan state and value*, labelled as such throughout the
-  interface, and never presented as "actual RPM". Whether they correspond to a measured
-  tachometer reading has not been established on the reference platform. See
+  interface, and never presented as "actual RPM". They are the speed that was commanded, echoed back
+  by the laptop, and not a measurement. The real speed can differ, for example in Custom, where the
+  fans can stay faster than a low Fixed speed. See
   [docs/protocol/max-fan-research.md](docs/protocol/max-fan-research.md). The real speed that the app
   shows comes from another read command, `0x0D88`; see
   [the known limitations](docs/known-limitations.md#the-real-fan-speed-is-only-shown).
