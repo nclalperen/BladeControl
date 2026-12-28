@@ -2074,12 +2074,12 @@ next Dynamic sessions the middle age was about 5 seconds, and with the same watc
 of each were over 15.
 
 **.NET 10 on the laptop,** on 28 December 2026, build `91ee59e47302`. Installed over a .NET 8 test version
-without a restart. Fixed at 3,500 RPM for a minute and a half and Dynamic for five minutes, each with a change
-to Silent and back; the fans were back with the laptop each time. Dynamic had 12 slow cycles in 611, the
-longest 1,484 ms. The same script on the last .NET 8 test version, `3a97625`, had 13 and 14, the
-longest 1,238 ms; on earlier .NET 8 builds it had 10 to 16, the longest 1,304 ms. The longest one on .NET 10
-fell on the change back to Balanced. One run is no proof that the runtime costs nothing; it shows no
-difference that would need explaining. Not tried: a sleep, a restart of Windows.
+without a restart. Fixed at 3,500 RPM for a minute and a half and Dynamic for five minutes, each with a
+change to Silent and back; the fans were back with the laptop each time. Dynamic had 12 slow cycles in 611,
+the longest 1,484 ms. The same script on the last .NET 8 test version, `3a97625`, had 13 and 14, the longest
+1,238 ms; on earlier .NET 8 builds it had 10 to 16, the longest 1,304 ms. The longest one on .NET 10 fell on
+the change back to Balanced. One run is no proof that the runtime costs nothing; it shows no difference that
+would need explaining. Not tried: a restart of Windows.
 
 **Then one long session of Dynamic,** 2 hours and 41 minutes on the same build, cool and without load: 37
 slow cycles in 19,277, one missed control period, no fault. It showed two things no short session had.
@@ -2093,13 +2093,16 @@ step down of 100 RPM is a write, so each step costs another 3 °C. The rule is t
 the loud side, and a cooling rule is not changed at the end of a release, so 0.2.1 only names it.
 
 **Two real sleeps, and Dynamic on a busy laptop,** the same day. With the laptop in control of its fans it
-slept for 46 seconds and for 17 minutes. After some seconds the service stood still; it noticed that by its own
-beat and went on by itself. Windows never told it about the sleep, only about the screen, so the power
-messages that were meant to show a sleep showed nothing here. Then Dynamic ran for 38 minutes, at first while
-other programs used most of the processor. A reading took longer than usual, a cycle no longer fitted into its
-half second, and the loop ran one after the other: 354 slow cycles in 4,621, 331 missed periods, the slowest
-reading 878 ms. The real fan speed is asked only when a cycle leaves time, so nobody asked for more than a
-minute, and the number grew 79 seconds old. The control itself kept looking, about every 0.6 seconds.
+slept for 46 seconds and for 17 minutes. After some seconds the service stood still; it noticed that by its
+own beat and went on by itself. Windows never told it about the sleep, only about the screen, so the power
+messages that were meant to show a sleep showed nothing here. Then Dynamic ran for 38 minutes, at first
+while other programs used most of the processor. A reading took longer than usual, a cycle no longer fitted
+into its half second, and the loop ran one after the other: 354 slow cycles in 4,621, 331 missed periods
+(counted for every late cycle; none was left out), the slowest reading 878 ms. But 188 of the slow cycles
+came after the first eight minutes, when the laptop was calm and Windows was locked, with readings of up to
+0.84 seconds. Why is not known. The real fan speed is asked only when a cycle leaves time, so nobody asked
+for more than a minute, and the number grew 79 seconds old. The control itself kept looking, on average
+still every half second. Once Dynamic had started, no two readings lay more than 0.91 seconds apart.
 
 **The stress test, processor only.** Full strength was reached from the command line and several times from
 the app, in Balanced with the laptop in control of the fans. The CPU was at about 75 °C, at most 79 °C in

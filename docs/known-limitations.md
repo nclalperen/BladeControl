@@ -131,19 +131,18 @@ Consequences, measured rather than assumed:
   does not react to heat until a Stop has worked or the service has started anew: press Stop, and if
   that does not help, restart the service. A driver that hangs across the sleep while BladeControl
   itself runs on still locks. Tested with a simulated laptop only.
-- **Worst-case detection delay for a newly critical temperature is roughly one control period
-  plus one cycle execution.** With the numbers above that is about 1.1 s, and it can be longer: in
-  later sessions on the same laptop one reading alone took up to 988 ms, and once two readings lay
-  1.4 s apart, around a mode change while Dynamic ran. For the steps that need several readings in a
-  row this is comfortable: three for the GPU, and ten of 95 °C or more for the CPU, which is about
-  five seconds. No single CPU reading is an emergency any more; the CPU slows itself down at 100 °C.
-  Apart from a change of the mode or a level made outside BladeControl, only one step hands the fans
-  back after a single reading: the GPU's own hardware-shutdown-minus-one-degree point, which is 79 °C
-  in Silent and in Custom with the GPU on Low, and 91 °C in Balanced and in Custom with the GPU on
-  Medium or High (see [mode-dependent GPU
-  limits](#thermal-control-runs-in-the-mode-you-chose-and-follows-it) below). There it can mean more
-  than a second of delay against 1 °C of margin below the hardware shutdown point, in whichever mode
-  the session is running.
+- **Worst-case detection delay for a newly critical temperature is roughly one control period plus one cycle
+  execution.** With the numbers above that is about 1.1 s, and it can be longer: in later sessions on the
+  same laptop one reading alone took up to 1.2 seconds, and two readings lay up to 1.5 s apart, around a
+  mode change while Dynamic ran. For the steps that need several readings in a row this is comfortable:
+  three for the GPU, and ten of 95 °C or more for the CPU, which is about five seconds. No single CPU
+  reading is an emergency any more; the CPU slows itself down at 100 °C. Apart from a change of the mode or
+  a level made outside BladeControl, only one step hands the fans back after a single reading: the GPU's own
+  hardware-shutdown-minus-one-degree point, which is 79 °C in Silent and in Custom with the GPU on Low, and
+  91 °C in Balanced and in Custom with the GPU on Medium or High (see [mode-dependent GPU
+  limits](#thermal-control-runs-in-the-mode-you-chose-and-follows-it) below). There it can mean more than a
+  second of delay against 1 °C of margin below the hardware shutdown point, in whichever mode the session is
+  running.
 - **A question to the service can delay the next reading**, of Dynamic or of a watched Fixed, by as
   long as its answer takes. The service answers one at a time, so a reading that is due waits for
   one at most. Since a waiting question no longer has to let a late loop catch up first, this can
@@ -199,11 +198,11 @@ one write: 407 + 239 ≈ **650 ms** on this hardware. Going below it means a che
 CPU temperature or fewer than eight HID exchanges per write, and eight is already the minimum
 that can be verified.
 
-Telemetry acquisition is **variable, not constant**: observed between roughly 160 ms and 988 ms
-across sessions on the same machine. The sums above use 407 ms, so they are not an upper limit: with
-988 ms the first one is about 1.7 s. In one earlier reading of 909 ms more than half of the time went
-to the GPU read, not to the CPU read as in the table above. Any future redesign should rest on a
-distribution, not on a single snapshot.
+Telemetry acquisition is **variable, not constant**: observed between roughly 160 ms and 1.2 seconds across
+sessions on the same machine. The sums above use 407 ms, so they are not an upper limit: with 1.2 seconds
+the first one is about 1.9 s. In one earlier reading of 909 ms more than half of the time went to the GPU
+read, not to the CPU read as in the table above. Any future redesign should rest on a distribution, not on a
+single snapshot.
 
 **On a busy laptop, and in Windows' standby, reading the temperatures takes longer.** With other programs
 using most of the processor the slowest reading took 0.88 seconds, in standby just under one second.
@@ -233,12 +232,13 @@ it: Dynamic read the temperatures at least every 1.1 seconds and kept control of
 turning in standby. **A longer sleep with Dynamic on, one that pauses BladeControl, and any sleep with Fixed
 on were not tried.** That was tested with a simulated laptop only.
 
-The event list writes down what Windows tells the service about sleep and the screen, and when the
-service did not run for two seconds or more. Nothing acts on these lines. The routine lines of Dynamic
-and Fixed do not push them out, but [the list has limits](#diagnostics). In the two sleeps
-and two standbys above, Windows told the service only that the screen went off and on, and nothing about the
-sleep itself. BladeControl noticed the two sleeps because it had not run for a while. Windows' Application log
-gets an entry for every power message to the service, battery changes included.
+The event list writes down what Windows tells the service about sleep and the screen, and when the service
+did not run for two seconds or more. Nothing acts on these lines. The routine lines of Dynamic and Fixed do
+not push them out, but [the list has limits](#diagnostics). In the two sleeps and two standbys above,
+Windows told the service nothing about the sleep itself, only about the screen and, around the first
+standby, about the charger. The event list leaves out messages about the battery and the charger.
+BladeControl noticed the two sleeps because it had not run for a while. Windows' Application log gets an
+entry for every power message to the service, battery changes included.
 
 ---
 
@@ -736,9 +736,10 @@ release cycle for a layering improvement with no safety consequence.
   - Dynamic ran for 2 hours and 41 minutes in one session, on a cool laptop without load (the CPU at about
     46 °C, one single reading of 96 °C). It missed one control period, and the laptop had its fans back
     afterwards.
-  - Dynamic for 38 minutes in one session. At first other programs used most of the processor: the CPU was
-    mostly at about 70 to 75 °C, one single reading said 97 °C, and the GPU was at 61 °C at most. The
-    control fell behind and missed 331 periods, nearly all of them in the first seven minutes. It did not
+  - Dynamic for 38 minutes in one session. At first other programs used most of the processor. In the first
+    seven minutes the CPU was mostly at about 70 to 75 °C, with nine single readings of 90 °C or more, the
+    highest 97 °C; later it was at about 45 to 50 °C. The GPU was at 61 °C at most. The control ran up to 2
+    seconds late, nearly only in those seven minutes, but it caught up and left out no reading. It did not
     end and locked nothing.
   - Fixed at 5,000 and 4,500 RPM for about three minutes, half of that with load on the processor.
   - Two sleeps with the laptop in control of its fans, and two short standbys with Dynamic on, see
