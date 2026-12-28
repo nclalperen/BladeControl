@@ -8,6 +8,27 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 ### Added
 
+- **Both windows show how fast each fan really turns**, in RPM, with the speed that was asked for small
+  below it. Until now the app could show only that one. A number older than 15 seconds is not shown; then
+  there is a dash. Diagnostics and `runtime status --verbose` also say how old the number is, or why there
+  is none. It is only shown: nothing in the cooling depends on it. With an older service the window looks as
+  before. On one laptop the number was normally about 5 or 6 seconds old while Dynamic or Fixed was on. No
+  other instrument has checked it.
+  [The known limitations](docs/known-limitations.md#the-real-fan-speed-is-only-shown) say more.
+- **A stress test in the full window** puts load on the processor, the graphics card or both, for 2, 5 or 10
+  minutes, so that you can see how warm the laptop gets and hear what the fans do. It begins only when you
+  press **Start test**, and needs the charger and the running service. The load grows step by step. It holds
+  back from a CPU temperature of 88 °C, and the test ends at 93 °C; the graphics card has limits of its own.
+  **Stop test** is in both windows. The test also ends when the time is over, when temperatures are missing,
+  on battery, on a sleep, when Windows is locked, when you change the performance or the cooling, when no
+  BladeControl window is on the screen, and when the app is closed or crashes. It does not run with the CPU
+  on Boost. The command line tool has the same test: `stress cpu|gpu|both`, for 1 to 15 minutes.
+  **The load on the graphics card has never run on a real laptop**, and BladeControl refuses it when it is
+  not sure that Windows would free a card that hangs. The load on the processor was tried on one laptop, in
+  Balanced with the laptop in control of the fans, for at most about two and a half minutes at full strength;
+  the highest CPU reading then was 79 °C. Not tried with load: Dynamic, Fixed, Silent and Custom, and an end
+  by heat or by a sleep. [The known limitations](docs/known-limitations.md#the-stress-test-has-been-tried-only-in-part)
+  say more.
 - **The service can write a record of what it does**: readings, commands to the laptop, decisions, orders
   and trouble, as plain text. It is still there after a crash or a restart of Windows, and trouble gets
   a file of its own, with what came before and after it. The switch is **Write a record to disk** in
@@ -17,6 +38,8 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   were running. An uninstall leaves it, and deleting it needs administrator rights.
   **Save the record**, below the switch, puts the last trouble and the last ten minutes into one file in
   `%LocalAppData%\BladeControl\records`, where the newest five stay. Read a file before you share it.
+  On one laptop the record grew by about 1.5 MB an hour while Dynamic or Fixed was on. Not tried on a laptop
+  yet: a restart of Windows, a crash or an emergency while it is on.
   [The record](docs/runtime-core-v1.md#the-record) has the details.
 - **A script for testing the fans of the RZ09-0483 step by step**, in `tools/fan-run`, for people who
   build BladeControl. It is not part of the installer. Its README names the risk first.
@@ -25,15 +48,36 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 
 - **BladeControl now uses .NET 10**, because Microsoft stopped supporting .NET 8 on 10 November 2026.
   You have nothing to install: BladeControl still brings its own copy. Building it yourself now needs
-  the .NET 10 SDK that `global.json` names. Not tried on a real laptop yet: reading the temperatures,
-  Dynamic, Fixed and sleep on .NET 10.
+  the .NET 10 SDK that `global.json` names. A test version with .NET 10 was tried on one laptop on
+  28 December 2026. It was installed over a test version with .NET 8, without a restart. Fixed for about a
+  minute and a half and Dynamic for about five minutes ran as they should, and the laptop had its fans back
+  afterwards. The stress test on the processor ran too. Not tried on .NET 10: a sleep, a longer session, a
+  restart of Windows, a hot laptop, a session in Custom, and an update from 0.2.0 on a laptop.
+- **Beside Apply Fixed the app says that the fans need time**: from 2,000 to 5,000 RPM can take more than a
+  minute. In Custom, with Fixed below 3,800 RPM, it also says that the fans may stay near 3,800 RPM and that
+  Firmware can be quieter. That was measured on one laptop, with CPU Medium and GPU Low.
+- **When a write to the fans fails and that ends Dynamic or Fixed, the reason now says what went wrong.**
+  Until now it only said why the speed was to be changed.
+- Two buttons have clearer names: **Clear charts**, and **Clear all events here** in Diagnostics.
 
 ### Fixed
 
+- **A press on "Stop Dynamic Cooling" in the menu of the icon by the clock can no longer start Dynamic.**
+  While that menu was open, the entry could turn from "Stop" into "Start" and back, for example when Dynamic
+  ended by itself, and the press then did the opposite. Now the entry keeps its meaning while the menu is
+  open, and turns grey when it cannot be done. Version 0.2.0 has this fault. It was found in the code; nobody
+  has seen it happen, and the repair was not tried on a laptop.
 - **An answer that belongs to another program's request no longer ends Dynamic or Fixed at once when the
   service asked the laptop a question**: it asks up to two more times. An order is still sent only once.
   If such an answer comes to an order for the fans, Dynamic or Fixed still ends, and that normally locks
   fan control. Tested with a simulated laptop only.
+- **An answer without values no longer shows a wrong mode.** The laptop sometimes answers a question that
+  way, and it reads as Balanced, as the laptop's own fan control or as the level Low. The app could show that
+  for about ten seconds. Now an answer that differs from the last one has to come twice. The service, too,
+  asks once more before it refuses or ends something because of such an answer. Tested with a simulated
+  laptop only.
+- **The tick at the performance mode no longer goes away for a moment** some seconds after a start of Dynamic
+  or Fixed or a change of the mode. Tested with a simulated laptop only.
 
 ## [0.2.0] — 2026-12-27
 
