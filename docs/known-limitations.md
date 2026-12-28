@@ -546,12 +546,16 @@ the laptop in control of the fans where it does not say otherwise, and only with
 - One CPU reading of 88 °C, at a tenth of the full strength, took the load away for a moment, and then the
   test went on.
 
+**There is no load on the graphics card in this version, for no laptop.** It was tried on 29 December 2026
+on the same laptop, with a test version, in Balanced, with the laptop in control of its fans. Alone it ran
+for 4 minutes and ended on command. But the card heats the processor too: the CPU stood at 85 to 88 °C for a
+long time, and the load had to be lowered again and again. Together with the load on the processor, one
+reading showed the CPU at 98 °C after about a minute, and our own test script ended the test before the
+program could. That single reading is above the 93 °C at which a test ends. This load needs stricter limits
+first.
+
 **What was not tried on a laptop:**
 
-- **The load on the graphics card. It has never run on a real laptop**, and neither has the test's own
-  reading of the card's temperature. BladeControl refuses this load when it is not sure that Windows would
-  free the graphics card if it hangs. Windows does that unless somebody has changed its settings `TdrLevel`
-  or `TdrDebugMode`. It also refuses it without exactly one suitable NVIDIA card.
 - An end by heat, by missing temperatures or by a sleep.
 - An app that stands still, and Exit, while there is load.
 - A change of the cooling during a test.
@@ -768,8 +772,7 @@ release cycle for a layering improvement with no safety consequence.
     [above](#the-stress-test-has-been-tried-only-in-part).
 
   Not tried on .NET 10: a sleep that pauses BladeControl while Dynamic is on, and any sleep with Fixed on;
-  Fixed for more than about three minutes, a restart of Windows with Dynamic or Fixed on, an emergency or a
-  laptop that stays hot, a session in Custom, a change of the mode made outside BladeControl, an update from
+  Fixed for more than about three minutes, a restart of Windows with Dynamic or Fixed on, an emergency, Dynamic or Fixed on a laptop that stays hot, a session in Custom, a change of the mode made outside BladeControl, an update from
   0.2.0 on a laptop, and an uninstall there.
 
 ---
@@ -788,10 +791,10 @@ release cycle for a layering improvement with no safety consequence.
   fans back to firmware. After a start or a change made in BladeControl that normally locks fan
   control; after a change from outside it normally does not.
 - The GPU thermal ladders have never been exercised live. The GPU stayed at or below 61 °C throughout every
-  session run here, and at 64 °C or less in the stress test. Manufacturing a thermal emergency to reach the
-  ladders is deliberately out of scope. The CPU ladder has been exercised with its old last step, one
-  reading of 100 °C. The new last step, 10 readings in a row of 95 °C or more, and the GPU ladders are
-  tested only against synthetic samples.
+  session run here, and at 79 °C or less in the tries with the stress test. Manufacturing a thermal
+  emergency to reach the ladders is deliberately out of scope. The CPU ladder has been exercised with its
+  old last step, one reading of 100 °C. The new last step, 10 readings in a row of 95 °C or more, and the
+  GPU ladders are tested only against synthetic samples.
 - **Deriving the GPU limits again during a session has been seen only on a cool laptop**, with the GPU at 57
   °C or less, in earlier builds and test versions, and only for changes made through BladeControl: with
   Dynamic, Balanced to Silent five times and Silent to Balanced three times, and with Fixed once each. The

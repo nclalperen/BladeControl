@@ -879,18 +879,25 @@ Dynamic or Fixed to its limits, and in Dynamic such an emergency locks as always
 thread for each core. It is not the hottest load that is possible, and a good test does not prove that
 the cooling is enough for every program.
 
-**What was tried.** On one Blade 16 with an i9-13950HX, on mains, in Balanced, with the laptop in
-control of its fans: load on the processor only, 2 minutes. The CPU was at about 75 °C, at most 79 °C
-in single readings. After the app was ended at full strength the load was gone within 0.2 seconds;
-after the command line tool that had started it was frozen at 10 % strength, after 2.8 seconds; that
-one was measured with a test build on .NET 8. With Fixed at 5,000 RPM, also in Balanced: load on the
-processor for 84 seconds, the last 16 of them at full strength. The CPU was at about 54 °C, at most
-65 °C in single readings. A new speed for Fixed, 4,500 RPM, did not end the test. A change to Silent
-ended it: the load was gone within 0.1 seconds, and Silent was on within 0.7 seconds. Fixed went on.
-**Not tried on a laptop:** the load with Dynamic on, with a Fixed slower than 4,500 RPM, in Silent and in
-Custom, a test that heat or missing temperatures end, a change of the cooling during a test, a sleep
-during a test, and an app that stands still, or Exit, while there is load. Those rules were tested with a
-simulated laptop only.
+**What was tried.** On one Blade 16 with an i9-13950HX, on mains, in Balanced, with the laptop in control of
+its fans: load on the processor only, 2 minutes. The CPU was at about 75 °C, at most 79 °C in single
+readings. After the app was ended at full strength the load was gone within 0.2 seconds; after the command
+line tool that had started it was frozen at 10 % strength, after 2.8 seconds; that one was measured with a
+test build on .NET 8. With Fixed at 5,000 RPM, also in Balanced: load on the processor for 84 seconds, the
+last 16 of them at full strength. The CPU was at about 54 °C, at most 65 °C in single readings. A new speed
+for Fixed, 4,500 RPM, did not end the test. A change to Silent ended it: the load was gone within 0.1
+seconds, and Silent was on within 0.7 seconds. Fixed went on. **Not tried on a laptop:** the load with
+Dynamic on, with a Fixed slower than 4,500 RPM, in Silent and in Custom, a test that heat or missing
+temperatures end, a change of the cooling during a test, a sleep during a test, and an app that stands
+still, or Exit, while there is load. Those rules were tested with a simulated laptop only.
+
+**There is no load on the graphics card in this version, for no laptop.** It was tried on 29 December 2026
+on the same laptop, with a test version, in Balanced, with the laptop in control of its fans. Alone it ran
+for 4 minutes and ended on command. But the card heats the processor too: the CPU stood at 85 to 88 °C for a
+long time, and the load had to be lowered again and again. Together with the load on the processor, one
+reading showed the CPU at 98 °C after about a minute, and our own test script ended the test before the
+program could. That single reading is above the 93 °C at which a test ends. This load needs stricter limits
+first.
 
 ---
 

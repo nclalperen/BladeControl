@@ -167,8 +167,8 @@ hear what the fans do. It begins only when somebody presses **Start test**, or t
 line tool. The load grows step by step, holds back when the laptop gets hot, and ends by itself. **Stop
 test** is in both windows. The load on the processor was tried on one laptop, for 2 minutes, in Balanced
 with the laptop in control of the fans. The CPU was at about 75 °C, at most 79 °C in single readings. With
-Fixed at 5,000 RPM it ran for 84 seconds. The load on the graphics card has never run on a real laptop. [The
-known limitations](docs/known-limitations.md#the-stress-test-has-been-tried-only-in-part) say more.
+Fixed at 5,000 RPM it ran for 84 seconds. There is no load on the graphics card in this version. [The known
+limitations](docs/known-limitations.md#the-stress-test-has-been-tried-only-in-part) say more.
 
 ### Performance levels
 

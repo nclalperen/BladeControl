@@ -2122,7 +2122,18 @@ single readings. With Fixed at 5,000 RPM, 84 seconds of load brought it to about
 Silent took the load away within 0.1 seconds. After the app was ended by force at full strength the load was
 gone in less than 0.2 seconds. In the tries with a frozen app and with Exit the load had not begun yet, so
 they show nothing about its end. A frozen command line tool did, at 10 % strength on .NET 8: the load was
-gone after 2.8 seconds. The load on the graphics card has never run on a laptop.
+gone after 2.8 seconds.
+
+**The load on the graphics card, tried once and switched off.** On 29 December it ran for the first time, on
+the same laptop and build, from the command line, in Balanced, with the laptop in control of its fans. At a
+tenth of the strength it ended by itself after a minute, and when its program was ended by force it was gone
+within 0.1 seconds. Allowed to go to full strength, it ran for 4 minutes. It reached 95 %; then the heat of
+the processor took it down, once to 20 %, and it climbed again. The two chips share their cooling. The CPU
+was at 89 °C at most, the card at 79 °C. With load on both, one reading showed the CPU at 98 °C after a
+little more than a minute, ten degrees more than the reading before. Our script was made to stop at 95 °C
+and ended the load at once. The program stops at 93 °C, but had not had its turn, so the run does not show
+whether its own stop works. Both loads with the graphics card are switched off in this version. They need
+stricter limits first.
 
 **Two more instrument errors, for the collection.** Both long runs that were to go up to full strength ended
 early, about three and a half minutes after their start or a little later, and both looked like a fault of
