@@ -2079,7 +2079,16 @@ to Silent and back; the fans were back with the laptop each time. Dynamic had 12
 longest 1,484 ms. The same script on the last .NET 8 test version, `3a97625`, had 13 and 14, the
 longest 1,238 ms; on earlier .NET 8 builds it had 10 to 16, the longest 1,304 ms. The longest one on .NET 10
 fell on the change back to Balanced. One run is no proof that the runtime costs nothing; it shows no
-difference that would need explaining. Not tried: a sleep, a long session, a restart of Windows.
+difference that would need explaining. Not tried: a sleep, a restart of Windows.
+
+**Then one long session of Dynamic,** 2 hours and 41 minutes on the same build, cool and without load: 37 slow
+cycles in 19,277, one missed control period, no fault. It showed two things no short session had. Of 456
+readings with the screen off, 10 took 0.6 seconds or more, the longest 988 ms; of 18,821 with the screen on,
+one did, 744 ms. And the fans stayed loud. One CPU reading of 96 °C, between 65 and 66 °C, sent them to 5,000
+RPM as it should, but at about 46 °C Dynamic still asked for 4,200, where the curve asks for 3,000. A lower
+speed needs 3 °C of cooling since the last write, and every step down of 100 RPM is a write, so each step
+costs another 3 °C. The rule is the same in 0.2.0. It errs on the loud side, and a cooling rule is not
+changed at the end of a release, so 0.2.1 only names it.
 
 **The stress test, processor only.** Full strength was reached from the command line and several times from
 the app, in Balanced with the laptop in control of the fans. The CPU was at about 75 °C, at most 79 °C

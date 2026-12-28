@@ -3,8 +3,8 @@
 Stated plainly, because a limitation you find in the code is worse than one you were told.
 
 What this page says about tries on a real laptop is as of 28 December 2026. The newest build tried there
-is a test version of 0.2.1, build `91ee59e47302`, and it was tried only in short sessions. Most of the
-tries were made with earlier versions.
+is a test version of 0.2.1, build `91ee59e47302`. One session of Dynamic lasted 2 hours and 41 minutes
+there, without load; everything else was short. Most of the tries were made with earlier versions.
 
 ---
 
@@ -131,7 +131,7 @@ Consequences, measured rather than assumed:
   itself runs on still locks. Tested with a simulated laptop only.
 - **Worst-case detection delay for a newly critical temperature is roughly one control period
   plus one cycle execution.** With the numbers above that is about 1.1 s, and it can be longer: in
-  later sessions on the same laptop one reading alone took up to 909 ms, and once two readings lay
+  later sessions on the same laptop one reading alone took up to 988 ms, and once two readings lay
   1.4 s apart, around a mode change while Dynamic ran. For the steps that need several readings in a
   row this is comfortable: three for the GPU, and ten of 95 °C or more for the CPU, which is about
   five seconds. No single CPU reading is an emergency any more; the CPU slows itself down at 100 °C.
@@ -197,11 +197,16 @@ one write: 407 + 239 ≈ **650 ms** on this hardware. Going below it means a che
 CPU temperature or fewer than eight HID exchanges per write, and eight is already the minimum
 that can be verified.
 
-Telemetry acquisition is **variable, not constant**: observed between roughly 160 ms and 909 ms
+Telemetry acquisition is **variable, not constant**: observed between roughly 160 ms and 988 ms
 across sessions on the same machine. The sums above use 407 ms, so they are not an upper limit: with
-909 ms the first one is about 1.6 s. In that slowest reading more than half of the time went to the
-GPU read, not to the CPU read as in the table above. Any future redesign should rest on a
+988 ms the first one is about 1.7 s. In one earlier reading of 909 ms more than half of the time went
+to the GPU read, not to the CPU read as in the table above. Any future redesign should rest on a
 distribution, not on a single snapshot.
+
+**With the screen off a reading can take longer.** In less than four minutes with the screen off the
+slowest took just under one second; with the screen on, in more than two and a half hours, 0.74 seconds.
+A single reading of more than 2 seconds ends Dynamic and locks it until Windows restarts. That was never
+seen.
 
 ---
 
@@ -404,6 +409,17 @@ apart. Such a refusal was seen once on the validated laptop, on 23 December 2026
 CPU at 43 °C and the GPU at 33 °C. Nothing is written to the laptop when a start is refused this way.
 Start again; that worked there. How long such a slip lasts has not been measured. What happens when one
 comes while one of them is on is in the [safety model](safety-model.md).
+
+---
+
+## After a short hot moment Dynamic can stay loud for hours
+
+Each step down of 100 RPM needs another 3 °C of cooling. On one laptop a single CPU reading of 96 °C raised
+the fans to 5,000 RPM; more than two and a half hours later, at about 46 °C, Dynamic still asked for 4,200
+RPM, where its curve asks for 3,000. The fans are then louder than needed, never too slow. Choosing Firmware
+and then Dynamic again starts it from the beginning.
+
+Version 0.2.0 does the same. It is not repaired in 0.2.1.
 
 ---
 
@@ -691,23 +707,27 @@ release cycle for a layering improvement with no safety consequence.
   as status and diagnostic commands.
 - **Two clicks on Stop in the small panel did nothing.** That was on 27 December 2026, in a test version,
   while Dynamic ran. The clicks were made by a program, not by hand, and the service got no order. Stop in the
-  full window worked. The cause was not found. If Stop ever does nothing, use the one in the full window.
+  full window worked. The cause was not found. On 28 December 2026 one such click worked, with a newer test
+  version. If Stop ever does nothing, use the one in the full window.
 - **BladeControl brings its own copy of .NET 10.** Updating .NET on your computer does not change it.
   Faults that Microsoft repairs in .NET later are repaired here only by a newer version of
   BladeControl. BladeControl itself never goes online.
-- **On .NET 10 BladeControl has been tried only in short sessions, on one laptop and one day,
-  28 December 2026.** The other tries on a real laptop that this page names were made with .NET 8. What was
-  tried on .NET 10, with a test version of 0.2.1:
+- **On .NET 10 BladeControl has been tried only on one laptop and one day, 28 December 2026, and Dynamic and
+  Fixed only without load.** The other tries on a real laptop that this page names were made with .NET 8.
+  What was tried on .NET 10, with a test version of 0.2.1:
   - It was installed over a test version with .NET 8. Windows asked for no restart, and the service ran.
   - Fixed at 3,500 RPM for about a minute and a half, and Dynamic for about five minutes, both in Balanced
     with a change to Silent and back. The laptop had its fans back afterwards each time. The CPU was
     at 63 °C at most.
+  - Dynamic ran for 2 hours and 41 minutes in one session, on a cool laptop without load (the CPU at about
+    46 °C, one single reading of 96 °C). It missed one control period, and the laptop had its fans back
+    afterwards.
   - The stress test on the processor, several times for up to 2 minutes, see
     [above](#the-stress-test-has-been-tried-only-in-part).
 
-  Not tried on .NET 10: **Save the record**, a sleep, a session of more than about five minutes, a restart of
-  Windows, an emergency or a hot laptop, a session in Custom, a change of the mode made outside BladeControl,
-  an update from 0.2.0 on a laptop, and an uninstall there.
+  Not tried on .NET 10: **Save the record**, a sleep, Fixed for more than about a minute and a half, a restart
+  of Windows, an emergency or a hot laptop, a session in Custom, a change of the mode made outside
+  BladeControl, an update from 0.2.0 on a laptop, and an uninstall there.
 
 ---
 

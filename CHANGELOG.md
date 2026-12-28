@@ -51,9 +51,10 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   You have nothing to install: BladeControl still brings its own copy. Building it yourself now needs
   the .NET 10 SDK that `global.json` names. A test version with .NET 10 was tried on one laptop on
   28 December 2026. It was installed over a test version with .NET 8, without a restart. Fixed for about a
-  minute and a half and Dynamic for about five minutes ran as they should, and the laptop had its fans back
-  afterwards. The stress test on the processor ran too. Not tried on .NET 10: a sleep, a longer session, a
-  restart of Windows, a hot laptop, a session in Custom, and an update from 0.2.0 on a laptop.
+  minute and a half and Dynamic for up to 2 hours and 41 minutes ran without a fault, on a cool laptop
+  without load, and the laptop had its fans back afterwards. The stress test on the processor ran too. Not
+  tried on .NET 10: a sleep, a longer session of Fixed, a restart of Windows, a hot laptop, a session in
+  Custom, and an update from 0.2.0 on a laptop.
 - **Beside Apply Fixed the app says that the fans need time**: from 2,000 to 5,000 RPM can take more than a
   minute. In Custom, with Fixed below 3,800 RPM, it also says that the fans may stay near 3,800 RPM and that
   Firmware can be quieter. That was measured on one laptop, with CPU Medium and GPU Low.
