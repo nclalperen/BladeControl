@@ -2091,6 +2091,7 @@ load on the graphics card has never run on a laptop.
 **Two more instrument errors, for the collection.** Both long runs up to full strength ended early,
 about three and a half minutes after their start or a little later, with about two and a half and about two
 minutes at full strength, and both looked like a fault of the product. The first time the test script could
-not write its own log, very likely because a second program was reading that file at the moment. The second time the script itself stood still for about seven seconds and then took the silence
-for the service's; the service's own record had fresh temperatures all through it. What held the script is
-not known. So a whole test of five minutes at full strength still has not been seen.
+not write its own log, very likely because a second program was reading that file at the moment. The
+second time the script itself stood still for about seven seconds and then took the silence for the
+service's; the service's own record had fresh temperatures all through it. What held the script is not
+known. So a whole test of five minutes at full strength still has not been seen.
