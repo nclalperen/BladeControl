@@ -4,7 +4,7 @@ Stated plainly, because a limitation you find in the code is worse than one you 
 
 What this page says about tries on a real laptop is as of 28 December 2026. The newest build tried there
 is a test version of 0.2.1, build `91ee59e47302`. One session of Dynamic lasted 2 hours and 41 minutes
-there, without load; everything else was short. Most of the tries were made with earlier versions.
+there, and another 38 minutes; everything else was short. Most of the tries were made with earlier versions.
 
 ---
 
@@ -51,13 +51,14 @@ Nothing in the cooling depends on it:** no fan speed, no warning, no lock.
   ask for 30 seconds.
 
 **How old it can be.** On one laptop, with Dynamic or Fixed on, the number was normally about 5 or 6 seconds
-old. The app shows none that is older than 15 seconds. Diagnostics and `runtime status --verbose` say how
-old it is.
+old. While other programs used most of the processor, it was up to 79 seconds old. The app shows none that
+is older than 15 seconds. Diagnostics and `runtime status --verbose` say how old it is.
 
 **When a dash stands there.** Then the app has no number younger than 15 seconds: right after the start,
-after a sleep, in an emergency or a fault, or when the laptop gave no usable answer. One answer of "both fans
-stand still" does not count either; it takes two in a row. On a cool laptop the fans can really stand
-still in Balanced, and 0 is then the right number.
+after a sleep, in an emergency or a fault, when the laptop gave no usable answer, or when the laptop is so
+busy that the control has no time left to ask. One answer of "both fans stand still" does not count either;
+it takes two in a row. On a cool laptop the fans can really stand still in Balanced, and 0 is then the right
+number.
 
 **What was measured,** on one cool laptop, on 27 December 2026:
 
@@ -71,7 +72,8 @@ still in Balanced, and 0 is then the right number.
 - Whether the number is right: no other instrument has measured the fans.
 - Which of the two is the left fan and which the right one.
 - How the fans follow on a hot laptop.
-- Whether an old number is really dropped after a sleep. That was tested with a simulated laptop only.
+- What the app shows in the first seconds after a sleep. After two sleeps the service had a new number about
+  25 seconds after waking. That an old one is dropped until then was tested with a simulated laptop only.
 
 `0x0D81`, which BladeControl also reads, returns the **commanded target echoed back**. It is not a
 tachometer, and the product does not present it as one — it is labelled *firmware-reported fan state*
@@ -118,8 +120,8 @@ Consequences, measured rather than assumed:
   them as skipped, and runs its next cycle one period later. This is meant for sleep, where the
   loop used to replay every missed cycle on waking. Slow cycles, and questions answered between them,
   that add up to more than two seconds are treated the same way, so a few skipped deadlines do not
-  prove a sleep. Tested against a simulated clock only; not yet observed
-  across a real sleep.
+  prove a sleep. Tested against a simulated clock only. What was seen of real sleeps is
+  [below](#bladecontrol-does-nothing-before-a-sleep).
 - **Dynamic or Fixed may be off after a sleep.** If the sleep cut a reading or a command in two, it
   ends and nothing is locked, unless Dynamic was on and the laptop is too hot and stays so. If the
   laptop does not answer at that moment, BladeControl tries for about 15 seconds by itself to give the
@@ -203,31 +205,40 @@ across sessions on the same machine. The sums above use 407 ms, so they are not 
 to the GPU read, not to the CPU read as in the table above. Any future redesign should rest on a
 distribution, not on a single snapshot.
 
-**With the screen off a reading can take longer.** In less than four minutes with the screen off the
-slowest took just under one second; with the screen on, in more than two and a half hours, 0.74 seconds.
-A single reading of more than 2 seconds ends Dynamic and locks it until Windows restarts. That was never
-seen.
+**On a busy laptop, and in Windows' standby, reading the temperatures takes longer.** With other programs
+using most of the processor the slowest reading took 0.88 seconds, in standby just under one second.
+BladeControl then looks at the temperatures a little less often than twice a second, and the real fan speed
+can be missing for more than a minute. A single reading of more than 2 seconds ends Dynamic or Fixed and
+locks fan control until Windows restarts. That was never seen.
 
 ---
 
 ## BladeControl does nothing before a sleep
 
-**Tested with a simulated laptop only, not across a real sleep.** The service does not hand the fans
-back before the laptop sleeps. BladeControl's last command is then the speed that was set, or
-5,000 RPM if heat held the fans up. Whether the laptop keeps to it during the sleep is not known; it
-may take the fans itself. BladeControl only notices afterwards that it did not run for a while. A
-reading or a command that the sleep cut then ends Dynamic or Fixed without a lock; *Dynamic or Fixed
-may be off after a sleep* above says what can go wrong. In Dynamic, real heat after waking (the CPU at
+The service does not hand the fans back before the laptop sleeps. BladeControl's last command is then the
+speed that was set, or 5,000 RPM if heat held the fans up. Whether the laptop keeps to it during a longer
+sleep is not known; it may take the fans itself. If the sleep pauses BladeControl, it only notices that
+afterwards. A reading or a command that the sleep cut then ends Dynamic or Fixed without a lock; *Dynamic or
+Fixed may be off after a sleep* above says what can go wrong. In Dynamic, real heat after waking (the CPU at
 95 °C or more for 10 readings in a row, or the GPU at its limit) normally still locks fan control until
-Windows restarts; in Fixed it does not. The exception is under *A change of the mode or a level made
-outside BladeControl* below. If you want to be sure who controls the fans during a sleep, stop Dynamic
-or Fixed first, for example before closing the lid.
+Windows restarts; in Fixed it does not. The exception is under *A change of the mode or a level made outside
+BladeControl* below. If you want to be sure who controls the fans during a sleep, stop Dynamic or Fixed
+first, for example before closing the lid.
+
+**What was seen.** With the laptop in control of its fans, BladeControl was observed on one laptop across
+two real sleeps, of about 40 seconds and about 17 minutes. The service went on by itself, gave the laptop no
+order, and showed a new fan speed about 25 seconds after waking. With Dynamic on, Windows went into standby
+twice by chance, for 3 minutes 20 seconds, on battery, and for 27 seconds. BladeControl was not paused in
+it: Dynamic read the temperatures at least every 1.1 seconds and kept control of the fans, so they went on
+turning in standby. **A longer sleep with Dynamic on, one that pauses BladeControl, and any sleep with Fixed
+on were not tried.** That was tested with a simulated laptop only.
 
 The event list writes down what Windows tells the service about sleep and the screen, and when the
 service did not run for two seconds or more. Nothing acts on these lines. The routine lines of Dynamic
-and Fixed do not push them out, but [the list has limits](#diagnostics). Whether Windows tells a service
-about Modern Standby at all has not been observed on a laptop yet. While this is being found out,
-Windows' Application log gets an entry for every power message to the service, battery changes included.
+and Fixed do not push them out, but [the list has limits](#diagnostics). In the two sleeps
+and two standbys above, Windows told the service only that the screen went off and on, and nothing about the
+sleep itself. BladeControl noticed the two sleeps because it had not run for a while. Windows' Application log
+gets an entry for every power message to the service, battery changes included.
 
 ---
 
@@ -498,8 +509,8 @@ the graphics card has to be below 67 °C in Silent, in Custom with the GPU on Lo
 not known. The load on the processor does not start with the CPU on Boost. If BladeControl cannot confirm that
 the load is gone, it says so in red: save your work and restart Windows then.
 
-**What was tried,** on one laptop, on 27 and 28 December 2026, with test versions, always in Balanced with
-the laptop in control of the fans, and only with load on the processor:
+**What was tried,** on one laptop, on 27 and 28 December 2026, with test versions, always in Balanced, with
+the laptop in control of the fans where it does not say otherwise, and only with load on the processor:
 
 - From the command line, two runs that were to go up to full strength. In the second, full strength came
   after about 75 seconds and was held for a little over two minutes. In the first, load ran for almost four
@@ -507,6 +518,9 @@ the laptop in control of the fans, and only with load on the processor:
   the script. The CPU was at 78 °C at most, the GPU at 64 °C.
 - From the app, on .NET 10, the whole 2 minutes three times. The CPU was at about 75 °C at full strength, at
   most 79 °C in single readings.
+- With Fixed at 5,000 RPM, on .NET 10, load for 84 seconds, the last 16 of them at full strength. The CPU was
+  at about 54 °C, at most 65 °C in single readings. A new speed for Fixed, 4,500 RPM, did not end the test. A
+  change to Silent ended it: the load was gone within 0.1 seconds, and Fixed went on.
 - These ended the load as they should: the time, Stop test in the small panel, both windows closed, a locked
   Windows, the charger pulled out, and the app ended by force. After the app was ended by force at full
   strength, the load was gone in less than 0.2 seconds.
@@ -524,9 +538,9 @@ the laptop in control of the fans, and only with load on the processor:
   or `TdrDebugMode`. It also refuses it without exactly one suitable NVIDIA card.
 - An end by heat, by missing temperatures or by a sleep.
 - An app that stands still, and Exit, while there is load.
-- A change of the mode or the cooling during a test.
-- Any load while Dynamic or Fixed is on, or in Silent or Custom. With Dynamic there was only a dry run, which
-  checks everything and makes no load.
+- A change of the cooling during a test.
+- The load of the test with Dynamic on, with a Fixed slower than 4,500 RPM, or in Silent or Custom. With
+  Dynamic there was only a dry run, which checks everything and makes no load.
 - A whole test of 5 or 10 minutes at full strength.
 
 **About three quarters of processor use at full strength is meant so.** The load puts one thread on each
@@ -712,9 +726,9 @@ release cycle for a layering improvement with no safety consequence.
 - **BladeControl brings its own copy of .NET 10.** Updating .NET on your computer does not change it.
   Faults that Microsoft repairs in .NET later are repaired here only by a newer version of
   BladeControl. BladeControl itself never goes online.
-- **On .NET 10 BladeControl has been tried only on one laptop and one day, 28 December 2026, and Dynamic and
-  Fixed only without load.** The other tries on a real laptop that this page names were made with .NET 8.
-  What was tried on .NET 10, with a test version of 0.2.1:
+- **On .NET 10 BladeControl has been tried only on one laptop and one day, 28 December 2026.**
+  The other tries on a real laptop that this page names were made with .NET 8. What was tried on .NET 10,
+  with a test version of 0.2.1:
   - It was installed over a test version with .NET 8. Windows asked for no restart, and the service ran.
   - Fixed at 3,500 RPM for about a minute and a half, and Dynamic for about five minutes, both in Balanced
     with a change to Silent and back. The laptop had its fans back afterwards each time. The CPU was
@@ -722,12 +736,20 @@ release cycle for a layering improvement with no safety consequence.
   - Dynamic ran for 2 hours and 41 minutes in one session, on a cool laptop without load (the CPU at about
     46 °C, one single reading of 96 °C). It missed one control period, and the laptop had its fans back
     afterwards.
+  - Dynamic for 38 minutes in one session. At first other programs used most of the processor: the CPU was
+    mostly at about 70 to 75 °C, one single reading said 97 °C, and the GPU was at 61 °C at most. The
+    control fell behind and missed 331 periods, nearly all of them in the first seven minutes. It did not
+    end and locked nothing.
+  - Fixed at 5,000 and 4,500 RPM for about three minutes, half of that with load on the processor.
+  - Two sleeps with the laptop in control of its fans, and two short standbys with Dynamic on, see
+    [above](#bladecontrol-does-nothing-before-a-sleep).
   - The stress test on the processor, several times for up to 2 minutes, see
     [above](#the-stress-test-has-been-tried-only-in-part).
 
-  Not tried on .NET 10: **Save the record**, a sleep, Fixed for more than about a minute and a half, a restart
-  of Windows, an emergency or a hot laptop, a session in Custom, a change of the mode made outside
-  BladeControl, an update from 0.2.0 on a laptop, and an uninstall there.
+  Not tried on .NET 10: a sleep that pauses BladeControl while Dynamic is on, and any sleep with Fixed on;
+  Fixed for more than about three minutes, a restart of Windows, an emergency or a laptop that stays hot, a
+  session in Custom, a change of the mode made outside BladeControl, an update from 0.2.0 on a laptop, and an
+  uninstall there.
 
 ---
 
@@ -744,28 +766,29 @@ release cycle for a layering improvement with no safety consequence.
   running session asks again after a start or a change; the third time in a row it tries to hand the
   fans back to firmware. After a start or a change made in BladeControl that normally locks fan
   control; after a change from outside it normally does not.
-- The GPU thermal ladders have never been exercised live. The GPU stayed at or below 59 °C
-  throughout every session run here, and at 64 °C or less in the stress test, which had no session beside
-  it. Manufacturing a thermal emergency to reach the ladders is deliberately out of scope. The CPU ladder
-  has been exercised with its old last step, one reading of 100 °C. The new last step, 10 readings in a row
-  of 95 °C or more, and the GPU ladders are tested only against synthetic samples.
-- **Deriving the GPU limits again during a session has been seen only on a cool laptop**, with the GPU
-  at 57 °C or less, in earlier builds and test versions, and only for changes made through
-  BladeControl: with Dynamic, Balanced to Silent five times and Silent to Balanced three times, and
-  with Fixed once each. The session went on each time. On 27 and 28 December 2026 test versions of 0.2.1
-  made both changes again, more than once with Dynamic and with Fixed and once each on .NET 10, and the
-  session went on there too. With Fixed also once from Custom to Balanced, on
-  27 December 2026: the new limits were there at once, and three seconds later the CPU ended that
-  Fixed, under the old rule for heat. At one of these changes to Silent the first discovery had no
-  usable limits; about seven seconds later the limits were confirmed. A change from outside, a hot GPU,
-  and several discoveries in a row without usable limits are tested only against a simulated controller
-  and simulated limits.
-- **The service's record has been tried on one laptop, but not across a restart of Windows.** On
-  27 December 2026 a test version wrote it during two short sessions of Dynamic, about five minutes each,
-  and one of Fixed of about a minute and a half. It grew by about 1.5 MB an hour while one of them was on,
-  so 30 MB would be about 20 hours. With the record switched off, nothing was written. **Save the record**
-  was tried once, with four seconds in it. Not tried on a laptop: whether the last lines are there after a
-  restart of Windows or a crash, and the file that an emergency or other trouble gets.
+- The GPU thermal ladders have never been exercised live. The GPU stayed at or below 61 °C throughout every
+  session run here, and at 64 °C or less in the stress test. Manufacturing a thermal emergency to reach the
+  ladders is deliberately out of scope. The CPU ladder has been exercised with its old last step, one
+  reading of 100 °C. The new last step, 10 readings in a row of 95 °C or more, and the GPU ladders are
+  tested only against synthetic samples.
+- **Deriving the GPU limits again during a session has been seen only on a cool laptop**, with the GPU at 57
+  °C or less, in earlier builds and test versions, and only for changes made through BladeControl: with
+  Dynamic, Balanced to Silent five times and Silent to Balanced three times, and with Fixed once each. The
+  session went on each time. On 27 and 28 December 2026 test versions of 0.2.1 made both changes again, more
+  than once with Dynamic and with Fixed, also on .NET 10, and the session went on there too. With Fixed also
+  once from Custom to Balanced, on 27 December 2026: the new limits were there at once, and three seconds
+  later the CPU ended that Fixed, under the old rule for heat. At one of these changes to Silent the first
+  discovery had no usable limits; about seven seconds later the limits were confirmed. A change from
+  outside, a hot GPU, and several discoveries in a row without usable limits are tested only against a
+  simulated controller and simulated limits.
+- **The service's record has been tried on one laptop, but not across a restart of Windows.** On 27 December
+  2026 a test version wrote it during two short sessions of Dynamic, about five minutes each, and one of
+  Fixed of about a minute and a half. It grew by about 1.5 MB an hour while one of them was on, so 30 MB
+  would be about 20 hours. With the record switched off, nothing was written. **Save the record** was tried
+  twice, once with four seconds in it and once with ten minutes. On 28 December 2026, on .NET 10, the record
+  was on for more than six hours, through two sleeps, and took about 5 MB. Not tried on a laptop: whether
+  the last lines are there after a restart of Windows or a crash, and the file that an emergency or other
+  trouble gets.
 - The portable zip's UI and runtime executables have been launched, but only on a machine that
   already had the MSI installed. The newly added CLI has had its `--help` path exercised from
   the publish tree, not from an unpacked archive on a clean machine. Nothing here proves any of

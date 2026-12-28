@@ -17,19 +17,19 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
   [The known limitations](docs/known-limitations.md#the-real-fan-speed-is-only-shown) say more.
 - **A stress test in the full window** puts load on the processor, the graphics card or both, for 2, 5 or 10
   minutes, so that you can see how warm the laptop gets and hear what the fans do. It begins only when you
-  press **Start test**, and needs the charger and the running service. The load grows step by step. From a CPU
-  temperature of 85 °C it grows no more, from 88 °C it goes down, and one reading of 93 °C ends the test; the
-  graphics card has limits of its own. **Stop test** is in both windows. The test also ends when the time is
-  over, when temperatures are missing, on battery, on a sleep, when Windows is locked, when you change the
-  performance or the cooling, when no BladeControl window is on the screen, and when the app is closed or
-  crashes. The load on the processor does not run with the CPU on Boost. The command line tool has the same
-  test: `stress cpu|gpu|both`, for 1 to 15 minutes.
-  **The load on the graphics card has never run on a real laptop**, and BladeControl refuses it when it is
-  not sure that Windows would free a card that hangs. The load on the processor was tried on one laptop, for
-  2 minutes, in Balanced with the laptop in control of the fans. The CPU was at about 75 °C, at most 79 °C in
-  single readings. Not tried with load: Dynamic, Fixed, Silent and Custom, an app that hangs, Exit, and an end
-  by heat or by a sleep. The known limitations
-  [say more](docs/known-limitations.md#the-stress-test-has-been-tried-only-in-part).
+  press **Start test**, and needs the charger and the running service. The load grows step by step. From a
+  CPU temperature of 85 °C it grows no more, from 88 °C it goes down, and one reading of 93 °C ends the
+  test; the graphics card has limits of its own. **Stop test** is in both windows. The test also ends when
+  the time is over, when temperatures are missing, on battery, on a sleep, when Windows is locked, when you
+  change the performance or the cooling, when no BladeControl window is on the screen, and when the app is
+  closed or crashes. The load on the processor does not run with the CPU on Boost. The command line tool has
+  the same test: `stress cpu|gpu|both`, for 1 to 15 minutes. **The load on the graphics card has never run
+  on a real laptop**, and BladeControl refuses it when it is not sure that Windows would free a card that
+  hangs. The load on the processor was tried on one laptop, for 2 minutes, in Balanced with the laptop in
+  control of the fans. The CPU was at about 75 °C, at most 79 °C in single readings. With Fixed at 5,000 RPM
+  it ran for 84 seconds, with the CPU at about 54 °C. Not tried with load: Dynamic, a Fixed slower than
+  4,500 RPM, Silent and Custom, an app that hangs, Exit, and an end by heat or by a sleep. The known
+  limitations [say more](docs/known-limitations.md#the-stress-test-has-been-tried-only-in-part).
 - **The service can write a record of what it does**: readings, commands to the laptop, decisions, orders
   and trouble, as plain text. It is still there after a crash or a restart of Windows, and trouble gets
   a file of its own, with what came before and after it. The switch is **Write a record to disk** in
@@ -50,11 +50,12 @@ BladeControl follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 - **BladeControl now uses .NET 10**, because Microsoft stopped supporting .NET 8 on 10 November 2026.
   You have nothing to install: BladeControl still brings its own copy. Building it yourself now needs
   the .NET 10 SDK that `global.json` names. A test version with .NET 10 was tried on one laptop on
-  28 December 2026. It was installed over a test version with .NET 8, without a restart. Fixed for about a
-  minute and a half and Dynamic for up to 2 hours and 41 minutes ran without a fault, on a cool laptop
-  without load, and the laptop had its fans back afterwards. The stress test on the processor ran too. Not
-  tried on .NET 10: a sleep, a longer session of Fixed, a restart of Windows, a hot laptop, a session in
-  Custom, and an update from 0.2.0 on a laptop.
+  28 December 2026. It was installed over a test version with .NET 8, without a restart. Fixed for up to
+  about three minutes and Dynamic for up to 2 hours and 41 minutes ran without a fault, and the laptop had its
+  fans back afterwards. Two sleeps with the laptop in control of its fans went well. The stress test on the
+  processor ran too. Not tried on .NET 10: a sleep that pauses BladeControl while Dynamic is on, any sleep with
+  Fixed on, a longer session of Fixed, a restart of Windows, a laptop that stays hot, a session in Custom, and
+  an update from 0.2.0 on a laptop.
 - **Beside Apply Fixed the app says that the fans need time**: from 2,000 to 5,000 RPM can take more than a
   minute. In Custom, with Fixed below 3,800 RPM, it also says that the fans may stay near 3,800 RPM and that
   Firmware can be quieter. That was measured on one laptop, with CPU Medium and GPU Low.

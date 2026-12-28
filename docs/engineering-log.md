@@ -2081,21 +2081,33 @@ longest 1,238 ms; on earlier .NET 8 builds it had 10 to 16, the longest 1,304 ms
 fell on the change back to Balanced. One run is no proof that the runtime costs nothing; it shows no
 difference that would need explaining. Not tried: a sleep, a restart of Windows.
 
-**Then one long session of Dynamic,** 2 hours and 41 minutes on the same build, cool and without load: 37 slow
-cycles in 19,277, one missed control period, no fault. It showed two things no short session had. Of 456
-readings with the screen off, 10 took 0.6 seconds or more, the longest 988 ms; of 18,821 with the screen on,
-one did, 744 ms. And the fans stayed loud. One CPU reading of 96 °C, between 65 and 66 °C, sent them to 5,000
-RPM as it should, but at about 46 °C Dynamic still asked for 4,200, where the curve asks for 3,000. A lower
-speed needs 3 °C of cooling since the last write, and every step down of 100 RPM is a write, so each step
-costs another 3 °C. The rule is the same in 0.2.0. It errs on the loud side, and a cooling rule is not
-changed at the end of a release, so 0.2.1 only names it.
+**Then one long session of Dynamic,** 2 hours and 41 minutes on the same build, cool and without load: 37
+slow cycles in 19,277, one missed control period, no fault. It showed two things no short session had.
+First, readings got slower for a while: of about 450 there 10 took 0.6 seconds or more, the longest 988 ms;
+of the other 18,800 one did, 744 ms. The service's record said "the screen is off" there, and so did I at
+first. Windows' own log says that it was standby, once on battery. Dynamic had run on in it, with no gap
+longer than 1.1 seconds, and the fans had gone on turning. Second, the fans stayed loud. One CPU reading of
+96 °C, between 65 and 66 °C, sent them to 5,000 RPM as it should, but at about 46 °C Dynamic still asked for
+4,200, where the curve asks for 3,000. A lower speed needs 3 °C of cooling since the last write, and every
+step down of 100 RPM is a write, so each step costs another 3 °C. The rule is the same in 0.2.0. It errs on
+the loud side, and a cooling rule is not changed at the end of a release, so 0.2.1 only names it.
+
+**Two real sleeps, and Dynamic on a busy laptop,** the same day. With the laptop in control of its fans it
+slept for 46 seconds and for 17 minutes. After some seconds the service stood still; it noticed that by its own
+beat and went on by itself. Windows never told it about the sleep, only about the screen, so the power
+messages that were meant to show a sleep showed nothing here. Then Dynamic ran for 38 minutes, at first while
+other programs used most of the processor. A reading took longer than usual, a cycle no longer fitted into its
+half second, and the loop ran one after the other: 354 slow cycles in 4,621, 331 missed periods, the slowest
+reading 878 ms. The real fan speed is asked only when a cycle leaves time, so nobody asked for more than a
+minute, and the number grew 79 seconds old. The control itself kept looking, about every 0.6 seconds.
 
 **The stress test, processor only.** Full strength was reached from the command line and several times from
-the app, in Balanced with the laptop in control of the fans. The CPU was at about 75 °C, at most 79 °C
-in single readings. After the app was ended by force at full strength the load was gone in less than 0.2
-seconds. In the tries with a frozen app and with Exit the load had not begun yet, so they show nothing about
-its end. A frozen command line tool did, at 10 % strength on .NET 8: the load was gone after 2.8 seconds. The
-load on the graphics card has never run on a laptop.
+the app, in Balanced with the laptop in control of the fans. The CPU was at about 75 °C, at most 79 °C in
+single readings. With Fixed at 5,000 RPM, 84 seconds of load brought it to about 54 °C, and a change to
+Silent took the load away within 0.1 seconds. After the app was ended by force at full strength the load was
+gone in less than 0.2 seconds. In the tries with a frozen app and with Exit the load had not begun yet, so
+they show nothing about its end. A frozen command line tool did, at 10 % strength on .NET 8: the load was
+gone after 2.8 seconds. The load on the graphics card has never run on a laptop.
 
 **Two more instrument errors, for the collection.** Both long runs that were to go up to full strength ended
 early, about three and a half minutes after their start or a little later, and both looked like a fault of

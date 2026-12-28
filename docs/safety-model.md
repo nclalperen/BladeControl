@@ -757,8 +757,15 @@ Dynamic it locks all the same while a chip is hot, as described above for a paus
 clock excuses nothing else (`AClockThatIsSetForwardInsideAReadingDoesNotLock`,
 `AClockThatWasChangedExcusesNothingElse`).
 
-All this was tested with a simulated clock, simulated sensors and a simulated laptop, not across a real
-sleep.
+All this was tested with a simulated clock, simulated sensors and a simulated laptop.
+
+With the laptop in control of its fans, BladeControl was observed on one laptop across two real sleeps, of
+about 40 seconds and about 17 minutes. The service went on by itself, gave the laptop no order, and showed
+a new fan speed about 25 seconds after waking. With Dynamic on, Windows went into standby twice by chance,
+for 3 minutes 20 seconds, on battery, and for 27 seconds. BladeControl was not paused in it: Dynamic read
+the temperatures at least every 1.1 seconds and kept control of the fans, so they went on turning in
+standby. **A longer sleep with Dynamic on, one that pauses BladeControl, and any sleep with Fixed on were
+not tried.** That was tested with a simulated laptop only.
 
 ### A change from outside does not lock
 
@@ -876,10 +883,14 @@ the cooling is enough for every program.
 control of its fans: load on the processor only, 2 minutes. The CPU was at about 75 °C, at most 79 °C
 in single readings. After the app was ended at full strength the load was gone within 0.2 seconds;
 after the command line tool that had started it was frozen at 10 % strength, after 2.8 seconds; that
-one was measured with a test build on .NET 8. **Not tried on a laptop:** the load with Dynamic on, with
-Fixed on, in Silent and in Custom, a test that heat or missing temperatures end, a change of the mode
-or the cooling during a test, a sleep during a test, and an app that stands still, or Exit, while there
-is load. Those rules were tested with a simulated laptop only.
+one was measured with a test build on .NET 8. With Fixed at 5,000 RPM, also in Balanced: load on the
+processor for 84 seconds, the last 16 of them at full strength. The CPU was at about 54 °C, at most
+65 °C in single readings. A new speed for Fixed, 4,500 RPM, did not end the test. A change to Silent
+ended it: the load was gone within 0.1 seconds, and Silent was on within 0.7 seconds. Fixed went on.
+**Not tried on a laptop:** the load with Dynamic on, with a Fixed slower than 4,500 RPM, in Silent and in
+Custom, a test that heat or missing temperatures end, a change of the cooling during a test, a sleep
+during a test, and an app that stands still, or Exit, while there is load. Those rules were tested with a
+simulated laptop only.
 
 ---
 
