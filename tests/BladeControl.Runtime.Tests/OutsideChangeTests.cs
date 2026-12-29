@@ -1206,7 +1206,7 @@ public abstract class OutsideChangeCases
         await rig.AssertItStartsAgain();
     }
 
-    private protected sealed class Rig : IAsyncDisposable
+    internal sealed class Rig : IAsyncDisposable
     {
         private bool _isLook;
         private int _looksSeen;
@@ -1461,7 +1461,7 @@ public abstract class OutsideChangeCases
                 line.Contains("was sent", StringComparison.Ordinal),
                 line);
 
-        private void AssertNoEmergencyInTheEvents()
+        internal void AssertNoEmergencyInTheEvents()
         {
             foreach (RuntimeEvent item in Events)
             {
@@ -1581,7 +1581,7 @@ public abstract class OutsideChangeCases
         }
     }
 
-    private protected sealed class SavedLock : IEmergencyLock
+    internal sealed class SavedLock : IEmergencyLock
     {
         internal List<string> Saved { get; } = [];
 
