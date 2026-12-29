@@ -15,6 +15,7 @@ public abstract class PageViewModel : ObservableObject
     /// <remarks>
     /// The service asks three times for the GPU's limits, five seconds apart, before it gives up: about
     /// 10 seconds after a change and 15 after a start. To that come the reading itself and one poll.
+    /// Three looks without limits lock only when BladeControl sees heat or something else fails too.
     /// </remarks>
     public static readonly TimeSpan LateEndTime = TimeSpan.FromSeconds(20);
 

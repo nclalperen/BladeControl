@@ -438,6 +438,9 @@ public static class FixedMessage
 {
     internal const string MayStillBeOn = "A Fixed speed may still be on.";
 
+    /// <summary>The service's word for an end because the graphics card named no usable limits.</summary>
+    internal const string LimitsUnknown = "LimitsUnknown";
+
     /// <summary>The service watched it, but is silent or gone.</summary>
     internal const string NobodyKnows =
         $"{MayStillBeOn} Not known if anything watches the temperature.";
@@ -568,6 +571,10 @@ public static class FixedMessage
             // Not which mode is on now, and not that the laptop was warm: neither is always true.
             FixedProtection.OutsideChange => (
                 "The mode or a level was changed outside BladeControl. Nothing is locked.",
+                again,
+                StatusTone.Warning),
+            LimitsUnknown => (
+                "The graphics card did not name its temperature limits. Nothing is locked.",
                 again,
                 StatusTone.Warning),
             _ => (

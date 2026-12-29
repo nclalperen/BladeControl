@@ -33,6 +33,10 @@ public sealed partial class AfterSleepTests
     private const string ChangedOutside =
         "The mode or a level was changed outside BladeControl. Nothing is locked. " + StartAgain;
 
+    private const string LimitsUnknown = "LimitsUnknown";
+    private const string NoLimits =
+        "The graphics card did not name its temperature limits. Nothing is locked.";
+
     private const string SeeEvents = "Nothing is locked. Diagnostics has the reason in its event list.";
     private const string Refusal = "The firmware did not confirm the change.";
     private const string Unread = "The fans could not be read back.";
@@ -48,6 +52,7 @@ public sealed partial class AfterSleepTests
     [DataTestMethod]
     [DataRow(DynamicEnding.Pause, Interrupted + " " + StartAgain, StatusTone.Neutral)]
     [DataRow(DynamicEnding.OutsideChange, ChangedOutside, StatusTone.Warning)]
+    [DataRow(LimitsUnknown, NoLimits + " " + StartAgain, StatusTone.Warning)]
     [DataRow(Unknown, SeeEvents, StatusTone.Warning)]
     public async Task AnEndSaysWhenAndWhyAndWhatToDo(string because, string detail, StatusTone tone)
     {
@@ -100,6 +105,11 @@ public sealed partial class AfterSleepTests
         StringAssert.StartsWith(
             outside,
             "The mode or a level was changed outside BladeControl. Dynamic ended, but it is not confirmed");
+        string limits = bench.Client.EndWithoutLock(laptopHasTheFans: true, Unread, LimitsUnknown);
+        StringAssert.StartsWith(
+            limits,
+            "The graphics card did not name its temperature limits. Dynamic ended and the laptop has the " +
+                "fans. Nothing is locked.");
     }
 
     [DataTestMethod]
@@ -348,6 +358,8 @@ public sealed partial class AfterSleepTests
     [DataRow("a changed clock", "Fixed")]
     [DataRow(DynamicEnding.OutsideChange, "Dynamic")]
     [DataRow(DynamicEnding.OutsideChange, "Fixed")]
+    [DataRow(LimitsUnknown, "Dynamic")]
+    [DataRow(LimitsUnknown, "Fixed")]
     [DataRow(Unknown, "Dynamic")]
     [DataRow("a press that was cut", "Dynamic")]
     [DataRow("a press that was cut", "Fixed")]
@@ -364,7 +376,7 @@ public sealed partial class AfterSleepTests
             case "a press that was cut":
                 bench.Client.CutStopOfDynamic(Unread);
                 break;
-            case DynamicEnding.OutsideChange or Unknown:
+            case DynamicEnding.OutsideChange or LimitsUnknown or Unknown:
                 End(bench, who, how);
                 break;
             default:
@@ -385,6 +397,31 @@ public sealed partial class AfterSleepTests
         };
         await bench.PollFor(how == "later" ? 16 : 1);
         AssertRed(bench, who, stopTriesAgain: how != "nothing to hand over");
+    }
+
+    /// <summary>
+    /// Without limits, and it is not confirmed that the laptop has the fans: Stop ends that, and nothing
+    /// is called locked.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("Dynamic", StartAgain)]
+    [DataRow("Fixed", "Choose Fixed again if you want it.")]
+    public async Task AFaultAfterMissingLimitsIsNoLock(string who, string again)
+    {
+        using Bench bench = await Bench.InAsync(who);
+        string at = bench.Clock();
+        End(bench, who, LimitsUnknown);
+        await bench.PollFor(1);
+        AssertRed(bench, who, stopTriesAgain: true);
+        Assert.AreEqual($"Press Stop {who} first", bench.Shell.Performance.Note);
+        Assert.AreEqual($"Press Stop {who} first", bench.Shell.FansThermal.Note);
+        Assert.AreEqual("Not now", bench.Shell.Row("Thermal ownership ready").Value);
+
+        await Press(bench.Small.StopDynamicCommand);
+        await bench.PollFor(1);
+        bench.AssertLine(StatusTone.Warning, $"{who} ended at {at}. {Laptop}", $"{NoLimits} {again}");
+        bench.AssertNobodyIsAlarmed();
+        bench.AssertNoNotes();
     }
 
     /// <summary>Row 11.</summary>
@@ -990,6 +1027,85 @@ public sealed partial class AfterSleepTests
         bench.AssertNoMessage();
     }
 
+    /// <summary>
+    /// The third look without limits comes about 10 seconds after a change and 15 after a start. The
+    /// message that it worked is gone then, and only the first line says that Dynamic ended.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow("change", 10.0)]
+    [DataRow("start", 15.0)]
+    public async Task AnEndWithoutLimitsIsNoErrorAtTheChange(string what, double later)
+    {
+        using Bench bench = await Bench.BeforeAsync(what);
+        var told = new List<TroubleNotice>();
+        using var notifier = new EmergencyNotifier(bench.Shell.Connection, new Someone(), told.Add);
+        string at = string.Empty;
+        await bench.DoAsync(what, later, () =>
+        {
+            at = bench.Clock();
+            _ = bench.Client.EndWithoutLock(laptopHasTheFans: true, Unread, LimitsUnknown);
+        });
+        for (int seconds = 0; seconds < 20; seconds += 5)
+        {
+            bench.AssertNoMessage();
+            bench.AssertLine(
+                StatusTone.Warning,
+                $"Dynamic ended at {at}. {Laptop}",
+                $"{NoLimits} {StartAgain}");
+            bench.AssertNobodyIsAlarmed();
+            bench.AssertNoTextHasOutsideDiagnostics("Restart Windows");
+            await bench.PollFor(5);
+        }
+
+        Assert.AreEqual(0, told.Count, "Windows says nothing of it.");
+    }
+
+    /// <summary>
+    /// The third look comes right at a quick change, so the message of that change says it too. The
+    /// advice goes from both places once something is on again.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(0.0, "Dynamic")]
+    [DataRow(4.0, "Fixed")]
+    public async Task AnEndWithoutLimitsRightAtAChangeIsInItsMessage(double later, string next)
+    {
+        using Bench bench = await Bench.BeforeAsync("change");
+        await bench.DoAsync("change", later, () =>
+            bench.Client.EndWithoutLock(laptopHasTheFans: true, Unread, LimitsUnknown));
+        bench.AssertMessage($"{ChangeEnded} {NoLimits} {StartAgain}", ChangeEnded, StatusTone.Danger);
+        Assert.AreEqual($"{NoLimits} {StartAgain}", bench.Shell.FirstLine.Detail);
+        bench.AssertNobodyIsAlarmed();
+
+        // By the command line, as above.
+        if (next == "Fixed")
+        {
+            _ = await bench.Client.ApplyFanProfileAsync(
+                new ApplyFanProfileRequest("Fixed", 3500, 3500),
+                CancellationToken.None);
+        }
+        else
+        {
+            await bench.Client.StartThermalControlAsync("default", CancellationToken.None);
+        }
+
+        await bench.PollFor(1);
+        bench.AssertShownMessage($"{ChangeEnded} {NoLimits}", ChangeEnded);
+        if (next == "Fixed")
+        {
+            bench.AssertLine(
+                StatusTone.Neutral,
+                "Fixed 3,500 RPM.",
+                "If the laptop gets too hot, both fans speed up.");
+        }
+        else
+        {
+            bench.AssertLine(
+                StatusTone.Neutral,
+                "Dynamic controls the fans.",
+                "Speed follows the temperature.");
+        }
+    }
+
     [DataTestMethod]
     [DataRow("change", 0.0)]
     [DataRow("start", 4.0)]
@@ -1033,6 +1149,7 @@ public sealed partial class AfterSleepTests
     [DataTestMethod]
     [DataRow(DynamicEnding.Pause, true)]
     [DataRow(Unknown, true)]
+    [DataRow(LimitsUnknown, true)]
     [DataRow(DynamicEnding.OutsideChange, false)]
     [DataRow("a Stop elsewhere", false)]
     public async Task AFailedChangeSaysThatDynamicEndedOnlyWhereItMayHaveDoneIt(string because, bool isSaid)
@@ -1111,6 +1228,8 @@ public sealed partial class AfterSleepTests
     [DataRow(Unknown, true, "interrupted", "changed outside")]
     [DataRow(DynamicEnding.Pause, false, "changed outside", "had another reason")]
     [DataRow(DynamicEnding.OutsideChange, false, "interrupted", "had another reason")]
+    [DataRow(LimitsUnknown, true, "interrupted", "changed outside")]
+    [DataRow(LimitsUnknown, false, "interrupted", "changed outside")]
     public async Task NoTextTellsAnotherStory(
         string because,
         bool laptopHasTheFans,

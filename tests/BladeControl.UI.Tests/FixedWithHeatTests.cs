@@ -33,6 +33,7 @@ public sealed partial class FixedWithHeatTests
     private const string NotWatched = "A Fixed speed may still be on. Not watching temperature. " + IgnoresHeat;
     private const string CannotConfirm = "BladeControl can't confirm who controls the fans.";
     private const string OutsideChange = "OutsideChange";
+    private const string LimitsUnknown = "LimitsUnknown";
     private const string Refusal = "The firmware did not confirm the change.";
 
     // --- Every state: who controls the fans ---------------------------------------------------
@@ -548,6 +549,11 @@ public sealed partial class FixedWithHeatTests
             "if you want it.",
         StatusTone.Warning)]
     [DataRow(
+        LimitsUnknown,
+        "The graphics card did not name its temperature limits. Nothing is locked. Choose Fixed again " +
+            "if you want it.",
+        StatusTone.Warning)]
+    [DataRow(
         "SomethingNew",
         "Nothing is locked. Diagnostics has the reason in its event list.",
         StatusTone.Warning)]
@@ -582,6 +588,19 @@ public sealed partial class FixedWithHeatTests
         Assert.IsTrue(events.Events.Any(item => item.Message.StartsWith(
             "The mode or a level was changed outside BladeControl. Fixed ended.",
             StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task TheEventOfAnEndWithoutLimitsNamesTheGraphicsCard()
+    {
+        using Bench bench = await Bench.InFixedAsync();
+        bench.Client.EndFixedBecause(LimitsUnknown);
+        RuntimeEventBatchDto events =
+            await bench.Client.GetEventsAsync(0, 500, CancellationToken.None);
+        Assert.AreEqual(
+            "The graphics card did not name its temperature limits. Fixed ended. The laptop has the " +
+                "fans. Nothing is locked.",
+            events.Events.Last().Message);
     }
 
     /// <summary>
@@ -619,6 +638,11 @@ public sealed partial class FixedWithHeatTests
     [DataRow(
         OutsideChange,
         "The mode or a level was changed outside BladeControl. Nothing is locked. Start Dynamic again " +
+            "when you want it.",
+        StatusTone.Warning)]
+    [DataRow(
+        LimitsUnknown,
+        "The graphics card did not name its temperature limits. Nothing is locked. Start Dynamic again " +
             "when you want it.",
         StatusTone.Warning)]
     [DataRow(

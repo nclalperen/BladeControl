@@ -782,6 +782,12 @@ internal sealed partial record Scenario(
             AlsoSmallest = true,
             AlsoScaled = true
         },
+        new("dynamic-ended-limits-unknown", SetDynamic, EndDynamic("LimitsUnknown"), ["Fans"])
+        {
+            HasMessage = false,
+            AlsoSmallest = true,
+            AlsoScaled = true
+        },
         new("dynamic-ended-unknown", SetDynamic, EndDynamic("SomethingNew"), ["Fans"])
         {
             HasMessage = false,

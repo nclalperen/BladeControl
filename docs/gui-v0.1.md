@@ -212,8 +212,8 @@ visible rather than being hidden.
   errors still lock after a Fixed too.
 - **When Dynamic or Fixed ended by itself without a lock, the first line says when and why,** and what
   to do, until the next Dynamic, Fixed or Firmware that worked: an interruption such as a sleep, a
-  change of the mode or a level outside BladeControl, or for Fixed heat that lasted, or too hot again and
-  again. After heat that lasted it says that nothing is locked and to choose Fixed again once it is cooler.
+  change of the mode or a level outside BladeControl, a graphics card that did not name its temperature
+  limits, or for Fixed heat that lasted, or too hot again and again. After heat that lasted it says that nothing is locked and to choose Fixed again once it is cooler.
   The service calls that `Emergency`; for the UI it is none: no message of Windows, no mark on the charts,
   no advice to restart. It does so only once the fans were read in Auto. For any other reason it points to the event list. The time is
   when the service noticed it, which after a sleep is about when the laptop woke. No text says that the
@@ -222,7 +222,7 @@ visible rather than being hidden.
   interruption it tries for about 15 seconds. As long as it certainly does, the first line, the header
   and the fan tile are yellow and say so, the choices wait, and there is no "What to do", no message of Windows and
   nothing spoken by itself. Stop stays. If the laptop has not confirmed it after that, the fault comes with everything that belongs
-  to it. After a changed clock, a change from outside or heat that ended a Fixed it is a fault at once, and after a press that
+  to it. After a changed clock, a change from outside, missing limits of the graphics card or heat that ended a Fixed it is a fault at once, and after a press that
   was cut it can be one at once. A new speed for a watched Fixed that a pause cut shows yellow first.
 - **A protection that nobody confirms is not promised.** When the service falls silent or is lost while
   a Fixed was on, the first line says that it is not known if anything watches the temperature. In a
@@ -276,7 +276,8 @@ visible rather than being hidden.
   limits. The message then says that Dynamic ended, with the service's reason, and the mode shown is
   the one the service says it left. The service may ask three times for the GPU's limits, five
   seconds apart, before it gives up. So this holds for 20 seconds after the change, although the
-  message that it was applied goes after eight: the error then appears anew. A Stop, another command or
+  message that it was applied goes after eight: the error then appears anew. Three times without limits
+  lock only when BladeControl sees heat or something else fails too. A Stop, another command or
   a newer message in between ends the link. After a change that changed nothing, a later end of Dynamic is not put down to it.
 - **Dynamic can also end without a lock.** Such an end is put down to a change only while the change's
   message stands. If the laptop has just been paused, by a sleep for example,
@@ -284,7 +285,10 @@ visible rather than being hidden.
   a pause the message of the change says "Silent was applied, but Dynamic ended." and then why, in the
   words of the first line. The advice to start Dynamic again comes once the laptop has the fans, and
   goes once Dynamic or Fixed is on. After a change from outside the message goes without an error: the change here did
-  not end Dynamic, and the first line says what did. If it is still not confirmed that the laptop has the fans when the
+  not end Dynamic, and the first line says what did. If the graphics card did not name its temperature
+  limits three times, and BladeControl sees no heat and nothing else fails, the end comes about 10
+  seconds after a change or 15 after a start. The message is gone by then, so normally only the first
+  line says why. If the third time comes right at a quick change, the message of that change says it too. If it is still not confirmed that the laptop has the fans when the
   service stops trying, that is a fault that Stop can end. When a change failed and Dynamic ended
   without a lock, its message says "Dynamic ended." too, but not after a change from outside. A Stop
   is never put down to a change, whether pressed in either window or sent by the command line. A service that does not say

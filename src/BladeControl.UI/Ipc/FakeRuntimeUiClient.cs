@@ -35,6 +35,9 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
     /// <summary>How the service's sentence about a pause begins (LockExcuse.Describe).</summary>
     private const string Interrupted = "BladeControl was interrupted for 2 min.";
 
+    /// <summary>How it begins after an end for <see cref="FixedMessage.LimitsUnknown"/>.</summary>
+    private const string NoLimitsNamed = "The graphics card did not name its temperature limits.";
+
     /// <summary>The reading that ends a Fixed for heat (ThermalDecisionEngine).</summary>
     private const string HeatThatStays =
         "Emergency firmware handoff required: CPU Package temperature held at or above 95 C for 10 " +
@@ -751,6 +754,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                 DynamicEnding.Pause => Interrupted,
                 DynamicEnding.OutsideChange =>
                     "The mode or a level was changed outside BladeControl.",
+                FixedMessage.LimitsUnknown => NoLimitsNamed,
                 _ => "The service had another reason."
             };
             string message = EndWithoutLock($"{cause} Dynamic ended", laptopHasTheFans, reason);
@@ -812,6 +816,7 @@ public sealed class FakeRuntimeUiClient : IRuntimeUiClient
                     FixedProtection.Heat =>
                         "Fixed ended, because it got too hot three times within 10 minutes.",
                     FixedProtection.Pause => $"{Interrupted} Fixed ended.",
+                    FixedMessage.LimitsUnknown => $"{NoLimitsNamed} Fixed ended.",
                     _ => "The mode or a level was changed outside BladeControl. Fixed ended."
                 };
                 _ = End(
